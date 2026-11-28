@@ -4,6 +4,7 @@ import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/pl
 import { PLUGIN_EVIDENCE_COLLECT_PERMISSION, PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { PLUGIN_SCENES_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-scenes";
 import { PLUGIN_JUDGMENTS_READ_PERMISSION, PLUGIN_JUDGMENTS_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-judgments";
+import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { ACTIONS_DELEGATE_PERMISSION } from "./plugin-action-delegation.js";
 import { DIRECTORY_READ_PERMISSION } from "./plugin-directory-service.js";
 
@@ -32,6 +33,7 @@ export const HOST_SERVICE_PERMISSIONS: { readonly [Service in keyof PluginHostSe
   directory: [DIRECTORY_READ_PERMISSION],
   localTools: [PLUGIN_LOCAL_TOOLS_PERMISSION],
   terminal: [TERMINAL_RUN_PERMISSION],
+  vcs: [PLUGIN_VCS_PERMISSION],
   scheduler: [SCHEDULE_READ_PERMISSION, SCHEDULE_WRITE_PERMISSION],
   agents: [AGENT_RUN_PERMISSION],
   notifications: [NOTIFICATIONS_WRITE_PERMISSION],

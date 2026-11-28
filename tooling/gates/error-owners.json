@@ -444,6 +444,12 @@
       ],
       "reason": "The platform's workspace Git service (Git exit plan T5, T6): the projects.workspace.git.* (G3) and projects.workspace.writers.* (G4, workspace_git.writer.*) actions the Host registers for plugins, and the operations, writer worktrees (workspace_git.worktree.*) and integration behind them, renamed from git-*.ts (G5). Not the Git plugin, so not git.*; not Work's workspace.* either. workspace-git.ts and workspace-git-index.ts were the host owner's before G5 and stay so (the table only gets stricter)."
     },
+    "vcs": {
+      "paths": [
+        "apps/local-host/src/plugin-vcs-*.ts"
+      ],
+      "reason": "The platform's restricted version-control executor services.vcs (batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(a), S-git-plugin-command-scope): plugin-vcs-service.ts and its argument, file and error parts raise vcs.*. Not the Git plugin (git.*), which only calls it."
+    },
     "youtube": {
       "paths": [
         "plugins/official-integrations/rss/src/youtube-channel.ts"

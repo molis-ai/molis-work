@@ -55,6 +55,17 @@ function refuseManifestShape(permissions: PluginManifest['permissions'], detail:
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Version control (`vcs`, `vcs:run`) is only the Host's own build's (S-git-plugin-command-scope ①): a signed package, whoever signed it,
+ * is refused at the install preview with its own sentence, before anything of the install is written.
+ */
+export function refuseVcsDeclaration(manifest: unknown): void {
+  const permissions = plain(manifest) && Array.isArray(manifest.permissions) ? manifest.permissions : [];
+  if ((plain(manifest) && manifest.vcs !== undefined) || permissions.some(item => plain(item) && item.permission === 'vcs:run')) {
+    throw pluginErrors.declaration_invalid('签名包不能声明版本控制执行服务（vcs），它只给宿主自己构建的插件。');
+  }
+}
+
 function jsonFile(files: ReadonlyMap<string, Uint8Array>, name: string): unknown {
   const bytes = files.get(name) ?? refuse('缺少 ' + name);
   if (bytes.length > MAX_FILE_BYTES) refuse(name + ' 太大');
@@ -355,6 +366,7 @@ export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage =>
  */
 export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   assertSafeManifestPatterns(payload.manifest);
+  refuseVcsDeclaration(payload.manifest);
   if (payload.manifest?.kind !== 'content') return readKeptSandboxPackage(payload);
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);

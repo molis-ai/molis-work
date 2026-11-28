@@ -220,6 +220,12 @@
 
 - `services.reviews.prepare({ kind, operation_id, workspace_id, document, proposal_fingerprint, quiet_directories?, source_run? }, { check, execute })`。
 
+**`check` 也是执行的一部分（109 批复核补记）**
+
+- 接口为 `check(execution)`、`execute(execution)`，两者拿同一种 `PluginReviewExecution`。
+- 人批准时与执行前没有插件的动作调用在跑，`check` 里读 `services.vcs` 会以 `vcs.call_unbound` 被拒（暂存审查因此批不下来）。按「读绑定调用、写绑定审查的当次执行」：批准后的核对属于这次执行，审查服务先建这次执行的写执行器再调 `check`；执行前建的那一个接着交给 `execute`，`execute` 结束后关闭；批准时单独核对用的那一个核对完即关。
+- 发起审查时插件自己的命令还在跑，`check` 拿到的 `execution.vcs` 为空，读经 `services.vcs` 绑定那次调用；批准之前不给写执行器。
+
 **整合来源（B3）**
 
 - 平台从**当前调用上下文**自己读 `calling_plugin_id` 和 `calling_install_id`，绝不读 Git 传来的任何东西。`calling_install_id` 是新加的上下文字段，`actions.ts:201` 目前只有 `calling_plugin_id`。

@@ -112,14 +112,21 @@ export interface PluginReviewRequest {
   readonly source_run?: PluginVcsSourceRun;
 }
 
-/** What `execute` is given: the writing executor bound to this one execution, and the directory a `source_run` resolved to. */
+/**
+ * What `check` and `execute` are given: the writing executor bound to this one execution of the review (reads and writes bind to it, not to
+ * any action call). While the review is still being asked, inside the plugin's own command, `check` is given no executor: reads there bind to
+ * that call (`services.vcs`), and nothing is written before a person approves.
+ */
 export interface PluginReviewExecution {
   readonly vcs?: PluginVcsWriteClient;
 }
 
 export interface PluginReviewHandlers<Result> {
-  /** Runs again right before execution; throws when what was proposed no longer holds. */
-  check(): Promise<void> | void;
+  /**
+   * Runs when the review is asked, when the person approves and again right before execution; throws when what was proposed no longer
+   * holds. After the approval it is part of the execution and gets the same execution-bound executor `execute` gets.
+   */
+  check(execution: PluginReviewExecution): Promise<void> | void;
   /** Runs once, after the recorded approval and the platform's own checks. */
   execute(execution: PluginReviewExecution): Promise<Result>;
 }

@@ -133,7 +133,8 @@ export interface PreparedGitOperation {
   /** What the operation will and will not touch, in Git's words. */
   boundary_text?: OwnedTextRef;
   fields: PluginReviewField[];
-  check(): Promise<void>;
+  /** Whether the proposal still holds; after the approval with the execution-bound executor (`PluginReviewExecution.vcs`). */
+  check(client?: PluginVcsClient): Promise<void>;
   /** Runs the operation with the approved execution's writing executor and returns what it produced, in Git's words. */
   execute(vcs: PluginVcsWriteClient): Promise<OwnedTextRef>;
   /** A conflict resolution writes a file: its card lists the file as it is and as it will be (kind `git-index`). */
@@ -214,7 +215,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!summary.staged.length && !summary.merging) throw gitRefusal("git.error.nothing-staged");
       if (summary.conflicted.length) throw gitRefusal("git.error.commit-with-conflicts");
       const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
-      return { tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check: () => check(),
+      return { tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check: client => check(client),
         fields: [...where2, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge"))],
         async execute(writer) {
           await check(writer);
@@ -237,7 +238,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const back = summary.branch;
       if (!operation.checkout && !back) throw gitRefusal("git.error.detached-create-only");
       return { tool: ACTION_TOOL["branch-create"], action_text: gitText(operation.checkout ? "git.host.sum-create-switch" : "git.op.create-branch", { name }),
-        boundary_text: gitText(operation.checkout ? "git.review.boundary.branch-create-switch" : "git.review.boundary.branch-create"), check: () => check(),
+        boundary_text: gitText(operation.checkout ? "git.review.boundary.branch-create-switch" : "git.review.boundary.branch-create"), check: client => check(client),
         fields: [...where2, field("git.review.field.new-branch", name), summary.head_commit ? field("git.review.field.start", summary.head_commit.slice(0, 12)) : worded("git.review.field.start", gitText("git.review.value.no-commits"))],
         async execute(writer) {
           await check(writer);
@@ -253,7 +254,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!summary.branches.includes(name)) throw gitRefusal("git.error.branch-missing", { name });
       if (name === summary.branch) throw gitRefusal("git.error.already-on-branch");
       const uncommitted = summary.staged.length + summary.unstaged;
-      return { tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), check: () => check(),
+      return { tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), check: client => check(client),
         fields: [...where2, field("git.review.field.switch-to", name), worded("git.review.field.uncommitted", uncommitted ? gitText("git.review.value.uncommitted", { count: uncommitted }) : gitText("git.review.value.none"))],
         async execute(writer) {
           await check(writer);
@@ -275,7 +276,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!title || title.length > 256) throw gitRefusal("git.error.pr-title");
       if (body.length > 20_000) throw gitRefusal("git.error.pr-body-too-long");
       return { tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
-        boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: () => check(),
+        boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: client => check(client),
         fields: [...where2, field("git.review.field.base", base), field("git.review.field.title", title), body ? field("git.review.field.description", body) : worded("git.review.field.description", gitText("git.review.value.empty")),
           worded("git.review.field.draft", gitText(operation.draft ? "git.review.value.yes" : "git.review.value.no"))],
         async execute(writer) {
@@ -297,7 +298,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (branch === summary.branch) throw gitRefusal("git.error.merge-into-itself");
       await clean();
       const target = summary.branch;
-      return { tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check: () => check(),
+      return { tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check: client => check(client),
         fields: [...where2, field("git.review.field.merged-branch", branch)],
         async execute(writer) {
           await check(writer);
@@ -308,7 +309,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!summary.branch || !summary.upstream) throw gitRefusal("git.error.pull-no-upstream");
       await clean();
       const upstream = summary.upstream;
-      return { tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check: () => check(),
+      return { tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check: client => check(client),
         fields: [...where2, field("git.review.field.upstream", upstream)],
         async execute(writer) {
           await check(writer);
@@ -328,7 +329,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         if ((await readConflictSnapshot({ ...context, vcs: client }, workspaceId, file)).fingerprint !== reviewed.fingerprint) throw gitChanged("git.error.conflict-changed-during-review");
         if ((await client.indexState({ directory: where })).checksum !== index) throw gitChanged("git.error.index-changed-during-review");
       };
-      return { tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text: gitText("git.review.boundary.resolve"), check: () => checkResolve(),
+      return { tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text: gitText("git.review.boundary.resolve"), check: client => checkResolve(client),
         fields: [...where2, field("git.review.field.file", file)],
         // Writing a file is a file-changes review: the platform writes only a path the card lists, with the text it showed.
         document: { shape: "file-changes", action_text: gitText("git.review.resolve.action"), boundary_text: gitText("git.review.resolve-boundary"),
@@ -342,7 +343,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     }
     case "merge-abort": {
       if (!summary.merging) throw gitRefusal("git.error.no-merge");
-      return { tool: ACTION_TOOL["merge-abort"], action_text: gitText("git.op.merge-abort"), boundary_text: gitText("git.review.boundary.merge-abort"), check: () => check(),
+      return { tool: ACTION_TOOL["merge-abort"], action_text: gitText("git.op.merge-abort"), boundary_text: gitText("git.review.boundary.merge-abort"), check: client => check(client),
         fields: [...where2],
         async execute(writer) {
           await check(writer);
@@ -373,7 +374,7 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
     if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("git.error.push-config-changed");
   };
   return { tool: "git-push", action_text: gitText("git.host.sum-push", { branch, name }),
-    boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: () => checkPush(),
+    boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: client => checkPush(client),
     fields: [...where2, worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
       worded("git.review.field.commits", summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
       ...(summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],

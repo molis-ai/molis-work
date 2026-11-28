@@ -24,7 +24,8 @@ export interface PreparedGitIndex {
   files: GitIndexFile[];
   /** The live index's checksum as reviewed: publication refuses an index that moved since. */
   index: string | null;
-  check(): Promise<void>;
+  /** Whether the proposal still holds; after the approval with the execution-bound executor (`PluginReviewExecution.vcs`). */
+  check(client?: PluginVcsClient): Promise<void>;
   /** No write happens until the approved review's execution hands over its writing executor. */
   execute(vcs: PluginVcsWriteClient): Promise<void>;
 }
@@ -120,7 +121,7 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
     if (intent.action === "stage") await rawStagingAllowed(client, intent.workspace_id, [name]);
   };
   await unchanged();
-  return { files: structuredClone(files), index: original, check: () => unchanged(), async execute(writer) {
+  return { files: structuredClone(files), index: original, check: client => unchanged(client), async execute(writer) {
     await unchanged(writer);
     const scratch = await writer.scratch();
     const index = await scratch.index({ directory: where, from: original === null ? "empty" : "live", name: "index" });

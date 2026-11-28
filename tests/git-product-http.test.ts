@@ -100,7 +100,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await writeFile(indexLock, "another Git operation");
     const lockedResult = await decide(lockedReview);
     assert.equal(lockedResult.body.receipt.effect_settled, false);
-    assert.match(lockedResult.body.receipt.effect_error, /其他操作使用/);
+    // The platform's `publishIndex` takes the index lock and refuses an index another writer holds (`vcs.index_locked`, 109-2).
+    assert.match(lockedResult.body.receipt.effect_error, /暂存区正被别的 Git 操作使用/);
     await rm(indexLock);
     const rejected = await prepare("stage"); assert.equal((await decide(rejected, "reject")).body.receipt.status, "rejected");
     assert.equal((await git("show", ":note")).stdout, "staged\n");

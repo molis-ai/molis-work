@@ -163,7 +163,7 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
   const prepared = await read();
   if (prepared.files.reduce((bytes, file) => bytes + Buffer.byteLength(file.after_text ?? ""), 0) > 2 * 1024 * 1024) throw gitRefusal("git.error.integration-selection-too-large");
   const check = async (client?: PluginVcsClient) => { await read(client); };
-  return { view: prepared.view, files: prepared.files, document: integrationDocument(prepared.view, prepared.files), check: () => check(), async execute(writer: PluginVcsWriteClient) {
+  return { view: prepared.view, files: prepared.files, document: integrationDocument(prepared.view, prepared.files), check: (client?: PluginVcsClient) => check(client), async execute(writer: PluginVcsWriteClient) {
     await check(writer);
     try {
       await writer.writeReviewedFiles({ directory: folder(selection.workspace_id), files: prepared.files.map(file => ({ path: file.path.join("/"),

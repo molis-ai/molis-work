@@ -41,7 +41,8 @@ import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-s
 import { withArtifactJoin } from "./plugin-artifact-join.js";
 import { artifactRootStore } from "./plugin-artifact-row-library.js";
 import { withArtifactRootStore } from "./plugin-artifact-row-transaction.js";
-import { pluginCatalogFor } from "./home-side.js";
+import { pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
 import { pluginScenesFor } from "./plugin-scene-service.js";
 import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
@@ -61,7 +62,7 @@ import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
-import { pluginVcsFor } from "./plugin-vcs-service.js";
+import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
 import { disposeWorkTerminalsForOwner, hasLiveWorkTerminals, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -105,6 +106,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   let directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
   let terminal: ReturnType<typeof pluginTerminalFor>;
   let vcs: ReturnType<typeof pluginVcsFor>;
+  // The agent host's review ports for this Home: the reviews service and the executor's `{source_run}` reads share them.
+  const reviewPorts = options.reviewPorts ?? (() => options.home ? pluginAgentRuntime(options.home)?.pluginReviews : undefined);
   let withdrawText: (() => void) | undefined;
   const dispose = async () => {
     active = false; stopped = true;
@@ -149,10 +152,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // A project instance has no owner files of its own: only a sandboxed package has them here, and the sandbox is refused the terminal at start.
     terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: undefined, assertActive }) : undefined;
-    // Version control only for the Host's own build (S-git-plugin-command-scope); `{source_run}` reads wait for the agent host's frozen-place
-    // port. WIRING POINT: pass `sourceRuns` here once the agent host lends its run places through the Host.
+    // Version control only for the Host's own build (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
+    // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,
-      sandboxed: definition.execution === "sandbox", assertActive }) : undefined;
+      sandboxed: definition.execution === "sandbox", assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
     const imageGeneration = partitionImageGenerationFor(options, definition, context, assertActive);
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
@@ -164,6 +167,15 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // The sandbox is refused `evidence:collect` at start (`refuseUngivenSandboxServices`), so only a plugin the Host runs itself has it.
       evidence: definition.execution === "sandbox" ? undefined : pluginEvidenceFor(manifest, context, options.project_id, options.home?.directory, assertActive),
       background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
+      // Person-reviewed operations of the plugin's own declared kinds, only for a plugin the Host runs itself (batch 109-2, S-50). An approved
+      // execution gets the writing executor bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
+      reviews: definition.execution === "sandbox" || !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
+        home: options.home?.directory, assertActive, ports: reviewPorts,
+        vcsWriteClientFor: execution => {
+          const install = vcs ? pluginVcsInstall(context) : undefined;
+          return install ? createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(),
+            review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document } }) : undefined;
+        } })?.client,
       projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
     const submit = installedComponentSubmit(definition, options.actions, readRecord);
     const record = submit && readRecord();
@@ -351,6 +363,8 @@ interface SessionParts {
   readonly vcs: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsClient | undefined;
   /** Whether project ids the plugin holds still exist, only when the Manifest declares `projects:exist` (`pluginProjectsFor`, S-96). */
   readonly projects: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectsClient | undefined;
+  /** Person-reviewed operations of its own kinds, only when the Manifest declares `reviews.kinds` and the Host runs it itself (`pluginReviewsFor`, S-50). */
+  readonly reviews: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient | undefined;
 }
 
 function artifactDatabaseServices(options: PluginHostExecutorOptions, context: PluginStartContext, parts: SessionParts) {
@@ -426,6 +440,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.terminal === undefined ? {} : { terminal: parts.terminal }),
       ...(parts.vcs === undefined ? {} : { vcs: parts.vcs }),
       ...(parts.projects === undefined ? {} : { projects: parts.projects }),
+      ...(parts.reviews === undefined ? {} : { reviews: parts.reviews }),
       ...partitionServices(options, manifest, context, parts.assertActive),
       ...coordinationServices(options, manifest, context, parts),
     }) });

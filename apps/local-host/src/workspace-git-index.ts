@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { AgentGitIndexObservation, AgentGitIndexReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentWorkspaceBranch as branch, readWorkspaceGit, runWorkspaceGit as git } from "./workspace-git.js";
 
 export interface GitIndexIntent {
@@ -58,9 +58,21 @@ async function rawStagingAllowed(root: string, name: string): Promise<void> {
   if (!["", "false"].includes(autocrlf) && !attrs.some((value, i) => value === "text" && attrs[i + 1] === "unset")) throw new Error("仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行");
 }
 
+/**
+ * Temporary (batch 109-2): what the Git index reader answered before reconciling went through each kind's `reconcile_action`. It stays
+ * here, unused by the Host, for the coordinator to serve as Git's reconcile action when the Git entries move into the plugin.
+ */
+export interface GitIndexObservation {
+  revision: string;
+  observed_at: string;
+  files: { path: string; text: string | null; mode: GitFileMode | null }[];
+  matches_before: boolean;
+  matches_after: boolean;
+}
+
 /** Current index contents are evidence to inspect, never proof of who wrote them. */
-export async function inspectGitIndex(workspaceId: string, document: AgentGitIndexReviewDocument,
-  workspaces: () => Promise<readonly ProjectWorkspaceRef[]>): Promise<AgentGitIndexObservation> {
+export async function inspectGitIndex(workspaceId: string, document: Pick<PluginFileChangesReviewDocument, "files">,
+  workspaces: () => Promise<readonly ProjectWorkspaceRef[]>): Promise<GitIndexObservation> {
   const grants = await workspaces(), workspace = grants.find(item => item.workspace_id === workspaceId && item.realpath_verified);
   if (!workspace) throw new Error("工作区已取消授权，不能读取或收口原操作");
   const state = await readWorkspaceGit({ kind: "status", workspace_id: workspaceId }, grants);
@@ -74,7 +86,7 @@ export async function inspectGitIndex(workspaceId: string, document: AgentGitInd
   };
   await checkLock();
   const original = digest(await indexBytes(indexPath)), originalBranch = await branch(root);
-  const files: AgentGitIndexObservation["files"] = [];
+  const files: GitIndexObservation["files"] = [];
   for (const file of document.files) {
     const name = parseFilePath(file.path.split("/")).join("/");
     files.push({ path: name, ...await textEntry(root, name, false) });

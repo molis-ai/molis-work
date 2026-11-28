@@ -309,14 +309,16 @@ class ImportView {
     if (!q<HTMLTextAreaElement>("run-task").value.trim()) { q("run-notice").textContent = uiText.text("workbench.characters.must-enter-task"); return; }
     this.pending = true; q<HTMLButtonElement>("run-native").disabled = true; this.requestId = this.requestId || crypto.randomUUID();
     try {
-      const result = await host.request<{ spawn: unknown }>("POST", "/execution/native",
+      const result = await host.request<{ spawn: unknown; folder_busy?: { text: { owner: string; key: string } | { literal: string }; plugin_text: { owner: string; key: string } | { literal: string } } }>("POST", "/execution/native",
         { reference: this.reference, workspace_id: q<HTMLSelectElement>("run-workspace").value, task: q<HTMLTextAreaElement>("run-task").value, request_id: this.requestId });
       q("native-section").hidden = false;
       window.dispatchEvent(new CustomEvent("molis-work:character-terminal", { detail: result.spawn }));
       this.runDialog.close();
       const record = host.current();
       if (record) await this.loadRuns(record.character_id);
-      host.note(uiText.text("workbench.characters.run-in-terminal"));
+      const busy = result.folder_busy;
+      // The platform's sentence that a plugin's approved operation is changing this folder, with that plugin's own name in it (batch 109-2 B4).
+      host.note(busy ? globalThis.say.text("literal" in busy.text ? busy.text : { ...busy.text, args: [{ name: "plugin", kind: "text", text: globalThis.say.text(busy.plugin_text) }] }) : uiText.text("workbench.characters.run-in-terminal"));
       this.requestId = null;
     } catch (error) {
       q("run-notice").textContent = messageOf(error);

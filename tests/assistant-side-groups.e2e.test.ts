@@ -201,15 +201,14 @@ test("VUX-08 VUX-09: 工作环境 names the work's project and 连接与工具 w
   assert.match(read.badge, /^\d+ 项可用$/);
 });
 
-// For a work a plugin carries: its directory and repository, a conflict as the summary; a connection that needs signing in
-// stands out and is the 连接与工具 summary. The Host's answer is replaced by one in the contract's shape, as the executor,
-// the workspace and the connectors would give it.
-test("VUX-08 VUX-09: a plugin-carried work shows its directory and repository, and what needs the person stands out in both groups", { timeout: 120_000 }, async t => {
+// For a work a plugin carries: its directory (a repository is Git's to read, batch 109-2); a connection that needs signing in
+// stands out and is the 连接与工具 summary. The Host's answer is replaced by one in the contract's shape, as the executor and
+// the connectors would give it.
+test("VUX-08 VUX-09: a plugin-carried work shows its directory, and what needs the person stands out in 连接与工具", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t); if (!browser) return;
   const { evaluate, waitFor } = browser;
   const id = await seedWork(browser, "改发布脚本");
-  const answer = { environment: { scope: { kind: "project", project_id: "p", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" },
-      git: { repository: "molis-ai/molis-work", branch: "feature/env", ahead: 2, behind: 0, changed: 3, conflicted: 1 } } },
+  const answer = { environment: { scope: { kind: "project", project_id: "p", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" } } },
     connections: [{ connection_id: "c1", title: "GitHub", account: "octo", state: "connected", tools: "callable" }, { connection_id: "c2", title: "Notion", account: null, state: "needs-authorization", tools: "none-discovered" }],
     tools: { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 3 }], unavailable: [{ title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] }, read_at: at };
   // The Host's answers in turn (the last one stays); "fail" is a read that fails.
@@ -223,15 +222,13 @@ test("VUX-08 VUX-09: a plugin-carried work shows its directory and repository, a
   await openWork(browser, id);
   await openDetails(browser);
   const env = `document.querySelector('[data-assistant-block="environment"]')`, tools = `document.querySelector('[data-assistant-block="tools"]')`;
-  await waitFor(`${env}?.textContent.includes('molis-ai/molis-work') && ${tools}?.textContent.includes('Notion')`, 20_000);
-  const read = await evaluate<{ env: string; envBadge: [string, boolean]; tools: string; toolsBadge: [string, boolean]; blocked: string }>(`(() => {
+  await waitFor(`${env}?.textContent.includes('/work/molis') && ${tools}?.textContent.includes('Notion')`, 20_000);
+  const read = await evaluate<{ env: string; tools: string; toolsBadge: [string, boolean]; blocked: string }>(`(() => {
     const badge = (b) => { const n = b.querySelector('.assistant-block-badge'); return [n.textContent, n.classList.contains('is-attention')]; };
-    return { env: ${env}.textContent, envBadge: badge(${env}), tools: ${tools}.textContent, toolsBadge: badge(${tools}),
+    return { env: ${env}.textContent, tools: ${tools}.textContent, toolsBadge: badge(${tools}),
       blocked: [...${tools}.querySelectorAll('.assistant-item-sub.is-blocked')].map((n) => n.textContent).join('|') }; })()`);
   assert.match(read.env, /molis.*目录 · \/work\/molis/);
-  assert.match(read.env, /molis-ai\/molis-work · feature\/env/);
-  assert.match(read.env, /领先 2 · 3 处未提交 · 1 处冲突/);
-  assert.deepEqual(read.envBadge, ["1 处冲突", true], "a conflict is the summary and stands out");
+  assert.doesNotMatch(read.env, /Git|分支|未提交/, "no repository summary in 工作环境");
   assert.match(read.tools, /GitHub.*已连接 · octo · 工具可调用/);
   assert.match(read.blocked, /需要登录授权/);
   assert.deepEqual(read.toolsBadge, ["1 项要处理", true]);
@@ -240,16 +237,15 @@ test("VUX-08 VUX-09: a plugin-carried work shows its directory and repository, a
   assert.match(read.blocked, /Linear MCP · 服务未连接/, "a chosen tool its server cannot serve now, with why");
   assert.equal(await evaluate<boolean>(`(() => { const side = document.querySelector('[data-assistant-block="tools"]').parentElement; return side.scrollWidth <= side.clientWidth; })()`), true, "a long line in a card ellipsizes; it never widens the side column");
 
-  // The person signs in to Notion elsewhere and resolves the conflict; the work itself does not change. Coming back to the
-  // page after more than 15 s asks again (here the first try fails), and focus entering the side 3 s later tries again.
-  const after = { ...answer, environment: { ...answer.environment, executor: { ...answer.environment.executor, git: { ...answer.environment.executor.git, conflicted: 0 } } },
-    connections: answer.connections.map((one) => ({ ...one, state: "connected", tools: "callable" })) };
+  // The person signs in to Notion elsewhere; the work itself does not change. Coming back to the page after more than 15 s
+  // asks again (here the first try fails), and focus entering the side 3 s later tries again.
+  const after = { ...answer, connections: answer.connections.map((one) => ({ ...one, state: "connected", tools: "callable" })) };
   const before = await evaluate<number>(`window.asked`);
   await evaluate(`(() => { window.answers = ["fail", ${JSON.stringify(after)}]; const now0 = Date.now; window.later = 20000; Date.now = () => now0() + window.later;
     document.dispatchEvent(new Event("visibilitychange")); })()`);
   await waitFor(`window.asked === ${before + 1}`, 10_000);
   assert.match(await evaluate<string>(`${tools}.textContent`), /需要登录授权/, "a failed read keeps what was shown");
   await evaluate(`(() => { window.later += 4000; document.querySelector('[data-assistant-block="tools"] .assistant-block-head').focus(); })()`);
-  await waitFor(`window.asked === ${before + 2} && !${tools}.textContent.includes('需要登录授权') && !${env}.textContent.includes('处冲突')`, 10_000);
+  await waitFor(`window.asked === ${before + 2} && !${tools}.textContent.includes('需要登录授权')`, 10_000);
   assert.equal(await evaluate<string>(`${tools}.querySelector('.assistant-block-badge')?.classList.contains('is-attention') ? 'attention' : 'calm'`), "calm", "nothing left to handle no longer stands out");
 });

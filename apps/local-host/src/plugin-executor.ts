@@ -43,6 +43,11 @@ export interface PluginHostExecutorOptions {
   /** The Home the platform reaches in process; absent or `null`: none (a developed plugin, a bare executor in a test). */
   home?: PluginPlatformHome | null;
   /**
+   * What `services.reviews` asks of the Agent runtime (batch 109-2), for an executor whose Agent service is not the Home's own (a Host
+   * composed without a Home side). Absent: the Home's single Agent runtime (`pluginAgentRuntime`), and no service without a Home.
+   */
+  reviewPorts?: () => import("./plugin-reviews-service.js").PluginReviewsHostPorts | undefined;
+  /**
    * The Host's own declaration of a definition's library in the Home (`databases.home`): given only for a definition object the
    * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
    * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a

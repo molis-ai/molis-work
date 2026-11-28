@@ -2,7 +2,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentReviewStatus, AgentGitIndexObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewStatus, AgentReviewObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
@@ -36,7 +36,8 @@ export interface AgentReviewHttpPorts {
   agentHost: AgentHost;
   /** Who the decision is recorded against. */
   actorId: string;
-  observeGitIndex?: (request: AgentReviewRequest) => Promise<AgentGitIndexObservation>;
+  /** Asks the kind's reconcile action about an uncertain plugin operation (batch 109-2); absent, nothing can be checked. */
+  observe?: (request: AgentReviewRequest) => Promise<AgentReviewObservation>;
   /** The round holding the computer, when this process has a desk. Absent on a forwarder. */
   computerHolder?: () => ComputerRoundHolder | null;
   assertAccountCurrent?: () => void;
@@ -126,9 +127,9 @@ export const agentReviewActions = {
     await ports.agentHost.reviews.refresh(ports.projectId);
     assertCurrent();
     if (ports.agentHost.reviews.get(input.review_id)?.project_id !== ports.projectId) throw missing(uiText.text("workbench.agent-review.operation-missing"));
-    const observe = ports.observeGitIndex;
+    const observe = ports.observe;
     try {
-      if (!observe) throw new Error(uiText.text("workbench.agent-review.index-unavailable"));
+      if (!observe) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
       if (input.action === "not-happened" && input.confirmed !== true) throw new Error(uiText.text("workbench.agent-review.must-confirm"));
       return { view: await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
         ...(input.revision !== undefined ? { revision: input.revision } : {}), ...(input.reason !== undefined ? { reason: input.reason } : {}) }, observe, {
@@ -270,9 +271,9 @@ export async function handleAgentReviewHttp(
     if (typeof reviewId !== "string" || ports.agentHost.reviews.get(reviewId)?.project_id !== ports.projectId) {
       sendLocalWebJson(response, 404, { error: uiText.text("workbench.agent-review.operation-missing") }); return true;
     }
-    if (!ports.observeGitIndex) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.index-unavailable") }); return true; }
+    if (!ports.observe) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.reconcile-unavailable") }); return true; }
     try {
-      const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observeGitIndex);
+      const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observe);
       sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escape) });
     } catch (error) {
       const message = error instanceof Error ? localizeWebErrorMessage(error, "common.error.conflict") : uiText.text("workbench.agent-review.check-failed");

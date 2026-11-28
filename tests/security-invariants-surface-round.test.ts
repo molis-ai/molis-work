@@ -543,9 +543,9 @@ test("APR-11: a dependent Git owner failing after Surface cleanup leaves its act
       : turn === 2 ? cogniaScriptedResponse({ name: "surface-act", input: { observation: observationId(body), do: "key", keys: ["Enter"] } }) : cogniaScriptedResponse());
   await f.adapter.start(f.request);
   await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "original review did not appear");
-  assert.ok(f.adapter.gitReviews);
-  const closeGit = f.adapter.gitReviews.close.bind(f.adapter.gitReviews); let attempts = 0;
-  f.adapter.gitReviews.close = async () => { if (++attempts === 1) throw failure; await closeGit(); };
+  assert.ok(f.adapter.pluginOperations);
+  const closeGit = f.adapter.pluginOperations.close.bind(f.adapter.pluginOperations); let attempts = 0;
+  f.adapter.pluginOperations.close = async () => { if (++attempts === 1) throw failure; await closeGit(); };
   const includesFailure = (error: unknown): boolean => error === failure || error instanceof AggregateError && error.errors.some(includesFailure);
   await assert.rejects(f.adapter.close(), includesFailure);
   assert.equal(page.releases.length, 1, "the SDK drain must not run while Git still needs it");

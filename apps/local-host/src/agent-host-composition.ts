@@ -46,6 +46,7 @@ import { currentNamedSkills, ownSkillSource, roundSkillCatalog } from "./agent-r
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
+import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -90,6 +91,8 @@ export interface AgentHostComposition {
   refreshExternalMcp(owner: AgentSkillOwner): Promise<void>;
   createBuilderAgent: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["createBuilderAgent"];
   readonly agentHost: AgentHost;
+  /** What `services.reviews` needs of the Agent runtime and the project's folders (batch 109-2); the runtime starts on first use. */
+  readonly pluginReviews: PluginReviewsHostPorts;
   /**
    * What Characters asks of the built-in Agent in one project: the engines and the actions a round may be given. Characters is a
    * provider the Host registers itself, with no plugin caller, so it is answered here rather than through the plugin-only actions.
@@ -171,9 +174,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // A default output directory not made yet is no repository: Git answers so without running (§3 「碰磁盘的调用方」).
   const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
   const unregisterGit = registerWorkspaceGitActions({ localHost: options.localHost, homeDirectory: options.homeDirectory ?? resolveConfiguredHome(),
-    gitReviews: async () => { await initialize(); return prologue?.gitReviews; }, reviews: async () => { await initialize(); return agentHost.reviews; },
+    operations: async () => { await initialize(); return prologue?.pluginOperations; }, reviews: async () => { await initialize(); return agentHost.reviews; },
     workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made });
-  const unregisterWriters = registerWorkspaceGitWriters({ localHost: options.localHost, runtime: async () => { await initialize(); return prologue; },
+  const unregisterWriters = registerWorkspaceGitWriters({ localHost: options.localHost, runtime: async () => { await initialize(); return prologue; }, homeDirectory: options.homeDirectory ?? resolveConfiguredHome(),
     workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made });
   // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
   const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
@@ -183,6 +186,16 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), pluginId: invocation.plugin?.plugin_id });
   });
   const inference = inferenceClient(initialize, () => prologue);
+  const afterStart = async <T>(read: () => T): Promise<T> => {
+    await initialize();
+    return read();
+  };
+  const pluginReviews: PluginReviewsHostPorts = {
+    operations: () => afterStart(() => prologue?.pluginOperations),
+    queue: () => afterStart(() => agentHost.reviews),
+    runtime: () => afterStart(() => prologue),
+    workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made,
+  };
   const createBuilderAgent: AgentHostComposition["createBuilderAgent"] = async input => { await initialize(); if (!prologue) throw hostErrors.builder_unavailable("Prologue 构建服务未装配"); return prologue.createBuilderAgent(input); };
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
@@ -195,7 +208,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  createBuilderAgent, restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  createBuilderAgent, restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     unregister();

@@ -62,7 +62,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           const view = pluginCallbackContext(context, copy => ({
             ...copy, provideSubjectState,
             ...(readable ? { readable_project_ids: readable } : {}),
-            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id } : {}),
+            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked) } : {}),
           }));

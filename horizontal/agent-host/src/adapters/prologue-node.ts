@@ -14,7 +14,7 @@ import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
 import { createCommandDispatchGuard, prepareDispatchFence, withDispatchControl } from "./prologue-dispatch.js";
-import type { PrologueGitReviewPort } from "./prologue-git.js";
+import type { ProloguePluginOperationPort } from "./prologue-plugin-operations.js";
 import type { PrologueInferenceClient } from "../inference.js";
 import { createPrologueMcpLibrary } from "./prologue-mcp.js";
 import { createMcpRequestGuard } from "./prologue-mcp-dispatch.js";
@@ -24,7 +24,7 @@ import { readResource, readResourceText, createRoundState, type DispatchGuards, 
 import { createNodeCoordination, createNodeInference, createNodeProjectWork } from "./prologue-node-parts.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
-import { createNodeGitReviews, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
+import { createNodePluginOperations, createNodePort, createNodeRuntime, directoriesIdle } from "./prologue-node-port.js";
 import { createPrologueRecovery } from "./prologue-recovery.js";
 import { actionDispatchReceipts } from "./prologue-review-effects.js";
 import { createApprovals, createPendingPort, createReviewMemory, restoreReviewHistory } from "./prologue-review-documents.js";
@@ -91,7 +91,7 @@ export function prologueAcceptsProtocol(protocol: string): boolean {
  */
 export function createPrologueNodeAdapter(
   options: PrologueNodeAdapterOptions,
-): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; createBuilderAgent(options: PluginBuilderAgentOptions): ReturnType<typeof createPluginBuilderAgent>; gitReviews?: PrologueGitReviewPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
+): Promise<PrologueAgentAdapter & { inference: PrologueInferenceClient; savedHistory: PrologueSavedHistoryPort; createBuilderAgent(options: PluginBuilderAgentOptions): ReturnType<typeof createPluginBuilderAgent>; pluginOperations?: ProloguePluginOperationPort; writeCheckers: AgentWriteCheckerStore; delegations: WorkDelegationStore;
   surfaces?: { decide(decision: Parameters<PrologueSurfaces["decide"]>[0]): void }; activeRunCount(): number; withEffect: NonNullable<AgentRuntimeAdapter["withEffect"]>; assertDirectoriesIdle(paths: readonly string[]): Promise<void> }> & { close(): Promise<void> } {
   let release: (() => void) | undefined, closeAdapter: (() => Promise<void>) | undefined, closing: Promise<void> | undefined;
   let storageCleanup: (() => Promise<void>) | undefined;
@@ -226,8 +226,8 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const closeMcp = onFailureClose(() => mcpLibrary.dispose());
   const surfaces = () => surfaceHost;
   const platformMemory = createPrologueMemory(runtime, effects, memoryAuthority.binding);
-  const gitReviews = createNodeGitReviews(options, effects.host, runtime, decisions);
-  const closeGit = onFailureClose(() => gitReviews?.close());
+  const pluginOperations = createNodePluginOperations(options, effects.host, runtime, decisions);
+  const closePluginOperations = onFailureClose(() => pluginOperations?.close());
   const projectWork = createNodeProjectWork(options, host, runtime, state);
   const workGraphs = createWorkGraphs(runtime, index);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
@@ -261,7 +261,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       state.childActionControllers.clear(); state.childAdmissions.clear(); state.subagentListeners.clear();
       state.actionControllers.clear();
       await closeNodeResources(closeSurfaces, [closeMemoryAuthority, closeEffects, closeMcp, closeInference, closeStepBoards, closeMessages, closeChecks,
-        closeReviews, closeCheckpoints, closeGit, closeDelegations, closeRuntime]);
+        closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRuntime]);
     } });
 
   return Object.assign(new PrologueAgentAdapter({
@@ -284,7 +284,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     endedOnPromise: (runId, sessionId) => endedOnPromise(state, runId, sessionId),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),
-  }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), createBuilderAgent, gitReviews, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
+  }), { inference, savedHistory:createPrologueSavedHistory(runtime,index), createBuilderAgent, pluginOperations, delegations, writeCheckers: createPrologueWriteCheckers(runtime), diagnostics: () => {
     const seen = runtimeDiagnostics(runtime);
     return { ...seen, ledger_failures: [...seen.ledger_failures, ...workGraphs.failures().map((entry, at) => ({ ...entry, seq: seen.ledger_failures.length + at + 1 }))] };
   },

@@ -1,5 +1,4 @@
 import type { ContractDescriptor } from "./package.js";
-import type { PluginReviewKind } from "../services/agent-host-reviews.js";
 
 export const platformPluginEventsContract = {
   contractId: /* @version contract.io.molis.work.platform.plugin-events "io.molis.work.platform.plugin-events.v{version}" */ "io.molis.work.platform.plugin-events.v1",
@@ -56,7 +55,8 @@ export const HOST_EVENT_SOURCE = "host";
  */
 export interface HostReviewSettledPayload {
   review_id: string;
-  kind: PluginReviewKind;
+  /** One of the asking plugin's declared review kinds (`reviews.kinds`). */
+  kind: string;
   operation_id: string;
   workspace_id: string;
   outcome: "succeeded" | "failed" | "unknown";

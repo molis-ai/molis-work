@@ -3279,7 +3279,7 @@ export interface HostOfferedOriginalInput {
 
 export interface HostReviewSettledPayload {
     review_id: string;
-    kind: PluginReviewKind;
+    kind: string;
     operation_id: string;
     workspace_id: string;
     outcome: "succeeded" | "failed" | "unknown";
@@ -8895,6 +8895,7 @@ export interface WorkTerminalOpenResult {
     readonly panel_id: string;
     readonly key: string;
     readonly started: boolean;
+    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
 }
 
 export interface WorkTerminalPanelRow {

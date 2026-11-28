@@ -1,17 +1,18 @@
 import { isAbsolute, relative } from "node:path";
-import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { pluginOperationOf, type AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewKind, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type HostReviewSettledPayload, type HostWorkspaceChangedPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostEventRecipient, PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 
 /**
- * A person-reviewed operation that ran. A plugin's names the installation that asked for it while that activation still runs;
- * an Agent's own write (BL-366) has nobody to answer and carries only the workspace it changed.
+ * A person-reviewed operation that ran. A plugin's names the installation that asked for it while that activation still runs, and
+ * the workspace it changed only when its kind declared `writes_workspace` (batch 109-2); an Agent's own write (BL-366) has nobody to
+ * answer and carries only the workspace it changed.
  */
 export type ReviewSettlement =
   /** `recipient` is null when the activation that asked has since stopped: the operation ran all the same. */
-  | { recipient: HostEventRecipient | null; payload: HostReviewSettledPayload; changed?: never }
+  | { recipient: HostEventRecipient | null; payload: HostReviewSettledPayload; changed: HostWorkspaceChangedPayload | null }
   | { recipient: null; payload?: never; changed: HostWorkspaceChangedPayload };
 
 /** What an Agent's approved write is placed with: the directory its round ran in, and the project's workspaces. */
@@ -22,17 +23,16 @@ export interface AgentWritePlaces {
 }
 
 /** The kinds of an Agent's own review whose effect writes into a directory. */
-const AGENT_WRITES: ReadonlySet<AgentReviewKind> = new Set(["text-edit", "command", "rewind", "git-index", "git-integration"]);
+const AGENT_WRITES: ReadonlySet<AgentReviewKind> = new Set(["text-edit", "command", "rewind"]);
 
 /**
- * The project workspace an Agent's approved write landed in: the directory the review names (a subtask's own root, or an
- * integration's target), else the round's, matched to the deepest workspace that holds it. Null when none does: a subtask's
- * separate worktree is no project workspace, and no subscriber reads it.
+ * The project workspace an Agent's approved write landed in: the directory the review names (a subtask's own root), else the
+ * round's, matched to the deepest workspace that holds it. Null when none does: a subtask's separate worktree is no project
+ * workspace, and no subscriber reads it.
  */
 async function agentWriteWorkspace(request: AgentReviewRequest, places: AgentWritePlaces): Promise<string | null> {
   const document = request.document;
-  const named = document.kind === "git-integration" ? document.target_directory
-    : document.kind === "text-edit" || document.kind === "command" ? document.workspace_path : undefined;
+  const named = document.kind === "text-edit" || document.kind === "command" ? document.workspace_path : undefined;
   const directory = named ?? (request.run ? await places.runDirectory(request.run) : null);
   if (!directory) return null;
   const holding = (await places.workspaces()).filter(workspace => {
@@ -55,18 +55,21 @@ export function observeReviewSettlements(queue: AgentReviewQueue, projectId: str
   places?: AgentWritePlaces): () => void {
   let observing = true;
   const stop = queue.observeSettlement((request, receipt, origin) => {
-    const operation = request.operation;
+    const operation = pluginOperationOf(request);
     if (request.project_id !== projectId) return;
     // An Agent's own write, whatever its outcome: a failed or unknown one may have written part of its change (BL-366).
-    if (!operation && places && AGENT_WRITES.has(request.kind)) {
+    if (!request.operation && places && AGENT_WRITES.has(request.kind)) {
       void agentWriteWorkspace(request, places).then(workspace_id => {
         if (workspace_id && observing) listener({ recipient: null, changed: { workspace_id, cause: "agent-change" } });
       }, () => undefined);
       return;
     }
-    if (!origin || !operation || operation.kind === "checkpoint-rewind") return;
+    if (!origin || !operation) return;
+    // Only a kind that declared it writes the workspace changes it: the workspace the platform resolved and recorded when it was asked
+    // (its canonical folder), never a folder the plugin named. Derived folders (a separate worktree, the quiet ones) are never broadcast (S-54).
     listener({ recipient: origin.holds() ? { plugin_id: origin.plugin_id, install_id: origin.install_id } : null, payload: { review_id: request.review_id, kind: operation.kind, operation_id: operation.operation_id,
-      workspace_id: operation.workspace_id, outcome: receipt.effect_uncertain ? "unknown" : receipt.effect_settled ? "succeeded" : "failed" } });
+      workspace_id: operation.workspace_id, outcome: receipt.effect_uncertain ? "unknown" : receipt.effect_settled ? "succeeded" : "failed" },
+      changed: operation.writes_workspace ? { workspace_id: operation.workspace_id, cause: "plugin-operation" } : null });
   });
   return () => { observing = false; stop(); };
 }
@@ -84,14 +87,9 @@ export function reviewSettlementForwarder(hostEvents: Pick<PluginHostEvents, "no
       if (next === current) return;
       unsubscribe?.(); current = next;
       unsubscribe = next?.(settlement => {
-        let changed: HostWorkspaceChangedPayload;
-        if (settlement.changed) changed = settlement.changed;
-        else {
-          const { recipient, payload } = settlement;
-          if (recipient) hostEvents.notify(recipient, { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: /* @version event.host.review.settled */ 1, payload, correlation_id: payload.review_id });
-          changed = { workspace_id: payload.workspace_id, cause: "plugin-operation" };
-        }
-        hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: /* @version event.host.workspace.changed */ 1, payload: changed });
+        const { recipient, payload, changed } = settlement;
+        if (payload && recipient) hostEvents.notify(recipient, { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: /* @version event.host.review.settled */ 1, payload, correlation_id: payload.review_id });
+        if (changed) hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: /* @version event.host.workspace.changed */ 1, payload: changed });
       });
     },
     stop(): void {

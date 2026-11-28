@@ -15,6 +15,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { withTerminalPageOwner } from "./pty-page-access.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
+import { folderBusyNotice } from "./folder-busy.js";
 
 const workTerminalErrors = defineErrorCodes("host", { work_terminal_read_only: "conflict" });
 
@@ -345,7 +346,9 @@ async function openWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTer
       throw error;
     }
   });
-  return { panel_id: panelId, key: tab, started };
+  // A plugin's approved operation changing this folder right now is told, never refused: the person decides (batch 109-2 B4).
+  const busy = folderBusyNotice(ports.homeDirectory, cwd);
+  return { panel_id: panelId, key: tab, started, ...(busy ? { folder_busy: busy } : {}) };
 }
 
 async function closeWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTerminalCloseInput, caller: ActionExecutionContext): Promise<{ closed: true }> {

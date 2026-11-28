@@ -6072,6 +6072,7 @@ export interface WorkTerminalOpenResult {
     readonly panel_id: string;
     readonly key: string;
     readonly started: boolean;
+    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
 }
 
 export interface WorkTerminalPanelRow {

@@ -48,3 +48,20 @@
 | 5、12、13、22、23、27、29、31 | 对象校验分别有返回空值、抛 owner 错误、拒绝数组或同时约束原型等契约。应先比较实际输入与拒绝路径，再考虑复用 SDK 已有的 isRecord 或 parseJson。 |
 | 9、14 | 一处属于两个既有门禁的 Git 快照读取；另一处共享错误原因但有三个错误码主人，静态扫描读取字面声明。此次门禁授权只覆盖动作合同循环。 |
 | 15、18、20、21、24、26 | 分别涉及轻量 DOM 创建、产品与开发工具的路径边界、两个公开协议的字符限制、独立服务或表面实例的生命周期、展示样例。强行合并会引入跨层依赖或把两个主人的状态放到一起，留在现有调用方。 |
+
+## 方法与箭头函数复扫
+
+在 `431a2225ee` 的 apps、horizontal、modules、packages、plugins、scripts、server 中复扫 4,651 份 Git 跟踪的 TS/JS 文件。排除声明、具名测试、生成文件与 fixtures。取有名称的箭头函数、函数表达式与方法，要求函数体至少 170 个源码字符、48 个 TypeScript 词法标记，去掉注释与空白后逐标记比较。7,449 个符合条件的函数体中有以下 8 组跨文件完全相同。该清单补充上面的 31 组，两次使用的函数选择与长度口径不同。
+
+| 位置 | 处置依据 |
+| --- | --- |
+| Dataset 的 browser/list 与 Form 的 browser/dom 的 whenOf | 另与上表第 8 组的 Pages、PPT 同义。四处均对无效日期返回空，本地当年显示月日，其他年份显示日期。灵光另有“今天”的分支。 |
+| contracts/platform 的 artifact-pins 与 work-items 的 canonical | 数组顺序敏感，对象键排序相同。固定成果比较先按 JSON 存储往返，事项合同则直接比较声明；可共用内部排序，保留各入口对输入的预处理。 |
+| Schedule 的 operation-actions 与 reminder-actions 的 define | 两处函数体相同，但输入、输出、权限及动作各自声明。核对闭包读到的默认配置后才适合合并。 |
+| plugin-runtime 的 events 与 host-events 的 #fail | 各自从自己的投递实例读取项目、时钟及监听者；协议相同，订阅状态和运行身份有独立生命周期。 |
+| 门禁 browser-graph 与 translations 的表达式解包 | 两者都剥除 TypeScript 包装节点。本次门禁修改的确认范围只覆盖动作合同环。 |
+| evidence 与 person-settings 的 SQLite write | 两者同步开启 IMMEDIATE 事务并在失败时回滚。仓内另有保留原始异常的回滚工具，需区分主事务、嵌套事务与回滚再次失败；person-settings 同时有在途修改。 |
+| Goals 的 decision-action 与 tree-actions 的 availability | 两处将同一授权查询转换为目录里的可用性，需保留非 ActionError 继续上抛和原错误字段。 |
+| ci-linux-probe 与 ci-product-subset 的 unfinished | 作业收尾判断；CI 与门禁变更有单独授权要求。 |
+
+另对 45 个已跟踪 Rust 与 Swift 文件查找连续重复片段。按文件去空行和行注释，折叠行内空白，以连续 12 行、至少 250 个字符、7 个不同的行文本为窗口，跨文件没有命中。此结果只覆盖相同代码片段；原生边界与启动入口见[依赖图](dependencies.md#包内源码与原生程序)。

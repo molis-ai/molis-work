@@ -18,7 +18,6 @@ import type { HomeRouteProjectPlugins } from "./home-plugin-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
 import { projectFixtureEntries } from "./home-side.js";
@@ -66,26 +65,25 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   const selection = async (projectId: string, versioned: boolean, fresh = false): Promise<{ shown: string[]; revision?: string }> => {
     const home = localHost.homePlugins;
     try { await home?.ready(); } catch { /* A failed Home retains its registered unavailable stages. */ }
-    const withExternal = (plugins: readonly string[], hidden: readonly string[]) => {
-      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_id)
-        && !hidden.includes(entry.key)).map(entry => entry.key);
-      const recoverable = home?.damagedPackages().map(({ record }) => record.plugin_id).filter(id => !hidden.includes(id)) ?? [];
+    const withExternal = (plugins: readonly string[]) => {
+      // The Home's hosted surfaces (Shelf) are every partition's: they are platform parts, not plugins a partition enables.
+      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_id)).map(entry => entry.key);
       // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
-      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_id).filter(id => !hidden.includes(id));
-      return [...new Set([...plugins, ...external, ...recoverable, ...fixtures])];
+      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_id);
+      return [...new Set([...plugins, ...external, ...fixtures])];
     };
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
-    if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS, []) };
+    if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS) };
     // A versioned read needs the revision of exactly the membership it shows, so it reads on its own; the others share one reading (N44).
     if (versioned) return composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
-      const { plugins, hidden, revision } = catalog.projectPluginMembershipWithRevision(projectId);
-      return { shown: withExternal(plugins, hidden), revision };
+      const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
+      return { shown: withExternal(plugins), revision };
     });
     // The protected page projection asks for the live membership even when a display read was cached inside the short window.
-    const { plugins, hidden } = fresh
+    const { plugins } = fresh
       ? await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.projectPluginMembership(projectId))
       : await observeProjectPluginMembership(composition, homeDirectory, projectId);
-    return { shown: withExternal(plugins, hidden) };
+    return { shown: withExternal(plugins) };
   };
   return { ...context, options, hostReference, userActions,
     shownPlugins: async projectId => (await selection(projectId, false)).shown,
@@ -130,17 +128,17 @@ function observeProjectPluginMembership(composition: WebRequestContext["composit
 
 /**
  * What a Home plugin's route under `/projects/<id>/…` checks: whether that project reaches the plugin, by the one judgement actions and
- * routes share (PG-013; a personal Home plugin outside the build by its plugin id, #679), or null when there is no such project.
+ * routes share (PG-013), or null when there is no such project.
  */
 export function homeRouteProjectPlugins({ composition, serverOptions }: WebRequestContext): HomeRouteProjectPlugins {
   const home = serverOptions.homeDirectory;
   return projectId => composition.withCatalog({ homeDirectory: home }, catalog => {
     let databasePath: string, displayName: string;
     try { const project = catalog.getProject(projectId); databasePath = project.database_path; displayName = project.display_name; } catch { return null; /* No such project: the route refuses, saying so. */ }
-    const reachable = projectReachablePlugins(catalog, projectId, homePluginsOutsideBuild(home));
+    const reachable = projectReachablePlugins(catalog, projectId);
     return { database_path: databasePath, display_name: displayName, reaches: (pluginId: string) => {
       if (isHostedPlatformPart(pluginId)) return true;
-      const entry = reachEntry(home, pluginId);
+      const entry = reachEntry(pluginId);
       return entry !== undefined && pluginReachable(entry, reachable);
     } };
   });

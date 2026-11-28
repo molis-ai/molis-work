@@ -9,7 +9,6 @@ import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -163,12 +162,11 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
 }
 
 /**
- * The registry a Home's projects validate against. Which Plugins a project may enable comes from what this build ships, not from a list
- * compiled into Projects. The Home's own registration adds its personal plugins outside the build, so a project can hide those too (#679).
+ * The registry a Home's partitions validate against. Which Plugins a partition may enable comes from what this build ships, not from a list
+ * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
  */
-function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
-  return { ...BUILTIN_PLUGIN_REGISTRY,
-    isPersonal: pluginId => homePluginsOutsideBuild(homeDirectory).includes(pluginId) };
+function homeProjectPlugins(_homeDirectory: string): ProjectPluginRegistry {
+  return BUILTIN_PLUGIN_REGISTRY;
 }
 
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */

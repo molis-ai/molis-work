@@ -19,7 +19,6 @@ import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
-import type { PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -163,11 +162,8 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.());
   };
-  if (input.expected_installation.scope === "home") {
-    const home = source.homePlugins();
-    if (!home) throw new ActionError("actions.scope_mismatch", "这个宿主没有个人空间");
-    return home.repairPackage(input, caller);
-  }
+  // A signed package runs in a partition (batch 109-3): there is no Home installation to repair.
+  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "签名包只装在空间里");
   const reference = source.host.projects().find(row => row.project_id === caller.project_id);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
   return source.host.withRuntime(reference, async runtime => {
@@ -182,17 +178,10 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
 
 /** The names of the keys saved for a package where it is installed (a project, or the Home: null); never a value. */
 export async function savedPackageSecrets(source: ProjectPluginHost, projectId: string | null, pluginId: string): Promise<readonly string[]> {
-  if (projectId === null) return await source.homePlugins()?.savedSecrets(pluginId) ?? [];
+  if (projectId === null) return [];
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) return [];
   return await source.host.withRuntime(reference, async runtime => (await installedPluginsOf(source, reference, runtime)).secrets.list(pluginId).map(item => item.name));
-}
-
-/** Installs a release read from a signed package in the Home: the Home's plugin host runs it, in the sandbox, for every project. */
-export async function installPackageInHome(source: ProjectPluginHost, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
-  const home = source.homePlugins();
-  if (!home) throw new ActionError("actions.scope_mismatch", "这个 Host 没有 Home，不能把插件装进 Home");
-  await home.installPackage(release, assertCurrent, complete, choices);
 }
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
@@ -231,8 +220,6 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
     return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
   });
-  // The Home's own packages of that publisher stop the same way.
-  await source.homePlugins()?.reconcilePublishers();
   return entries;
 }
 
@@ -283,44 +270,22 @@ export async function regrantPluginInProject(source: ProjectPluginHost, projectI
 export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
   if (!homePlugins) return [];
   await homePlugins.ready();
-  await homePlugins.reconcilePublishers();
   return observedHomePlugins(homePlugins, keptFor);
 }
 
 export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {
   return homePlugins.installations().filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
-    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id), recoveryCode: homePlugins.packageError(record.plugin_id, "code") }));
-}
-
-/**
- * Switches a package installed in the Home off or on, or takes it off (BL-715), for the Host settings door: only an installation that came from
- * a signed package (a plugin of the Host's build or a fixture is not reached here). Answers the state it is in afterwards.
- */
-export async function controlHomePackage(homePlugins: HomePluginHost | undefined, pluginId: string, action: "disable" | "enable" | "uninstall",
-  input: { keep_data: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }, caller?: Partial<Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "signal">>): Promise<PackageControlOutcome> {
-  if (!homePlugins) throw pluginErrors.state_invalid("这个宿主没有个人空间");
-  await homePlugins.ready();
-  // An uninstall finds and checks its row itself, a finished one named again included (BL-915).
-  if (action !== "uninstall" && !homePlugins.hasPackage(pluginId)) throw pluginErrors.state_invalid("个人空间里没有从签名的包装进来的这个插件");
-  const retained = await homePlugins.packageAction(pluginId, action, action === "uninstall" ? { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, ...input.assertCurrent ? { assertCurrent: input.assertCurrent } : {} } : {}, caller);
-  return controlOutcome(homePlugins.installation(pluginId)?.state ?? "uninstalled", retained);
+    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
 }
 
 /** Switches one optional permission of a Home instance: the Home platform's supervisor runs it, so the Home platform stops it and starts it again. */
 export async function regrantHomePlugin(homePlugins: HomePluginHost | undefined, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void> {
   const platform = await homePlugins?.ready();
-  if (homePlugins) await homePlugins.reconcilePublishers();
   const record = platform?.runtime.list().find(row => row.install_id === installId && row.state !== "uninstalled");
   if (!platform || !record) {
     throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
   }
-  if (isInstalledPackage(record) && !homePlugins?.trustedPackageRelease(record.plugin_id)) {
-    if (homePlugins?.packageError(record.plugin_id, "code") === "plugin.publisher_revoked") {
-      throw pluginErrors.publisher_revoked("这个插件的发布者已被撤销信任，不能修改它的权限");
-    }
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  if (!homePlugins?.manifest(record.plugin_id)) {
+  if (isInstalledPackage(record) || !homePlugins?.manifest(record.plugin_id)) {
     throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
   }
   assertPermissionSwitchTarget(record, expected);

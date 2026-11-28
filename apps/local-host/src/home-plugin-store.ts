@@ -170,11 +170,6 @@ export class HomeConsentLedger implements PluginConsentLedger {
   consents: PluginConsentLedger["consents"] = pluginId => this.use(ledger => ledger.consents(pluginId));
   consent: PluginConsentLedger["consent"] = consentId => this.use(ledger => ledger.consent(consentId));
   revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.use(ledger => ledger.revoke(consentId, at));
-  grantProjectReach: PluginConsentLedger["grantProjectReach"] = entry => this.use(ledger => ledger.grantProjectReach(entry));
-  revokeProjectReach: PluginConsentLedger["revokeProjectReach"] = (selection, at) => {
-    if (!withReadOnlyHomePluginStore(this.home, () => true)) return 0;
-    return this.use(ledger => ledger.revokeProjectReach(selection, at));
-  };
   publishers: PluginConsentLedger["publishers"] = () => this.use(ledger => ledger.publishers());
   observedPublishers(): ReturnType<PluginConsentLedger["publishers"]> {
     return withReadOnlyHomePluginStore(this.home, db => new SqlitePluginConsentLedger(db).publishers()) ?? [];

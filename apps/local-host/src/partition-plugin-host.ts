@@ -7,7 +7,6 @@ import { installIdentity, isHostTrust, registerPluginOffHere } from "@molis-ai/m
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { hostLog } from "./host-log.js";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, PartitionPluginAssembly, type PartitionPluginLease, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls } from "./plugin-install-records.js";
@@ -146,11 +145,7 @@ function readPartitionReachSync(home: string, partitionId: string): ReadonlySet<
       outputs_directory: path.join(home, "outputs"),
       plugins: BUILTIN_PLUGIN_REGISTRY,
     });
-    return projectReachablePlugins(
-      { projectPluginMembership: id => projects.query.projectPluginMembership(id) },
-      partitionId,
-      homePluginsOutsideBuild(home),
-    );
+    return projectReachablePlugins({ projectPluginMembership: id => projects.query.projectPluginMembership(id) }, partitionId);
   } catch {
     return undefined;
   } finally {

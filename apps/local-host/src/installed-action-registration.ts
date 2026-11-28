@@ -2,7 +2,6 @@ import { ActionError, type ActionProviderRegistration, type ActionRegistryPort }
 import type { PluginContribution, PluginDefinition, PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { exposeInstalledPlugin, exposedActionId, exposedActionReference, type InstalledPluginActions } from './installed-plugin-exposed-actions.js';
 import type { ProjectActions } from './installed-plugin-catalog.js';
-import { withProjectReachInvocation } from './plugin-project-reach-subject.js';
 import { definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease } from './installed-release.js';
 import { resolvePluginComponentCall } from '@molis-ai/molis-work-design-system';
@@ -127,9 +126,9 @@ export function registerInstalledActions(definition: PluginDefinition, contribut
   const exposed = exposeInstalledPlugin(actions, release, async (_id, operation, input, caller) => {
     const execution = { signal: caller.signal, beforeEffect: caller.beforeEffect, page_context: caller.page_context,
       locale: caller.locale, assert_authority_current: caller.assert_authority_current };
-    return withProjectReachInvocation(execution, actions.project_id === null ? caller.project_id : null, record, async () => route.handle({
+    return route.handle({
       method: 'POST', pathname: '/call', params: {}, query: {}, actor_id: caller.actor_id, execution, body: { operation, input },
-    }));
+    });
   }, caller => {
     if (!resolved) return { available: false, code: 'actions.plugin_unavailable', reason: '插件的实际依赖尚未完成注册' };
     return registration.availability?.(caller) ?? { available: true };

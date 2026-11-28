@@ -86,7 +86,7 @@ export async function taskGrantDeclarations(
     if (projectReaders.has(record.install_id)) return projectReaders.get(record.install_id) ?? null;
     return record.publisher_trust === "host"
       ? registeredInstallationText(record)
-      : home?.packageStage(record.plugin_id)?.packaged?.localePacks ?? null;
+      : null;
   };
   const declaration = (manifest: PluginManifest, record: PluginInstanceRecord): ProviderDeclaration => {
     const existing = declarations.get(record.install_id);

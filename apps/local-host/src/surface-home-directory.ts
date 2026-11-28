@@ -69,12 +69,11 @@ function homeMembership(ports: DirectoryPorts) {
   const membership = ports.readCatalog(catalog => {
     if (resolve(catalog.getProject(project_id).database_path) !== storage_key || catalog.recycle.isRecycled(project_id))
       throw new ActionError("actions.scope_mismatch", "原项目已关闭或变化");
-    const { plugins, hidden, revision } = catalog.projectPluginMembershipWithRevision(project_id);
-    const shown = plugins.filter(key => !hidden.includes(key));
-    const reach = availableProjectPluginIds(shown);
+    const { plugins, revision } = catalog.projectPluginMembershipWithRevision(project_id);
+    const reach = availableProjectPluginIds(plugins);
     const removed = new Set(PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !reach.has(entry.project_plugin_id)
-      && !hidden.includes(entry.project_plugin_id) && catalog.wasProjectPluginRemoved(project_id, entry.project_plugin_id)).map(entry => entry.project_plugin_id));
-    return { shown: new Set(shown), hidden: new Set(hidden), removed, revision };
+      && catalog.wasProjectPluginRemoved(project_id, entry.project_plugin_id)).map(entry => entry.project_plugin_id));
+    return { shown: new Set(plugins), removed, revision };
   });
   if (!membership) throw new ActionError("actions.unavailable", "项目目录尚未打开");
   return membership;
@@ -116,12 +115,6 @@ function projectPackageRoute(record: PluginInstanceRecord, manifest: PluginManif
   return { kind: "package", ...stage, shell: installedStageSurface(release) };
 }
 
-function homePackageRoute(home: HomePluginHost | undefined, id: string, manifest: PluginManifest): Route | undefined {
-  if (!home?.packageStage(id)) return undefined;
-  const stage = projectHomeStageLocation(manifest);
-  return stage ? { kind: "package", ...stage, shell: id } : undefined;
-}
-
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
 function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const { store, reference: { project_id }, home } = ports;
@@ -145,7 +138,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
       ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
     const stage = builtin ?? fromHome ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
     const key = stage?.project_plugin_id ?? id;
-    if ((!stage && !sandbox) || membership.hidden.has(key) || membership.hidden.has(id)) return [];
+    if (!stage && !sandbox) return [];
     const wanted = membership.shown.has(key);
     const removed = !!builtin?.project_runtime && scope === "project" && !wanted && membership.removed.has(key) && record.state === "disabled";
     if (builtin && !wanted && !removed || !builtin && !fromHome && !fixture && !sandbox) return [];
@@ -157,21 +150,20 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? { platform: null }, stage, halves).owner : undefined;
     const route = active && exact ? sandbox
       ? scope === "project" ? projectPackageRoute(record, exact, installed)
-        : homePackageRoute(home, id, exact)
+        : undefined
       : owner?.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
       : undefined;
     const { forms, signedForms } = formsFor(ports, record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
       : record.state !== "disabled" || record.publisher_trust !== "pinned" ? undefined
-        : scope === "home" && !!exact && home?.hasPackage(id) ? { kind: "home_plugin_settings" as const }
-          : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
+        : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && scope === "project" && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
     const directory = { id: route?.shell ?? key, plugin_id: id, name: exact?.name ?? stage?.manifest.name ?? id,
-      chosen: builtin !== undefined, ...(!builtin && scope === "home" ? { personal: true as const } : {}), ui: { views: exact?.ui.views ?? [] } };
+      chosen: builtin !== undefined, ui: { views: exact?.ui.views ?? [] } };
     return [{ record, installation, route, directory, presentation: exact?.presentation, slots, forms, signedForms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
@@ -194,10 +186,7 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
   // A Home read asks this at every step; the catalog only changes from another request, in a turn of its own (`currentTurn`), so within
   // a turn it is sampled once.
   let sampledIn: object | undefined, sampledGeneration = -1;
-  return { entries, plugins: entries.map(entry => entry.plugin), assertVisiblePackage(pluginId: string) {
-    if (homeMembership(ports).hidden.has(pluginId))
-      throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
-  }, isShownMember(member: string) {
+  return { entries, plugins: entries.map(entry => entry.plugin), isShownMember(member: string) {
     return homeMembership(ports).shown.has(member);
   }, assertCurrent() {
     const turn = currentTurn(), generation = currentReadCheckGeneration();

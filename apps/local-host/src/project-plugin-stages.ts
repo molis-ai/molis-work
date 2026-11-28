@@ -48,7 +48,6 @@ export interface ProjectPluginSurfacePorts extends ProjectPluginHttpPorts {
 export interface HomeStageHalves {
   readonly entries: readonly StageEntry[];
   owner(entry: StageEntry): RuntimeStageOwner | undefined;
-  hasPackage(pluginId: string): boolean;
 }
 
 export interface ProjectRuntimeStageOptions {
@@ -350,7 +349,7 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
     const selected = runtimeStageOwner(state, entry, home), key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
-    if (!owner || selected.scope === "home" && home?.hasPackage(entry.manifest.plugin_id)) continue;
+    if (!owner) continue;
     try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_id }); continue; }
     try {

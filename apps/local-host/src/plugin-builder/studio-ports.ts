@@ -1,6 +1,5 @@
 import { studioProblem, studioScopeCapabilityUnavailable } from "../plugin-builder-surface.js";
-import { sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
-import { assertHomePackageAllowed } from '../home-package-admission.js';
+import { pluginErrors } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createStudioPublisher } from './studio-release.js';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -88,8 +87,7 @@ export function builderPorts(inputs: {
       const scope = build.runtimeScope, catalog = await studio.catalog(scope), effects = buildEffects(build);
       signal.throwIfAborted();
       for (const capability of effects.capabilities ?? []) if (!catalog.some(entry => entry.id === capability && entry.offered && entry.installed)) throw studioScopeCapabilityUnavailable(capability);
-      if (scope === 'home') assertHomePackageAllowed(sandboxPluginManifest({ pluginId: build.design!.contract.pluginId, name: build.title, icon: build.design!.icon, connections: build.design!.connections, version: "0.0.0",
-        publisher: { publisher_id: 'molis-studio', signature: 'agent-built:' + build.id }, presentation: !!build.design!.presentation, effects, contract: build.design!.contract, runtime: { scope: 'home' } }));
+      if (scope === 'home') throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
       return runPluginChecks({ root: build.directory!, contract: build.design!.contract, manifest: buildManifest(build.design!.contract),
       operationIds, services: previewFor(build), mockServices: { ...draftAccountServices, capability: standIns, network: networkFor(build) }, grants: buildEffects(build), signal, settled: settledFor(build.directory!),
       identity: { projectId: scope === 'home' ? null : options.projectId, installationId: 'checks:' + build.id, pluginId: build.design!.contract.pluginId, namespace: 'preview' } });

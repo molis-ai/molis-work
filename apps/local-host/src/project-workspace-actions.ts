@@ -127,12 +127,8 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       }, caller.beforeEffect));
       const home = catalogOwner()?.home;
       if (home) {
-        const beforeHidden = new Set(before.hidden);
         const savedPlugins = new Set(saved.plugins);
-        const disabledKeys = new Set<string>([
-          ...saved.hidden.filter(id => !beforeHidden.has(id)),
-          ...before.plugins.filter(id => !savedPlugins.has(id)),
-        ]);
+        const disabledKeys = new Set<string>(before.plugins.filter(id => !savedPlugins.has(id)));
         for (const key of disabledKeys) {
           const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
           disposeWorkTerminalsForHomePluginInProject(home, entry?.manifest.plugin_id ?? key, projectId);

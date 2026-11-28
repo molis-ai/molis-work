@@ -53,7 +53,7 @@ export type PluginTrust =
   | { readonly level: "unsigned" };
 
 /** The declarations of a Manifest that change what the plugin does elsewhere; each is agreed to, or not, on its own. */
-export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory" | "project_reach";
+export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory";
 
 /** Who recorded a consent: a person, or the Host on a `host` install's behalf from the Manifest it ships. */
 export type PluginConsentGranter = "user" | "host_build";
@@ -69,7 +69,7 @@ export interface PluginDeclarationNeedingConsent {
 
 /** A consent given with an install: which declaration, nothing more. The plugin, publisher and Manifest digest come from the install. */
 export interface PluginConsentGrant {
-  readonly kind: Exclude<PluginConsentKind, "project_reach">;
+  readonly kind: PluginConsentKind;
   readonly subject: string;
 }
 
@@ -85,11 +85,7 @@ interface PluginConsentRecordFields {
   readonly revoked_at: string | null;
 }
 
-/** Project consent keeps the exact declaration set approved by the person; other agreements carry no such set. */
-export type PluginConsentRecord = PluginConsentRecordFields & (
-  | { readonly kind: "project_reach"; readonly granted_by: "user"; readonly approved_capability_ids: readonly string[] }
-  | { readonly kind: Exclude<PluginConsentKind, "project_reach">; readonly granted_by: PluginConsentGranter; readonly approved_capability_ids: null }
-);
+export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: PluginConsentKind; readonly granted_by: PluginConsentGranter };
 
 /** A publisher a person pinned: the key fingerprint, its public key, and when and by whom it was pinned or revoked. */
 export interface PluginPublisherPin {

@@ -1,6 +1,6 @@
 import { homeDefinitionEntries } from "./plugin-registry.js";
 import { type PluginDefinition, type PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { fixtureDeclarationsFor, type PluginPlatformHome } from "./home-side.js";
+import type { PluginPlatformHome } from "./home-side.js";
 import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 import { assertHomeOnlyDeclarations, givenService } from "./plugin-declared-services.js";
 import { ownerFileSegments } from "./plugin-owner-files-paths.js";
@@ -22,11 +22,10 @@ export function ownerFilesGiven(definition: PluginDefinition, given: PluginOwner
 }
 
 /**
- * The same catalog and bound fixtures used by the Home supervisor, without starting any instance.
+ * The same catalog used by the Home supervisor, without starting any instance. Fixtures run per partition, never in the Home.
  */
-export function homeOwnerFilesEntries(home: string | null): PluginOwnerFilesEntry[] {
-  return [...homeDefinitionEntries(),
-    ...home === null ? [] : fixtureDeclarationsFor(home, "home")];
+export function homeOwnerFilesEntries(_home: string | null): PluginOwnerFilesEntry[] {
+  return homeDefinitionEntries();
 }
 
 /** Whether a name in a store's root is its library's: the library file and its journals. */

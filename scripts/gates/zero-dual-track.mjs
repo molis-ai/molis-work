@@ -11,12 +11,14 @@
 // counted under RETIRED: only a Host surface (Shelf, the studio) runs in the Home.
 
 export const ZERO_DUAL_TRACK_RETIRED = Object.freeze(["dual_instance", "dualInstance", "DualInstance", "dual-instance", "isDualPackage", "installOtherHalf",
-  "permissionBound", "redemptionIn", "outside_project", "project_rows", "artifact_join", "projects:reach"]);
-export const ZERO_DUAL_TRACK_PENDING = Object.freeze(["isPersonalPlugin", "listHiddenPlugins", "project_plugin_exclusions", "project_reach", "outsideBuild",
-  "homePluginsOutsideBuild", "HomeInstalledPlugins", "assertScopeKept", "plugin-scope-entries", "home-package-admission"]);
+  "permissionBound", "redemptionIn", "outside_project", "project_rows", "artifact_join", "projects:reach", "isPersonalPlugin", "listHiddenPlugins",
+  "project_plugin_exclusions", "project_reach", "outsideBuild", "homePluginsOutsideBuild", "HomeInstalledPlugins", "assertScopeKept", "plugin-scope-entries",
+  "home-package-admission"]);
+/** Empty since batch 109-3 finished taking the personal skeleton, hiding and the Home package road out; a name added here must reach zero again. */
+export const ZERO_DUAL_TRACK_PENDING = Object.freeze([]);
 
 const escape = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const wordPattern = (words) => new RegExp(`(?<![\\w-])(?:${words.map(escape).join("|")})(?![\\w-])`, "g");
+const wordPattern = (words) => words.length ? new RegExp(`(?<![\\w-])(?:${words.map(escape).join("|")})(?![\\w-])`, "g") : null;
 const RETIRED = wordPattern(ZERO_DUAL_TRACK_RETIRED);
 const PENDING = wordPattern(ZERO_DUAL_TRACK_PENDING);
 const HOME_MANIFEST = /\bruntime\s*:\s*\{\s*scope\s*:\s*["']home["']/g;
@@ -24,7 +26,8 @@ const HOME_MANIFEST = /\bruntime\s*:\s*\{\s*scope\s*:\s*["']home["']/g;
 /** What one source file holds of each list. Exported for tests. */
 export const countZeroDualTrack = (file, text, which) => {
   if (typeof text !== "string") return 0;
-  const words = (text.match(which === "retired" ? RETIRED : PENDING) ?? []).length;
+  const pattern = which === "retired" ? RETIRED : PENDING;
+  const words = pattern ? (text.match(pattern) ?? []).length : 0;
   return which === "retired" && file.startsWith("plugins/") ? words + (text.match(HOME_MANIFEST) ?? []).length : words;
 };
 

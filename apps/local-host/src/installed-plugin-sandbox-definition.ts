@@ -11,7 +11,6 @@ import { exposedActionReference } from './installed-plugin-exposed-actions.js';
 import { rememberInstalledActionSource } from './installed-action-registration.js';
 import type { SandboxEffects, SandboxIdentity, SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { createSandboxRunner, createBackgroundLane, readOnlySandboxStorage, SANDBOX_BACKGROUND_LIMITS, sandboxServicesFor, SandboxError, type SandboxBackgroundLane, type SandboxRunner, type SandboxServices, type SandboxServiceContext } from '@molis-ai/molis-work-plugin-sandbox';
-import { executionProjectReach } from './plugin-project-reach-subject.js';
 import { resolvePluginComponentCall, validatePluginPresentation } from '@molis-ai/molis-work-design-system';
 import { actionErrorFromResponse, sandboxUpgradeOperation, actionErrorResponse, isRecord, sandboxUiDeclaration, sandboxOperationEffects } from '@molis-ai/molis-work-plugin-sdk';
 import { installedStageFrame } from './installed-stage-section.js';
@@ -138,7 +137,7 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
         const effects = sandboxOperationEffects(release.design.contract, operation);
         host.assertLive?.(identity);
         assertOperationGranted(effects, liveGrants());
-        const callContext: SandboxServiceContext = { identity, operationId, signal: control.signal ?? new AbortController().signal, projectReach: control.projectReach };
+        const callContext: SandboxServiceContext = { identity, operationId, signal: control.signal ?? new AbortController().signal };
         await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity); assertOperationGranted(effects, liveGrants());
         const binding = capabilityPolicyBinding(effects, effects.capabilities?.length ? await host.capabilities?.(callContext) ?? [] : []);
         const beforeEffect = async () => {
@@ -220,8 +219,7 @@ function sandboxedPluginCall({ release, context, host, identity, lanes, open, up
       const effects = sandboxOperationEffects(release.design.contract, operation), dependencies = effects.capabilities ?? [];
       // Before any of its code runs, whichever door it came through (BL-701, S-48).
       try { host.assertLive?.(identity); assertOperationGranted(effects, liveGrants()); } catch (error) { refused = error; throw error; }
-      const projectReach = executionProjectReach(request.execution);
-      const callContext: SandboxServiceContext = { identity, operationId: call.operationId, signal: request.execution?.signal ?? new AbortController().signal, projectReach };
+      const callContext: SandboxServiceContext = { identity, operationId: call.operationId, signal: request.execution?.signal ?? new AbortController().signal };
       const capabilities = dependencies.length ? await host.capabilities?.(callContext) ?? [] : [];
       if (host.capabilities) for (const id of dependencies) {
         const entry = latestCapability(capabilities, id);
@@ -248,7 +246,7 @@ function sandboxedPluginCall({ release, context, host, identity, lanes, open, up
       const pending = open(lane), active = await pending;
       try { return { status: 200, body: { value: await active.call(call.operationId, call.input as SandboxJson, {
         signal: request.execution?.signal, beforeEffect, assert_authority_current: request.execution?.assert_authority_current,
-        limits: capabilityLimits(operation.effects, capabilities), projectReach,
+        limits: capabilityLimits(operation.effects, capabilities),
         locale: request.execution?.locale ?? activeLocale() ?? host.backgroundLocale?.(),
       }) } }; }
       catch (error) {

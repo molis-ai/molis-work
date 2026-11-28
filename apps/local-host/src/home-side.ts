@@ -101,7 +101,7 @@ export function pluginAgentRuntime(home: PluginPlatformHome) {
  */
 export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]): HomeStoreRegistry {
   const registry = homeStores(), own = new Map<string, HomeStore>();
-  for (const fixture of [...fixtures?.project ?? [], ...fixtures?.home ?? []]) {
+  for (const fixture of fixtures?.project ?? []) {
     const entry = "manifest" in fixture ? { definition: fixture } : fixture, database = entry.definition.manifest.databases?.home;
     const names = new Set([database?.store_name, entry.definition.manifest.owner_files?.store_name]);
     for (const name of names) {
@@ -125,11 +125,6 @@ export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
  */
 export function projectFixtureEntries(homeDirectory: string | undefined): PluginPlatformEntry[] {
   return pluginFixtureEntries(fixtureDeclarationsFor(homeDirectory, "project"));
-}
-
-/** The same Home's fixtures, for comparing the actual two start lists. */
-export function homeFixtureEntries(homeDirectory: string): PluginPlatformEntry[] {
-  return pluginFixtureEntries(fixtureDeclarationsFor(homeDirectory, "home"));
 }
 
 /** Pure projection for cross-scope declaration checks; unrelated execution checks stay at the original startup entry. */
@@ -156,8 +151,9 @@ export function bundledDirectoryFor(homeDirectory: string | undefined): string |
   return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.bundledPluginsDirectory : undefined;
 }
 
+/** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
 export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PluginPlatformEntry[] {
-  return pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.[scope] ?? [] : []);
+  return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
 }
 
 /** Both scopes use the same in-process fixture, without `host` trust, declarations. */

@@ -1,9 +1,8 @@
 import {isDeepStrictEqual} from 'node:util';
-import {SANDBOX_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
+import {pluginErrors, SANDBOX_PACKAGE_FILES} from '@molis-ai/molis-work-contracts/platform/plugin';
 import type {PluginDistributionVerifier} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import {effectsFromContract} from '@molis-ai/molis-work-plugin-sdk';
 import {verifyPluginPackageSignature} from '@molis-ai/molis-work-plugin-runtime';
-import {assertHomePackageAllowed} from './home-package-admission.js';
 import {releaseVersion} from './installed-release.js';
 import {readKeptSandboxPackage} from './sandbox-package.js';
 
@@ -14,7 +13,7 @@ export const verifySyncPluginDistribution: PluginDistributionVerifier = (release
   const invalid=()=>new Error('签名分发物与发布记录不符');
   if(!isDeepStrictEqual(signedPackage,bundle) || key_id!==release.publisherKeyId || manifest.plugin_id!==release.pluginId || manifest.version!==releaseVersion(release.version)
     || manifest.publisher.publisher_id!=='molis-studio' || (manifest.runtime?.scope??'project')!==release.runtimeScope)throw invalid();
-  if(release.runtimeScope==='home')assertHomePackageAllowed(manifest);
+  if(release.runtimeScope==='home')throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
   const required=new Set<string>([...Object.values(SANDBOX_PACKAGE_FILES), ...(manifest.ui.locales?.available.map(tag => `locales/${tag}.json`) ?? [])]);
   if(files.size!==required.size || bundle.payload.files.length!==required.size)throw invalid();
   for(const member of bundle.payload.files){

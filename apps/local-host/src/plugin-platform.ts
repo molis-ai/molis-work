@@ -214,7 +214,7 @@ async function startPlatformEntries(ctx: {
     if (listed.has(definition.manifest.plugin_id)) throw new Error(`插件 ${definition.manifest.plugin_id} 在同一份启动名单里出现了两次`);
     listed.add(definition.manifest.plugin_id);
   }
-  assertDatabaseEntries(entries, ctx.options.home, "project");
+  assertDatabaseEntries(entries, ctx.options.home);
   assertOwnerFilesEntries(homeOwnerFilesEntries(ctx.options.home?.directory ?? null), entries, ctx.options.home);
   ctx.identity.remember(entries);
   const report = await ctx.supervisor.start(entries.map(entry => rememberingRestored(entry, ctx.identity.remember)), control);

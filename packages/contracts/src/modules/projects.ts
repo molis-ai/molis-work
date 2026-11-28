@@ -257,8 +257,8 @@ export interface CreateProjectInput {
 /**
  * What a module of the Host's own keeps in the Home for a project outside the project's own directory (its stores are
  * partitioned by `project_id`), and how to clear it when the project is deleted. The module exports one and the Host names it
- * among the deletion's owners. A plugin declares its data in its Manifest instead (`databases.home.project_rows`, PG-024), and the
- * platform deletes it without running the plugin's code.
+ * among the deletion's owners. A plugin keeps its data in its partition library instead (`databases.partition`), which the platform
+ * removes with the partition without running the plugin's code.
  */
 export interface ProjectDataDeclaration {
   /** What the confirmation dialog tells the person goes with the project. A reference uses the platform's words. */

@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listProjectRoots, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { homeSqlitePath, readDatabaseSpace, sqliteRollbackSidecars, pendingSqliteRecovery, type SqliteDatabase, type StorageSpace } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace, sqliteRollbackSidecars, pendingSqliteRecovery, type SqliteDatabase, type StorageSpace } from "@molis-ai/molis-work-storage";
 
 export const wrongArtifactSpace = () => new ActionError("actions.home_mismatch", "成果固定的库与当前 Home 空间不一致");
 
@@ -18,9 +18,9 @@ export function assertArtifactProjectIdentity(db: SqliteDatabase, space: Storage
 }
 
 /** Filesystem-only detection works before Catalog inspection and on an opaque restore target. These names confer no recovery authority. */
-export function homeLibraryRollbackSidecars(root: string, libraries: readonly string[], registeredProjects?: readonly string[]): string[] {
-  const found = libraries.flatMap(name => sqliteRollbackSidecars(homeSqlitePath(root, name)));
-  if (registeredProjects) return [...found, ...registeredProjects.flatMap(path => sqliteRollbackSidecars(join(root, path)))];
+export function projectRollbackSidecars(root: string, registeredProjects?: readonly string[]): string[] {
+  if (registeredProjects) return registeredProjects.flatMap(path => sqliteRollbackSidecars(join(root, path)));
+  const found: string[] = [];
   for (const partition of partitionRootsOnDisk(root)) found.push(...sqliteRollbackSidecars(join(partition, "molis-work.db")));
   return found;
 }

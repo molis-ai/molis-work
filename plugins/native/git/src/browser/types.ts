@@ -1,4 +1,4 @@
-import type { UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WorkspaceGitResult } from "../types.js";
 
 export type Translate = UiClientTranslate;
@@ -92,12 +92,12 @@ export interface ReviewRecord {
   readonly reconciliation?: Reconciliation | null;
   readonly failure_reason?: string | null;
 }
-export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string; readonly summary?: string }
+export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
 /** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
 export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: { readonly version: number } }; readonly unavailable?: string }
 export interface ResultsAnswer { readonly results: ResultRow[] }
 
-export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail?: string; readonly failure_reason?: string; readonly summary?: string }
+export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure_reason?: string; readonly summary_text?: OwnedTextRef }
 export interface Remote { readonly name: string }
 export interface SourceSummary {
   readonly branch: string | null;

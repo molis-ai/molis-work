@@ -2,7 +2,7 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import type { PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gitWriterErrors } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
-import { field, gitText } from "./review-text.js";
+import { gitText } from "./review-text.js";
 import { GIT_OPERATION_META_KEY, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
 import type { PreparedWriterDirectory, WriterIntegrationResult, WriterIntegrationSource } from "./types.js";
 import { createGitWorktreePort, writerId } from "./worktrees.js";
@@ -51,7 +51,8 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
   const ticket = await platform.reviews().prepare({ kind: "git-worktree", operation_id: input.operation_id, workspace_id: input.workspace_id,
     proposal_fingerprint: JSON.stringify([input, preview]),
     document: { shape: "operation", action_text: gitText("git.review.worktree.action"), boundary_text: gitText("git.review.worktree-boundary"),
-      fields: [field("输出目录", row.display_name), field("新分支", preview.branch), field("起点提交", preview.base_commit)] } }, {
+      fields: [{ label_text: gitText("git.review.field.output"), value: row.display_name }, { label_text: gitText("git.review.field.new-branch"), value: preview.branch },
+        { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
     check,
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
@@ -77,7 +78,7 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
   const prepared = await prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files });
   await beforeWrite();
   const source = sourceRun(input);
-  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration", summary: prepared.view.branch,
+  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration",
     ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
   return platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
     proposal_fingerprint: JSON.stringify([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),

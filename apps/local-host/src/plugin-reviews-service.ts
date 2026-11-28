@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  type PluginReviewDocument, type PluginReviewExecution, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
+  type PluginReviewDocument, type PluginReviewExecution, type PluginReviewField, type PluginReviewHandlers, type PluginReviewKindDeclaration, type PluginReviewOutcome,
   type PluginReviewRecord, type PluginReviewRequest, type PluginReviewsClient, type PluginReviewTicket,
 } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
@@ -269,9 +269,12 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
     if (!Array.isArray(list) || list.length > FIELD_LIMIT) throw invalid("fields 要是不超过 64 项的列表");
-    return list.map((field, index) => {
-      if (!plain(field) || typeof field.value !== "string" || field.value.length > VALUE_LIMIT) throw invalid(`第 ${index + 1} 项 field 的值无效`);
-      return { label_text: ownText(field.label_text, pluginId, "field.label_text"), value: field.value };
+    return list.map((field, index): PluginReviewField => {
+      if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
+        || field.value !== undefined && (typeof field.value !== "string" || field.value.length > VALUE_LIMIT)) throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
+      const label_text = ownText(field.label_text, pluginId, "field.label_text");
+      // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
+      return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, pluginId, "field.value_text") };
     });
   };
   const common = {

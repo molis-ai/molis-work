@@ -350,6 +350,73 @@
     "git.cap.integration-prepare.title": "Prepare to integrate sub-task results",
     "git.cap.integration-prepare.description": "Requests a review to write a sub-task's changes back to the main workspace; files are written only after you approve, and not at all if they change meanwhile.",
     "git.cap.integration-results.title": "Read integration results",
-    "git.cap.integration-results.description": "Reads settled results of the integration reviews you requested. Read-only; never treats a pending or unknown result as success."
+    "git.cap.integration-results.description": "Reads settled results of the integration reviews you requested. Read-only; never treats a pending or unknown result as success.",
+    "git.review.field.branch": "Current branch",
+    "git.review.field.message": "Commit message",
+    "git.review.field.staged": "Staged files",
+    "git.review.field.new-branch": "New branch",
+    "git.review.field.start": "Starting point",
+    "git.review.field.switch-to": "Switch to",
+    "git.review.field.uncommitted": "Uncommitted changes",
+    "git.review.field.base": "Target branch",
+    "git.review.field.title": "Title",
+    "git.review.field.description": "Description",
+    "git.review.field.draft": "Draft",
+    "git.review.field.merged-branch": "Branch to merge in",
+    "git.review.field.upstream": "Remote tracking branch",
+    "git.review.field.file": "File",
+    "git.review.field.remote": "Remote",
+    "git.review.field.commits": "Commits to push",
+    "git.review.field.note": "Note",
+    "git.review.field.output": "Output folder",
+    "git.review.field.base-commit": "Starting commit",
+    "git.review.value.completing-merge": "(Completing the merge)",
+    "git.review.value.no-commits": "(No commits yet)",
+    "git.review.value.uncommitted": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file; Git carries it over to the branch you switch to, and refuses to switch rather than overwrite it if it conflicts",
+        "other": "{count} files; Git carries them over to the branch you switch to, and refuses to switch rather than overwrite them if they conflict"
+      }
+    },
+    "git.review.value.none": "None",
+    "git.review.value.empty": "(Empty)",
+    "git.review.value.yes": "Yes",
+    "git.review.value.no": "No",
+    "git.review.value.remote": "{remote} ({urls})",
+    "git.review.value.commits-ahead": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} commit (remote tracking branch {upstream})",
+        "other": "{count} commits (remote tracking branch {upstream})"
+      }
+    },
+    "git.review.value.commits-new-branch": "The whole branch (the remote doesn’t have this branch yet)",
+    "git.review.value.behind": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The remote has {count} commit this branch doesn’t, so Git will refuse the push; it won’t force-push",
+        "other": "The remote has {count} commits this branch doesn’t, so Git will refuse the push; it won’t force-push"
+      }
+    },
+    "git.review.boundary.commit": "Commits only what’s staged; unstaged changes stay as they are. Runs the repository’s Git hooks, if any. Doesn’t push.",
+    "git.review.boundary.branch-create-switch": "Creates the branch from the current commit and switches to it; uncommitted changes come along to the new branch and aren’t lost. Doesn’t push.",
+    "git.review.boundary.branch-create": "Only creates the branch; doesn’t switch to it or push.",
+    "git.review.boundary.pr-create": "Opens the PR on {host} through GitHub CLI with its existing sign-in; the local repository isn’t changed.",
+    "git.review.boundary.merge": "Merges locally: fast-forwards when it can, otherwise makes a merge commit. Stops on conflicts and leaves the conflicted files for you to resolve one by one in the panel. Doesn’t push.",
+    "git.review.boundary.pull": "Fetches from the remote with the Git credentials already on this computer, then merges (no rebase). Stops on conflicts and leaves the conflicted files for you to resolve one by one. Doesn’t push.",
+    "git.review.boundary.resolve": "Writes this file with the content above, stages it, and marks the conflict resolved. Other files aren’t touched, and nothing is committed.",
+    "git.review.boundary.merge-abort": "Goes back to how things were before the merge: conflicted files and the staged merge result are both undone. What was committed before the merge isn’t affected.",
+    "git.review.boundary.push": "Pushes the reviewed commit {commit} to every address above with the existing Git credentials, without forcing. Runs the repository’s pre-push hook, if any.",
+    "git.review.boundary.push-set-upstream": "Pushes the reviewed commit {commit} to every address above with the existing Git credentials, without forcing, and sets the remote tracking branch. Runs the repository’s pre-push hook, if any.",
+    "git.review.detail.pr-created": "Opened a PR",
+    "git.review.detail.merge-aborted": "Abandoned the merge",
+    "git.result.summary.staged": "The reviewed version is staged; the file on disk wasn’t rewritten.",
+    "git.result.summary.unstaged": "The selected version is unstaged; the file on disk wasn’t rewritten.",
+    "git.result.summary.denied": "Rejected, so the operation didn’t run.",
+    "git.result.summary.cancelled": "The request was withdrawn and wasn’t run again.",
+    "git.result.summary.expired": "The request expired and wasn’t run again.",
+    "git.result.summary.reconciled": "Checked: the operation didn’t happen. It won’t be retried automatically.",
+    "git.result.summary.failed": "The operation didn’t finish; the details are kept in the review record."
   }
 }

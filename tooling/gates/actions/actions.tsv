@@ -188,7 +188,7 @@ form.submit	1	io.molis.work.form	io.molis.work.form	command	operation	project	wr
 form.update	1	io.molis.work.form	io.molis.work.form	command	operation	project	write	-	agent,mcp,user,workflow	form:read,form:write	form	-	-	37c0823d2f40	d43039f240f2	a9a423376f22
 git.conflict	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private,workspace:read	git,workspace	-	-	db236a4fd826	cbdfeb77ac0e	3d21b572345f
 git.inspect	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	workspace:read	git,workspace	-	-	5c51a17cf8a5	a2c799262a3c	1f3bf665e22a
-git.operations	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	07f86a337608	476e9ece3ed2	86e108b19f19
+git.operations	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	07f86a337608	0aa9fdf40eca	86e108b19f19
 git.pr-support	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private,workspace:read	git,workspace	-	-	07f86a337608	e45779a93682	35b0686d16d4
 git.prepare-index	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,artifact:write,storage:private	git,workspace	-	-	f2b96d30b920	18a6c013818d	15f78d94b400
 git.prepare-operation	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	da2cbd172e62	18a6c013818d	1048c0aa638b

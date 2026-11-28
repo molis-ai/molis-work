@@ -6,6 +6,7 @@ import type {
   AgentReviewStatus,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { TextDiffRow } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts, textDiffRow } from "@molis-ai/molis-work-plugin-sdk";
 import { reviewChecks } from "./agent-review-checks.js";
@@ -22,6 +23,10 @@ import { reviewChecks } from "./agent-review-checks.js";
 const ownedText = (value: unknown): value is OwnedTextRef => typeof value === "object" && value !== null
   && (typeof (value as { literal?: unknown }).literal === "string" || typeof (value as { owner?: unknown }).owner === "string" && typeof (value as { key?: unknown }).key === "string");
 const fileMode = (value: unknown) => value === "100644" || value === "100755";
+/** A card field: the plugin's label with either data shown as it is (`value`) or the plugin's own words for it (`value_text`). */
+const reviewField = (field: unknown): field is PluginReviewField => typeof field === "object" && field !== null && ownedText((field as { label_text?: unknown }).label_text)
+  && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined
+    : (field as { value?: unknown }).value === undefined && ownedText((field as { value_text?: unknown }).value_text));
 
 /** The plugin operation a row is (batch 109-2), or null for a round's own review or a checkpoint rewind. */
 function pluginOperation(row: Pick<AgentReviewRow, "request">): AgentPluginOperation | null {
@@ -145,12 +150,12 @@ export function isReviewDocumentReadable(document: AgentReviewDocument): boolean
     // A plugin's card, in one of the two shapes the platform draws (batch 109-2); its words are the plugin's own.
     case "file-changes": return ownedText(document.title_text) && ownedText(document.action_text)
       && [document.boundary_text, document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
-      && (document.fields === undefined || Array.isArray(document.fields) && document.fields.every(field => ownedText(field?.label_text) && typeof field.value === "string"))
+      && (document.fields === undefined || Array.isArray(document.fields) && document.fields.every(reviewField))
       && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => typeof file.path === "string"
         && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode))
         && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode)));
-    case "operation": return ownedText(document.title_text) && ownedText(document.action_text)
-      && Array.isArray(document.fields) && document.fields.every(field => ownedText(field?.label_text) && typeof field.value === "string");
+    case "operation": return ownedText(document.title_text) && ownedText(document.action_text) && (document.boundary_text === undefined || ownedText(document.boundary_text))
+      && Array.isArray(document.fields) && document.fields.every(reviewField);
     case "text-edit": return typeof document.target_path === "string" && typeof document.after_text === "string"
       && (document.workspace_path === undefined || typeof document.workspace_path === "string")
       && (document.exists ? typeof document.before_text === "string" : document.before_text === null);
@@ -271,9 +276,10 @@ export function leakedMarkup(text: string): boolean {
   return /<\/?(?:[a-z]+:)?(?:arg[a-z_]*|item|invoke|parameter|tool_call|tool_use|function_calls?|antml[a-z_:]*)\b[^>]*>/i.test(text);
 }
 
-/** A plugin card's labelled values: labels in the plugin's words, values as data. */
-function renderFields(fields: readonly { label_text: OwnedTextRef; value: string }[], p: Pick<AgentReviewPrimitives, "escape">): string {
-  return fields.length ? `<dl class="agent-review-fields">${fields.map(field => `<dt>${say(field.label_text)}</dt><dd translate="no">${p.escape(field.value)}</dd>`).join("")}</dl>` : "";
+/** A plugin card's labelled values: labels in the plugin's words, values as data or, for `value_text`, in the plugin's words too. */
+function renderFields(fields: readonly PluginReviewField[], p: Pick<AgentReviewPrimitives, "escape">): string {
+  return fields.length ? `<dl class="agent-review-fields">${fields.map(field => `<dt>${say(field.label_text)}</dt>${field.value_text
+    ? `<dd>${say(field.value_text)}</dd>` : `<dd translate="no">${p.escape(field.value)}</dd>`}`).join("")}</dl>` : "";
 }
 
 /**
@@ -335,7 +341,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
         <p>${uiText("workbench.agent-review.file-mode")}${p.escape(file.before_mode ?? uiText.text("workbench.agent-review.missing"))} → ${p.escape(file.after_mode ?? uiText.text("workbench.agent-review.missing"))}</p>
         <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${document.before_label_text ? say(document.before_label_text) : uiText("workbench.agent-review.before-full")}</summary><pre translate="no">${p.escape(file.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
         <p>${document.after_label_text ? say(document.after_label_text) : uiText("workbench.agent-review.after-full")}</p><pre translate="no">${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.delete-file") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
-    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}</div>`;
+    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const diff = renderTextDiff(document.before_text, document.after_text, p), checks = reviewChecks(document);
       const asWritten = document.checks?.formatting.state === "formatted" ? renderTextDiff(document.before_text, document.checks.formatting.as_written, p).html : "";

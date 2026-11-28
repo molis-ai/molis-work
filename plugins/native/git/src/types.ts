@@ -4,6 +4,7 @@
  * file modes a folder read answers (`GitFileMode`) and a change set's `file_meta` stay in the contracts, which every plugin reads.
  */
 import type { GitFileMode } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { GitFileMode };
 
@@ -70,10 +71,11 @@ export interface GitOperationRecord {
   operation_id: string;
   review_id: string;
   tool: string;
-  summary: string;
+  /** What the operation does, in Git's words (a key with its arguments), drawn in the viewer's language. */
+  summary_text: OwnedTextRef;
   outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
-  /** What the operation produced (a commit, a push, a PR address), when it succeeded and this was recorded. */
-  detail?: string;
+  /** What the operation produced (a commit, a push, a PR address), in Git's words, when it succeeded and this was recorded. */
+  detail_text?: OwnedTextRef;
   failure_reason?: string;
   requested_at: string;
   decided_by: string | null;
@@ -96,7 +98,7 @@ export interface GitOperationResult {
   workspace_id: string;
   operation_id: string;
   outcome: GitResultOutcome;
-  /** One user-safe sentence. Never a raw git stderr dump. */
+  /** The key of Git's sentence for how it ended (`indexResultKey`), which the page draws in the viewer's language; never the sentence. */
   summary: string;
 }
 

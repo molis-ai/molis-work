@@ -296,6 +296,70 @@
     "git.cap.integration-prepare.title": "准备整合子任务成果",
     "git.cap.integration-prepare.description": "为把子任务改动写回主工作区发起审阅；经你批准后才写入，期间文件一旦变化就不写。",
     "git.cap.integration-results.title": "读取整合结果",
-    "git.cap.integration-results.description": "读取你这边发起的整合审阅已确定的结果；只读，绝不把等待中或结果未知的当作成功。"
+    "git.cap.integration-results.description": "读取你这边发起的整合审阅已确定的结果；只读，绝不把等待中或结果未知的当作成功。",
+    "git.review.field.branch": "当前分支",
+    "git.review.field.message": "提交说明",
+    "git.review.field.staged": "暂存的文件",
+    "git.review.field.new-branch": "新分支",
+    "git.review.field.start": "起点",
+    "git.review.field.switch-to": "切换到",
+    "git.review.field.uncommitted": "未提交的改动",
+    "git.review.field.base": "目标分支",
+    "git.review.field.title": "标题",
+    "git.review.field.description": "描述",
+    "git.review.field.draft": "草稿",
+    "git.review.field.merged-branch": "合并进来的分支",
+    "git.review.field.upstream": "远端跟踪分支",
+    "git.review.field.file": "文件",
+    "git.review.field.remote": "远端",
+    "git.review.field.commits": "推送的提交",
+    "git.review.field.note": "注意",
+    "git.review.field.output": "输出目录",
+    "git.review.field.base-commit": "起点提交",
+    "git.review.value.completing-merge": "（完成合并）",
+    "git.review.value.no-commits": "（尚无提交）",
+    "git.review.value.uncommitted": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 个文件；Git 会把它们带到新分支，有冲突时会拒绝切换，不会覆盖"
+      }
+    },
+    "git.review.value.none": "没有",
+    "git.review.value.empty": "（空）",
+    "git.review.value.yes": "是",
+    "git.review.value.no": "否",
+    "git.review.value.remote": "{remote}（{urls}）",
+    "git.review.value.commits-ahead": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 个（远端跟踪分支 {upstream}）"
+      }
+    },
+    "git.review.value.commits-new-branch": "整个分支（远端还没有这个分支）",
+    "git.review.value.behind": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "远端比本地多 {count} 个提交，Git 会拒绝推送；不会强制推送"
+      }
+    },
+    "git.review.boundary.commit": "只提交已暂存的内容，未暂存的改动保持原样；会运行仓库配置的 Git hooks（如有）；不推送远端。",
+    "git.review.boundary.branch-create-switch": "从当前提交建分支并切换；未提交的改动随你带到新分支，不会丢失。不推送远端。",
+    "git.review.boundary.branch-create": "只建分支，不切换、不推送远端。",
+    "git.review.boundary.pr-create": "经 GitHub CLI 在 {host} 建 PR，使用它已有的登录；不改动本地仓库。",
+    "git.review.boundary.merge": "在本地合并，能快进时快进，否则生成合并提交；有冲突时停下，冲突文件留给你在面板里逐个解决。不推送远端。",
+    "git.review.boundary.pull": "使用这台电脑上已有的 Git 凭据取回远端，再合并（不变基）；有冲突时停下，冲突文件留给你逐个解决。不推送。",
+    "git.review.boundary.resolve": "把这个文件写成上面的内容并暂存，标记冲突已解决；其他文件不动，不提交。",
+    "git.review.boundary.merge-abort": "回到合并开始前的状态：冲突文件和已暂存的合并结果都撤回；合并前已提交的内容不受影响。",
+    "git.review.boundary.push": "推送已审查的提交 {commit} 到以上全部地址；使用已有 Git 凭据，不强制推送；会运行仓库的 pre-push hook（如有）。",
+    "git.review.boundary.push-set-upstream": "推送已审查的提交 {commit} 到以上全部地址；使用已有 Git 凭据，不强制推送；同时设置远端跟踪分支；会运行仓库的 pre-push hook（如有）。",
+    "git.review.detail.pr-created": "已建 PR",
+    "git.review.detail.merge-aborted": "已放弃这次合并",
+    "git.result.summary.staged": "已将审查版本放入暂存区；磁盘文件未改写。",
+    "git.result.summary.unstaged": "已取消所选版本的暂存；磁盘文件未改写。",
+    "git.result.summary.denied": "用户拒绝，原操作未执行。",
+    "git.result.summary.cancelled": "原等待已撤回，没有重新执行。",
+    "git.result.summary.expired": "原等待已过期，没有重新执行。",
+    "git.result.summary.reconciled": "已核对原操作未发生；不会自动重试。",
+    "git.result.summary.failed": "原操作未完成；具体说明保留在审查记录中。"
   }
 }

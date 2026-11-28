@@ -341,6 +341,70 @@
     "git.cap.integration-prepare.title": "サブタスク成果の統合を準備",
     "git.cap.integration-prepare.description": "サブタスクの変更をメインワークスペースへ書き戻す承認を依頼します。承認後にのみ書き込み、その間にファイルが変わった場合は書き込みません。",
     "git.cap.integration-results.title": "統合結果を読み取る",
-    "git.cap.integration-results.description": "依頼した統合の確定した結果を読み取ります。読み取りのみで、保留中や結果不明のものを成功とは扱いません。"
+    "git.cap.integration-results.description": "依頼した統合の確定した結果を読み取ります。読み取りのみで、保留中や結果不明のものを成功とは扱いません。",
+    "git.review.field.branch": "現在のブランチ",
+    "git.review.field.message": "コミットメッセージ",
+    "git.review.field.staged": "ステージ済みのファイル",
+    "git.review.field.new-branch": "新しいブランチ",
+    "git.review.field.start": "起点",
+    "git.review.field.switch-to": "切り替え先",
+    "git.review.field.uncommitted": "未コミットの変更",
+    "git.review.field.base": "マージ先ブランチ",
+    "git.review.field.title": "タイトル",
+    "git.review.field.description": "説明",
+    "git.review.field.draft": "ドラフト",
+    "git.review.field.merged-branch": "取り込むブランチ",
+    "git.review.field.upstream": "リモート追跡ブランチ",
+    "git.review.field.file": "ファイル",
+    "git.review.field.remote": "リモート",
+    "git.review.field.commits": "プッシュするコミット",
+    "git.review.field.note": "注意",
+    "git.review.field.output": "出力フォルダー",
+    "git.review.field.base-commit": "起点のコミット",
+    "git.review.value.completing-merge": "（マージを完了）",
+    "git.review.value.no-commits": "（まだコミットがありません）",
+    "git.review.value.uncommitted": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 件のファイル。Git が切り替え先のブランチへ持ち込みます。競合する場合は上書きせず、切り替えを中止します"
+      }
+    },
+    "git.review.value.none": "なし",
+    "git.review.value.empty": "（空）",
+    "git.review.value.yes": "はい",
+    "git.review.value.no": "いいえ",
+    "git.review.value.remote": "{remote}（{urls}）",
+    "git.review.value.commits-ahead": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 件（リモート追跡ブランチ {upstream}）"
+      }
+    },
+    "git.review.value.commits-new-branch": "ブランチ全体（リモートにはまだこのブランチがありません）",
+    "git.review.value.behind": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "リモートにはローカルにないコミットが {count} 件あるため、Git はプッシュを拒否します。強制プッシュはしません"
+      }
+    },
+    "git.review.boundary.commit": "ステージ済みの内容だけをコミットし、ステージしていない変更はそのまま残します。リポジトリに Git フックがあれば実行します。リモートへはプッシュしません。",
+    "git.review.boundary.branch-create-switch": "現在のコミットからブランチを作成して切り替えます。未コミットの変更は新しいブランチへそのまま持ち込まれ、失われません。リモートへはプッシュしません。",
+    "git.review.boundary.branch-create": "ブランチを作成するだけで、切り替えもプッシュもしません。",
+    "git.review.boundary.pr-create": "GitHub CLI の既存のログインを使って {host} に PR を作成します。ローカルのリポジトリは変更しません。",
+    "git.review.boundary.merge": "ローカルでマージします。早送りできる場合は早送りし、できない場合はマージコミットを作成します。競合があれば止まり、競合したファイルはパネルで 1 つずつ解決できるよう残します。リモートへはプッシュしません。",
+    "git.review.boundary.pull": "このコンピューターにある Git の認証情報でリモートから取得し、マージします（リベースはしません）。競合があれば止まり、競合したファイルは 1 つずつ解決できるよう残します。プッシュはしません。",
+    "git.review.boundary.resolve": "このファイルを上の内容で書き込んでステージし、競合を解決済みにします。ほかのファイルには触れず、コミットもしません。",
+    "git.review.boundary.merge-abort": "マージを始める前の状態に戻します。競合したファイルとステージ済みのマージ結果はどちらも取り消されます。マージ前にコミットした内容には影響しません。",
+    "git.review.boundary.push": "確認済みのコミット {commit} を上のすべてのアドレスへプッシュします。既存の Git 認証情報を使い、強制プッシュはしません。リポジトリに pre-push フックがあれば実行します。",
+    "git.review.boundary.push-set-upstream": "確認済みのコミット {commit} を上のすべてのアドレスへプッシュします。既存の Git 認証情報を使い、強制プッシュはしません。あわせてリモート追跡ブランチを設定します。リポジトリに pre-push フックがあれば実行します。",
+    "git.review.detail.pr-created": "PR を作成しました",
+    "git.review.detail.merge-aborted": "マージを中止しました",
+    "git.result.summary.staged": "確認した版をステージしました。ディスク上のファイルは書き換えていません。",
+    "git.result.summary.unstaged": "選んだ版のステージを取り消しました。ディスク上のファイルは書き換えていません。",
+    "git.result.summary.denied": "却下されたため、この操作は実行されていません。",
+    "git.result.summary.cancelled": "承認待ちは取り下げられ、再実行はしていません。",
+    "git.result.summary.expired": "承認待ちの期限が切れ、再実行はしていません。",
+    "git.result.summary.reconciled": "この操作は行われていないことを確認しました。自動で再試行はしません。",
+    "git.result.summary.failed": "この操作は完了していません。詳しい内容は承認の記録に残っています。"
   }
 }

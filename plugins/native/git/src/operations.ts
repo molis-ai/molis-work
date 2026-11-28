@@ -4,7 +4,8 @@ import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work
 import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { headCommit, statusWithoutHelpers } from "./repository.js";
-import { field, gitText } from "./review-text.js";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { gitText } from "./review-text.js";
 import type { GitFileMode, GitOperation, WorkspaceGitResult, WorkspaceGitSummary } from "./types.js";
 import { folder, GitRunError, optionalGit, runGit, type GitReadContext } from "./vcs.js";
 
@@ -109,14 +110,21 @@ export async function readPullRequestSupport(context: GitReadContext, workspaceI
 
 export interface PreparedGitOperation {
   tool: string;
-  summary: string;
+  /** What the card says the operation does, in Git's words; also what Git's record of it says. */
+  action_text: OwnedTextRef;
+  /** What the operation will and will not touch, in Git's words. */
+  boundary_text?: OwnedTextRef;
   fields: PluginReviewField[];
   check(): Promise<void>;
-  /** Runs the operation with the approved execution's writing executor and returns what it produced, in plain words. */
-  execute(vcs: PluginVcsWriteClient): Promise<string>;
+  /** Runs the operation with the approved execution's writing executor and returns what it produced, in Git's words. */
+  execute(vcs: PluginVcsWriteClient): Promise<OwnedTextRef>;
   /** A conflict resolution writes a file: its card lists the file as it is and as it will be (kind `git-index`). */
   document?: PluginFileChangesReviewDocument;
 }
+
+/** A card field: Git's label with data shown as it is, or with Git's own words for the value. */
+const field = (label: string, value: string): PluginReviewField => ({ label_text: gitText(label), value });
+const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => ({ label_text: gitText(label), value_text });
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = { commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push", "pr-create": "git-pr-create",
   merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort" };
@@ -129,24 +137,26 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
   const read = await readConflictSnapshot(context, workspaceId, file);
   if ((await readGitSummary(context, workspaceId)).revision !== summary.revision) throw new Error("冲突文件在读取时变化了，请刷新");
   const merging = await optional(context.vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]);
-  const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : "合并进来的一方";
-  return { outcome: "conflict-file", path: file, text: read.text, conflicts: (read.text.match(/^<{7}(\s|$)/gm) ?? []).length, ours: summary.branch ?? "当前", theirs, revision: summary.revision };
+  // A side Git cannot name is ":ours" or ":theirs", which the page says in the viewer's language.
+  const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : ":theirs";
+  return { outcome: "conflict-file", path: file, text: read.text, conflicts: (read.text.match(/^<{7}(\s|$)/gm) ?? []).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
 }
 
 /** A merge or pull that stopped on conflicts did its part: it says which files wait for the person, not that it failed. */
-async function mergeOutcome(context: GitReadContext, workspaceId: string, run: () => Promise<unknown>, done: string, actionLabel: string): Promise<string> {
+async function mergeOutcome(context: GitReadContext, workspaceId: string, run: () => Promise<unknown>, done: OwnedTextRef, actionLabel: string): Promise<OwnedTextRef> {
   try { await run(); return done; }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
     const after = await readGitSummary(context, workspaceId).catch(() => null);
     if (after?.merging && after.conflicted.length) {
-      return `有 ${after.conflicted.length} 个文件冲突：${after.conflicted.slice(0, 8).join("、")}${after.conflicted.length > 8 ? " 等" : ""}。在 Git 面板逐个解决并提交，或放弃这次合并。`;
+      // File names are data, listed as Git names them: the first eight, and "and more" past them.
+      return gitText(after.conflicted.length > 8 ? "git.host.conflicts-more" : "git.host.conflicts", { count: after.conflicted.length, files: after.conflicted.slice(0, 8).join(", ") });
     }
     throw uncertainGitResult(`${actionLabel}结果未确认；请核对仓库状态，不要直接重试：${errorText(error)}`, error);
   }
 }
 
-async function runLocalGitOperation(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<string>, actionLabel: string): Promise<string> {
+async function runLocalGitOperation(context: GitReadContext, workspaceId: string, summary: WorkspaceGitSummary, run: () => Promise<OwnedTextRef>, actionLabel: string): Promise<OwnedTextRef> {
   try { return await run(); }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
@@ -168,7 +178,8 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     const now = await readGitSummary({ ...context, vcs: client }, workspaceId);
     if (now.revision !== revision) throw new Error("仓库在审查期间变化了，原操作未执行；请刷新后重新发起");
   };
-  const where2 = [field("仓库", root), field("当前分支", summary.branch ?? `（分离的 HEAD ${summary.head_commit?.slice(0, 8) ?? ""}）`)];
+  const where2: PluginReviewField[] = [{ label_text: gitText("git.review.repository"), value: root },
+    summary.branch ? field("git.review.field.branch", summary.branch) : worded("git.review.field.branch", gitText("git.branch.detached", { commit: summary.head_commit?.slice(0, 8) ?? "" }))];
   if (summary.conflicted.length && !["commit", "resolve", "merge-abort"].includes(operation.action)) throw new Error("仓库有未解决的冲突，请先处理");
   // Merging needs a clean start: Git refuses when local changes would be overwritten, and a half-merged state is harder to read.
   // Untracked files do not count: Git merges around them, and refuses by itself if one would be overwritten.
@@ -181,15 +192,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (message.length > 5_000) throw new Error("提交说明最多 5000 字");
       if (!summary.staged.length && !summary.merging) throw new Error("暂存区是空的，先暂存要提交的文件");
       if (summary.conflicted.length) throw new Error("还有未解决的冲突，不能提交");
-      return { tool: ACTION_TOOL.commit, summary: `提交暂存区的 ${summary.staged.length} 个文件`, check: () => check(),
-        fields: [...where2, field("提交说明", message), field("暂存的文件", summary.staged.map(file => `${file.status} ${file.path}`).join("\n") || "（完成合并）"),
-          field("执行范围", "只提交已暂存的内容，未暂存的改动保持原样；会运行仓库配置的 Git hooks（如有）；不推送远端。")],
+      const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
+      return { tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check: () => check(),
+        fields: [...where2, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge"))],
         async execute(writer) {
           await check(writer);
           try {
             await runGit(writer, where, ["commit", "-F", "-"], { stdin: message + "\n" });
             const head = (await runGit(writer, where, ["log", "-1", "--format=%h %s"])).trim();
-            return `已提交 ${head}`;
+            return gitText("git.host.done-commit", { head });
           } catch (error) {
             if (wasNotDispatched(error)) throw error;
             throw uncertainGitResult(`提交结果未确认；请核对仓库历史与钩子输出，不要直接重试：${errorText(error)}`, error);
@@ -204,15 +215,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       // leaves every file as it was; on a detached HEAD there is no branch to go back to.
       const back = summary.branch;
       if (!operation.checkout && !back) throw new Error("当前不在任何分支上，只能新建分支并切换过去");
-      return { tool: ACTION_TOOL["branch-create"], summary: operation.checkout ? `新建分支「${name}」并切换过去` : `新建分支「${name}」`, check: () => check(),
-        fields: [...where2, field("新分支", name), field("起点", summary.head_commit?.slice(0, 12) ?? "（尚无提交）"),
-          field("执行范围", operation.checkout ? "从当前提交建分支并切换；未提交的改动随你带到新分支，不会丢失。不推送远端。" : "只建分支，不切换、不推送远端。")],
+      return { tool: ACTION_TOOL["branch-create"], action_text: gitText(operation.checkout ? "git.host.sum-create-switch" : "git.op.create-branch", { name }),
+        boundary_text: gitText(operation.checkout ? "git.review.boundary.branch-create-switch" : "git.review.boundary.branch-create"), check: () => check(),
+        fields: [...where2, field("git.review.field.new-branch", name), summary.head_commit ? field("git.review.field.start", summary.head_commit.slice(0, 12)) : worded("git.review.field.start", gitText("git.review.value.no-commits"))],
         async execute(writer) {
           await check(writer);
           return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
             await runGit(writer, where, ["switch", `--create=${name}`], operation.checkout ? {} : { presets: ["no-hooks"] });
             if (!operation.checkout) await runGit(writer, where, ["switch", "--end-of-options", back!], { presets: ["no-hooks"] });
-            return operation.checkout ? `已新建并切换到「${name}」` : `已新建分支「${name}」`;
+            return gitText(operation.checkout ? "git.host.done-create-switch" : "git.host.done-create", { name });
           }, "新建分支");
         } };
     }
@@ -220,13 +231,14 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const name = operation.name.trim();
       if (!summary.branches.includes(name)) throw new Error(`没有分支「${name}」`);
       if (name === summary.branch) throw new Error("已经在这个分支上");
-      return { tool: ACTION_TOOL["branch-switch"], summary: `切换到分支「${name}」`, check: () => check(),
-        fields: [...where2, field("切换到", name), field("未提交的改动", summary.staged.length + summary.unstaged ? `${summary.staged.length + summary.unstaged} 个文件；Git 会把它们带到新分支，有冲突时会拒绝切换，不会覆盖` : "没有")],
+      const uncommitted = summary.staged.length + summary.unstaged;
+      return { tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), check: () => check(),
+        fields: [...where2, field("git.review.field.switch-to", name), worded("git.review.field.uncommitted", uncommitted ? gitText("git.review.value.uncommitted", { count: uncommitted }) : gitText("git.review.value.none"))],
         async execute(writer) {
           await check(writer);
           return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
             await runGit(writer, where, ["switch", "--end-of-options", name]);
-            return `已切换到「${name}」`;
+            return gitText("git.host.done-switch", { name });
           }, "切换分支");
         } };
     }
@@ -241,15 +253,16 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (base === summary.branch) throw new Error("目标分支不能是当前分支");
       if (!title || title.length > 256) throw new Error("请写 PR 标题（最多 256 字）");
       if (body.length > 20_000) throw new Error("PR 描述最多 20000 字");
-      return { tool: ACTION_TOOL["pr-create"], summary: `建 PR：${summary.branch} → ${base}`, check: () => check(),
-        fields: [...where2, field("目标分支", base), field("标题", title), field("描述", body || "（空）"), field("草稿", operation.draft ? "是" : "否"),
-          field("执行范围", `经 GitHub CLI 在 ${support.host} 建 PR，使用它已有的登录；不改动本地仓库。`)],
+      return { tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
+        boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: () => check(),
+        fields: [...where2, field("git.review.field.base", base), field("git.review.field.title", title), body ? field("git.review.field.description", body) : worded("git.review.field.description", gitText("git.review.value.empty")),
+          worded("git.review.field.draft", gitText(operation.draft ? "git.review.value.yes" : "git.review.value.no"))],
         async execute(writer) {
           await check(writer);
           try {
             const out = await runGit(writer, where, ["pr", "create", `--base=${base}`, `--head=${summary.branch!}`, `--title=${title}`, `--body=${body}`, ...(operation.draft ? ["--draft"] : [])], { program: "gh" });
             const url = out.split("\n").map(line => line.trim()).find(line => /^https?:\/\//.test(line));
-            return url ? `已建 PR：${url}` : "已建 PR";
+            return url ? gitText("git.host.done-pr", { url }) : gitText("git.review.detail.pr-created");
           } catch (error) {
             if (wasNotDispatched(error)) throw error;
             throw uncertainGitResult(`建 PR 结果未确认；请到远端核对是否已创建，不要直接重试：${errorText(error)}`, error);
@@ -262,18 +275,18 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       if (!summary.branches.includes(branch)) throw new Error(`没有本地分支「${branch}」`);
       if (branch === summary.branch) throw new Error("不能把分支合并到它自己");
       await clean();
-      return { tool: ACTION_TOOL.merge, summary: `把「${branch}」合并到「${summary.branch}」`, check: () => check(),
-        fields: [...where2, field("合并进来的分支", branch),
-          field("执行范围", "在本地合并，能快进时快进，否则生成合并提交；有冲突时停下，冲突文件留给你在面板里逐个解决。不推送远端。")],
-        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["merge", "--no-edit", "--end-of-options", branch]), `已把「${branch}」合并到「${summary.branch}」`, "合并"); } };
+      const target = summary.branch;
+      return { tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check: () => check(),
+        fields: [...where2, field("git.review.field.merged-branch", branch)],
+        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "合并"); } };
     }
     case "pull": {
       if (!summary.branch || !summary.upstream) throw new Error("这个分支还没有远端跟踪分支，先推送并设置跟踪");
       await clean();
-      return { tool: ACTION_TOOL.pull, summary: `从 ${summary.upstream} 拉取并合并到「${summary.branch}」`, check: () => check(),
-        fields: [...where2, field("远端跟踪分支", summary.upstream),
-          field("执行范围", "使用这台电脑上已有的 Git 凭据取回远端，再合并（不变基）；有冲突时停下，冲突文件留给你逐个解决。不推送。")],
-        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["pull", "--no-rebase", "--no-edit"]), `已从 ${summary.upstream} 拉取并合并`, "拉取并合并"); } };
+      const upstream = summary.upstream;
+      return { tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check: () => check(),
+        fields: [...where2, field("git.review.field.upstream", upstream)],
+        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "拉取并合并"); } };
     }
     case "resolve": {
       const file = operation.path.trim(), content = operation.content.replace(/\r\n/g, "\n");
@@ -288,24 +301,24 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         if ((await readConflictSnapshot({ ...context, vcs: client }, workspaceId, file)).fingerprint !== reviewed.fingerprint) throw new Error("冲突正文或文件身份在审查期间变化了，原操作未执行");
         if ((await client.indexState({ directory: where })).checksum !== index) throw new Error("暂存区在审查期间变化了，原操作未执行");
       };
-      return { tool: ACTION_TOOL.resolve, summary: `解决冲突：${file}`, check: () => checkResolve(),
-        fields: [...where2, field("文件", file), field("执行范围", "把这个文件写成上面的内容并暂存，标记冲突已解决；其他文件不动，不提交。")],
+      return { tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text: gitText("git.review.boundary.resolve"), check: () => checkResolve(),
+        fields: [...where2, field("git.review.field.file", file)],
         // Writing a file is a file-changes review: the platform writes only a path the card lists, with the text it showed.
         document: { shape: "file-changes", action_text: gitText("git.review.resolve.action"), boundary_text: gitText("git.review.resolve-boundary"),
           before_label_text: gitText("git.review.conflict-before"), after_label_text: gitText("git.review.resolved-after"),
           fields: [{ label_text: gitText("git.review.repository"), value: root }],
           files: [{ path: file, before_text: reviewed.text, after_text: content, before_mode: reviewed.mode, after_mode: reviewed.mode }] },
-        async execute(writer) { await resolveConflict(writer, workspaceId, reviewed, content, index, () => checkResolve(writer)); return `已解决并暂存 ${file}`; } };
+        async execute(writer) { await resolveConflict(writer, workspaceId, reviewed, content, index, () => checkResolve(writer)); return gitText("git.host.done-resolve", { file }); } };
     }
     case "merge-abort": {
       if (!summary.merging) throw new Error("没有进行中的合并");
-      return { tool: ACTION_TOOL["merge-abort"], summary: "放弃这次合并", check: () => check(),
-        fields: [...where2, field("执行范围", "回到合并开始前的状态：冲突文件和已暂存的合并结果都撤回；合并前已提交的内容不受影响。")],
+      return { tool: ACTION_TOOL["merge-abort"], action_text: gitText("git.op.merge-abort"), boundary_text: gitText("git.review.boundary.merge-abort"), check: () => check(),
+        fields: [...where2],
         async execute(writer) {
           await check(writer);
           return runLocalGitOperation({ ...context, vcs: writer }, workspaceId, summary, async () => {
             await runGit(writer, where, ["merge", "--abort"]);
-            return "已放弃这次合并";
+            return gitText("git.review.detail.merge-aborted");
           }, "放弃合并");
         } };
     }
@@ -329,11 +342,11 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
     await check(client);
     if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw new Error("远端跟踪设置在审查期间变化了，原操作未执行");
   };
-  return { tool: "git-push", summary: `推送「${branch}」到 ${name}`, check: () => checkPush(),
-    fields: [...where2, field("远端", `${name}（${targets.map(target => target.url).join("\n")}）`),
-      field("推送的提交", summary.upstream ? `${summary.ahead} 个（远端跟踪分支 ${summary.upstream}）` : "整个分支（远端还没有这个分支）"),
-      ...(summary.behind ? [field("注意", `远端比本地多 ${summary.behind} 个提交，Git 会拒绝推送；不会强制推送`)] : []),
-      field("执行范围", `推送已审查的提交 ${commit.slice(0, 12)} 到以上全部地址；使用已有 Git 凭据，不强制推送${setUpstream ? "；同时设置远端跟踪分支" : ""}；会运行仓库的 pre-push hook（如有）。`)],
+  return { tool: "git-push", action_text: gitText("git.host.sum-push", { branch, name }),
+    boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: () => checkPush(),
+    fields: [...where2, worded("git.review.field.remote", gitText("git.review.value.remote", { remote: name, urls: targets.map(target => target.url).join("\n") })),
+      worded("git.review.field.commits", summary.upstream ? gitText("git.review.value.commits-ahead", { count: summary.ahead, upstream: summary.upstream }) : gitText("git.review.value.commits-new-branch")),
+      ...(summary.behind ? [worded("git.review.field.note", gitText("git.review.value.behind", { count: summary.behind }))] : [])],
     async execute(writer) {
       await checkPush(writer);
       let out;
@@ -344,13 +357,13 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
       if (out.exit_code !== 0) throw uncertainGitResult(`推送结果未确认；请核对以上远端，不要直接重试：${new GitRunError(out.exit_code, out.stdout, out.stderr).message}`, null);
       if (setUpstream) {
         if (await configured(writer, workspaceId, `branch.${branch}.remote`) !== branchRemote || await configured(writer, workspaceId, `branch.${branch}.merge`) !== branchMerge
-          || await configured(writer, workspaceId, `remote.${name}.fetch`) !== fetch) return `已推送到 ${name}；后来改过的本地跟踪设置已保留，请核对。`;
+          || await configured(writer, workspaceId, `remote.${name}.fetch`) !== fetch) return gitText("git.host.push-kept", { name });
         try {
           await runGit(writer, where, ["config", "--local", `branch.${branch}.remote`, name]);
           await runGit(writer, where, ["config", "--local", `branch.${branch}.merge`, `refs/heads/${branch}`]);
         } catch (error) { throw uncertainGitResult(`已推送到 ${name}，本地跟踪设置未完成：${errorText(error)}`, error); }
       }
-      return `已推送到 ${name}：${(out.stderr.split("\n").find(line => /->/.test(line)) ?? branch).trim()}`;
+      return gitText("git.host.done-push", { name, ref: (out.stderr.split("\n").find(line => /->/.test(line)) ?? branch).trim() });
     } };
 }
 

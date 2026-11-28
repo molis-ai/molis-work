@@ -1,6 +1,7 @@
 import { currentResult } from "./result-selection.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { inFolder, request } from "./page.js";
+import { indexResultKey } from "../say.js";
 import type { GitPage } from "./page.js";
 import type { ResultRow, ResultsAnswer, Translate } from "./types.js";
 
@@ -28,7 +29,7 @@ export function renderResult(page: GitPage): void {
   const { when, q, resultSave, resultStatus } = page;
   const row = chosen(page), item = row?.saved?.result || row?.result;
   resultSave.disabled = page.resultSaving || !row || Boolean(row.saved || row.unavailable);
-  q("[data-git-result-summary]").textContent = (item?.summary || "");
+  q("[data-git-result-summary]").textContent = item ? uiText.text(indexResultKey(item.outcome, item.review.action === "unstage" ? "unstage" : "stage", Boolean(item.review.reconciliation))) : "";
   q("[data-git-result-paths]").textContent = item?.review.paths.join(uiText.text("git.list.joiner")) || "";
   const reconciliation = item?.review.reconciliation;
   q("[data-git-result-provenance]").textContent = item

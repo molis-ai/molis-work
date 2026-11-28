@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,6 +27,8 @@ const ID = "com.example.resources";
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
 const DB = ["home-database:read", "home-database:write"], FILES = ["owner-files:read", "owner-files:write"];
 const ALL = ["storage:private", ...DB, ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
+/** The optional permissions a package with owner files, a slot and materials asks for, which the person switches on in the project. */
+const SERVICE_GRANTS = [...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 const CODE = `async function execute(cmd, sdk) {
   try {
     if (cmd.op === 'db.read') return await sdk.homeDatabase.all('SELECT text FROM notes ORDER BY id');
@@ -182,7 +184,7 @@ async function partitionRig(t: TestContext) {
   let served = await serveTestHost(null, { home: h.home, host: h.host });
   t.after(() => served.close());
   const projects = [await served.createProject("Partition library"), await served.createProject("Another partition")];
-  const at = (index = 0) => { const project = projects[index]!; return { project, client: h.host.actionClient(project.reference), who: { ...person(project.project_id), permissions: [...person(project.project_id).permissions, "storage:private"] } }; };
+  const at = (index = 0) => { const project = projects[index]!; return { project, client: h.host.actionClient(project.reference), who: { ...person(project.project_id), permissions: [...person(project.project_id).permissions, ...ALL] } as ActionCallContext }; };
   const install = async (pkg: ReturnType<typeof partitionBundle>, index = 0) => {
     const { client, who } = at(index);
     const preview = await client.invoke(who, ref(pluginInstallActions.preview), { bundle: pkg }) as { preview_id: string; runtime_scope: string };
@@ -194,10 +196,21 @@ async function partitionRig(t: TestContext) {
     const [row] = await operate(client, who, views, "notes.list", command ? { command: JSON.stringify(command) } : {}) as Array<{ text: string }>;
     return JSON.parse(row!.text);
   };
-  const call = async (command: Record<string, unknown>, id = ID, index = 0) => {
-    const { client, who } = at(index), views = await operationsOf(client, who, id);
+  const call = async (command: Record<string, unknown>, id = ID, index = 0, extra: Partial<ActionCallContext> = {}) => {
+    const { client } = at(index), who = { ...at(index).who, ...extra }, views = await operationsOf(client, who, id);
     await operate(client, who, views, "notes.add", { text: JSON.stringify(command) }); return query(undefined, id, index);
   };
+  /** The installation as the project's 插件 list shows it. */
+  const installation = async (id = ID, index = 0) => {
+    const { client, who } = at(index);
+    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string }> };
+    return plugins.find(plugin => plugin.plugin_id === id)!;
+  };
+  /** The person's switch for one optional permission on the project's 插件 page. */
+  const grant = async (permission: string, granted: boolean, id = ID, index = 0) =>
+    served.web.post(`/projects/${projects[index]!.project_id}/api/plugin-trust/permissions/set`, { install_id: (await installation(id, index)).install_id, permission, granted });
+  /** The installation's own files in a partition: `<partition root>/plugin-files/<installation>/files/`. */
+  const ownerFiles = (installId: string, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "plugin-files", installId);
   const base = (index = 0) => `/projects/${projects[index]!.project_id}/api/plugin-trust`;
   // An uninstall names the row's installation and an enable the row it showed, as the project's 插件 page does (BL-915, SCS-08).
   const control = async (action: string, keep_data?: boolean, id = ID, index = 0) => {
@@ -208,7 +221,9 @@ async function partitionRig(t: TestContext) {
   const library = (id = ID, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "libraries", `${partitionStore(id)}.db`);
   /** The person deletes the project at `index` from its settings, as the 项目设置 page does. */
   const deleteProject = (index: number, idempotency_key: string) => served.web.post(`/api/settings/projects/${projects[index]!.project_id}/delete`, { delete_confirmed: true, idempotency_key });
-  return { h, install, query, call, control, library, projects, deleteProject,
+  const pending = async (id = ID, index = 0) => (await served.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Omit<SurfaceInstallationRef, "scope"> }> }>(base(index) + "/overview"))
+    .plugins.find(row => row.plugin_id === id)?.uninstall_target;
+  return { h, install, query, call, control, library, projects, deleteProject, installation, grant, ownerFiles, pending, origin: () => served.origin,
     async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
 }
 const notesIn = (file: string) => {
@@ -425,13 +440,16 @@ test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the pa
 });
 
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
-  const tls = await signedResourceHttps(t), r = await rig(t), publisher = newPublisher();
-  await r.install(bundle(publisher, { services: true })); await r.approve();
+  // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
+  const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = newPublisher();
+  const approve = async (id = ID) => { for (const permission of SERVICE_GRANTS) await r.grant(permission, true, id); };
+  await r.install(bundle(publisher, { services: true, projectFiles: true })); await approve();
+  const installId = (await r.installation()).install_id;
   const connection = withConnectorConnections(r.h.home, store => store.createToken({ serviceId: "github", displayName: "Isolated GitHub", token: "dummy-t397-resource-credential" }));
   await r.h.homeClient().invoke({ ...person(null), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, ref(connectorPluginSlotActions.bind), {
-    install_id: r.record().install_id, plugin_id: ID, slot_id: "github", service_id: "github", connection_id: connection.connection_id });
+    install_id: installId, plugin_id: ID, slot_id: "github", service_id: "github", connection_id: connection.connection_id });
   await assert.rejects(r.h.homeClient().invoke({ ...person(null), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, ref(connectorPluginSlotActions.bind), {
-    install_id: r.record().install_id, plugin_id: ID, slot_id: "github", service_id: "gmail", connection_id: connection.connection_id }), { code: "connector.plugin_slots.slot_undeclared" });
+    install_id: installId, plugin_id: ID, slot_id: "github", service_id: "gmail", connection_id: connection.connection_id }), { code: "connector.plugin_slots.slot_undeclared" });
   const result = await r.query({ op: "connection" });
   assert.equal(result.authenticated, true); assert.equal(JSON.parse(result.body).login, "resource-user");
   assert.equal(tls.seen.at(-1)!.authorized, true); assert.doesNotMatch(JSON.stringify(result), /dummy-t397-resource-credential|set-cookie/u);
@@ -455,30 +473,32 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   assert.equal((await r.call({ op: "material.local", url: r.origin() + "/" })).code, "sandbox.host_service_error");
   assert.equal((await r.call({ op: "material.claim", key: "missing-offer" })).code, "sandbox.host_service_error");
   const offered = join(r.h.home, "offered.txt"); writeFileSync(offered, "original only for this installation");
-  const caller = { ...r.caller(), original_file: { path: offered, install_id: r.record().install_id } };
-  assert.equal(await r.call({ op: "material.claim", key: "original" }, ID, caller), "claimed");
+  assert.equal(await r.call({ op: "material.claim", key: "original" }, ID, 0, { original_file: { path: offered, install_id: installId } } as Partial<ActionCallContext>), "claimed");
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
-  await r.set("connections:use", false);
+  await r.grant("connections:use", false);
   const count = tls.seen.length; assert.equal((await r.query({ op: "connection" })).code, "sandbox.host_service_error"); assert.equal(tls.seen.length, count);
   await r.reopen();
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
   const isolated = ID + ".recordslot";
-  await r.install(bundle(publisher, { id: isolated, services: true, binding: "per_record" })); await r.approve(isolated);
+  await r.install(bundle(publisher, { id: isolated, services: true, projectFiles: true, binding: "per_record" })); await approve(isolated);
   assert.equal((await r.call({ op: "connection", record: "record" }, isolated)).code, "sandbox.host_service_error");
   assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "sandbox.host_service_error");
 });
 
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
-  const r = await rig(t), publisher = newPublisher(), pkg = bundle(publisher);
-  await r.install(pkg); await r.approve();
+  // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<installation>/files/`).
+  const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher, { projectFiles: true });
+  const approve = async (id = ID) => { for (const permission of FILES) await r.grant(permission, true, id); };
+  await r.install(pkg); await approve();
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const beside = ID + ".files-beside";
-  await r.install(bundle(publisher, { id: beside })); await r.approve(beside); await r.call(writeFile("beside"), beside);
-  const otherFile = join(r.h.home, "plugin-files", r.record(beside).install_id, "files", "notes.txt");
+  await r.install(bundle(publisher, { id: beside, projectFiles: true })); await approve(beside); await r.call(writeFile("beside"), beside);
+  const besideId = (await r.installation(beside)).install_id;
+  const otherFile = join(r.ownerFiles(besideId), "files", "notes.txt");
   const external = mkdtempSync(join(tmpdir(), "t397-outside-")); t.after(() => rmSync(external, { recursive: true, force: true }));
   const sentinel = join(external, "sentinel"); writeFileSync(sentinel, "untouched");
-  const owned = join(r.h.home, "plugin-files", r.record().install_id, "files", "notes.txt");
+  const owned = join(r.ownerFiles((await r.installation()).install_id), "files", "notes.txt");
   for (const link of [() => symlinkSync(sentinel, owned), () => linkSync(sentinel, owned)]) {
     unlinkSync(owned); link();
     assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "sandbox.host_service_error");
@@ -488,23 +508,24 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   unlinkSync(owned); execFileSync("mkfifo", [owned]);
   assert.equal((await r.call(writeFile("forbidden", "notes.txt", "replace"))).code, "sandbox.host_service_error");
   unlinkSync(owned); writeFileSync(owned, "kept");
-  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../../${r.record(beside).install_id}/files/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "sandbox.host_service_error");
+  for (const path of ["../sentinel", "/etc/hosts", "undeclared.txt", `../../${besideId}/files/notes.txt`]) assert.equal((await r.call(writeFile("forbidden", path))).code, "sandbox.host_service_error");
   assert.equal(readFileSync(otherFile, "utf8"), "beside");
   assert.equal((await r.call(writeFile("x".repeat(256 * 1024 + 1), "notes.txt", "replace"))).code, "sandbox.owner_file_too_large");
   assert.equal(readFileSync(owned, "utf8"), "kept");
-  await r.control("uninstall", true); await r.install(pkg); await r.approve();
+  await r.control("uninstall", true); await r.install(pkg); await approve();
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
-  const installId = r.record().install_id;
-  const parent = join(r.h.home, "plugin-files"), root = join(parent, installId), moved = parent + "-held";
+  const installId = (await r.installation()).install_id;
+  const root = r.ownerFiles(installId), parent = dirname(root), moved = parent + "-held";
   mkdirSync(join(external, installId));
   renameSync(parent, moved); symlinkSync(external, parent);
   await assert.rejects(r.control("uninstall", false), { code: "plugin.declaration_invalid" });
-  const removed = (await r.h.host.homePlugins!.ready()).runtime.get(installId); assert.equal(removed.state, "uninstalled");
-  assert.equal(r.h.host.homePlugins!.hasPackage(ID), false, "the retired row is not an ordinary package or an enable target");
+  // The retired row stays listed with the clean-up still to do (BL-915); it is not an ordinary package or an enable target.
+  const removed = (await r.pending())!; assert.equal(removed?.install_id, installId);
+  assert.equal(await r.installation() as unknown, undefined, "the project lists no running installation of it");
   await assert.rejects(r.control("enable"), { code: "plugin.state_invalid" });
   assert.equal(readFileSync(sentinel, "utf8"), "untouched");
   unlinkSync(parent); renameSync(moved, parent); await r.reopen();
-  assert.equal((await r.h.host.homePlugins!.ready()).runtime.get(installId).installation_generation, removed.installation_generation);
+  assert.equal((await r.pending())?.installation_generation, removed.installation_generation, "the same retired installation is retried after a restart");
   await r.control("uninstall", false);
   assert.equal(existsSync(root), false);
   assert.equal(readFileSync(otherFile, "utf8"), "beside");

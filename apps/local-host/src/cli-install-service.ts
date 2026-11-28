@@ -1,5 +1,4 @@
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
-import { runWithLocalCliLocale } from "./cli-locale.js";
 import { installMolisWorkHome } from "./installer/home.js";
 import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
@@ -56,54 +55,50 @@ function printServicePlan(plan: MolisWorkWebServicePlan): void {
 }
 
 
-export function runLocalInstallCli(args: string[], defaultSourceDirectory: () => string): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, async () => {
-    if (args.includes("--help") || args.includes("-h")) {
-      printInstallHelp();
-      return 0;
-    }
-    const result = await installMolisWorkHome({
-      homeDirectory: flag(args, "--home"),
-      sourceDirectory: flag(args, "--source") ?? defaultSourceDirectory(),
-      version: flag(args, "--version"),
-    });
-    if (args.includes("--json")) printCliJson(result);
-    else printInstallResult(result);
+export async function runLocalInstallCli(args: string[], defaultSourceDirectory: () => string): Promise<number> {
+  if (args.includes("--help") || args.includes("-h")) {
+    printInstallHelp();
     return 0;
+  }
+  const result = await installMolisWorkHome({
+    homeDirectory: flag(args, "--home"),
+    sourceDirectory: flag(args, "--source") ?? defaultSourceDirectory(),
+    version: flag(args, "--version"),
   });
+  if (args.includes("--json")) printCliJson(result);
+  else printInstallResult(result);
+  return 0;
 }
 
-export function runLocalServiceCli(args: string[]): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, async () => {
-    if (args.includes("--help") || args.includes("-h") || !args[1]) {
-      printServiceHelp();
-      return 0;
-    }
-    const manager = new MolisWorkWebServiceManager({ homeDirectory: flag(args, "--home") });
-    if (args[1] === "status") {
-      const detection = await manager.detect();
-      if (args.includes("--json")) printCliJson(detection);
-      else {
-        printCliLine(detection.message);
-        printCliLine(cliText("workbench.cli.field-status", { status: detection.state }));
-        printCliLine(`LaunchAgent: ${detection.plist_path}`);
-        printCliLine(cliText("workbench.cli.field-logs", { stdout: detection.stdout_log, stderr: detection.stderr_log }));
-      }
-      return 0;
-    }
-    const action = args[1] as MolisWorkWebServiceAction;
-    if (!["install", "start", "stop", "restart", "remove"].includes(action)) {
-      throw new Error(cliText("workbench.cli.unknown-op", { group: "service", operation: String(args[1] ?? "") }));
-    }
-    const plan = await manager.prepare(action);
-    if (!args.includes("--confirm")) {
-      if (args.includes("--json")) printCliJson(plan);
-      else printServicePlan(plan);
-      return plan.status === "conflict" || plan.status === "unsupported" ? 1 : 0;
-    }
-    const result = await manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
-    if (args.includes("--json")) printCliJson(result);
-    else printCliLine(result.message);
+export async function runLocalServiceCli(args: string[]): Promise<number> {
+  if (args.includes("--help") || args.includes("-h") || !args[1]) {
+    printServiceHelp();
     return 0;
-  });
+  }
+  const manager = new MolisWorkWebServiceManager({ homeDirectory: flag(args, "--home") });
+  if (args[1] === "status") {
+    const detection = await manager.detect();
+    if (args.includes("--json")) printCliJson(detection);
+    else {
+      printCliLine(detection.message);
+      printCliLine(cliText("workbench.cli.field-status", { status: detection.state }));
+      printCliLine(`LaunchAgent: ${detection.plist_path}`);
+      printCliLine(cliText("workbench.cli.field-logs", { stdout: detection.stdout_log, stderr: detection.stderr_log }));
+    }
+    return 0;
+  }
+  const action = args[1] as MolisWorkWebServiceAction;
+  if (!["install", "start", "stop", "restart", "remove"].includes(action)) {
+    throw new Error(cliText("workbench.cli.unknown-op", { group: "service", operation: String(args[1] ?? "") }));
+  }
+  const plan = await manager.prepare(action);
+  if (!args.includes("--confirm")) {
+    if (args.includes("--json")) printCliJson(plan);
+    else printServicePlan(plan);
+    return plan.status === "conflict" || plan.status === "unsupported" ? 1 : 0;
+  }
+  const result = await manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" });
+  if (args.includes("--json")) printCliJson(result);
+  else printCliLine(result.message);
+  return 0;
 }

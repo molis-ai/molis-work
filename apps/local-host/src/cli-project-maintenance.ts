@@ -8,7 +8,6 @@ import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
 import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
-import { runWithLocalCliLocale } from "./cli-locale.js";
 import { createLocalUninstallService } from "./local-uninstall.js";
 import type { MolisWorkUninstallPlan } from "./installer/uninstall-contract.js";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -80,90 +79,86 @@ async function removeDemoThroughResidentHost(homeDirectory: string | undefined,a
   return { deletion, replayed };
 }
 
-export function runLocalDemoCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, async locale => {
-    if (args.includes("--help") || args.includes("-h") || !args[1]) {
-      printDemoHelp();
-      return 0;
+export async function runLocalDemoCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner, locale: WebLocale): Promise<number> {
+  if (args.includes("--help") || args.includes("-h") || !args[1]) {
+    printDemoHelp();
+    return 0;
+  }
+  const action = args[1];
+  if (!["create", "reset", "remove"].includes(action)) throw new Error(cliText("workbench.cli.unknown-op", { group: "demo", operation: action }));
+  let homeDirectory = flag(args, "--home");
+  const home=homeDirectory??resolveConfiguredHome();
+  const required=homeDirectory===undefined&&readStorageSpace(home)?.kind!=="personal";
+  const connected=required||existsSync(join(home,NATIVE_SESSION_FILE))||existsSync(join(home,WEB_CONTROL_TOKEN_RELATIVE_PATH))?await connectResidentAccount(home,residentHostAddress(home),undefined,required):undefined;
+  const allowLocalFallback=homeDirectory!==undefined&&!connected?.installation;
+  if(connected)homeDirectory=connected.homeDirectory;
+  if ((connected||action === "remove") && args.includes("--confirm")) {
+    const forwarded = await removeDemoThroughResidentHost(homeDirectory,action,connected);
+    if (forwarded) { printDemoResult(action, forwarded, args.includes("--json"), locale); return 0; }
+    if(!allowLocalFallback)throw new Error(cliText("workbench.cli.demo-disconnected"));
+  }
+  if(connected&&!args.includes("--confirm")){
+    const demo=catalogManagementProjects(homeDirectory!).find(project=>project.data_class==="regenerable_demo")??null;
+    const status=action==="create"&&demo?"no_change":action!=="create"&&!demo?"unavailable":"ready";
+    const preview={action,status,demo_project:demo,confirmation:cliText("workbench.cli.not-executed")};
+    if(args.includes("--json"))printCliJson(preview);else printCliLine(preview.confirmation);return status==="unavailable"?1:0;
+  }
+  if(!allowLocalFallback)throw new Error(cliText("workbench.cli.demo-no-creds"));
+  return await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
+    const demo = catalog.listProjects().find((project) => project.data_class === "regenerable_demo") ?? null;
+    if (!args.includes("--confirm")) {
+      const preview = {
+        action,
+        status: action === "create" && demo ? "no_change" : action !== "create" && !demo ? "unavailable" : "ready",
+        demo_project: demo,
+        confirmation: cliText(action === "create" ? "workbench.cli.demo-cf-create" : action === "reset" ? "workbench.cli.demo-cf-reset" : "workbench.cli.demo-cf-remove"),
+      };
+      if (args.includes("--json")) printCliJson(preview);
+      else printCliLine(`${preview.confirmation}\n${cliText("workbench.cli.not-executed")}`);
+      return preview.status === "unavailable" ? 1 : 0;
     }
-    const action = args[1];
-    if (!["create", "reset", "remove"].includes(action)) throw new Error(cliText("workbench.cli.unknown-op", { group: "demo", operation: action }));
-    let homeDirectory = flag(args, "--home");
-    const home=homeDirectory??resolveConfiguredHome();
-    const required=homeDirectory===undefined&&readStorageSpace(home)?.kind!=="personal";
-    const connected=required||existsSync(join(home,NATIVE_SESSION_FILE))||existsSync(join(home,WEB_CONTROL_TOKEN_RELATIVE_PATH))?await connectResidentAccount(home,residentHostAddress(home),undefined,required):undefined;
-    const allowLocalFallback=homeDirectory!==undefined&&!connected?.installation;
-    if(connected)homeDirectory=connected.homeDirectory;
-    if ((connected||action === "remove") && args.includes("--confirm")) {
-      const forwarded = await removeDemoThroughResidentHost(homeDirectory,action,connected);
-      if (forwarded) { printDemoResult(action, forwarded, args.includes("--json"), locale); return 0; }
-      if(!allowLocalFallback)throw new Error(cliText("workbench.cli.demo-disconnected"));
-    }
-    if(connected&&!args.includes("--confirm")){
-      const demo=catalogManagementProjects(homeDirectory!).find(project=>project.data_class==="regenerable_demo")??null;
-      const status=action==="create"&&demo?"no_change":action!=="create"&&!demo?"unavailable":"ready";
-      const preview={action,status,demo_project:demo,confirmation:cliText("workbench.cli.not-executed")};
-      if(args.includes("--json"))printCliJson(preview);else printCliLine(preview.confirmation);return status==="unavailable"?1:0;
-    }
-    if(!allowLocalFallback)throw new Error(cliText("workbench.cli.demo-no-creds"));
-    return await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-      const demo = catalog.listProjects().find((project) => project.data_class === "regenerable_demo") ?? null;
-      if (!args.includes("--confirm")) {
-        const preview = {
-          action,
-          status: action === "create" && demo ? "no_change" : action !== "create" && !demo ? "unavailable" : "ready",
-          demo_project: demo,
-          confirmation: cliText(action === "create" ? "workbench.cli.demo-cf-create" : action === "reset" ? "workbench.cli.demo-cf-reset" : "workbench.cli.demo-cf-remove"),
-        };
-        if (args.includes("--json")) printCliJson(preview);
-        else printCliLine(`${preview.confirmation}\n${cliText("workbench.cli.not-executed")}`);
-        return preview.status === "unavailable" ? 1 : 0;
-      }
-      const result = action === "create"
-        ? await catalog.ensureDemoProject({ actor_id: "molis-work-cli", user_confirmed: true })
-        : action === "reset"
-          ? await catalog.resetDemoProject({ actor_id: "molis-work-cli", user_confirmed: true })
-          : demo
-            ? await catalog.removeDemoProject({
-                project_id: demo.project_id,
-                actor_id: "molis-work-cli",
-                delete_confirmed: true,
-                idempotency_key: `demo-remove-${randomId()}`,
-              })
-            : null;
-      printDemoResult(action, result, args.includes("--json"), locale);
-      return result == null ? 1 : 0;
-    });
+    const result = action === "create"
+      ? await catalog.ensureDemoProject({ actor_id: "molis-work-cli", user_confirmed: true })
+      : action === "reset"
+        ? await catalog.resetDemoProject({ actor_id: "molis-work-cli", user_confirmed: true })
+        : demo
+          ? await catalog.removeDemoProject({
+              project_id: demo.project_id,
+              actor_id: "molis-work-cli",
+              delete_confirmed: true,
+              idempotency_key: `demo-remove-${randomId()}`,
+            })
+          : null;
+    printDemoResult(action, result, args.includes("--json"), locale);
+    return result == null ? 1 : 0;
   });
 }
 
-export function runLocalUninstallCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, async () => {
-    if (args.includes("--help") || args.includes("-h")) {
-      printUninstallHelp();
-      return 0;
-    }
-    const service = createLocalUninstallService({ homeDirectory: flag(args, "--home") }, withMolisWorkProjectCatalog);
-    const purgeUserData = args.includes("--purge-user-data");
-    const plan = await service.prepare({ purge_user_data: purgeUserData });
-    if (!args.includes("--confirm")) {
-      if (args.includes("--json")) printCliJson(plan);
-      else printUninstallPlan(plan);
-      return plan.status === "conflict" ? 1 : 0;
-    }
-    const projectCountFlag = flag(args, "--confirm-project-count");
-    const result = await service.confirm({
-      plan_id: plan.plan_id,
-      decision: "confirmed",
-      ...(purgeUserData ? {
-        purge_confirmation: {
-          home_directory: flag(args, "--confirm-home") ?? "",
-          user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
-        },
-      } : {}),
-    });
-    if (args.includes("--json")) printCliJson(result);
-    else printCliLine(result.message);
+export async function runLocalUninstallCli(args: string[], withMolisWorkProjectCatalog: LocalWebCatalogRunner): Promise<number> {
+  if (args.includes("--help") || args.includes("-h")) {
+    printUninstallHelp();
     return 0;
+  }
+  const service = createLocalUninstallService({ homeDirectory: flag(args, "--home") }, withMolisWorkProjectCatalog);
+  const purgeUserData = args.includes("--purge-user-data");
+  const plan = await service.prepare({ purge_user_data: purgeUserData });
+  if (!args.includes("--confirm")) {
+    if (args.includes("--json")) printCliJson(plan);
+    else printUninstallPlan(plan);
+    return plan.status === "conflict" ? 1 : 0;
+  }
+  const projectCountFlag = flag(args, "--confirm-project-count");
+  const result = await service.confirm({
+    plan_id: plan.plan_id,
+    decision: "confirmed",
+    ...(purgeUserData ? {
+      purge_confirmation: {
+        home_directory: flag(args, "--confirm-home") ?? "",
+        user_project_count: projectCountFlag == null ? Number.NaN : Number(projectCountFlag),
+      },
+    } : {}),
   });
+  if (args.includes("--json")) printCliJson(result);
+  else printCliLine(result.message);
+  return 0;
 }

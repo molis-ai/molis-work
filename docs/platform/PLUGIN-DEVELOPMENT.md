@@ -336,7 +336,7 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 ## 插件版本升级
 
-签名沙箱包（面向第三方已装包及未来 1.0；开发前阶段内置库一律固定 v1、不写升级段）用打包命令的 `--project-database` 或 `--home-database` 提供 `version`、`schema` 与可选的 `upgrades`。改变已落库的结构时保留库名、提高库版本并给出从旧库版起的连续 SQL。包用 `--migratable-from` 列可以迁移的精确旧发行版本，合同声明 `validateUpgrade` 查询，输入原发行版字符串，返回布尔值。沙箱只给这个校验提供旧安装的私有 KV 读取；返回 false 或失败时拒绝提交。兼容来源可用 `--compatible-from`，沿用原结构。打包命令的 `--state-machines` 保留经同一规则校验的状态机元数据。
+签名沙箱包（面向第三方已装包及未来 1.0；开发前阶段内置库一律固定 v1、不写升级段）用打包命令的 `--project-database`（分区主库里自己的表）或 `--partition-database`（每个分区一份的独立库，代码里是 `sdk.database`，第 109-3 批起取代已删的 `--home-database`）提供 `version`、`schema` 与可选的 `upgrades`。改变已落库的结构时保留库名、提高库版本并给出从旧库版起的连续 SQL。包用 `--migratable-from` 列可以迁移的精确旧发行版本，合同声明 `validateUpgrade` 查询，输入原发行版字符串，返回布尔值。沙箱只给这个校验提供旧安装的私有 KV 读取；返回 false 或失败时拒绝提交。兼容来源可用 `--compatible-from`，沿用原结构。打包命令的 `--state-machines` 保留经同一规则校验的状态机元数据。
 
 
 插件发布新版本时，递增 Manifest `version`。`upgrade_compatibility` 只接受精确的 SemVer 来源版本；较高目标版本的来源必须早于目标版本，每个来源版本只能列在以下一项：
@@ -544,7 +544,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 
 上面 `pack` 打的是在 Host 进程之外自己运行的插件源码包。另一种包在 Home 里跑在**沙箱**里：代码是一个入口文件，界面由 Host 按声明画，不带任何页面脚本。它是公开格式，任何作者都可以做：创作台发布只是其中一个作者，Host 读它的代码里没有创作台的任何实现。类型在 `@molis-ai/molis-work-contracts/platform/plugin`（`SANDBOX_PACKAGE_FILES`、`SandboxPackageManifest`、`SandboxPackageInterface`、`SandboxPackagePrompt`），沙箱合同的类型在 `platform/plugin-sandbox`。
 
-作者可用 `"$molis_cli" plugin pack-sandbox <源目录> <输出.json> --name <名称> --version <版本> --publisher-id <发布者> --publisher-key-id <指纹> [--scope home]` 生成 wire 清单和未签名包，再沿既有 `sign` / `verify` 签验。可选图标、兼容版本和文字声明参数见 [CLI 文档](../../tooling/plugin-cli/README.md#沙箱包)。SDK 的 `sandboxPluginManifest`、`sandboxIntegrationManifest` 和 `effectsFromContract` 是 Host、CLI 与创作台共用的生成实现；作者只需 contracts 和 plugin-sdk。
+作者可用 `"$molis_cli" plugin pack-sandbox <源目录> <输出.json> --name <名称> --version <版本> --publisher-id <发布者> --publisher-key-id <指纹> [--project-database <JSON> | --partition-database <JSON>]` 生成 wire 清单和未签名包（应用包按分区运行，没有 Home 范围，`--scope home` 已删），再沿既有 `sign` / `verify` 签验。可选图标、兼容版本和文字声明参数见 [CLI 文档](../../tooling/plugin-cli/README.md#沙箱包)。SDK 的 `sandboxPluginManifest`、`sandboxIntegrationManifest` 和 `effectsFromContract` 是 Host、CLI 与创作台共用的生成实现；作者只需 contracts 和 plugin-sdk。
 
 只带技能、不带代码的插件（只有声明的插件，`kind: "content"`）用 `"$molis_cli" plugin pack-content <技能目录> <输出.json> --plugin-id <id> --name <名称> --version <版本> --publisher-id <发布者> --publisher-key-id <指纹> [--scope home]` 打成内容包，同样用 `sign` / `verify` 签验，见 [CLI 文档](../../tooling/plugin-cli/README.md#内容包)。打包函数是 SDK 的 `skillFromFolder` / `contentPackagePayload`，宿主「从本机导入技能」（`skills.import.preview`／`confirm`）用的是同一个，签名用这个 Home 的发布身份。内容包装上后已声明、不启动：没有执行进程，技能由宿主按声明登记。
 

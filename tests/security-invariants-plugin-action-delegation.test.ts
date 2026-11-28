@@ -7,6 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCal
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
 /**
  * S-43: a plugin that declares and holds `actions:delegate` reaches the Host's action directory from inside its own running action, as
@@ -21,11 +22,11 @@ const PAGE_PERMISSIONS = ["storage:private", "delegate:read"];
 
 interface Directive { op: "discover" | "invoke" | "query"; reference?: ActionReference; input?: unknown }
 
-/** A Home plugin whose one action does what the directive says through `services.actions.directory`, then stores what it got. */
+/** A plugin (in each partition, batch 109-3) whose one action does what the directive says through `services.actions.directory`, then stores what it got. */
 function delegateProbe(name: string, options: { declare?: boolean; consumes?: readonly string[]; permissions?: readonly string[] } = {}) {
   const id = `com.example.${name}`, contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
-    title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", scope: "home", scheduling: "concurrent",
+    title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "mcp", "workflow"], permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } }, additionalProperties: false },
   } };
@@ -65,12 +66,14 @@ const HOME_OPEN: ActionDefinition = { ...OPEN, capability_id: "delegate.home_ope
 const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
 
 async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("delegator")], grants: readonly string[] = GRANTED) {
-  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: probes.map(probe => probe.definition) } } });
+  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: probes.map(probe => probe.definition) } } });
   const project = await served.createProject("Delegation", []);
-  const platform = await served.host.homePlugins!.ready(), probe = probes[0]!;
+  // The probes run in each partition, as members of its main-library group instance (batch 109-3): one platform for all of them.
+  const probe = probes[0]!, { platform } = await grantPartitionFixture(served.host, project, probe.id);
+  const installation = (target: Probe) => platform.runtime.get(platform.supervisor.state(target.id)!.install_id!);
   /** A grant can only be what the Manifest declares, so a probe that does not declare `actions:delegate` is given the rest. */
   const regrant = async (target: Probe, permissions: readonly string[]) => {
-    const install = served.host.homePlugins!.installation(target.id)!, declared = target.definition.manifest.permissions.map(row => row.permission);
+    const install = installation(target), declared = target.definition.manifest.permissions.map(row => row.permission);
     await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, permissions.filter(permission => declared.includes(permission))); await platform.supervisor.restart(target.id);
   };
   for (const each of probes) await regrant(each, each === probe ? grants : GRANTED);
@@ -82,7 +85,7 @@ async function setup(t: TestContext, probes: readonly Probe[] = [delegateProbe("
       handle: async (caller: ActionExecutionContext) => { ran.push(definition.capability_id); targetsSeen.push(caller); await hold.wait?.(); return "done"; } })) });
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: PAGE_PERMISSIONS };
   const run = (directive: Directive, current: ActionCallContext = caller, which: Probe = probe) => client.invoke(current, which.action, directive);
-  return { ...served, project, platform, probe, regrant, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
+  return { ...served, project, platform, probe, installation, regrant, client, ran, targetsSeen, availabilitySeen, hold, offer, caller, run,
     log: () => readFileSync(join(served.home, "logs/action-calls.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line) as Record<string, unknown>) };
 }
 
@@ -98,9 +101,9 @@ test("W5-01-DELEGATE-01 S-43 only a plugin whose Manifest declares actions:deleg
 test("W5-01-DELEGATE-01 S-43 a declared but not granted permission refuses discover and invoke, and the target never runs", async t => {
   const s = await setup(t, [delegateProbe("ungranted")], WITHOUT_GRANT);
   s.offer([OPEN]);
-  // A Home installation says a grant it does not hold as `actions.forbidden` (its executor checks its own record first).
-  await assert.rejects(s.run({ op: "discover" }), { code: "actions.forbidden" });
-  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }), { code: "actions.forbidden" });
+  // An installation without the grant is refused by its own activation, as `plugin.grant_denied`, before anything is reached.
+  await assert.rejects(s.run({ op: "discover" }), { code: "plugin.grant_denied" });
+  await assert.rejects(s.run({ op: "invoke", reference: ref(OPEN) }), { code: "plugin.grant_denied" });
   assert.deepEqual(s.ran, []); assert.equal(s.probe.delivered(), null);
   await s.regrant(s.probe, GRANTED);
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }), "done");
@@ -201,7 +204,7 @@ test("W5-01-DELEGATE-03 S-43 a plugin's own call is not amplified by the plugin 
   // With the grant the calling plugin reaches it, as itself: its audience, installation and grants, with the delegating plugin named beside it.
   await s.regrant(caller, [...GRANTED, "delegate:read"]);
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, s.caller, caller), "done");
-  const nested = s.targetsSeen.at(-1)!, installed = s.host.homePlugins!.installation(caller.id)!;
+  const nested = s.targetsSeen.at(-1)!, installed = s.installation(caller);
   assert.equal(nested.audience, "plugin"); assert.equal(nested.delegated_by, delegator.id); assert.equal(nested.delegated_audience, "plugin");
   assert.equal(nested.plugin_install_id, installed.install_id); assert.deepEqual([...nested.permissions].sort(), [...caller.contexts.at(-1)!.grants].sort());
   assert.deepEqual(s.ran, [OPEN.capability_id]);
@@ -240,10 +243,10 @@ test("W5-01-DELEGATE-04 S-43 the nested caller is the original under the workflo
 test("T405-FULL17-D S-43 directory delegation removes stage metadata before target availability or dispatch", async t => {
   const s = await setup(t); s.offer([OPEN]);
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
-  const install = s.host.homePlugins!.installation(s.probe.id)!;
+  const install = s.installation(s.probe);
   const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
     entry: { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id },
-    owner: { plugin_id: s.probe.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "home" }, scenes: [],
+    owner: { plugin_id: s.probe.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" }, scenes: [],
     actions: [{ ...ref(OPEN), provider_id: "delegation-targets" }] } };
   s.availabilitySeen.length = 0;
   assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, original), "done");
@@ -355,7 +358,7 @@ for (const mutation of ["source-stop", "source-revoke", "target-replace", "paren
     const rejected = assert.rejects(pending);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed delegated wait"); })]);
-      const install = s.host.homePlugins!.installation(s.probe.id)!;
+      const install = s.installation(s.probe);
       if (mutation === "source-stop") await s.platform.runtime.stop(install.install_id);
       if (mutation === "source-revoke") { await s.platform.runtime.stop(install.install_id); s.platform.runtime.grant(install.install_id, WITHOUT_GRANT); }
       if (mutation === "target-replace") { remove(); remove = s.offer([OPEN]); }
@@ -616,7 +619,7 @@ test("W5-01-DELEGATE-09 S-43 check refuses what invoke refuses before the target
   assert.equal(await s.run({ op: "invoke" }), "checked");
   await assert.rejects(s.probe.contexts.at(-1)!.services!.actions!.directory!.check(ref(OPEN), {}), { code: "actions.forbidden" });
   await s.regrant(s.probe, WITHOUT_GRANT);
-  await assert.rejects(s.run({ op: "invoke" }), { code: "actions.forbidden" });
+  await assert.rejects(s.run({ op: "invoke" }), { code: "plugin.grant_denied" });
   assert.deepEqual(s.ran, []);
 });
 

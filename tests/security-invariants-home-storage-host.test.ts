@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Server } from "node:http";
-import { MolisWorkLocalHost, LocalHost, HomePluginHost, ensureSystemAgentService, captureHostLog, hostLog, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, LocalHost, HomePluginHost, ensureSystemAgentService, captureHostLog, hostLog, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACCOUNT_PROVIDER_ID } from "@molis-ai/molis-work-service-account";
 import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { deferred, homeProbe } from "./fixtures/home-runtime.js";
+import { deferred } from "./fixtures/home-runtime.js";
+import { partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 import { homeStorageTree, homeBusinessTree, runtimeBusinessEntries } from "./fixtures/home-storage-files.js";
 import { homeContextHost } from "./fixtures/home-context-host.js";
@@ -55,17 +56,18 @@ test("RAC-105-A-07: a Host without a Home must acquire ownership before a later 
 });
 
 test("RAC-105-A-08: concurrent plugin and Host closes wait for the real stop hook before relinquishing the Home", { timeout: 60_000 }, async t => {
-  const entered = deferred(), finish = deferred(), probe = homeProbe("ownerstop");
+  const entered = deferred(), finish = deferred(), probe = partitionProbe("ownerstop");
   let host: MolisWorkLocalHost | undefined;
   t.after(async () => { finish.resolve(); await host?.close(); });
   const peers = storageOwnerProcesses(t), home = mkdtempSync(join(tmpdir(), "home-owner-stop-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [probe.definition] } });
-  await host.homePlugins!.ready();
+  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [probe.definition] } });
+  // The probe runs in each partition it is opened in (batch 109-3): closing that partition and closing the Host race on its stop hook.
+  const reference = molisWorkHostProjectReference({ databasePath: join(home, "owner-stop.sqlite"), projectId: "owner-stop" });
+  assert.ok(await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, reference.project_id, probe.id), { activatePlugins: true }));
   probe.behavior.stop = async () => { entered.resolve(); await finish.promise; };
   const peer = await peers.start(join(home, "agent-runtime"));
-  const pluginsClosing = host.homePlugins!.close(); await entered.promise;
-  assert.equal(host.homePlugins!.close(), pluginsClosing);
+  const pluginsClosing = host.closeProject(reference); await entered.promise;
   let closed = false; const closing = host.close().then(() => { closed = true; });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
   assert.equal(closed, false);

@@ -26,7 +26,7 @@ import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin
 import { addProjectPlugin, isLocalHostHttpError, readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_ACTION_PERMISSIONS, JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { homePackage, mac, person as installer, ref } from "./fixtures/home-sandbox.js";
+import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
 
@@ -674,10 +674,13 @@ test("S-task-grant-subjects deleting a project takes its tasks' grants with it a
 test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with it", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("Uninstalled");
   const client = home.host.actionClient(project.reference);
-  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: homePackage() }) as { preview_id: string };
+  // A signed package is installed in a project (batch 109-3: a Home-scope package is refused), its row in the Home's one install table.
+  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: signedPackage(newPublisher()) }) as { preview_id: string };
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
-  const install = home.host.homePlugins?.installation(PACKAGE_PLUGIN_ID)?.install_id;
-  assert.ok(install, "the package is installed in the Home");
+  const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as
+    { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target: unknown }> };
+  const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID), install = row?.install_id;
+  assert.ok(row && install, "the package is installed");
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["projects:settings"] };
   const listed = await client.invoke(caller, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const category = listed.categories[0];
@@ -686,7 +689,7 @@ test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with i
     categories: [{ provider_id: category.provider_id, ...(category.group_id ? { group_id: category.group_id } : {}) }] });
   const subjects = async () => (await readMcpToolPreference(home.home)).action_grants.filter(grant => grant.client_id.startsWith(`agent:task:${project.project_id}:${install}:`));
   assert.ok((await subjects()).length > 0);
-  await home.web.post(`/api/plugins/${PACKAGE_PLUGIN_ID}/uninstall`, { keep_data: true });
+  await home.web.post(`/projects/${project.project_id}/api/plugin-trust/installed/uninstall`, { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
   assert.deepEqual(await subjects(), [], "kept data or not, what its tasks could read goes with it");
 });
 

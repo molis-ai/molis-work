@@ -8,7 +8,8 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
-import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
@@ -58,7 +59,8 @@ test("SYS-15 S-47 registered HTTP pages allow only their own concrete routes and
 });
 
 test("SYS-15 S-47 page authority allows declared routes and refuses other plugins, lifecycle and owner services", async t => {
-  const a = homeProbe("pagea"), b = homeProbe("pageb");
+  // The probes run in each partition (batch 109-3): their pages are opened, and their routes asked, in one project.
+  const a = partitionProbe("pagea"), b = partitionProbe("pageb");
   a.definition.manifest.routes!.push({ route_id: "collision", method: "POST", path: "/disable" });
   const start = a.definition.start;
   a.definition.start = async context => {
@@ -66,15 +68,16 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     if (contribution.kind !== "app") throw new Error("Expected app");
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "collision", handle: () => ({ status: 200, body: {} }) }] };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [a.definition, b.definition] } });
-  await grantHomeProbe(f.host, a); await grantHomeProbe(f.host, b);
+  const f = await servePartition(t, [a.definition, b.definition]);
+  await f.grant(a); await f.grant(b);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: a.id } });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json(); const headers = { "x-molis-plugin-page": page_id };
   assert.equal((await f.request(`/api/plugins/${a.id}/save`, { method: "POST", body: { text: "owned" }, headers })).status, 200);
   assert.equal((await (await f.request(`/api/plugins/${a.id}/state`, { headers })).json()).value, "owned");
   for (const path of [`/api/plugins/${b.id}/state`, `/api/plugins/${a.id}/disable`, "/api/host/plugin-pages", "/api/assistant/works", "/api/settings/projects", "/settings", "/"]) {
-    const response = await f.request(path, { method: path.endsWith("disable") || path.endsWith("plugin-pages") ? "POST" : "GET", headers });
+    const send = ["/api/settings/projects", "/settings", "/"].includes(path) ? f.homeRequest : f.request; // the Home's own pages are not the project's
+    const response = await send(path, { method: path.endsWith("disable") || path.endsWith("plugin-pages") ? "POST" : "GET", headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
   assert.equal((await f.request("/api/host/directory-grants", { method: "POST", body: { plugin_id: a.id }, headers })).status, 403, "undeclared directory permission");
@@ -84,11 +87,11 @@ test("SYS-15 S-47 page authority allows declared routes and refuses other plugin
     ["/api/project-guidance", { kind: "context", content: "from a plugin page" }],
     [`/api/work-terminals/${b.id}/item/one`, { runtime: "codex" }],
   ] as const) {
-    const response = await f.request(path, { method: "POST", body, headers });
+    const response = await (path.startsWith("/api/settings/") ? f.homeRequest : f.request)(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers: { "x-molis-plugin-page": "invented" } })).status, 403);
-  await grantHomeProbe(f.host, a);
+  await f.grant(a);
   assert.equal((await f.request(`/api/plugins/${a.id}/state`, { headers })).status, 403, "same installation after activation restart");
   assert.equal((await f.request(`/api/plugins/${a.id}/state`)).status, 200, "the owner's independent session still works");
 });
@@ -110,10 +113,10 @@ test("SYS-15 S-47 project page cannot switch project or Home and deletion invali
 });
 
 test("SYS-15 S-47 closing a page cancels a running command without revoking the plugin's other pages", async t => {
-  const probe = homeProbe("closingpage"), entered = deferred(), release = deferred();
+  const probe = partitionProbe("closingpage"), entered = deferred(), release = deferred();
   probe.behavior.ask = async context => { entered.resolve(); await release.promise; context.services!.storage!.set("late", "must not be written"); return "late"; };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   const { page_id } = await opened.json();
   const pending = f.request(`/api/plugins/${probe.id}/ask`, { method: "POST", body: {}, headers: { "x-molis-plugin-page": page_id } });
@@ -194,7 +197,7 @@ test("SYS-15 S-47 an opaque frame cannot navigate into owner HTML to recover a t
 });
 
 test("SYS-15 S-47 a raw route cannot return buffered private content after its page closes", async t => {
-  const probe = homeProbe("bufferedpage"), entered = deferred(), release = deferred();
+  const probe = partitionProbe("bufferedpage"), entered = deferred(), release = deferred();
   probe.definition.manifest.routes!.push({ route_id: "buffered", method: "GET", path: "/buffered" });
   const start = probe.definition.start;
   probe.definition.start = async context => {
@@ -204,8 +207,8 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
       entered.resolve(); await release.promise; return { status: 200, body: { private: "buffered private content" } };
     } }] };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   const { page_id } = await opened.json();
   const pending = f.request(`/api/plugins/${probe.id}/buffered`, { headers: { "x-molis-plugin-page": page_id } });
@@ -217,12 +220,12 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
 });
 
 test("SYS-15 S-47 page actions use the real definition, declared dependencies and installation grants", async t => {
-  const source = homeProbe("pagesource"), target = homeProbe("pagetarget");
+  const source = partitionProbe("pagesource"), target = partitionProbe("pagetarget");
   target.state.action.audiences.push("plugin");
   source.definition.manifest.capabilities.consumes.push(target.state.capability_id, target.save.capability_id);
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, required: false, reason: "读取所声明的依赖" });
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [source.definition, target.definition] } });
-  await grantHomeProbe(f.host, source, [...source.permissions, target.permissions[1]!]); await grantHomeProbe(f.host, target);
+  const f = await servePartition(t, [source.definition, target.definition]);
+  await f.grant(source, [...source.permissions, target.permissions[1]!]); await f.grant(target);
   await f.request(`/api/plugins/${target.id}/save`, { method: "POST", body: { text: "target-owned" } });
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   const { page_id } = await opened.json();
@@ -240,14 +243,14 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
 });
 
 test("RAC-2518 S-47 page availability uses the same caller and grants, executes nothing and refuses a withdrawal during discovery", { timeout: 30000 }, async t => {
-  const source = homeProbe("pageavailability"), target = homeProbe("pageavailabletarget"), entered = deferred(), release = deferred();
+  const source = partitionProbe("pageavailability"), target = partitionProbe("pageavailabletarget"), entered = deferred(), release = deferred();
   let block = false;
   target.state.action.audiences.push("plugin");
   source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, required: false, reason: "Read declared availability" });
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [source.definition, target.definition] },
+  const f = await servePartition(t, [source.definition, target.definition], {
     actionAvailability: async (_caller, view) => { if (block && view.capability_id === target.state.capability_id) { entered.resolve(); await release.promise; } return { available: true }; } });
-  await grantHomeProbe(f.host, target); await grantHomeProbe(f.host, source, [...source.permissions, target.permissions[1]!]);
+  await f.grant(target); await f.grant(source, [...source.permissions, target.permissions[1]!]);
   const response = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: source.id } });
   assert.equal(response.status, 200, await response.clone().text());
   const { page_id } = await response.json(), headers = { "x-molis-plugin-page": page_id };
@@ -259,14 +262,14 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   assert.equal((await f.request("/api/host/plugin-page-actions", { method: "POST", headers, body: { mode: "availability", reference: target.state, input: {} } })).status, 400);
   block = true;
   const pending = availability(target.state);
-  try { await entered.promise; await grantHomeProbe(f.host, source, source.permissions); }
+  try { await entered.promise; await f.grant(source, source.permissions); }
   finally { release.resolve(); }
   const refused = await pending; assert.equal(refused.status, 403, await refused.clone().text());
   assert.equal(target.seen.length, 0, "withdrawal during the await releases no business data and executes nothing");
 });
 
 test("RAC-2516 S-47 own object presentation checks exactly the selected declaration and grants, while raw Host stage reads remain refused", async t => {
-  const probe = homeProbe("pageobject"), contribution_id = probe.id + ".stage";
+  const probe = partitionProbe("pageobject"), contribution_id = probe.id + ".stage";
   const reader = { ...probe.state, capability_id: "pageobject.reader", action: { ...probe.state.action, input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"], additionalProperties: false } } };
   probe.definition.manifest.actions!.push(reader);
   probe.definition.manifest.ui = { contributions: [contribution_id], views: [{ view_id: "stage", slot: "stage", title: "Object presentation", stage_data: { action: probe.state.capability_id, object_action: reader.capability_id } }] };
@@ -276,14 +279,14 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
     const value = await start(context); if (value.kind !== "app") throw new Error("Expected app");
     return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } }), project = await f.project("Object presentation", ["pages"]);
-  const prefix = `/projects/${project.project_id}`, mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
+  const f = await servePartition(t, [probe.definition], {}, "Object presentation", ["pages"]);
+  const prefix = "", mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
   const open = async () => {
     const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id, mount } });
     assert.equal(response.status, 200, await response.clone().text()); return (await response.json()).page_id as string;
   };
   const check = (page: string, object_surface: string) => f.request(prefix + "/api/host/plugin-page-check", { method: "POST", headers: { "x-molis-plugin-page": page }, body: { object_surface } });
-  await grantHomeProbe(f.host, probe);
+  await f.grant(probe);
   const granted = await open();
   assert.equal((await check(granted, "detail")).status, 200);
   assert.equal((await check(granted, "foreign-surface")).status, 403);
@@ -291,51 +294,16 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
   // GAS-02: the text plugins keep about a Goal is the person's page's to read; a plugin page is refused it like any Host path it was not given.
   assert.equal((await f.request(prefix + "/api/host/subject-context?kind=goal&id=one", { headers: { "x-molis-plugin-page": granted } })).status, 403);
   assert.equal(reads, 0, "a presentation check never executes the object reader");
-  await grantHomeProbe(f.host, probe, probe.permissions.filter(permission => permission !== probe.permissions[1]));
+  await f.grant(probe, probe.permissions.filter(permission => permission !== probe.permissions[1]));
   const limited = await open();
   assert.equal((await check(limited, "detail")).status, 403, "a current page still needs the actual object action's read grant");
 });
 
-test("RAC-2519 S-47 an uncatalogued Home stage keeps its real project visibility at open, invoke and discovery completion", { timeout: 30000 }, async t => {
-  const probe = homeProbe("pageshown"), entered = deferred(), release = deferred(); let block = false;
-  const contribution_id = probe.id + ".stage";
-  probe.state.action.audiences.push("plugin");
-  probe.definition.manifest.ui = { contributions: [contribution_id], views: [{ view_id: "stage", slot: "stage", title: "External Home stage" }] };
-  const start = probe.definition.start;
-  probe.definition.start = async context => {
-    const value = await start(context); if (value.kind !== "app") throw new Error("Expected app");
-    return { ...value, views: [{ descriptor: { contribution_id, kind: "embedded", label: "External Home stage", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>External Home stage</section>" }] };
-  };
-  t.after(() => release.resolve());
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] }, actionAvailability: async (caller, view) => {
-    if (block && caller.allowed_actions && view.capability_id === probe.state.capability_id) { entered.resolve(); await release.promise; } return { available: true };
-  } });
-  await grantHomeProbe(f.host, probe);
-  const project = await f.project("External page visibility", ["pages"]), prefix = `/projects/${project.project_id}`;
-  const shown = await f.request(`/api/settings/projects/${project.project_id}/plugins`, { method: "POST", body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) } });
-  assert.equal(shown.status, 200, await shown.clone().text());
-  const mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
-  const open = () => f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id, mount } });
-  const first = await open(); assert.equal(first.status, 200, await first.clone().text()); const { page_id } = await first.json();
-  const action = (mode?: "availability") => f.request(prefix + "/api/host/plugin-page-actions", { method: "POST", headers: { "x-molis-plugin-page": page_id },
-    body: mode ? { mode, reference: probe.state } : { reference: probe.state, input: {} } });
-  const allowed = await action(); assert.equal(allowed.status, 200, await allowed.clone().text()); assert.equal((await allowed.json()).value, null);
-  block = true; const pending = action("availability");
-  try {
-    await entered.promise;
-    const hidden = await f.request(`/api/settings/projects/${project.project_id}/plugins`, { method: "DELETE", body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) } });
-    assert.equal(hidden.status, 200, await hidden.clone().text());
-    assert.equal(f.host.homePlugins!.installation(probe.id)!.state, "running", "hiding this project does not stop the Home instance");
-  } finally { release.resolve(); }
-  assert.equal((await pending).status, 403, "the same Home instance cannot publish metadata after project hiding");
-  assert.equal((await action()).status, 403); assert.equal((await open()).status, 403);
-});
-
 for (const transport of ["route", "action"] as const) test(`SYS-15 S-47 ${transport} accepted background work outlives the page but retains installation authority`, async t => {
-  const probe = backgroundProbe("pagejob" + transport), entered = deferred(), release = deferred();
+  const probe = backgroundProbe("pagejob" + transport, "project"), entered = deferred(), release = deferred();
   probe.behavior.work = async () => { entered.resolve(); await release.promise; return "accepted work"; };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   const { page_id } = await opened.json(), headers = { "x-molis-plugin-page": page_id };
   try {
@@ -383,7 +351,7 @@ test("SYS-15-U5 S-47 Coding and Git previews use declared public reads; raw fore
 
 test("SYS-15-U8 S-47 required actions need both a consumer declaration and the consumer's grant", async t => {
   for (const mode of ["allowed", "undeclared", "ungranted"] as const) await t.test(mode, async t => {
-    const source = homeProbe("dependencypage"), target = homeProbe("dependencyreader"), leaf = homeProbe("dependencydata");
+    const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
     leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
     Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
     target.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
@@ -398,9 +366,9 @@ test("SYS-15-U8 S-47 required actions need both a consumer declaration and the c
       return {...contribution, actions:contribution.actions?.map(action => action.capability_id === target.state.capability_id
         ? {...action,handle:() => context.services!.actions!.invoke(leaf.state,{})} : action)};
     };
-    const f = await serveHomeRuntime(t, {pluginFixtures:{home:[source.definition,target.definition,leaf.definition]}});
-    await grantHomeProbe(f.host, leaf); await grantHomeProbe(f.host, target,[...target.permissions,leaf.permissions[1]!]);
-    await grantHomeProbe(f.host, source,[...source.permissions,target.permissions[1]!,...(mode === "ungranted" ? [] : [leaf.permissions[1]!])]);
+    const f = await servePartition(t, [source.definition,target.definition,leaf.definition]);
+    await f.grant(leaf); await f.grant(target,[...target.permissions,leaf.permissions[1]!]);
+    await f.grant(source,[...source.permissions,target.permissions[1]!,...(mode === "ungranted" ? [] : [leaf.permissions[1]!])]);
     await f.request(`/api/plugins/${leaf.id}/save`, {method:"POST",body:{text:"declared dependency data"}});
     const opened = await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:source.id}});
     const {page_id} = await opened.json();
@@ -414,11 +382,11 @@ test("SYS-15-U8 S-47 required actions need both a consumer declaration and the c
 
 
 test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority and cancels ordinary work", async t => {
-  const probe = homeProbe("pagecleanup"), foreign = homeProbe("foreigncleanup"), entered = deferred(), release = deferred();
+  const probe = partitionProbe("pagecleanup"), foreign = partitionProbe("foreigncleanup"), entered = deferred(), release = deferred();
   probe.definition.manifest.capabilities.consumes.push(foreign.save.capability_id);
   probe.behavior.ask = async context => { entered.resolve(); await release.promise; context.services!.storage!.set("late", "forbidden"); return "late"; };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition, foreign.definition] } });
-  await grantHomeProbe(f.host, probe); await grantHomeProbe(f.host, foreign);
+  const f = await servePartition(t, [probe.definition, foreign.definition]);
+  await f.grant(probe); await f.grant(foreign);
   const open = async () => (await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json()).page_id as string;
   const finish = (id: string, text: string, reference = {capability_id:probe.save.capability_id,version:1}) =>
     f.request("/api/host/plugin-pages/"+id, {method:"DELETE",body:{closing:{reference,input:{text}}}});
@@ -435,7 +403,7 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
   assert.equal((await f.request(`/api/plugins/${probe.id}/state`, {headers:{"x-molis-plugin-page":other}})).status, 200);
   assert.equal((await finish(await open(), "foreign", {capability_id:foreign.save.capability_id,version:1})).status, 403, "even a consumed action cannot be closing cleanup");
   assert.equal(foreign.contexts.at(-1)!.services!.storage!.get("note"), null);
-  const revoked = await open(); await grantHomeProbe(f.host, probe, probe.permissions.filter(permission => permission !== "pagecleanup:write"));
+  const revoked = await open(); await f.grant(probe, probe.permissions.filter(permission => permission !== "pagecleanup:write"));
   assert.equal((await finish(revoked, "revoked")).status, 200);
   assert.equal((await finish(await open(), "missing grant")).status, 403);
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note"), "cleanup");
@@ -443,11 +411,11 @@ test("SYS-15-L4 S-47 closing cleanup runs once, uses its own current authority a
 
 
 test("SYS-15-L4 S-47 a second close cancels cleanup already waiting before it can write", async t => {
-  const probe = homeProbe("closingrace"), entered = deferred(), release = deferred();
+  const probe = partitionProbe("closingrace"), entered = deferred(), release = deferred();
   t.after(() => release.resolve());
   probe.behavior.ask = async context => { entered.resolve(); await release.promise; context.services!.storage!.set("late", "forbidden"); return "late"; };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
   const {page_id} = await (await f.request("/api/host/plugin-pages", {method:"POST",body:{plugin_id:probe.id}})).json();
   const closing = f.request("/api/host/plugin-pages/"+page_id, {method:"DELETE",body:{closing:{reference:{capability_id:probe.ask.capability_id,version:1},input:{}}}});
   await entered.promise;
@@ -457,9 +425,9 @@ test("SYS-15-L4 S-47 a second close cancels cleanup already waiting before it ca
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("late"), null);
 });
 
-/** A Home probe with one more declared route, `GET /items/:id`, which records the id it was given: a shape that can hold a bad percent-encoding. */
+/** A probe with one more declared route, `GET /items/:id`, which records the id it was given: a shape that can hold a bad percent-encoding. Asked in its project. */
 async function serveItemPage(t: Parameters<typeof serveHomeRuntime>[0], name: string) {
-  const probe = homeProbe(name), answered: string[] = [];
+  const probe = partitionProbe(name), answered: string[] = [];
   probe.definition.manifest.routes!.push({ route_id: "item", method: "GET", path: "/items/:id", permission: `${name}:read` });
   const start = probe.definition.start;
   probe.definition.start = async context => {
@@ -467,8 +435,8 @@ async function serveItemPage(t: Parameters<typeof serveHomeRuntime>[0], name: st
     if (contribution.kind !== "app") throw new Error("Expected app");
     return { ...contribution, routes: [...(contribution.routes ?? []), { route_id: "item", handle: request => { answered.push(request.params.id as string); return { status: 200, body: { id: request.params.id } }; } }] };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await servePartition(t, [probe.definition]);
+  await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(opened.status, 200, await opened.clone().text());
   return { f, id: probe.id, page: ((await opened.json()) as { page_id: string }).page_id, answered };
@@ -507,9 +475,9 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
   }
 });
 
-test("SYS-15 S-47 RAC-1811 a plain Home request with bad percent-encoding is 400 for a declared route's shape and the plugin's own 404 for any other path", { timeout: 30_000 }, async t => {
-  // No page header: the guard lets the request by and `dispatchRuntimePluginRoute` decides (T-043, #1391). This already holds on main; it pins the Home
-  // prefix and the function the dispatch now shares with the page guard.
+test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for a declared route's shape and the plugin's own 404 for any other path", { timeout: 30_000 }, async t => {
+  // No page header: the guard lets the request by and `dispatchRuntimePluginRoute` decides (T-043, #1391). This already holds on main; it pins the project
+  // prefix (a plugin's routes are a partition's, batch 109-3) and the function the dispatch now shares with the page guard.
   const { f, id, answered } = await serveItemPage(t, "plainbad");
   const declared = await f.request(`/api/plugins/${id}/items/%E0%A4%A`);
   assert.equal(declared.status, 400, await declared.clone().text());
@@ -874,39 +842,6 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
   assert.equal(response.status, 403, await response.clone().text());
   const body = await response.json() as { code?: string; error?: string };
   assert.equal(body.code, "actions.forbidden");
-});
-
-test("F-hc2-11 hiding a third-party Home plugin in a project refuses page open even when mount is omitted", { timeout: 30_000 }, async t => {
-  const probe = homeProbe("hiddenmountless");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
-  const project = await f.project("Hidden Home plugin", ["pages"]);
-  const prefix = `/projects/${project.project_id}`;
-  // Third-party Home plugins are visible in every project by default (#679, B3) until hidden in that project;
-  // once hidden, omitting `mount` must still refuse page open with 403 (`actions.plugin_disabled`).
-  const initiallyAllowed = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
-  assert.equal(initiallyAllowed.status, 200, await initiallyAllowed.clone().text());
-  const hidden = await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
-    method: "DELETE",
-    body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) },
-  });
-  assert.equal(hidden.status, 200, await hidden.clone().text());
-  const refusedHidden = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
-  assert.equal(refusedHidden.status, 403, await refusedHidden.clone().text());
-  const shown = await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
-    method: "POST",
-    body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) },
-  });
-  assert.equal(shown.status, 200, await shown.clone().text());
-  const allowed = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
-  assert.equal(allowed.status, 200, await allowed.clone().text());
-  const hiddenAgain = await f.request(`/api/settings/projects/${project.project_id}/plugins`, {
-    method: "DELETE",
-    body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(f.origin, project.project_id) },
-  });
-  assert.equal(hiddenAgain.status, 200, await hiddenAgain.clone().text());
-  const refusedAgain = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
-  assert.equal(refusedAgain.status, 403, await refusedAgain.clone().text());
 });
 
 test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and never resurrected across async scope validation", async () => {

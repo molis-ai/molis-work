@@ -17,7 +17,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 const PATH = "/api/host/plugin-page-install";
 async function sheetHome(t: TestContext) {
   const owner = connectionsProbe("sheetowner"), second = connectionsProbe("sheetsecond");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [owner.definition, second.definition] } });
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [owner.definition, second.definition] } });
   await f.host.homePlugins!.ready();
   const project = await f.project("Install sheet"), other = await f.project("Install sheet elsewhere");
   const prefix = `/projects/${project.project_id}`;

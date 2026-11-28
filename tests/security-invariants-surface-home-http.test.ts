@@ -5,7 +5,8 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
@@ -47,7 +48,7 @@ function memberEvents(f: Fixture) {
 }
 
 async function inboxRecords(f: Fixture) {
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = () => { const found = records.list().find(item => item.plugin_id === INBOX); assert.ok(found); return found; };
   return { records, record };
 }
@@ -86,7 +87,8 @@ async function fixture(t: TestContext) {
   const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],
     artifacts: { produces: [], consumes: [] } }, start() { throw new Error("Fixture plugin crashed on its actual startup"); } };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [crashed], project: [counted] },
+  // Both run in each partition (batch 109-3): the crashing one fails its real startup there.
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [counted, crashed] },
     completeText: async () => { modelCalls++; throw new Error("Homepage must not invoke the model"); } });
   const project = await f.project("Homepage"), prefix = "/projects/" + project.project_id;
   const post = (path: string, body: unknown = {}, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body, headers });
@@ -150,7 +152,7 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
 test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner cannot return after grant withdrawal", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   await f.warm();
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = records.list().find(item => item.plugin_id === f.dual.id);
   assert.ok(record?.grants.includes(f.dual.read));
   const wait = f.holdOverview(), pending = f.post(route);
@@ -172,7 +174,9 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   const read = await f.read();
   assert.equal(findCard(read, "io.molis.work.inbox")?.state, "ok");
   assert.equal(findCard(read, "io.molis.work.todo"), undefined, "Todo runs only where it is added (batch 108), and this project has not");
-  assert.notEqual(f.host.homePlugins?.installation(f.crashing.id)?.state, "running");
+  const crashedState = await f.host.withProject(f.project.reference, async runtime =>
+    (await runningPluginPlatform(runtime.store, f.project.project_id, f.crashing.id))?.runtime.list().find(record => record.plugin_id === f.crashing.id)?.state);
+  assert.ok(crashedState && crashedState !== "running", `the crashing plugin is installed and not running: ${crashedState}`);
   assert.equal(findCard(read, f.crashing.id)?.state, "unreadable");
   assert.equal(findCard(read, f.crashing.id)?.plugin_card?.enable, undefined);
 
@@ -211,7 +215,7 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
   const start = findCard(await f.read(), f.dual.id)?.plugin_card?.start?.[0];
   assert.ok(start?.kind === "invoke");
   const { records, storage } = await f.host.withProject(f.project.reference, runtime => ({
-    records: new SqlitePluginRuntimeRepository(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
   }));
   const original = records.get(start.installation.install_id);
   assert.ok(original?.grants.includes(f.dual.read));

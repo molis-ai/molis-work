@@ -11,6 +11,7 @@ import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform
 import { consentSubject } from "@molis-ai/molis-work-plugin-runtime";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
 // A person's agreement to a plugin's default input group: the row the settings entry lists and takes back.
 const SHELF = "com.example.agreed";
@@ -71,21 +72,22 @@ function consentProbe() {
 }
 
 test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and an actions:delegate action cannot list or revoke", async t => {
-  const probe = consentProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const platform = await f.host.homePlugins!.ready(), install = f.host.homePlugins!.installation(probe.id)!;
-  assert.equal(install.state, "running");
-  await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, probe.permissions); await platform.supervisor.restart(probe.id);
-  assert.ok(f.host.homePlugins!.installation(probe.id)!.grants.includes("actions:delegate"));
-  const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+  const probe = consentProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  // The probe runs in each partition (batch 109-3); its page and route are this project's.
+  const project = await f.project("Consent entry"), prefix = `/projects/${project.project_id}`;
+  assert.equal((await grantPartitionFixture(f.host, project, probe.id)).install.state, "running");
+  const { install } = await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
+  assert.ok(install.grants.includes("actions:delegate"));
+  const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(opened.status, 200);
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
   const row = agreed(f.home), ledger = new HomeConsentLedger(f.home), before = ledger.consents(SHELF);
   assert.deepEqual(before, [row]);
-  const own = await f.request(`/api/plugins/${probe.id}/run`, { method: "POST", headers, body: { mode: "own", action: "list", input: {} } });
+  const own = await f.request(`${prefix}/api/plugins/${probe.id}/run`, { method: "POST", headers, body: { mode: "own", action: "list", input: {} } });
   assert.equal(own.status, 200); assert.deepEqual(await own.json(), { working: true });
   for (const mode of ["invoke", "query", "delegate"] as const) for (const action of ["list", "revoke"] as const) {
     const input = action === "list" ? { plugin_id: SHELF } : { consent_id: row.consent_id };
-    const response = await f.request(`/api/plugins/${probe.id}/run`, { method: "POST", headers, body: { mode, action, input } });
+    const response = await f.request(`${prefix}/api/plugins/${probe.id}/run`, { method: "POST", headers, body: { mode, action, input } });
     const failure = await response.json();
     assert.equal(response.status, 403, `${mode} ${action}: ${JSON.stringify(failure)}`); assert.equal(failure.code, "actions.forbidden", `${mode} ${action}`);
     assert.ok(probe.seen.at(-1)!.user_action, "the real page route gave the plugin a user_action");

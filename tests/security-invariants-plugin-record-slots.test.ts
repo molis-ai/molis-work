@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
-import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
+import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 
 // S-71 (docs/system/SECURITY-INVARIANTS.md), the page's half (T-121, FI-7b): where a plugin shows one of its records, the person reads and
 // chooses that record's account through the Host's record-slot path, which calls `connectors.plugin_slot.record.read@1` / `connectors.plugin_slot.record.bind@1` as the person
 // in the project the page names. The page names the plugin, the slot and the record; the installation is the Host's to find there, a name
-// more is refused, and a project with two installations of the plugin is refused rather than one picked.
+// more is refused, and a project with two installations of the plugin is refused rather than one picked. The probes run in each partition
+// (batch 109-3), installed once in the Home's install table.
 
 const PATH = "/api/settings/connectors/plugin-slots/record";
 const BEARER_VALUE = "fixture-bearer-value-for-record-slots";
 
 test("RAC-2518 S-71 opaque pages cannot bind accounts; the trusted picker retains page/project authority and returns only its chosen account", async t => {
   const probe = connectionsProbe("recordslotmount", { binding: "per_record" });
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const { install } = await grantConnections(f.host, probe), project = await f.project("Picker authority"), other = await f.project("Other picker project");
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const project = await f.project("Picker authority"), other = await f.project("Other picker project");
+  const { install } = await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
   const prefix = `/projects/${project.project_id}`;
   const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "Selected account", token: BEARER_VALUE }));
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
@@ -39,10 +41,11 @@ test("RAC-2518 S-71 opaque pages cannot bind accounts; the trusted picker retain
 
 test("S-71 RAC-2666 the record-slot path binds and reads a record's account as the person, the installation found by the Host, and refuses any other name", { timeout: 60_000 }, async t => {
   const records = connectionsProbe("recordslotpage", { binding: "per_record" }), whole = connectionsProbe("recordslotwhole");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [records.definition, whole.definition] } });
-  const { install } = await grantConnections(f.host, records);
-  const wholeInstall = (await grantConnections(f.host, whole)).install;
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [records.definition, whole.definition] } });
   const one = await f.project("Record slots one"), two = await f.project("Record slots two");
+  const { install } = await grantPartitionFixture(f.host, one, records.id, records.permissions);
+  const wholeInstall = (await grantPartitionFixture(f.host, one, whole.id, whole.permissions)).install;
+  await grantPartitionFixture(f.host, two, records.id, records.permissions);
   const connection = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   const body = { plugin_id: records.id, slot_id: "github", service_id: "github", record_key: "src-1", connection_id: connection.connection_id };
   const query = (project: string, extra: Record<string, string> = {}) => new URLSearchParams({ project, plugin_id: records.id, slot_id: "github", record_key: "src-1", ...extra });
@@ -67,7 +70,7 @@ test("S-71 RAC-2666 the record-slot path binds and reads a record's account as t
   for (const raw of ["null", "[]", "\"text\"", "1", JSON.stringify([body])]) {
     assert.equal((await f.request(`${PATH}?project=${encodeURIComponent(one.project_id)}`, { method: "POST", raw })).status, 400, raw);
   }
-  // A plugin with no installation in the project (nor in the Home) is not there to bind for: 404, and nothing is bound.
+  // A plugin with no installation (in the Home's install table) is not there to bind for: 404, and nothing is bound.
   const absent = { ...body, plugin_id: "com.example.recordslotabsent" };
   assert.equal((await post(one.project_id, absent)).status, 404);
   assert.equal((await f.request(`${PATH}?${new URLSearchParams({ project: one.project_id, plugin_id: absent.plugin_id, slot_id: "github", record_key: "src-1" })}`)).status, 404);
@@ -107,11 +110,12 @@ test("S-71 RAC-2666 the record-slot path binds and reads a record's account as t
 
 test("S-71 RAC-2666 a project with two live installations of the plugin is refused: the Host does not pick one", { timeout: 60_000 }, async t => {
   const records = connectionsProbe("recordslottwice", { binding: "per_record" });
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [records.definition] } });
-  const { install } = await grantConnections(f.host, records);
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [records.definition] } });
   const project = await f.project("Record slots twice");
+  const { install } = await grantPartitionFixture(f.host, project, records.id, records.permissions);
+  // Two more live rows of the plugin in the install table the partition reads (the Home's, batch 109-3).
   await f.host.withProject(project.reference, runtime => {
-    const repository = new SqlitePluginRuntimeRepository(runtime.store.db);
+    const repository = pluginInstallRecords(runtime.store.db);
     for (const install_id of ["record-slot-twice-a", "record-slot-twice-b"]) repository.save({ ...install, install_id });
   });
   const connection = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));

@@ -159,11 +159,7 @@ function sandboxResources(input: SandboxManifestInput): Pick<PluginManifest, 'da
     refuse('库、连接槽和文件条目必须与操作实际声明的 effects 一致');
   }
   if (homeDatabase && input.runtime?.scope !== 'home') refuse('Home 库只给 Home 范围的包');
-  const dualInstance = input.runtime?.scope === 'home' && input.runtime.dual_instance === true;
-  if (projectDatabase && input.runtime?.scope === 'home' && !dualInstance) refuse('Home 范围的包没有项目库');
-  if (dualInstance && input.contract?.operations.some(op => op.effects.projectDatabase?.length && (op.effects.homeDatabase?.length || op.effects.modelSettings?.length || op.effects.imageGeneration?.length))) {
-    refuse('双实例包的单个操作不能同时声明项目库与 Home 专属效果（homeDatabase、modelSettings、imageGeneration）');
-  }
+  if (projectDatabase && input.runtime?.scope === 'home') refuse('Home 范围的包没有项目库');
   const storeName = 'sbxdb-' + createHash('sha256').update(input.pluginId).digest('hex').slice(0, 32);
   const library = (scope: Pick<PluginDatabaseDeclaration, 'schema' | 'version' | 'upgrades'>, read_permission: string, write_permission: string) => ({
     store_name: storeName, version: scope.version, schema: scope.schema, read_permission, write_permission,
@@ -226,7 +222,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     operation.background_job || operation.effects.background?.length || operation.external !== undefined || operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.trusted_review !== undefined
     || operation.start !== undefined || operation.title_text !== undefined || operation.description_text !== undefined))
     ? sandboxOperationActions({ contract: input.contract, ...actionIdentity,
-      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project', dualInstance: input.runtime?.scope === 'home' && input.runtime.dual_instance === true,
+      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project',
       upgradeOperation: sandboxUpgradeOperation(sandboxUpgradeFields(input)), hasProjectDatabase: !!input.projectDatabase }) : undefined;
   const readGroups = input.contract?.read_groups?.map(group => ({
     group_id: group.group_id, title: group.title,

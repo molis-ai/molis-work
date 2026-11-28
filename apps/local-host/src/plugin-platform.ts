@@ -19,7 +19,6 @@ import type {
   PluginRuntimeRepository,
   PluginUpgradeContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -54,11 +53,11 @@ import { registerInstalledActions } from './installed-action-registration.js';
 import { HOST_PLUGIN_IDS, releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
-import { assertOwnerFilesEntries, homeOwnerFilesEntries, type PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
+import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { hostReservedRuleKeys } from "./scene-rule-admission.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
-import { projectedPermissionDeclarations, projectedPermissionsOf } from "./installed-permission-projection.js";
+import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { forgetInstalledMemoryScene, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 
@@ -85,7 +84,7 @@ export type PluginPlatformDatabase = PluginEventsDatabase & PluginWiringDatabase
  * One entry of the Host's own start list. A plugin on it is given the library in the Home its Manifest declares
  * (`databases.home`, as `services.database`); `assertDatabaseEntries` says what a list may declare.
  */
-export interface PluginPlatformEntry extends PluginSupervisorEntry, Pick<PluginOwnerFilesEntry, "dual_instance"> {
+export interface PluginPlatformEntry extends PluginSupervisorEntry {
   readonly localePacks?: PluginHostExecutorOptions["localePacks"];
 }
 
@@ -162,11 +161,7 @@ export interface PluginPlatform {
    * Answers its outcome, or undefined when it gives no handler; refused when the plugin is not running here.
    */
   deliverDue(pluginId: string, delivery: PluginDueDelivery): Promise<PluginDueOutcome | undefined>;
-  dualInstance(pluginId: string): boolean;
-  /** Whether a dual-instance plugin's matching Home half is currently running (always true for non-dual plugins). */
-  dualHomeRunning(record: PluginInstanceRecord): boolean;
-  /** Grants effective right now for an installation (intersects dual-instance project halves with Home S-48 ceiling). */
-  effectiveGrants(record: PluginInstanceRecord): readonly string[];
+  /** Grants effective right now for an installation. */
   readonly supervisor: PluginSupervisor;
   readonly events: PluginEventBus;
   /** What the Host itself tells one running installation (X-6, S-54): not stored, never replayed. */
@@ -197,44 +192,11 @@ export interface PluginPlatform {
   rollback(pluginId: string, definition: PluginDefinition): Promise<ReturnType<PluginSupervisor["state"]>>;
 }
 
-const isDualSandboxDefinition = (definition: PluginDefinition): boolean =>
-  definition.execution === "sandbox" && definition.manifest.runtime?.scope === "home" && definition.manifest.runtime.dual_instance === true;
-
-function isDualSandboxPlugin(supervisor: PluginSupervisor, records: ReturnType<typeof pluginInstallRecords>, pluginId: string): boolean {
-  const state = supervisor.state(pluginId);
-  const record = state?.install_id ? records.get(state.install_id) : undefined;
-  return Boolean(record && record.execution === "sandbox" && record.publisher_trust === "pinned" && supervisor.manifest(pluginId)?.runtime?.dual_instance === true);
-}
-
-function dualHomeRunningFor(home: PluginPlatformHome | null, isDualId: (pluginId: string) => boolean, record: PluginInstanceRecord): boolean {
-  if (!isDualId(record.plugin_id)) return true;
-  if (!home) return false;
-  if (home.dualHomeRunning) return home.dualHomeRunning(record);
-  try { home.capturePermission(record, "storage:private"); return true; } catch { return false; }
-}
-
-function effectiveGrantsFor(runtime: PluginRuntime, isDualId: (pluginId: string) => boolean, dualHomeRunning: (record: PluginInstanceRecord) => boolean, record: PluginInstanceRecord): readonly string[] {
-  if (!isDualId(record.plugin_id)) return record.grants;
-  if (!dualHomeRunning(record)) return [];
-  return record.grants.filter(permission => {
-    try { runtime.capturePermission(record.install_id, permission); return true; } catch { return false; }
-  });
-}
-
-function buildPlatformRouter(supervisor: PluginSupervisor, runtime: PluginRuntime, records: ReturnType<typeof pluginInstallRecords>, isDualId: (pluginId: string) => boolean): PluginRouteRouter {
+function buildPlatformRouter(supervisor: PluginSupervisor): PluginRouteRouter {
   return new PluginRouteRouter(supervisor, supervisor.states().flatMap(state => {
     const manifest = supervisor.manifest(state.plugin_id);
     return manifest ? [manifest] : [];
-  }), {
-    capturePermission: (pluginId, permission) => {
-      const state = supervisor.state(pluginId);
-      const current = state?.install_id ? records.get(state.install_id) : undefined;
-      const allPermissions = [...(supervisor.manifest(pluginId)?.permissions ?? []), ...(current ? projectedPermissionsOf(current) : [])];
-      if (!isDualId(pluginId) || !allPermissions.some(item => item.permission === permission && item.required === false)) return () => {};
-      if (!state?.install_id) throw pluginErrors.grant_denied("插件权限当前不可用");
-      return runtime.capturePermission(state.install_id, permission);
-    },
-  });
+  }));
 }
 
 async function startPlatformEntries(ctx: {
@@ -290,11 +252,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const views = new PluginViewRevisions(id => !closed && supervisor.state(id)?.status === "running");
   const { invalidateView, viewRevision, waitForView } = views;
   const installations = openPluginInstallationDirectory(installDb, records, pluginId => supervisor.manifest(pluginId));
-  const isDualDefinition = (definition: PluginDefinition): boolean => identity.dualInstance(definition) || isDualSandboxDefinition(definition);
-  const isDualId = (pluginId: string): boolean => identity.dualInstanceId(pluginId) || isDualSandboxPlugin(supervisor, records, pluginId);
   const executor = new PluginHostExecutor({
     installations: installations.client, record: installId => records.get(installId), invalidateView,
-    localePacks: identity.localePacks, databaseFor: identity.databaseFor, dualInstance: isDualDefinition,
+    localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
     ...(options.partitionScope ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
@@ -305,17 +265,11 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     actions: options.actions, home: options.home, ui: options.ui, privateStorageFor: options.privateStorageFor,
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
-  const dualHomeRunning = (record: PluginInstanceRecord) => dualHomeRunningFor(options.home, isDualId, record);
-  const effectiveGrants = (record: PluginInstanceRecord) => effectiveGrantsFor(runtime, isDualId, dualHomeRunning, record);
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: options.installDatabase ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.home?.settingsVersionClaims), redemption: definition => ({ partial: isDualDefinition(definition) }), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: options.installDatabase ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.home?.settingsVersionClaims), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
-      permissionBound: (record, definition) => isDualDefinition(definition) ? permission => { if (!options.home) throw pluginErrors.grant_denied("个人空间插件权限当前不可用"); return options.home.capturePermission(record, permission); } : undefined,
       actions: { ...options.actions,
-        register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions, {
-          dualHomeRunning: () => { const now = records.get(record.install_id); return Boolean(now && dualHomeRunning(now)); },
-          effectiveGrants: () => { const now = records.get(record.install_id); return now ? effectiveGrants(now) : []; },
-        }) } });
+        register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     hostCapabilities: [PLUGIN_PRESENTATION_CAPABILITY],
@@ -380,8 +334,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
         return outcome ?? undefined;
       } finally { controller.abort(); }
     },
-    dualInstance: isDualId, dualHomeRunning, effectiveGrants,
-    router: () => buildPlatformRouter(supervisor, runtime, records, isDualId),
+    router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),
     upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
     rollback: (pluginId, definition) => supervisor.rollback(pluginId, definition),
@@ -391,7 +344,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
 
 /**
  * A definition the supervisor restores from a kept release stands in for the listed one, so the Host's marks on the listed entry
- * (its `trust`, `dual_instance`, its declarations) carry over to it, as the Home side does for its own (BL-394).
+ * (its `trust`, its declarations) carry over to it, as the Home side does for its own (BL-394).
  */
 function rememberingRestored(entry: PluginPlatformEntry, remember: (entries: readonly PluginPlatformEntry[]) => void): PluginPlatformEntry {
   const release = entry.releaseArtifact;

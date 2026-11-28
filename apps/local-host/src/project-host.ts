@@ -104,7 +104,7 @@ import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } 
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
-import { capturePluginSceneAuthority, localWebActionContext } from "./local-web-actions.js";
+import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
 import { homePackageProjectActions, homeProjectReach, projectReachDetails } from "./project-reach.js";
 import { assertFixtureScopes } from "./plugin-scope-entries.js";
@@ -240,7 +240,6 @@ export class MolisWorkLocalHost {
     this.host = new LocalHost({
       instanceId: options.instanceId,
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
-      retainSceneAuthority: (scene, project) => capturePluginSceneAuthority(this, scene, project),
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       actionProvidersChanged: (provider, scenes) => {

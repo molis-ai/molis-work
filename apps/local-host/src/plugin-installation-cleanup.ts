@@ -15,7 +15,7 @@ import { noteRetained } from "./uninstall-retained.js";
 import { forgetInstallationPlatformRecords, forgetRetainedPlatformRecords } from "./partition-platform-services.js";
 
 export interface DiscardCleanupContext {
-  /** All scopes whose kept data is being discarded in this confirmation transaction (prevents dual-instance mutual blocking). */
+  /** All scopes whose kept data is being discarded in this confirmation transaction . */
   readonly excludeScopes: readonly InstallScope[];
   /** Retained-record cleanups run once all replacement halves start and before exposure. */
   readonly preExpose: Array<() => Promise<void>>;

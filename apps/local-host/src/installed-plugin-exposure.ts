@@ -11,7 +11,7 @@ import type { RecoveryErrors } from './installed-recovery-errors.js';
 
 interface ExposurePorts {
   actions: Parameters<typeof exposeInstalledPlugin>[0];
-  platform: Pick<PluginPlatform, 'runtime' | 'supervisor' | 'router'> & Partial<Pick<PluginPlatform, 'dualHomeRunning' | 'effectiveGrants'>>;
+  platform: Pick<PluginPlatform, 'runtime' | 'supervisor' | 'router'>;
   exposed: Map<string, InstalledPluginActions>; recoveryErrors: RecoveryErrors;
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   closed(): boolean; withdraw(pluginId: string): void; changed(): void; catalog(): Promise<unknown>;
@@ -34,8 +34,7 @@ export function installedPluginExposure(c: ExposurePorts) {
       const now = c.recordFor(pluginId);
       return !c.closed() && c.exposed.get(pluginId) === exposure && c.platform.supervisor.generation(pluginId) === epoch
         && now?.install_id === record.install_id && now.installation_generation === record.installation_generation
-        && now.version === record.version && now.manifest_digest === record.manifest_digest && now.state === 'running'
-        && (!c.platform.dualHomeRunning || c.platform.dualHomeRunning(now));
+        && now.version === record.version && now.manifest_digest === record.manifest_digest && now.state === 'running';
     };
     try {
       const registered = followInstalledActions(c.actions, record, release);
@@ -50,7 +49,7 @@ export function installedPluginExposure(c: ExposurePorts) {
         // Read at each call: a permission switch or Home S-48 ceiling change updates effective grants immediately (BL-701, PEQ-06).
         id => {
           const now = c.recordFor(pluginId);
-          const grants = now ? (c.platform.effectiveGrants ? c.platform.effectiveGrants(now) : now.grants) : [];
+          const grants = now ? now.grants : [];
           return operationGrantAvailability(release.design.contract, id, grants) ?? { available: true };
         });
       const refresh = exposure.refresh;

@@ -9,7 +9,6 @@ import { describeSqliteSchema } from "@molis-ai/molis-work-storage";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
 import { homeStores, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -86,31 +85,6 @@ for (const version of [2, 1] as const) {
     assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "explicit refusal retry also leaves the ledger bytes intact");
   });
 }
-
-// Since batch 108 the Home stage on a project page is a dual-instance plugin's whose view is in its Home half (no personal plugin draws one).
-test("W5-01-HOME-STAGE-01 Home stage remains single through Runtime disable and re-enable", { timeout: 60_000 }, async t => {
-  const probe = dualPlugin("singlehomestage");
-  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [{ definition: probe.home, dual_instance: true }], project: [probe.project] } });
-  const one = await project("Home stage has one Runtime owner");
-  const platform = await host.homePlugins!.ready();
-  const install = host.homePlugins!.installation(probe.id)!;
-  // One stage either way: the Home half's view while it runs, its placeholder while it does not.
-  const id = probe.id.replaceAll(".", "\\.");
-  const stage = new RegExp(`<section\\b[^>]*(?:\\bdata-plugin-owner="${id}"[^>]*\\bdata-plugin-slot="workbench\\.main"|data-work-surface="${id}"[^>]*data-home-plugin-unavailable)`, "gu");
-  const page = async () => {
-    const response = await request(`/projects/${one.project_id}`);
-    assert.equal(response.status, 200, await response.clone().text());
-    const html = await response.text();
-    assert.equal([...html.matchAll(stage)].length, 1);
-    return html;
-  };
-  assert.doesNotMatch(await page(), /data-home-plugin-unavailable/u);
-  platform.supervisor.revoke(probe.id);
-  await platform.runtime.stop(install.install_id);
-  assert.match(await page(), /data-home-plugin-unavailable/u);
-  await platform.supervisor.enable(probe.id);
-  assert.doesNotMatch(await page(), /data-home-plugin-unavailable/u);
-});
 
 test("W3-06-F-04 Home KV survives shutdown, isolates installs and rejects an interleaved stale update from another connection", { timeout: 60_000 }, async t => {
   const first = homeProbe("firstkv"), other = homeProbe("otherkv");

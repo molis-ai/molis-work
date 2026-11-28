@@ -78,8 +78,7 @@ export async function finishInstalledPackage(control: InstalledPackageControl | 
     publish();
     requireSynchronous(control?.complete?.());
   };
-  if (control?.installOtherHalf) await control.installOtherHalf(commit);
-  else commit();
+  commit();
 }
 
 /** The secrets the consent dialog collected, each for a reference the release declared. */
@@ -229,23 +228,13 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
         // Clear retained records after replacement startup succeeds and before exposure so no live caller can race under the same install_id.
         const clearRecords = () => forgetRetainedInstallationRecords(c.home, c.project_id, earlier, { excludeScopes: discardCtx?.excludeScopes });
         if (discardCtx) discardCtx.preExpose.push(clearRecords);
-        if (grants.installOtherHalf) {
-          await finishInstalledPackage(grants, verifyCommit, publish);
-          if (discardCtx) await flushPreExposeDiscardCleanup();
-          else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
-          if (!activationChanged()) {
-            await c.expose(release, 'caller');
-            if (grants.refresh) await grants.refresh();
-          }
-        } else {
-          if (discardCtx) await flushPreExposeDiscardCleanup();
-          else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
-          await c.expose(release, 'caller');
-          await finishInstalledPackage(grants, verifyCommit, publish);
-        }
+        if (discardCtx) await flushPreExposeDiscardCleanup();
+        else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
+        await c.expose(release, 'caller');
+        await finishInstalledPackage(grants, verifyCommit, publish);
       } else {
         // Exposure leaves cleanup to the install owner, as it does for a version switch.
-        if (!grants.installOtherHalf && discardCtx) await flushPreExposeDiscardCleanup();
+        if (discardCtx) await flushPreExposeDiscardCleanup();
         await c.expose(release, 'caller');
         await finishInstalledPackage(grants, verifyCommit, publish);
       }

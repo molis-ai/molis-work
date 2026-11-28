@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
+import { probePlugin } from "./fixtures/probe-plugin.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const route = "/api/host/surface-home";
@@ -65,7 +65,7 @@ async function removedInbox(f: Fixture) {
 }
 
 async function fixture(t: TestContext) {
-  const dual = dualPlugin("surface-dual", true);
+  const dual = probePlugin("surface-dual", true);
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
@@ -76,17 +76,17 @@ async function fixture(t: TestContext) {
     note: { key: "surface-dual.note" }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
   let wait: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
-  const projectHalf = dual.half("project", () => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
+  const projectHalf = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
     return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
   })] }));
-  const homeHalf: PluginDefinition = { ...dual.home, start(context) { starts++; return dual.home.start(context); } };
-  const crashing = dualPlugin("surface-crashing");
+  const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
+  const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],
     artifacts: { produces: [], consumes: [] } }, start() { throw new Error("Fixture plugin crashed on its actual startup"); } };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [{ definition: homeHalf, dual_instance: true }, crashed], project: [projectHalf] },
+  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [crashed], project: [counted] },
     completeText: async () => { modelCalls++; throw new Error("Homepage must not invoke the model"); } });
   const project = await f.project("Homepage"), prefix = "/projects/" + project.project_id;
   const post = (path: string, body: unknown = {}, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body, headers });
@@ -97,7 +97,7 @@ async function fixture(t: TestContext) {
     holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
 }
 
-test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the two real halves supply one card", { timeout: 60_000 }, async t => {
+test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the plugin's partition instance supplies one card", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   assert.equal((await f.request(f.prefix + route, { method: "POST", body: {}, authorized: false })).status, 403);
   const before = f.counts();
@@ -122,9 +122,9 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   const card = findCard(result, f.dual.id)?.plugin_card;
   assert.ok(card?.open);
   assert.deepEqual(card.summary, { owner: f.dual.id, key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: f.project.project_id }] });
-  assert.equal(card.open.installation.scope, "home");
+  assert.equal(card.open.installation.scope, "project");
   assert.equal(card.start?.[0]?.installation.scope, "project");
-  assert.equal(f.counts().reads, 1, "a card with both halves reads its actual project overview once");
+  assert.equal(f.counts().reads, 1, "a card reads its actual project overview once");
   assert.equal(f.counts().modelCalls, 0);
 
   const open = await json<{ kind: string; producer: string; selection: unknown; shell_key: string }>(await f.click(f.dual.id, card.open));
@@ -135,7 +135,7 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   assert.ok(page.page_id);
   await json(await f.post("/api/host/plugin-pages", { plugin_id: f.dual.id, mount, producer: open.producer + "-changed" }), 409);
   await json(await f.post(route, {}, { "x-molis-plugin-page": page.page_id }), 403);
-  await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "project" } }), 409);
+  await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "home" } }), 409);
   await json(await f.click(f.dual.id, { ...card.start![0], input: { call: "arbitrary" } }), 409);
   assert.equal(await f.host.withProject(f.project.reference, runtime => {
     const rows = new SqlitePluginPrivateStorage(runtime.store.db);
@@ -143,7 +143,7 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   }), 0, "opening and rejected clicks leave plugin data alone");
   f.dual.inside(async caller => { await caller.beforeEffect(); f.dual.services.project!.storage!.set("clicks", "one"); });
   const invoked = await json<{ kind: string; result: unknown }>(await f.click(f.dual.id, card.start![0]));
-  assert.deepEqual(invoked, { kind: "invoked", result: { half: "project", project_id: f.project.project_id } });
+  assert.deepEqual(invoked, { kind: "invoked", result: { project_id: f.project.project_id } });
   assert.equal(f.dual.services.project!.storage!.get("clicks"), "one");
 });
 

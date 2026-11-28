@@ -2,8 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
- * One running instance of a Plugin. The Home half and the project half of a dual-instance plugin share `install_id` and differ in
- * `installation_generation` (specs/archive/dual-instance-plugins U3), so a service compares both: a handle one half holds is not the other's.
+ * One running instance of a Plugin: a service compares both `install_id` and `installation_generation`, so a handle an earlier activation
+ * holds is not the current one's.
  */
 export interface PluginInstance {
   readonly install_id: string;
@@ -232,8 +232,8 @@ export function currentPluginAction(): PluginActionScope | undefined {
  * Asked by a service right before it writes for a Plugin: the original caller of the action that code runs for must still be
  * current, its call not cancelled and its authority not revoked or moved to another provider. The answer is synchronous, so
  * nothing runs between it and the write; a `beforeEffect` the Plugin hands the service only waits, and the Plugin passes no
- * caller of its own. `instance` is the instance the service writes for: inside another installation's action, or one of the other
- * half of a dual-instance plugin, that action's caller never asked this one to write, so the write is refused. Inside a job
+ * caller of its own. `instance` is the instance the service writes for: inside another installation's action, that action's caller
+ * never asked this one to write, so the write is refused. Inside a job
  * (`runInPluginJob`) the job's own checks are asked. Outside every action and job (`start`, a route, a timer set up there) there is
  * no caller to ask, and the installation's live grants, which each service checks itself, decide alone.
  */

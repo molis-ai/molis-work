@@ -1,7 +1,7 @@
 import { sectionsPlatformPrelude } from './plugin-sync-sections.js';
 import { pluginSyncDatabaseDeclaration, pluginSyncBusinessRecord, pluginSyncLibraryManifest, pluginSyncNamespace, preparePluginSyncUpgrade } from './plugin-sync-database.js';
 import { listProjectRoots } from "@molis-ai/molis-work-module-projects";
-import { PLATFORM_PLUGIN_REGISTRATIONS, runsOnlyInHome } from "./plugin-registry.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -26,9 +26,9 @@ export type ProjectPluginDatabaseOutcome =
 
 const outcomes = new WeakMap<object, ReadonlyMap<string, ProjectPluginDatabaseOutcome>>();
 
-/** The built-in project plugins that declare tables in the project's library, from the one catalog, in its order. A dual-instance plugin's Home entry is also its project half. */
+/** The built-in project plugins that declare tables in the project's library, from the one catalog, in its order. */
 export function projectDatabasePlugins(): PluginManifest[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !runsOnlyInHome(entry) && entry.manifest.databases?.project).map(entry => entry.manifest);
+  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.manifest.databases?.project).map(entry => entry.manifest);
 }
 
 /** Identical platform journal and trigger baseline for activation and offline restore inspection. */

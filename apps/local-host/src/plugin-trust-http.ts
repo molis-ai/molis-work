@@ -10,8 +10,6 @@ import { withPackageDiscardEntry, withPluginPermissionSettingsEntry } from "./pl
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { isInstalledPackage } from "./installed-plugin-common.js";
-import { runningProjectPlatform } from "./project-plugins.js";
 
 /** A package carries the plugin's code and files, base64 inside the signed bundle; the command line's route takes the same. */
 const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
@@ -54,11 +52,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         client.invoke(await personContext(), { capability_id: definition.capability_id, version: definition.version, provider_id }, input);
       if (method === "GET" && route === "overview") {
         const [installed, publishers] = await Promise.all([call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}), call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.publishers, {})]);
-        const managed = await ports.localHost.withProject(ports.projectRef, async runtime => {
-          const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
-          return platform?.runtime.list().filter(row => row.state !== "uninstalled" && !isInstalledPackage(row) && platform.dualInstance(row.plugin_id)).map(row => row.install_id) ?? [];
-        });
-        return { status: 200, body: { ...(installed as object), ...(publishers as object), home_managed_install_ids: managed } };
+        return { status: 200, body: { ...(installed as object), ...(publishers as object) } };
       }
       if (method !== "POST") return null;
       if (route === "skills/import/preview" || route === "skills/import/confirm") {

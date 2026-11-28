@@ -16,7 +16,7 @@ export interface PackageInstallPermission { permission: string; required: boolea
 /** The Host's answer for one package (`PageInstallView`, apps/local-host/src/plugin-page-install-http.ts). */
 export interface PackageInstallSheet {
   preview_id: string; kept_data_incompatible: boolean; plugin_id: string; name: string; version: string; from_version: string | null;
-  runtime_scope: "home" | "project"; dual: boolean;
+  runtime_scope: "home" | "project";
   publisher: { label: string | null; local: boolean; trusted: boolean };
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>; secrets: Array<{ name: string; saved: boolean }>; network: string[];
 }
@@ -42,7 +42,7 @@ const icon = (name: string) => `<svg aria-hidden="true"><use href="#icon-${name}
 const optional = (sheet: PackageInstallSheet) => sheet.permissions.filter(row => !row.required);
 const required = (sheet: PackageInstallSheet) => sheet.permissions.filter(row => row.required);
 /** The switches the person may move here: none for a package whose two halves are installed apart (they are switched in the settings). */
-export const packageInstallChoices = (sheet: PackageInstallSheet) => sheet.dual ? [] : optional(sheet);
+export const packageInstallChoices = (sheet: PackageInstallSheet) => optional(sheet);
 /** The keys still to type before installing: only when the package may use keys at all (its switch on, or required). */
 export function packageInstallKeys(view: PackageInstallView): string[] {
   const sheet = view.sheet, row = sheet?.permissions.find(item => item.permission === SECRET);
@@ -89,7 +89,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
     body = 18 + keys * (10 + TILE[size] + 8 + (wide ? 58 : 124));
   } else {
     const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
-    const strips = (sheet.jobs.length ? 1 : 0) + (sheet.dual && optional(sheet).length ? 1 : 0);
+    const strips = sheet.jobs.length ? 1 : 0;
     const need = rows(required(sheet).length, strips), pick = rows(packageInstallChoices(sheet).length);
     body = width >= PACKAGE_INSTALL_COLUMNS_FROM ? Math.max(need, pick) : need + (need && pick ? (wide ? 16 : 10) : 0) + pick;
   }
@@ -179,8 +179,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
         + `<label class="mw-field"><span class="mw-field__label">${escape(t("workbench.package-install-card.sent-in-header"))}</span><input class="mw-input" spellcheck="false" autocomplete="off" value="Authorization" data-install-header="${escape(key)}"></label></div></div>`).join("") + "</div>"
     : `<div class="${PART}grid"${picks.length && need.length ? "" : " data-single"}>`
       + (need.length ? `<section><h4>${escape(t("workbench.package-install-card.always-needed"))}</h4><ul class="${PART}tiles">${need.map(row => tile(row, false)).join("")}</ul>`
-        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "")
-        + (sheet.dual && optional(sheet).length ? strip("tune", t("workbench.package-install-card.count-optional-switched-in-settings-after", { count: optional(sheet).length })) : "") + "</section>" : "")
+        + (sheet.jobs.length ? strip("clock", sheet.jobs.length > 1 ? t("workbench.package-install-card.background-count-things-first", { count: sheet.jobs.length, first: sheet.jobs[0]!.reason }) : t("workbench.package-install-card.background-reason", { reason: sheet.jobs[0]!.reason })) : "") + "</section>" : "")
       + (picks.length ? `<section><h4>${escape(t("workbench.package-install-card.your-choice"))}<span>${escape(t("workbench.package-install-card.change-later-in-settings"))}</span></h4><ul class="${PART}tiles">${picks.map(row => tile(row, true)).join("")}</ul></section>` : "") + "</div>";
   const said = view.note ? `<span class="${PART}sum is-note" role="status">${escape(view.note)}</span>` : "";
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")

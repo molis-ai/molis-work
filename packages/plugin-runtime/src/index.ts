@@ -4,7 +4,7 @@ import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
-import { assertContributionMatchesManifest, offeredManifest, redemptionIn, type RedemptionScope } from "./contribution.js";
+import { assertContributionMatchesManifest, offeredManifest } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
 import { UNINSTALL_PENDING, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
@@ -82,11 +82,9 @@ export class PluginRuntime implements PluginRuntimeApi {
   constructor(
     repository: PluginRuntimeRepository = new MemoryPluginRuntimeRepository(),
     private readonly executor: PluginExecutor = new NativePluginExecutor(),
-    private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; redemption?(definition: PluginDefinition): RedemptionScope; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; reservedRuleKeys?(): ReadonlySet<string>;
+    private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; reservedRuleKeys?(): ReadonlySet<string>;
       /** Where consents are recorded (the Home's ledger). Without one a Runtime records none, so nothing it installs has any consent in effect. */
       consents?: PluginConsentLedger;
-      /** A trusted project half's optional permissions may be bounded by its Home owner. Captures no caller identity. */
-      permissionBound?(record: PluginInstanceRecord, definition: PluginDefinition): ((permission: string) => () => void) | undefined;
       /** Optional rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
       permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
       /** The Host's actual shipped `plugin_id`s; required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
@@ -104,8 +102,8 @@ export class PluginRuntime implements PluginRuntimeApi {
   capturePermission(installId: string, permission: string): () => void {
     const record = this.repository.get(installId);
     if (!record || !record.grants.includes(permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
-    const definition = requireDefinition(this.definitions, record), activation = this.contexts.get(installId);
-    const check = activation?.capturePermission(permission) ?? this.permissionBound(record, definition, permission);
+    requireDefinition(this.definitions, record);
+    const activation = this.contexts.get(installId), check = activation?.capturePermission(permission);
     const current = () => {
       const now = this.repository.get(installId);
       if (!now || now.installation_generation !== record.installation_generation || now.plugin_id !== record.plugin_id || now.publisher_id !== record.publisher_id || now.publisher_signature !== record.publisher_signature
@@ -114,11 +112,6 @@ export class PluginRuntime implements PluginRuntimeApi {
       check?.();
     };
     current(); return current;
-  }
-
-  private permissionBound(record: PluginInstanceRecord, definition: PluginDefinition, permission: string): (() => void) | undefined {
-    return grantCeiling(this.options, definition).permissions.some(item => item.permission === permission && item.required === false)
-      ? this.options.permissionBound?.(record, definition)?.(permission) : undefined;
   }
 
   register(given: PluginDefinition): void {
@@ -708,20 +701,14 @@ export class PluginRuntime implements PluginRuntimeApi {
   ): Promise<void> {
     try {
       assertContributionMatchesManifest(definition.manifest, contribution,
-        { ...redemptionIn(this.options.redemption?.(definition), this.options.actions?.project_id), state_machines_owed: record.publisher_trust === "host" });
+        { state_machines_owed: record.publisher_trust === "host" });
       const manifest = offeredManifest(definition.manifest, contribution);
       if ((manifest.actions?.length ?? 0) > 0 || (manifest.action_scenes?.length ?? 0) > 0) {
         const actions = this.options.actions, activation = this.liveContext(record.install_id);
         if (!actions || !activation) throw pluginErrors.contribution_unredeemed("当前插件激活或宿主动作注册服务不可用");
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
-            bounded: Boolean(this.options.permissionBound?.(record, definition)),
-            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, capturePermissions: permissions => {
-              if (!this.options.permissionBound?.(record, definition)) return;
-              const context = this.liveContext(record.install_id);
-              if (!context) throw pluginErrors.grant_denied("插件激活已失效");
-              for (const permission of permissions) context.requireGrant(permission);
-            } }, actions.projectReach);
+            checkGrant: permission => { this.capturePermission(record.install_id, permission); } }, actions.projectReach);
         this.actionDisposers.set(record.install_id, actions.register?.(definition, contribution, record, registration) ?? actions.registry.registerProvider(registration));
       }
     } catch (error) {
@@ -756,7 +743,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 
   private activateContext(record: PluginInstanceRecord, definition: PluginDefinition): PluginStartContext {
     this.revokeContext(record.install_id);
-    const activation = createActivationContext(record, definition, resolveActionProviderId(record), permission => this.permissionBound(record, definition, permission), this.startedAt);
+    const activation = createActivationContext(record, definition, resolveActionProviderId(record), this.startedAt);
     this.contexts.set(record.install_id, activation);
     return activation.context;
   }

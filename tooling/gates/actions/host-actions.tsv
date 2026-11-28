@@ -422,7 +422,7 @@ placement.move	1	system.placement	command	operation	home	write	-	user	placement:
 placement.related	1	system.placement	query	query	home	read	concurrent	agent,user	placement:read	-	-	-	03636e556197	c77ce5a16d74	-
 placement.spaces	1	system.placement	query	query	home	read	concurrent	agent,user	placement:read	-	-	-	d746974fa9af	afb3d85a8f08	-
 placement.unlink	1	system.placement	command	operation	home	write	-	user	placement:read,placement:write	-	-	-	767463c0e660	ffe64f3e9a62	-
-plugins.bundled.list	1	plugin-install	query	query	home	read	-	user	plugin-install:read	-	-	-	99334726611c	3cb8cecafcb0	-
+plugins.bundled.list	1	plugin-install	query	query	home	read	-	user	plugin-install:read	-	-	-	99334726611c	0422dd1af697	-
 plugins.consents.grant_default_source	1	plugin-consents	command	operation	home	write	-	user	plugin-consents:write	-	-	-	cc1cc9e1988c	4ca50441b3d3	-
 plugins.consents.list	1	plugin-consents	query	query	home	read	-	user	plugin-consents:read	-	-	-	77f01386fceb	9041575604f4	-
 plugins.consents.revoke	1	plugin-consents	command	operation	home	write	-	user	plugin-consents:write	-	-	-	3d297df1d589	4ca50441b3d3	-
@@ -435,7 +435,7 @@ plugins.home.installed.repair	1	plugin-install	command	operation	home	write	-	us
 plugins.home.installed.uninstall	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	cff98cd7383f	57ec6c573f4d	-
 plugins.home.permissions.set	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	a84e21e82492	5f69cd6b08ba	-
 plugins.install.confirm	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	74e767ae1b5a	1f4c2f9a0aca	-
-plugins.install.preview	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	750c5d5fd01c	7a78a4e8d142	-
+plugins.install.preview	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	750c5d5fd01c	48e28a6d4a33	-
 plugins.installed.disable	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	52c1f91a2943	ed1bbfdbc8a1	-
 plugins.installed.enable	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	f97bfdcc54f1	ed1bbfdbc8a1	-
 plugins.installed.list	1	plugin-install	query	query	project	read	-	user	plugin-install:read	-	-	-	99334726611c	5e25ec43150c	-

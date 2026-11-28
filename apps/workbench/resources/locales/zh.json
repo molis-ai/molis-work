@@ -6331,7 +6331,6 @@
     "workbench.settings-plugins.kind-agreement-plugin-subject-revoking-takes-effect-once": "{plugin} 的「{kind}」授权（{subject}）。撤回立即生效，后续可重新授权。",
     "workbench.settings-plugins.loading": "正在读取…",
     "workbench.settings-plugins.local-folders": "本机目录",
-    "workbench.settings-plugins.manage-plugin-s-optional-permissions-personal-space": "请在个人空间里管理这个插件的可选权限",
     "workbench.settings-plugins.needs-no-extra-permission": "不需要额外权限",
     "workbench.settings-plugins.network": "联网",
     "workbench.settings-plugins.newly-declared-actions": "本次新增的动作",
@@ -6355,7 +6354,6 @@
     "workbench.settings-plugins.platform-version-mismatch": "插件版本与当前平台不匹配",
     "workbench.settings-plugins.plugin": "插件",
     "workbench.settings-plugins.plugin-details": "{plugin} 的详情",
-    "workbench.settings-plugins.plugin-s-permissions-currently-unavailable-personal-space": "个人空间插件权限当前不可用",
     "workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data": "{plugin} 停用后不再运行，也不再提供动作；数据保留，可以随时重新启用。",
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "{plugin} 会被卸载，它的数据一并删除，不能恢复。",
     "workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin": "{plugin} 会被卸载，它的数据保留；以后再装同一个插件时会接着用。",
@@ -8820,12 +8818,6 @@
       }
     },
     "workbench.package-install-card.background-reason": "后台：{reason}",
-    "workbench.package-install-card.count-optional-switched-in-settings-after": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "还有 {count} 项可选权限，装好后在设置里开"
-      }
-    },
     "workbench.package-install-card.your-choice": "你来决定",
     "workbench.package-install-card.change-later-in-settings": "以后可在设置里改",
     "workbench.package-install-card.installing-starts-once-filled": "填完就开始安装",

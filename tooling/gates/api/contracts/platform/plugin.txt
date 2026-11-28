@@ -438,6 +438,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly audience: ActionAudience;
     readonly readable_project_ids?: readonly string[];
     readonly calling_plugin_id?: string;
+    readonly calling_install_id?: string;
     readonly acting_for?: {
         readonly provider_id: string;
         readonly kind: string;
@@ -4534,6 +4535,9 @@ export interface PluginDependencyDeclaration {
     readonly enable_with?: true;
     readonly optional?: true;
     readonly reason: string;
+    readonly reason_text?: {
+        readonly key: string;
+    };
 }
 
 export type PluginDeployment = "local" | "server";
@@ -4815,6 +4819,8 @@ export interface PluginHostServices {
     readonly scheduler?: import("platform/plugin-scheduler").PluginScheduleClient;
     readonly ownerFiles?: import("platform/plugin-owner-files").PluginOwnerFilesClient;
     readonly terminal?: PluginTerminalClient;
+    readonly vcs?: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsClient;
+    readonly reviews?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient;
     readonly model?: PluginModelClient;
     readonly imageGeneration?: import("platform/plugin-image-generation").PluginImageGenerationClient;
     readonly localTools?: import("platform/plugin-local-tools").PluginLocalToolsClient;
@@ -5239,6 +5245,8 @@ export interface PluginManifest {
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
+    vcs?: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsDeclaration;
+    reviews?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsDeclaration;
     person_settings?: import("platform/plugin-partition").PluginPersonSettingsDeclaration;
     state_machines?: readonly import("platform/plugin-state-machines").StateMachineDeclaration[];
     owner_files?: import("platform/plugin-owner-files").PluginOwnerFilesDeclaration;
@@ -5861,7 +5869,6 @@ export interface PluginRuntimeApi {
 
 export interface PluginRuntimeDeclaration {
     readonly scope: "home";
-    readonly dual_instance?: true;
 }
 
 export interface PluginRuntimeRepository {

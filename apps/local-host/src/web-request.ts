@@ -32,8 +32,7 @@ import { handleSurfaceAttentionHttp } from "./surface-position-http.js";
 import { handleSurfaceSlotHttp } from "./surface-slot-http.js";
 import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
 import { homeStageHalves } from "./home-plugin-http.js";
-import { builtinPluginByProjectKey } from "./plugin-registry.js";
-import { readRuntimeStageData, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
+import { partitionStageEntries, readRuntimeStageData, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { handlePluginStageFragmentHttp } from "./plugin-stage-fragment-http.js";
 import { handleSubjectContextHttp } from "./subject-context-http.js";
 import { declaredStageRequests } from "./project-stage-data.js";
@@ -225,13 +224,14 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const plugins = await ensureProjectPlugins(pluginPorts);
     const home = await homeStageHalves(localHost.homePlugins);
     const stagePlugins = scope === "page" ? shown.filter(key =>
-      (builtinPluginByProjectKey(key) ?? home?.entries.find(entry => entry.project_plugin_id === key))?.manifest.plugin_id === pageMatch?.plugin_id) : shown;
+      stageEntryFor(plugins, key, home)?.manifest.plugin_id === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins, home,
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request);
     view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors({ ...view, plugin_directory: await pagePluginDirectory(localHost.homePlugins) }, prepared.errors);
     const homeStages = await renderHomePluginStages(localHost.homePlugins, { project_id: hostReference.project_id, shown: view.shown_plugins, views: prepared?.views, page_owner: view.page_owner,
+      partition: partitionStageEntries(plugins, new Set(stagePlugins), home),
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
     return setStageErrors({ ...view, plugin_stages: homeStages.html, plugin_panels: homeStages.panels, plugin_overlays: homeStages.overlays,
       plugin_stage_surfaces: homeStages.surfaces, ...(homeStages.page ? { page_stage: homeStages.page } : {}), unavailable_plugin_stages: homeStages.unavailable,
@@ -261,7 +261,7 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
       bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
       owner: async key => {
         const state = await ensureProjectPlugins(pluginPorts), home = await homeStageHalves(localHost.homePlugins);
-        const entry = builtinPluginByProjectKey(key) ?? home?.entries.find(item => item.project_plugin_id === key);
+        const entry = stageEntryFor(state, key, home);
         return entry ? runtimeStageOwner(state, entry, home).owner : undefined;
       } }) },
   { id: "subject-context", handle: ({ request, response, url, options, shownPlugins, localHost, hostReference, pluginPorts }) =>

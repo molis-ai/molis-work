@@ -6854,7 +6854,6 @@
     "workbench.settings-plugins.kind-agreement-plugin-subject-revoking-takes-effect-once": "“{kind}” authorization for {plugin} ({subject}). Revoking takes effect immediately; you can authorize again later.",
     "workbench.settings-plugins.loading": "Loading…",
     "workbench.settings-plugins.local-folders": "Local folders",
-    "workbench.settings-plugins.manage-plugin-s-optional-permissions-personal-space": "Manage this plugin’s optional permissions in your personal space",
     "workbench.settings-plugins.needs-no-extra-permission": "Needs no extra permission",
     "workbench.settings-plugins.network": "Network",
     "workbench.settings-plugins.newly-declared-actions": "Newly added actions",
@@ -6878,7 +6877,6 @@
     "workbench.settings-plugins.platform-version-mismatch": "The plugin version does not match this platform",
     "workbench.settings-plugins.plugin": "Plugin",
     "workbench.settings-plugins.plugin-details": "{plugin} details",
-    "workbench.settings-plugins.plugin-s-permissions-currently-unavailable-personal-space": "This plugin’s permissions are currently unavailable in your personal space",
     "workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data": "{plugin} stops running and offers no actions; its data is kept and you can switch it on again at any time.",
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "{plugin} is uninstalled and its data is deleted. This cannot be undone.",
     "workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin": "{plugin} is uninstalled and its data is kept; installing the same plugin again picks it up.",
@@ -9606,13 +9604,6 @@
       }
     },
     "workbench.package-install-card.background-reason": "Background: {reason}",
-    "workbench.package-install-card.count-optional-switched-in-settings-after": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} optional permission can be switched on in Settings afterwards",
-        "other": "{count} optional permissions can be switched on in Settings afterwards"
-      }
-    },
     "workbench.package-install-card.your-choice": "Your choice",
     "workbench.package-install-card.change-later-in-settings": "Change later in Settings",
     "workbench.package-install-card.installing-starts-once-filled": "Installing starts once it’s filled",

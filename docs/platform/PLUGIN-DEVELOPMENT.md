@@ -210,29 +210,9 @@ Home 插件可声明 `ui.views.slot: "side"`，对应 contribution 的 `workbenc
 
 新增包、SDK 类型、公开 API 与动作快照、Home 库归属及 purge 清单须同步维护。资源按插件自己的客户端包加载；新增资源需要独立预算审阅，不能抬高既有资源上限。实现与验收见 [Issue V0](../../specs/archive/issue-home-v0/spec.md)。
 
-## 双实例插件
+## 双实例插件（第 109-3 批已退役）
 
-同一个 `plugin_id`、同一份 Manifest，分两半：Home 实例由 Home 监督器装配，管个人数据；项目实例由项目监督器按同一份登记的 `project_runtime` 每个项目装配一个，读项目的成果和过程项、接端口与事件。不拆成两个插件，是因为 MCP 授权、MCP 工具名、工作流步骤的精确引用、情境入口和搜索通知都以 `plugin_id` 为键。作者的写法见 `skills/molis-plugin-dev/host.md`「双实例」；安全边界逐条在 `docs/system/SECURITY-INVARIANTS.md` 的 S-08、S-15、S-18、S-31、S-48。
-
-- **声明分两条路（S-48、S-80；第 44 批 PEQ-06 对签名固定沙箱第三方开放）**：（1）随宿主发布的内置插件：在登记 `runtime` 上写 `dual_instance: true`（测试夹具在 Home 条目带 `dual_instance: true`）；同一个 `plugin_id` 不带标记出现在两份名单里、带标记却没有项目那一半、项目那一半不是宿主构建，都在启动前拒绝（`apps/local-host/src/plugin-scope-entries.ts`）；门禁 `scripts/gates/dual-instance.mjs` 在评审时查登记。（2）经 `PluginInstallService` 安装的「签名固定 + 沙箱」第三方包：可在 Manifest 直接声明 `runtime: { scope: "home", dual_instance: true }`，经确认后由宿主同时装配共享 Home 半边与各项目独立半边，受同一 S-48 Home 权限上限与停用联动约束；无签名包或非沙箱包仍禁止声明 Home 范围或双实例（S-80），撤销发布者固定同时停用两半（S-87）。
-- **身份相同，记录各归各库**：两半的 `plugin_id`、`install_id`、`provider_id` 相同（两半同为随宿主发布，提供方是 `plugin_id`），`installation_generation` 各自一份。授权记录、世代、生命周期各在自己所在的库里：一半停用或重装，另一半照常，也不代答它的路由；删项目时项目那一半的记录随项目走，Home 那一半和它的数据保留；关闭 Home 先使两半的全部句柄失效。本机页面调用的授权上下文、嵌套调用的 `validate_authority`、MCP 授权、路由都按（所在库、`install_id`）取记录，不把两个库的记录并成一张表（`apps/local-host/src/local-web-actions.ts` 的 `projectRecords` 与 `homeRecords`）：撤掉一边的授权，另一边的动作不受影响。
-- **每一项各归一半**：Manifest 里的动作、消费场景、路由、视图、命令处理器、输入端口、事件处理器，恰好由一半的 `start` 返回处理器，并集等于 Manifest、交集为空；互相引用的动作（撤销、后台任务、片段与事项目标）放在同一半。端口、事件、成果与过程项归项目那一半，Home 那一半启动时不因 Manifest 有这些声明被拒，也拿不到这些服务。宿主经 `PluginRuntime` 的 `redemption(definition)` 说这次启动是哪一半（`RedemptionScope`），运行时只放宽「声明了没提供」，「提供了没声明」永远拒绝，细则见 `packages/plugin-runtime/README.md`。「并集等于 Manifest」不是运行时强制的：漏登记的动作在运行时是「动作不可用」，由覆盖测试 `tests/dual-instance-coverage.test.ts` 遍历所有带标记的注册来守。
-- **授权**：每个实例各有一条授权记录，人只在 Home 那条上管理可选权限；项目可选权限必须同时满足自己的 grant 与同 Home、同插件、发布者、安装身份的 Home 现行授权，不补项目缺权，不同步写两库。Home 缺失、停用、换代只拒可选能力，必需权限与项目生命周期各自独立；实际使用权限时捕获原 Home 激活的撤销检查，关→开只让新调用使用新授权。门禁要求每条权限的 `required` 明写 `true` 或 `false`，读不懂的写法一律拒绝。
-- **服务句柄不互借**：两半 `install_id` 相同、世代不同，同一进程里插件代码可能留着另一半的句柄。每个服务的检查都经 `packages/plugin-runtime/src/action-scope.ts` 的 `inPluginInstance`，按正在运行的动作所属的实例（`install_id` 加 `installation_generation`）核对，宿主据 `PluginStartContext.installation_generation` 建检查；在一半的动作里拿另一半的句柄写入或调用服务，在到达端口或写库之前被拒。读（如私有存储的 `get`、模型的 `availability`）不按动作核对。终端面板（`apps/local-host/src/pty-page-access.ts`）只按安装、项目、人认，不带世代：页面是整个插件的，同一个人在同一个项目里从哪一半打开页面，都接得上 Home 那一半开的终端。
-- **两半互调**：项目那一半经插件自己的路径调 Home 那一半的动作，到得了只给人的动作；Home 的动作在项目里被调时（页面在项目路径下，或 Home 路由在项目前缀下），它里面再调的动作沿用 Runtime 捕获的项目，所以能调项目范围的动作；不带项目前缀的 Home 路由调项目范围的动作，答 `actions.project_required`。MCP 一份客户端授权（`provider_id` 等于 `plugin_id`）对两半的动作都有效，工具名不变；工作流步骤的精确引用钉着 `plugin_id`，两半的动作各解析到自己的提供方，不报 `provider_changed`。
-- **路由**：Manifest 声明过的路由，Home 正在运行的一半绑定了的由它答，其余交给项目实例，Home 实例不代跑项目的处理器；没声明的路径照旧由 Home 答 404；不带前缀的项目一半路由和别的不带项目的项目路由一样答 400。Home 那一半停用后不绑定任何路由。逐条规则在 S-31，实现在 `apps/local-host/src/home-plugin-http.ts` 的 `projectHalfRoute`、`projectHalfBinds`。
-- **舞台由哪一半画**：Manifest 的舞台由哪一半画，只看此刻两半的贡献与运行状态，不看插件在不在宿主的构建目录里；判据只有一份，`apps/local-host/src/project-plugin-stages.ts` 的 `dualStageOwner`。项目页先画 Home 一侧（`renderHomePluginStages`），再画项目一侧（`renderProjectRuntimeStages`），后者跳过前者已画的舞台 id。「有视图」指这一半提供了那个舞台的贡献（`contribution_id` 相同）且带 `workbench` 界面；两半都有视图由覆盖测试禁止。
-
-  | Home 一半 | 项目一半 | 谁出 | 画什么 |
-  | --- | --- | --- | --- |
-  | 在跑、有视图 | 任意 | Home | Home 的视图 |
-  | 任意 | 在跑、有视图 | 项目 | 项目的视图 |
-  | 在跑、没视图 | 停着 | 项目 | 项目的「暂不可用」占位，按钮照 `restartOffer`：只有失败、崩溃、隔离的才给，普通停止、停用、撤权都不给 |
-  | 停着 | 在跑、没视图 | Home | Home 的「暂不可用」占位（Home 监督器的说明，否则「插件已停用」） |
-  | 停着 | 停着 | 项目 | 项目的「暂不可用」占位（「插件没有在运行」），因为只有它能给重启 |
-  | 在跑、没视图 | 在跑、没视图 | Home | Home 的「插件页面未注册」占位 |
-
-  一半在跑却没提供视图，就证明视图是另一半的，由那一半出占位。「在跑」在两半里口径不同：Home 一半看安装记录的 `state === "running"`（`apps/local-host/src/home-plugin-http.ts` 的 `homeStageHalves`），项目一半看监督器的 `contribution(pluginId)` 是否非空；所以运行着却拿不到贡献时，Home 一半算「在跑、没视图」，项目一半算「停着」。
+一个插件在它被添加到的每个分区（个人分区与每个项目）各跑一份完整实例，由每个分区的装配按登记起停（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md)）。Home 一半与项目一半的分法、Manifest 的 `runtime.dual_instance` 与登记上的 `runtime` 都已删除：目录插件写 `runtime` 或 Manifest 写 `runtime.scope: "home"` 在启动前被拒（`catalogProblems`），Home 里只跑宿主平台入口（`HOSTED_SURFACES`，如置物架）。原规则见 [specs/archive/dual-instance-plugins](../../specs/archive/dual-instance-plugins/spec.md)。
 
 ## 项目库里插件自己的表
 

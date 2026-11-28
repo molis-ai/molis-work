@@ -44,8 +44,8 @@ type Host = Pick<MolisWorkLocalHost, "withProject" | "homePlugins" | "inspectAct
   & Partial<Pick<MolisWorkLocalHost, "lifecycle">>;
 
 /**
- * The providers' declarations, from the Manifest each installation was installed with: the project's own installations first (a
- * dual-instance plugin's halves share one), then the Home's. A provider is found by the id the
+ * The providers' declarations, from the Manifest each installation was installed with: the project's own installations first, then
+ * the Home's. A provider is found by the id the
  * Plugin Runtime registers an installation under (`resolveActionProviderId`). A plugin provider whose Manifest cannot be read offers nothing (`null`); a provider of the
  * Host's own has none to read (`{}`): it is one whole category if it declares `task_readable`, and offers nothing otherwise (`readableByTask`).
  */

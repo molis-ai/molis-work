@@ -108,7 +108,7 @@ const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' ||
 /**
  * Brings each installation back when the host opens. One that cannot start keeps its reason with its installation and starts nothing
  * else less. `admit` is the host's own check of a release before it starts; `blocked` is a reason it may not start yet, its prompts
- * registered switched off; `heldBack` starts one registered but not enabled (a dual-instance half whose Home half is not running).
+ * registered switched off.
  */
 export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };
 
@@ -130,7 +130,6 @@ export function installedPackageRecovery(ctx: {
   unapproved: string;
   admit?(release: InstalledRelease): void;
   blocked?(record: PluginInstanceRecord): Error | undefined;
-  heldBack?(record: PluginInstanceRecord, release: InstalledRelease): boolean;
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
     assertCurrent?.();
@@ -147,11 +146,10 @@ export function installedPackageRecovery(ctx: {
     if (!approved) throw pluginErrors.grant_denied(ctx.unapproved);
     ctx.admit?.(release);
     const blocked = ctx.blocked?.(record);
-    const heldBack = ctx.heldBack?.(record, release) === true;
-    ctx.registerPrompts(release, blocked || heldOff(record) || heldBack || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
+    ctx.registerPrompts(release, blocked || heldOff(record) || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
     const trust = release.packaged ? { trust: release.packaged.trust } : {};
-    if (heldOff(record) || heldBack) {
+    if (heldOff(record)) {
       const restored = ctx.definition(release, approved);
       ctx.platform.runtime.register(restored);
       await ctx.platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });

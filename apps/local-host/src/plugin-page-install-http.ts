@@ -67,7 +67,6 @@ export interface PageInstallView {
   /** The version installed here from the same publisher, which confirming upgrades; null for a first installation. */
   from_version: string | null;
   runtime_scope: "home" | "project";
-  dual: boolean;
   /** `trusted`: the person pinned this publisher, or the package was signed with this Home's own identity. Anything else is not installed from a page. */
   publisher: { label: string | null; local: boolean; trusted: boolean };
   permissions: PageInstallPermission[];
@@ -161,7 +160,6 @@ export async function pagePackageInstall(
       version: shown.preview.version,
       from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
       runtime_scope: shown.runtime_scope,
-      dual: shown.dual_instance === true,
       publisher: { label: shown.publisher.pinned_label, local, trusted },
       permissions: shown.preview.permissions
         .filter((row) => row.requested)

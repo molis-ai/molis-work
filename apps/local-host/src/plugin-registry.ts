@@ -5,7 +5,6 @@ import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/moli
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
 import { HOSTED_SURFACES, type HostSurface } from "./host-surface-list.js";
 import type { HomePluginEntry } from "./home-plugins.js";
-import { declaresProjectHalf } from "./plugin-project-coordination.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
@@ -62,11 +61,9 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     // The Artifact key is named for its gate (scripts/gates/artifacts-platform-ui.mjs), whichever surfaces the registration lists.
     if (entry.project_plugin_id === ARTIFACTS_PROJECT_PLUGIN_ID || platformSurface(entry.project_plugin_id)) problems.push(`${entry.project_plugin_id}: the project key belongs to the platform, not a Plugin`);
     if (!("catalog_order" in entry)) continue;
-    if ((entry.manifest.runtime?.scope === "home") !== (entry.runtime !== undefined)) {
-      problems.push(`${entry.project_plugin_id}: the Manifest's runtime.scope and the registration's runtime (the code a Home instance starts from) go together`);
-    }
-    if (entry.runtime && !entry.runtime.dual_instance && declaresProjectHalf(entry.manifest)) {
-      problems.push(`${entry.project_plugin_id}: a Home instance pins no 成果 and is given no ports or events; declaring them takes a dual-instance plugin (the project half gets them)`);
+    // A catalog plugin runs once in each partition that enables it; only a hosted platform surface runs in the Home (batch 109-3).
+    if (entry.manifest.runtime?.scope === "home" || "runtime" in entry && entry.runtime !== undefined) {
+      problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope, no registration runtime)`);
     }
     for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
@@ -146,22 +143,14 @@ export function availableProjectPluginIds(
 /** Whether a catalog entry runs in the Home: its Manifest says so (PG-011), and `catalogProblems` holds that to the registration's code. */
 export const runsInHome = (entry: Pick<PluginRegistration, "manifest">): boolean => entry.manifest.runtime?.scope === "home";
 
-/**
- * Whether the plugin lives only in the Home: a dual-instance plugin has a Home half and also a project half, and the page and the library
- * a project shows of it are the project half's (Feed keeps its tables in each project's library and the reference ledger of their bodies
- * in the Home's).
- */
-export const runsOnlyInHome = (entry: Pick<PluginRegistration, "manifest" | "runtime">): boolean => runsInHome(entry) && entry.runtime?.dual_instance !== true;
-
-/** Each Home plugin's definition as the owner-files and scope checks read it, with the dual-instance mark its registration gives it. */
-export function homeDefinitionEntries(): { definition: PluginDefinition; dual_instance?: true }[] {
-  return shippedParts().flatMap(entry => entry.runtime
-    ? [{ definition: entry.runtime.create(), ...entry.runtime.dual_instance ? { dual_instance: true as const } : {} }] : []);
+/** Each hosted surface's Home definition as the owner-files checks read it (Shelf, 44B). */
+export function homeDefinitionEntries(): { definition: PluginDefinition }[] {
+  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ definition: entry.runtime.create() }] : []);
 }
 
 /** The Home Runtime's start list: each registration that runs there, under its project key, with what deleting a project clears of it. */
 export function homePluginEntries(): HomePluginEntry[] {
-  return shippedParts().flatMap(entry => entry.runtime ? [{ ...entry.runtime, scope: "home" as const, key: entry.project_plugin_id, manifest: entry.manifest,
+  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ ...entry.runtime, scope: "home" as const, key: entry.project_plugin_id, manifest: entry.manifest,
     project_data: { owner_id: entry.project_plugin_id } }] : []);
 }
 

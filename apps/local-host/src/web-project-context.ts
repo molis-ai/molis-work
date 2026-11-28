@@ -21,6 +21,7 @@ import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { homePluginsOutsideBuild } from "./home-registration.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
+import { projectFixtureEntries } from "./home-side.js";
 
 /** A request for one project that exists and has a database, before the project's runtime is opened. */
 export interface ProjectRequestContext extends WebRequestContext {
@@ -69,7 +70,9 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
       const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_id)
         && !hidden.includes(entry.key)).map(entry => entry.key);
       const recoverable = home?.damagedPackages().map(({ record }) => record.plugin_id).filter(id => !hidden.includes(id)) ?? [];
-      return [...new Set([...plugins, ...external, ...recoverable])];
+      // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
+      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_id).filter(id => !hidden.includes(id));
+      return [...new Set([...plugins, ...external, ...recoverable, ...fixtures])];
     };
     // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
     if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS, []) };

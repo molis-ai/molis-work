@@ -6,7 +6,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginLocaleReader, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
+import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // surface-composition §14.6: a protected home response's words, read in another language without composing again.
@@ -30,7 +30,7 @@ function withLocales(definition: PluginDefinition, half: string) {
 }
 
 async function fixture(t: TestContext) {
-  const dual = dualPlugin("surface-dual", true);
+  const dual = probePlugin("surface-dual", true);
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
   const overview = definePresentationOverviewAction("surface-dual.overview", 1, "Project overview", [dual.read]);
@@ -39,11 +39,11 @@ async function fixture(t: TestContext) {
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
     note: { key: "surface-dual.note" }, start: [start] } };
   let reads = 0;
-  const project = dual.half("project", () => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
+  const project = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
     return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
   })] }));
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [{ ...withLocales(dual.home, "home"), dual_instance: true }], project: [withLocales(project, "project")] } });
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [withLocales(project, "project")] } });
   const created = await f.project("Words"), prefix = "/projects/" + created.project_id;
   const shell = await fetch(f.origin + prefix + "/");
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];

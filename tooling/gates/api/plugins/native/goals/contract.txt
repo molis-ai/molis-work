@@ -987,11 +987,11 @@ export interface GoalInputBindingRecord {
 }
 
 export interface GoalInputBindingsApi {
-    list(projectId: string): GoalInputBindingRecord[];
+    list(): GoalInputBindingRecord[];
     register(input: GoalInputBindingRecord): void;
-    deactivate?(projectId: string, bindingId: string): boolean;
-    acknowledgeSourceChange?(projectId: string, bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
-    accept?(projectId: string, bindingId: string): boolean;
+    deactivate?(bindingId: string): boolean;
+    acknowledgeSourceChange?(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean;
+    accept?(bindingId: string): boolean;
 }
 
 export type GoalIntentSourceKind = (typeof goalIntentSourceKinds)[number];
@@ -1494,9 +1494,9 @@ export interface GoalsQueryApi {
     listProjectIds(): string[];
     listActivePolicyBindings(projectId: string, goalId?: string): GoalPolicyBindingRecord[];
     listPolicyHistory(projectId: string): GoalPolicyHistoryRecord[];
-    listWorkEventGoalLinks(projectId: string): GoalWorkEventLinkRecord[];
-    listDependencies(projectId: string, goalId: string): GoalDependencyFact[];
-    activeReplacement(projectId: string, goalId: string): GoalReplacementFact | null;
+    listWorkEventGoalLinks(): GoalWorkEventLinkRecord[];
+    listDependencies(goalId: string): GoalDependencyFact[];
+    activeReplacement(goalId: string): GoalReplacementFact | null;
     hasGoalIdentity(goalId: string): boolean;
     getRelation(projectId: string, relationId: string): GoalRelationRecord | null;
     criterionGoalId(criterionId: string): string | null;

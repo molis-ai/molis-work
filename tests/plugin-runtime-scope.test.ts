@@ -6,6 +6,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOST_BUILD_TRUST, PluginRuntime, UNSIGNED_TRUST, assertHomeScopeAllowed, assertLocalToolsAllowed, assertScopeFitsRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { catalogProblems } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-011: where a plugin runs is its Manifest's `runtime`,
 // and only code of the Host's build can be started in the Home. BL-628 (S-80, the person decided 2026-10-26) opens exactly one more
@@ -27,17 +28,16 @@ const PINNED = { level: "pinned", publisher_key_id: `ed25519:sha256:${"a".repeat
 const signed = (runtime: unknown) => manifest(runtime, { publisher: { publisher_id: "someone", signature: PINNED.publisher_key_id } });
 const runtimeOf = (scope?: "home" | "project") => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, ...(scope ? { scope } : {}) });
 
-test("RAC-739 PEQ-06 a Manifest says it runs in the Home with runtime.scope, and may declare dual_instance: true alongside scope: home (S-48, S-80)", () => {
+test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the dual-instance mark is gone (batch 109-3, S-80)", () => {
   assert.equal(parsePluginManifest(manifest(undefined)).runtime, undefined, "a project plugin writes nothing");
   assert.deepEqual(parsePluginManifest(manifest({ scope: "home" })).runtime, { scope: "home" });
-  assert.deepEqual(parsePluginManifest(manifest({ scope: "home", dual_instance: true })).runtime, { scope: "home", dual_instance: true });
   for (const [runtime, mentions] of [
     ["home", /runtime 必须为对象/u],
     [[], /runtime 必须为对象/u],
     [{}, /runtime\.scope 只能写 "home"/u],
     [{ scope: "project" }, /runtime\.scope 只能写 "home"/u],
     [{ scope: "platform" }, /runtime\.scope 只能写 "home"/u],
-    [{ scope: "home", dual_instance: false }, /runtime\.dual_instance 只能写 true/u],
+    [{ scope: "home", dual_instance: true }, /runtime 不认这些字段：dual_instance/u],
     [{ dual_instance: true }, /runtime\.scope 只能写 "home"/u],
     [{ scope: "home", trust: "host" }, /runtime 不认这些字段：trust/u],
   ] as const) {
@@ -52,13 +52,11 @@ test("RAC-740 the Home plugins the Host ships say so in their Manifests, and the
   // Jelly left it in batch 108: it keeps a library in each partition. Feed and Work Brief left it in batch 109 (109-1): Feed's evidence
   // holds are the platform's (`horizontal/evidence`), and Work Brief keeps a library in each partition.
   assert.deepEqual(home, []);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(entry.runtime !== undefined, entry.manifest.runtime?.scope === "home", `${entry.project_plugin_id}: the registration's runtime (the code) and the Manifest's runtime.scope go together`);
-    assert.equal("scope" in (entry.runtime ?? {}), false, `${entry.project_plugin_id}: the registration no longer says where the plugin runs`);
-  }
-  // The dual-instance mark stays the Host's: on the registration, in no Manifest.
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.runtime?.dual_instance === true).map(entry => entry.project_plugin_id).sort(), []);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("dual_instance" in (entry.manifest.runtime ?? {}), false, entry.project_plugin_id);
+  // Batch 109-3: a catalog plugin runs in each partition; no registration names Home code, and none may (`catalogProblems`).
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("runtime" in entry, false, `${entry.project_plugin_id}: a catalog registration names no Home code`);
+  const work = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "work-brief")!;
+  assert.match(catalogProblems([...BUILTIN_PLUGIN_CATALOG.filter(entry => entry !== work), { ...work, manifest: { ...work.manifest, runtime: { scope: "home" } } }]).join("\n"),
+    /work-brief: a catalog plugin runs in each partition, never in the Home/u);
   for (const entry of BUILTIN_PLUGIN_CATALOG) parsePluginManifest(entry.manifest);
 });
 
@@ -91,29 +89,20 @@ test("RAC-960 a pinned publisher's sandboxed package may write runtime.scope hom
   assert.deepEqual(refused.list(), []);
 });
 
-test("RAC-961 PEQ-06 the Runtime a package is installed into is the one its Manifest names: pure Home/project cannot cross, while pinned sandbox dual_instance runs in both", () => {
+test("RAC-961 the Runtime a package is installed into is the one its Manifest names: Home and project cannot cross", () => {
   const home = sandboxed(signed({ scope: "home" })), project = sandboxed(signed(undefined));
-  const dual = sandboxed(signed({ scope: "home", dual_instance: true }));
   assert.throws(() => assertScopeFitsRuntime(home.manifest, PINNED, "project"), code("plugin.home_scope_unavailable"));
   assert.throws(() => assertScopeFitsRuntime(project.manifest, PINNED, "home"), code("plugin.home_scope_unavailable"));
   assertScopeFitsRuntime(home.manifest, PINNED, "home");
   assertScopeFitsRuntime(project.manifest, PINNED, "project");
   assertScopeFitsRuntime(home.manifest, PINNED, undefined);
-  assertScopeFitsRuntime(dual.manifest, PINNED, "home");
-  assertScopeFitsRuntime(dual.manifest, PINNED, "project");
-  assert.throws(() => assertScopeFitsRuntime(dual.manifest, UNSIGNED_TRUST, "project"), code("plugin.home_scope_unavailable"));
-  assert.throws(() => assertHomeScopeAllowed(dual.manifest, UNSIGNED_TRUST, "sandbox"), code("plugin.home_scope_unavailable"));
-  assert.throws(() => assertHomeScopeAllowed(dual.manifest, PINNED, "host"), code("plugin.home_scope_unavailable"));
   const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
   assert.throws(() => projectRuntime.install({ definition: home, deployment: "local", grants: [], trust: PINNED }), code("plugin.home_scope_unavailable"));
   assert.throws(() => homeRuntime.install({ definition: project, deployment: "local", grants: [], trust: PINNED }), code("plugin.home_scope_unavailable"));
   assert.deepEqual([...projectRuntime.list(), ...homeRuntime.list()], [], "a refused install leaves no record");
   assert.equal(projectRuntime.install({ definition: project, deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
   assert.equal(homeRuntime.install({ definition: home, deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
-  const dualHome = runtimeOf("home"), dualProject = runtimeOf("project");
-  assert.equal(dualHome.install({ definition: dual, deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
-  assert.equal(dualProject.install({ definition: dual, deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
-  // The Host's own build and the Host's test fixtures are not asked: a dual-instance plugin's halves share one Manifest and run in both.
+  // The Host's own build and the Host's test fixtures are not asked.
   assert.equal(runtimeOf("project").install({ definition: definition(manifest({ scope: "home" })), deployment: "local", trust: HOST_BUILD_TRUST }).install.publisher_trust, "host");
   assert.equal(runtimeOf("home").install({ definition: definition(manifest(undefined)), deployment: "local", grants: [], trust: UNSIGNED_TRUST }).install.publisher_trust, "unsigned");
   // A Runtime that says nothing about where it is (the Host's own tests) asks nothing.

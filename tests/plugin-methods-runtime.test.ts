@@ -214,7 +214,7 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       const ids = (platform: ReturnType<typeof platformIn>) => platform.platform.runtime.list().filter(record => record.plugin_id === AGENT_PROBE).map(record => record.install_id);
       assert.equal(new Set([...ids(first), ...ids(second)]).size, 2, "two installations, one per signature");
       const registry = homeAgentDefinitions(home);
-      // RAC-198: two installations are what the “多个安装” notice is for (one plugin's Home and project halves are one: tests/dual-instance-declaration.test.ts).
+      // RAC-198: two installations are what the “多个安装” notice is for.
       const notes = () => registry.registrations().find(row => row.owner_id === AGENT_PROBE)?.notes ?? [];
       assert.ok(notes().some(note => note.includes("此插件有多个安装")), JSON.stringify(notes()));
       const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);

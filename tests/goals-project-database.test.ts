@@ -62,7 +62,7 @@ test("PLIB-12 Goals' Manifest declares its project library: the plugin entry's d
 
 test("RAC-797 every permission is required, and every permission an action asks of its caller is declared in the Manifest's written-out list", () => {
   const manifest = parsePluginManifest(structuredClone(goalsManifest));
-  assert.ok(manifest.permissions.every(permission => permission.required === true), "a dual-instance plugin has no optional permission");
+  assert.ok(manifest.permissions.every(permission => permission.required === true), "every permission of the Manifest is required");
   const declared = new Set(manifest.permissions.map(permission => permission.permission));
   const asked = actionPermissionDeclarations(manifest.actions ?? [], "x").map(permission => permission.permission);
   assert.deepEqual(asked.filter(permission => !declared.has(permission)), [], "an action's permission missing from the list the Manifest writes out");

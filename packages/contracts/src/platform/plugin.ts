@@ -148,8 +148,8 @@ export type PluginContribution = PluginIntegrationContribution | PluginAppContri
 export interface PluginStartContext {
   install_id: string;
   /**
-   * The generation of the record this activation runs from. The Home half and the project half of a dual-instance plugin share
-   * `install_id` and differ here, and the Host's services refuse a call from the other half (specs/archive/dual-instance-plugins U3).
+   * The generation of the record this activation runs from: a handle an earlier activation of the same installation holds is refused
+   * by the Host's services.
    */
   readonly installation_generation: string;
   /** The provider this installation's actions are registered under, as the Runtime works it out from the install record. */

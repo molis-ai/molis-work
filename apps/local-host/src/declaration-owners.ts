@@ -1,11 +1,11 @@
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { holdsInstalledEdition, pluginManifestDigest, readPluginReleaseManifest, type DeclarationOwner, type DeclarationOwners } from "@molis-ai/molis-work-plugin-runtime";
+import { holdsInstalledEdition, readPluginReleaseManifest, type DeclarationOwner, type DeclarationOwners } from "@molis-ai/molis-work-plugin-runtime";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import { systemSettingOwners } from "./system-setting-owners.js";
 import { HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
 import { heldInstalls, sameInstallScope, type InstallScope } from "./plugin-holders.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS, shippedParts } from "./plugin-registry.js";
+import { shippedParts } from "./plugin-registry.js";
 
 const settingKeys = (manifest: PluginManifest): string[] => manifest.settings_entries?.entries.map(entry => entry.key) ?? [];
 
@@ -52,28 +52,12 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
   const shipped = shippedOwners();
   const shippedIds = new Set(shipped.map(owner => owner.plugin_id));
   const packages = home ? new SandboxPackageStore(home) : undefined;
-  const dual = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.runtime?.dual_instance);
-  function ownsSettings(manifest: PluginManifest, scope: InstallScope, record?: PluginInstanceRecord) {
-    const entry = dual.find(item => item.manifest.plugin_id === manifest.plugin_id);
-    const ref = manifest.settings_entries?.read;
-    const sameDualHostBuild = Boolean(
-      entry && (
-        pluginManifestDigest(entry.manifest) === pluginManifestDigest(manifest)
-        || (record?.publisher_trust === "host"
-          && record.publisher_id === entry.manifest.publisher.publisher_id
-          && record.publisher_signature === entry.manifest.publisher.signature)
-      ),
-    );
-    if (!ref || !sameDualHostBuild) return true;
-    const action = manifest.actions?.find(item => item.capability_id === ref.capability_id && item.version === ref.version);
-    return action?.action.scope === scope.kind;
-  }
   const projectSettings = current.scope.kind === "project" ? { home: true, projects: new Set([current.scope.project_id]) } : undefined;
   const unreadable = (record: PluginInstanceRecord) => new Error(`读不到已装插件 ${record.plugin_id} 的 Manifest`);
 
   const owners: DeclarationOwners = (manifest, installId, onlySettings) => {
     const artifacts = !onlySettings && !shippedIds.has(manifest.plugin_id) && (manifest.artifacts.produces.length > 0 || !!manifest.artifacts.links?.length);
-    const settings = !!manifest.settings_entries?.entries.length && ownsSettings(manifest, current.scope);
+    const settings = !!manifest.settings_entries?.entries.length;
     const artifactOwner = (record: PluginInstanceRecord) => artifacts && !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_id;
     const settingOwner = (record: PluginInstanceRecord, scope: InstallScope) => settings && record.state !== "uninstalled"
       && (scope.kind === "home" || current.scope.kind === "home" || sameInstallScope(scope, current.scope))
@@ -88,7 +72,7 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
         if (!readable) throw unreadable(item.record);
         return { plugin_id: item.record.plugin_id,
           ...(artifactOwner(item.record) ? { artifacts: readable.artifacts } : {}),
-          ...(settingOwner(item.record, item.scope) && ownsSettings(readable, item.scope, item.record) ? { settings: [...settingKeys(readable), ...versions.keysFor(item.scope, item.record)] } : {}),
+          ...(settingOwner(item.record, item.scope) ? { settings: [...settingKeys(readable), ...versions.keysFor(item.scope, item.record)] } : {}),
         };
       })];
     } catch (error) {

@@ -8,8 +8,7 @@ import { installedDefinitions } from './installed-plugin-definition.js';
 import { resolve } from 'node:path';
 import type { SandboxEffects, SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import type { AgentRelease, PluginPrompt } from '@molis-ai/molis-work-plugin-studio';
@@ -139,7 +138,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const titleOf = (pluginId: string) => releaseFor(pluginId)?.design.title ?? trials?.title(pluginId);
   const assertInstalled = (identity: Readonly<SandboxIdentity>) => {
     const record = recordFor(identity.pluginId);
-    if (closed || identity.namespace !== 'installed' || identity.projectId !== projectId || !record || record.install_id !== identity.installationId || record.state !== 'running' || !standing.trusted(record) || !platform.dualHomeRunning(record)) {
+    if (closed || identity.namespace !== 'installed' || identity.projectId !== projectId || !record || record.install_id !== identity.installationId || record.state !== 'running' || !standing.trusted(record)) {
       throw staleInstallation();
     }
   };
@@ -216,14 +215,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
   const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, definition, expose,
-    unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装',
-    heldBack: (record, release) => release.packaged?.manifest.runtime?.dual_instance === true && !platform.dualHomeRunning(record) });
+    unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装' });
   try {
     await recovery.open();
     const refreshPublicActions = async () => { await stops.reconcile(); if (exposed.size) await catalog(); };
-    const reconcileDualHalf = (pluginId: string, action: 'regrant' | 'disable' | 'enable' | 'uninstall', permission?: string) =>
-      reconcileInstalledDualHalf({ projectId, closed: () => closed, recordFor, releaseFor, approvedFor, platform, withdraw, expose, registerPrompts, standing, definition }, pluginId, action, permission);
-    return { platform, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors, reconcileDualHalf,
+    return { platform, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
       /** Installs a release read from a signed package, under the trust it carries; the person's approval of its permissions is `consent`. A package of a plugin already installed here is its upgrade (BL-623). */
       installPackage: (release: InstalledRelease, input: { consent: true } & InstalledPackageControl) =>
         lifecycle(recordFor(release.pluginId) ? 'upgrade' : 'install', release, { ...input, refresh: refreshPublicActions }),
@@ -257,59 +253,6 @@ async function projectPlatform(options: InstalledPluginHostOptions, actions: Plu
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
   if (!state.platform) throw new Error(state.error ?? '项目插件平台没有启动，安装的插件也无法运行');
   return { platform: state.platform, actions: projectPlatformActions(options.store, options.projectId) ?? actions };
-}
-
-/** Reconciles an installed dual-instance project half when its Home half changes state or optional permissions (S-48, PEQ-06). */
-async function reconcileInstalledDualHalf(ctx: {
-  projectId: string;
-  closed(): boolean;
-  recordFor(pluginId: string): PluginInstanceRecord | undefined;
-  releaseFor(pluginId: string): InstalledRelease | undefined;
-  approvedFor(pluginId: string): SandboxEffects | null;
-  platform: PluginPlatform;
-  withdraw(pluginId: string): void;
-  expose(release: InstalledRelease): Promise<void>;
-  registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
-  standing: ReturnType<typeof publisherStanding>;
-  definition(release: InstalledRelease, approved: SandboxEffects): ReturnType<ReturnType<typeof installedDefinitions>['definition']>;
-}, pluginId: string, action: 'regrant' | 'disable' | 'enable' | 'uninstall', permission?: string) {
-  if (ctx.closed()) return;
-  const record = ctx.recordFor(pluginId);
-  const release = record ? ctx.releaseFor(pluginId) : undefined;
-  const isDual = Boolean(record && (ctx.platform.dualInstance(pluginId) || release?.packaged?.manifest.runtime?.dual_instance === true));
-  if (!record || !isDual) return;
-  if (action === 'disable' || action === 'uninstall') {
-    ctx.withdraw(pluginId);
-    if (record.state === 'running') {
-      await ctx.platform.runtime.stop(record.install_id, { preserve_enabled: true }).catch((error: unknown) => {
-        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
-      });
-    }
-    ctx.platform.supervisor.revoke(pluginId);
-    forgetInstalledMemoryScene(ctx.projectId, pluginId);
-    return;
-  }
-  if (action === 'regrant') {
-    if (!permission || !record.grants.includes(permission)) return;
-    const wasRunning = record.state === 'running';
-    await ctx.platform.runtime.regrant(record.install_id, permission, false);
-    const currentRelease = wasRunning ? ctx.releaseFor(pluginId) : undefined;
-    if (currentRelease && ctx.recordFor(pluginId)?.state === 'running') await ctx.expose(currentRelease);
-    return;
-  }
-  if (!ctx.standing.trusted(record) || !ctx.platform.dualHomeRunning(record) || record.state !== 'installed') return;
-  const approved = ctx.approvedFor(pluginId);
-  if (!release || !approved) return;
-  if (!ctx.platform.supervisor.manifest(pluginId)) {
-    const def = ctx.definition(release, approved);
-    ctx.platform.runtime.register(def);
-    await ctx.platform.start([{ definition: def, grants: record.grants, enabled: false, ...release.packaged ? { trust: release.packaged.trust } : {} }]);
-  }
-  const state = await ctx.platform.supervisor.enable(pluginId);
-  if (state.status === 'running') {
-    await ctx.expose(release);
-    ctx.registerPrompts(release, 'enabled');
-  }
 }
 
 /**

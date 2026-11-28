@@ -70,7 +70,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   } });
   const definitions = Object.fromEntries(halves.map(where => [where, half(where)])) as Record<Where, PluginDefinition>;
   return { id, actions, services, required, definitions, use(run: Use) { next = run; },
-    fixtures: { project: halves.includes("project") ? [definitions.project] : [], home: halves.includes("home") ? [halves.length === 2 ? { definition: definitions.home, dual_instance: true as const } : definitions.home] : [] } };
+    fixtures: { project: halves.includes("project") ? [definitions.project] : [], home: halves.includes("home") ? [definitions.home] : [] } };
 }
 type Probe = ReturnType<typeof launchProbe>;
 

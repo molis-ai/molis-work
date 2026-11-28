@@ -12,8 +12,6 @@ import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 export interface InstalledPackageControl {
   /** The retained installation whose data the person explicitly agreed to discard in this preview. */
   expectedKeptGeneration?: string;
-  /** Both halves of a dual installation finish within the same confirmation. */
-  installOtherHalf?(commitFirst: () => void): Promise<void>;
   /** The confirmation runs irreversible cleanup once both installations have committed. */
   afterInstall?(cleanup: () => Promise<void>): void;
   assertCurrent?(): void;
@@ -31,7 +29,7 @@ export interface InstalledPackageControl {
 export interface PackageInstallSecret { readonly name: string; readonly header: string; readonly value: string }
 
 /** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'optional' | 'secrets' | 'expectedKeptGeneration' | 'installOtherHalf' | 'afterInstall'>;
+export type PackageInstallChoices = Pick<InstalledPackageControl, 'optional' | 'secrets' | 'expectedKeptGeneration' | 'afterInstall'>;
 
 export const HOME_INSTALL_SCOPE = '~home';
 

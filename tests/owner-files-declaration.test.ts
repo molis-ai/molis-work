@@ -71,7 +71,7 @@ test("RAC-308 a definition that declares owner_files and is not on the Host's st
   assert.equal(existsSync(`${home}/${beside.owner_files.store_name}`), false);
 });
 
-test("RAC-322 on a project's platform with no Home, a project plugin that is not a dual-instance half and declares owner_files is refused", async () => {
+test("RAC-322 on a project's platform with no Home, a project plugin that declares owner_files is refused", async () => {
   const directory = mkdtempSync(join(tmpdir(), "owner-files-no-home-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);

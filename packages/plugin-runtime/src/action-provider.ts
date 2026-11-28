@@ -31,7 +31,7 @@ export interface PluginRuntimeActions {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; bounded: boolean; checkGrant(permission: string): void; capturePermissions(permissions: readonly string[]): void }, projectReach?: PluginProjectReach): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }, projectReach?: PluginProjectReach): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, manifest.plugin_id);
@@ -53,7 +53,6 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
         const begun = reservePluginInvocationPlace();
         const checked = { passed: false }, source = entrySource(context, definition, providerId);
         const run = (readable?: readonly string[]) => {
-          state.capturePermissions(definition.action.permissions);
           const provideSubjectState = context.provideSubjectState ? (current: Parameters<NonNullable<ActionExecutionContext["provideSubjectState"]>>[0]) => {
             const authority = context.retainAuthority!([context.current_action!]);
             context.provideSubjectState!(() => pluginReadOnlyCallback(instance, definition,
@@ -72,14 +71,13 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
         const reaches = projectReach && definition.action.project_reach === "person" && context.audience === "user"
           && state.record()?.grants.includes(PROJECT_REACH_PERMISSION) === true;
         return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: context, checked, begun, ...(source ? { source } : {}) }, () => {
-          state.capturePermissions(definition.action.permissions);
           return reaches ? projectReach(manifest, context).then(run) : run();
         });
       }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;
-      return pluginSceneHandler(declaration, h, instance, grantAvailability, state.capturePermissions, state.bounded);
+      return pluginSceneHandler(declaration, h, instance, grantAvailability);
     }),
     availability: () => {
       const current = state.record();

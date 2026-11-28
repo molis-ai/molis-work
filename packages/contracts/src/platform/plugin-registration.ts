@@ -152,7 +152,22 @@ export type {PluginDistributionVerifier,BuiltinSyncBinding,ReplicaDatabase,Aggre
  * starts from (`runtime`) and its Home store (`home_store`). It is not a plugin and is in no plugin catalog: nothing installs, switches
  * off or adds it to a project.
  */
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "runtime" | "project_runtime" | "home_store" | "observation">;
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "home_store" | "observation"> & {
+  /**
+   * How the Host gets the code of the hosted surface's Home instance (Shelf, 44B). Trusted: the Host reads it from this registration
+   * only, never from a Manifest or an installed package. Its library is the Manifest's `databases.home` (PG-022).
+   */
+  readonly runtime?: HostSurfaceRuntime;
+};
+
+/** The code a hosted platform surface's Home instance starts from (`HostSurfaceRegistration.runtime`). */
+export interface HostSurfaceRuntime {
+  readonly create: () => PluginDefinition;
+  readonly package_name: string;
+  readonly factory_export: string;
+  /** The chord (`Mod+Shift+<letter>`) that summons this surface's side view from anywhere; global keys are the Host's to give. */
+  readonly keys?: string;
+}
 
 export interface PluginRegistration {
   readonly sync?: Readonly<Record<string, import('./plugin-sync-registration.js').BuiltinSyncBinding>>;
@@ -168,30 +183,14 @@ export interface PluginRegistration {
   /** Product setup choice for new projects; stored as ordinary membership and freely removable afterwards. */
   readonly default_enabled?: true;
   /**
-   * How the Host gets the code of a plugin that runs in the Home. Where a plugin runs is its Manifest's `runtime.scope` (PG-011),
-   * which this entry has exactly when that says `"home"` (`catalogProblems`). Explicit Runtime activation;
-   * personal visibility alone never migrates an existing plugin. Trusted: the Host reads it from this registration only, never from a
-   * Manifest or an installed package. Its library is the Manifest's `databases.home` (PG-022). Its files and image
-   * generation are the Manifest's `owner_files` and `image_generation` (PG-102).
+   * A catalog plugin never runs in the Home: it runs once in each partition that enables it (batch 109-3). Only a hosted platform
+   * surface names Home code (`HostSurfaceRegistration.runtime`).
    */
-  readonly runtime?: {
-    readonly create: () => PluginDefinition;
-    readonly package_name: string;
-    readonly factory_export: string;
-    /** The chord (`Mod+Shift+<letter>`) that summons this Home tool's side view from anywhere; global keys are the Host's to give. */
-    readonly keys?: string;
-    /**
-     * This Home instance is one half of a dual-instance plugin (docs/system/GLOSSARY.md): the same plugin also runs as each
-     * project's instance from its `project_runtime`, and each half offers only its share of the one Manifest. Trusted, as above:
-     * no Manifest or installed package can say it (S-48). Every permission of such a Manifest is required (specs/archive/dual-instance-plugins).
-     */
-    readonly dual_instance?: true;
-  };
+  readonly runtime?: never;
   /**
-   * Each project's instance, which the Host's project supervisor starts from this declaration (PG-067). Trusted, as above. A plugin
-   * whose library is the Manifest's `databases.home` runs only where the project has a Home. The factory takes nothing from the Host:
-   * what a project instance needs from it is a platform service or an action its Manifest declares (BL-616). A dual-instance
-   * plugin declares this and `runtime` (Feed, Work Brief).
+   * Each partition's instance, which the Host starts from this declaration (PG-067). Trusted: the Host reads it from this registration
+   * only, never from a Manifest or an installed package. The factory takes nothing from the Host: what an instance needs from it is a
+   * platform service or an action its Manifest declares (BL-616).
    */
   readonly project_runtime?: {
     readonly create: () => PluginDefinition;

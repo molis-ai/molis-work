@@ -841,7 +841,6 @@
     "tests/todo-assistant.e2e.test.ts": 1,
     "tests/todo-from-inbox.test.ts": 4,
     "tests/todo-organize.test.ts": 1,
-    "tests/todo-placement.e2e.test.ts": 1,
     "tests/todo-plugin.test.ts": 1,
     "tests/todo.e2e.test.ts": 2,
     "tests/typed-effect-authority.test.ts": 8,

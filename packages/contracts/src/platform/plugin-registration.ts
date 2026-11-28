@@ -40,6 +40,8 @@ export type PluginFrameStyleFeature =
 
 /** What the workbench shell loads for one plugin: its views, styles and browser client. */
 export interface PluginWorkbenchRegistration {
+  /** A declared route accepting a task title from the person's capture control in the current workbench. */
+  readonly personalTaskCaptureRoute?: string;
   /** Exact existing HTTP routes for pages whose backend is registered outside Plugin Runtime. This grants no Runtime services. */
   readonly pageRequests?: readonly { readonly method: string; readonly path: string }[];
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
@@ -182,6 +184,16 @@ export interface PluginRegistration {
   readonly manifest: PluginManifest;
   /** Product setup choice for new projects; stored as ordinary membership and freely removable afterwards. */
   readonly default_enabled?: true;
+  /** Product setup choice for the demo project: set `false` when the plugin has no seeded demo content to show yet. */
+  readonly demo_seed?: false;
+  /**
+   * Optional subject kinds and recommendation options this built-in plugin contributes to the Home dock's default judgment rule
+   * (`home.dock`), so the Home scene composes its default rule declaratively without naming any plugin's subject kinds or option keys.
+   */
+  readonly home_dock_default?: {
+    readonly subject_kinds: readonly string[];
+    readonly options: readonly { readonly key: string; readonly description: string }[];
+  };
   /**
    * A catalog plugin never runs in the Home: it runs once in each partition that enables it (batch 109-3). Only a hosted platform
    * surface names Home code (`HostSurfaceRegistration.runtime`).

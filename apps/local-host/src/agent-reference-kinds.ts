@@ -18,10 +18,7 @@ export function referenceKindsPort(localHost: MolisWorkLocalHost, homeDirectory:
     if (!reference) return [];
     const views = await localHost.actionClient(reference).discover(await localWebActionContext(localHost, reference, LOCAL_OWNER_PERMISSIONS));
     const catalog = withCatalog();
-    const plugins = catalog ? await catalog({ homeDirectory }, opened => {
-      const { plugins } = opened.projectPluginMembership(owner.project_id);
-      return new Set(plugins);
-    }) : undefined;
-    return projectReferenceKinds(views, plugins);
+    const shown = catalog ? await catalog({ homeDirectory }, opened => new Set(opened.listProjectPlugins(owner.project_id))) : undefined;
+    return projectReferenceKinds(views, shown);
   };
 }

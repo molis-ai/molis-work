@@ -278,7 +278,16 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   readonly retainBackgroundAuthority?: (additionalPermissions?: readonly string[]) => RetainedActionAuthority;
 }
 
+/** Guidance for an authorized agent tool and the original input fields its owner asks the person to review. */
+export interface AgentActionScenario {
+  readonly id: string;
+  readonly title: string;
+  readonly instructions: string;
+  readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
+}
+
 export interface ActionMetadata {
+  readonly agent_scenario?: AgentActionScenario;
   readonly title: string;
   /** Localized display title (single-line, no arguments/plurals, max 80 chars). Falls back to `title` when omitted. */
   readonly title_text?: TextRef;
@@ -359,6 +368,13 @@ export interface ActionMetadata {
   readonly required_actions?: readonly ActionReference[];
   /** Mandatory nested typed-role calls satisfied together by one available provider; never grants access. */
   readonly required_roles?: readonly { readonly input_type: string; readonly output_type: string }[];
+  /**
+   * Where a command's input names the target object and its optimistic-concurrency revision: dot paths to its id and expected
+   * revision, e.g. `{ id: "item_id", expected_revision: "expected_cursor" }`. Written, it is an object, and its paths must be
+   * in this action's `input_schema` (checked at registration). Undeclared, `actionInputRevision` falls back to `{ id, expected_revision }`
+   * or `{ id, expected_version }`.
+   */
+  readonly input_subject?: { readonly id: string; readonly expected_revision?: string };
   /**
    * Where a command's output names the object it created or changed: dot paths to its id and new revision, e.g.
    * `{ id: "document.id", revision: "document.version" }`. The object's kind is the action's single subject kind. Written, it is an object, and both paths must be

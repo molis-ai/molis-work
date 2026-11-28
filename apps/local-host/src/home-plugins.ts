@@ -103,6 +103,18 @@ export class HomePluginHost {
     return this.platform?.supervisor.manifest(pluginId)
       ?? this.options.entries.find(entry => entry.manifest.plugin_id === pluginId)?.manifest;
   }
+  /** Direct lookup by `install_id` without enumerating or decoding the entire Home install table. */
+  installationById(installId: string): PluginInstanceRecord | null {
+    const platform = this.platform;
+    if (!platform) return null;
+    try {
+      const record = platform.runtime.get(installId);
+      if (record.state === "uninstalled" || perPartitionPlugins(this.options.home).has(record.plugin_id)) return null;
+      return record;
+    } catch {
+      return null;
+    }
+  }
   /** An installation by its plugin id or its installation id. */
   installation(id: string): PluginInstanceRecord | null {
     return this.installations().find(record => (record.plugin_id === id || record.install_id === id) && record.state !== "uninstalled") ?? null;

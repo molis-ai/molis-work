@@ -122,16 +122,7 @@ export type BuiltinSyncBinding = ({
     readonly locate?: (key: string) => string | null;
 };
 
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "home_store" | "observation"> & {
-    readonly runtime?: HostSurfaceRuntime;
-};
-
-export interface HostSurfaceRuntime {
-    readonly create: () => PluginDefinition;
-    readonly package_name: string;
-    readonly factory_export: string;
-    readonly keys?: string;
-}
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "runtime" | "project_runtime" | "home_store" | "observation">;
 
 export interface PluginBoardSpecimen {
     readonly id: string;
@@ -151,7 +142,7 @@ export interface PluginBoardSpecimenPorts {
 export type PluginDistributionVerifier = (release: {
     pluginId: string;
     version: number;
-    runtimeScope: 'project';
+    runtimeScope: 'project' | 'home';
     publisherKeyId: string;
 }, signedPackage: unknown, files: ReadonlyMap<string, Uint8Array>) => void;
 
@@ -174,7 +165,21 @@ export interface PluginRegistration {
     readonly catalog_order: number;
     readonly manifest: PluginManifest;
     readonly default_enabled?: true;
-    readonly runtime?: never;
+    readonly demo_seed?: false;
+    readonly home_dock_default?: {
+        readonly subject_kinds: readonly string[];
+        readonly options: readonly {
+            readonly key: string;
+            readonly description: string;
+        }[];
+    };
+    readonly runtime?: {
+        readonly create: () => PluginDefinition;
+        readonly package_name: string;
+        readonly factory_export: string;
+        readonly keys?: string;
+        readonly dual_instance?: true;
+    };
     readonly project_runtime?: {
         readonly create: () => PluginDefinition;
         readonly package_name: string;
@@ -191,6 +196,7 @@ export interface PluginSearchRow {
 }
 
 export interface PluginWorkbenchRegistration {
+    readonly personalTaskCaptureRoute?: string;
     readonly pageRequests?: readonly {
         readonly method: string;
         readonly path: string;

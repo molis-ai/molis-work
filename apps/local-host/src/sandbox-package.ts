@@ -402,16 +402,6 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
 
   if (!isDeepStrictEqual(jsonFile(files, SANDBOX_PACKAGE_FILES.manifest), JSON.parse(JSON.stringify(manifest)))) refuse('manifest.json 与包的清单不一致');
   const services = manifest.connection_services ?? [], integrations = manifest.integrations ?? [];
-  if (!integrations.length) refuse('集成包要在清单里声明 integrations');
-  // One source and its one service: the registry binds a source to the plugin, so a package of two could not tell them apart.
-  if (integrations.length > 1 || services.length > 1) refuse('集成包现在只声明一个来源和它的一个连接服务');
-  const document = integrations.find(item => item.kind !== 'source');
-  if (document) refuse('集成 ' + document.integration_id + '：集成包现在只做 Feed 的来源（source），外部文档导入等 W5-11（BL-694），网页搜索等第 62 批');
-  for (const service of services) {
-    const platform = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service.service_id);
-    if (platform && service.origins) refuse('服务 ' + service.service_id + ' 在平台的请求表里，它的来源只由平台定，包里不能写 origins');
-    if (!platform && !service.origins) refuse('服务 ' + service.service_id + ' 不在平台的请求表里，要写它的 origins');
-  }
   const contract = validated('contract.json', () => { const raw = jsonFile(files, SANDBOX_PACKAGE_FILES.contract); assertContract(raw); return raw; });
   if (contract.pluginId !== manifest.plugin_id) refuse('contract.json 的 pluginId 与清单的 plugin_id 不一致');
   const expected = sandboxIntegrationManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, contract, textDeclarations: manifest,
@@ -422,8 +412,26 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
 
   if (contract.pages.length || contract.entities.length) refuse('集成包的合同没有页面和实体');
   if (contract.presentation !== undefined) refuse('集成包的合同不能声明对象呈现');
+  assertSignedSource(manifest, contract);
+  const permissions = validated('contract.json 的权限', () => effectsFromContract(contract));
+  return { manifest, localePacks: signedLocalePacks(localeManifestWithContractReasons(manifest, contract), files), contract, entrypoint, permissions };
+}
+
+function assertSignedSource(manifest: PluginManifest, contract: SandboxPluginContract): void {
+  const services = manifest.connection_services ?? [], integrations = manifest.integrations ?? [];
+  if (!integrations.length) refuse('集成包要在清单里声明 integrations');
+  // One source and its one service: the registry binds a source to the plugin, so a package of two could not tell them apart.
+  if (integrations.length > 1 || services.length > 1) refuse('集成包现在只声明一个来源和它的一个连接服务');
+  const document = integrations.find(item => item.kind !== 'source');
+  if (document) refuse('集成 ' + document.integration_id + '：集成包现在只做 Feed 的来源（source），外部文档导入等 W5-11（BL-694），网页搜索等第 62 批');
+  for (const service of services) {
+    const platform = Object.hasOwn(CONNECTOR_REQUEST_SERVICES, service.service_id);
+    if (platform && service.origins) refuse('服务 ' + service.service_id + ' 在平台的请求表里，它的来源只由平台定，包里不能写 origins');
+    if (!platform && !service.origins) refuse('服务 ' + service.service_id + ' 不在平台的请求表里，要写它的 origins');
+  }
+  const operations = contract.operations;
   const ids = Object.entries(SANDBOX_INTEGRATION_OPERATIONS);
-  for (const operation of contract.operations) {
+  for (const operation of operations) {
     if (operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.external !== undefined) refuse('集成包的操作不能声明平台协议或外发标记');
     const entry = ids.find(([, id]) => id === operation.id) ?? refuse('合同里有平台之外的操作：' + operation.id);
     const fixed = SANDBOX_INTEGRATION_CONTRACT[entry[0] as keyof typeof SANDBOX_INTEGRATION_OPERATIONS];
@@ -431,8 +439,6 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
       if (!isDeepStrictEqual(JSON.parse(JSON.stringify(operation[field])), JSON.parse(JSON.stringify(fixed[field])))) refuse('操作 ' + operation.id + ' 的 ' + field + ' 要与平台给的一样');
     }
   }
-  for (const id of [SANDBOX_INTEGRATION_OPERATIONS.health, SANDBOX_INTEGRATION_OPERATIONS.poll]) if (!contract.operations.some(item => item.id === id)) refuse('合同缺少操作 ' + id);
-  if (Boolean(manifest.source_presentations?.length) !== contract.operations.some(item => item.id === SANDBOX_INTEGRATION_OPERATIONS.presentation)) refuse('来源展示声明与 integration.presentation 操作必须一同兑现');
-  const permissions = validated('contract.json 的权限', () => effectsFromContract(contract));
-  return { manifest, localePacks: signedLocalePacks(localeManifestWithContractReasons(manifest, contract), files), contract, entrypoint, permissions };
+  for (const id of [SANDBOX_INTEGRATION_OPERATIONS.health, SANDBOX_INTEGRATION_OPERATIONS.poll]) if (!operations.some(item => item.id === id)) refuse('合同缺少操作 ' + id);
+  if (Boolean(manifest.source_presentations?.length) !== operations.some(item => item.id === SANDBOX_INTEGRATION_OPERATIONS.presentation)) refuse('来源展示声明与 integration.presentation 操作必须一同兑现');
 }

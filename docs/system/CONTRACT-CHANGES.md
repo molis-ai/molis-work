@@ -8,6 +8,7 @@
 
 起点之前，没有任何需要保留或迁移的旧用户数据：破坏性合同变更、库表结构调整与文件格式更新一律直接在 v1 原地修改，不留兼容代码、不写 `upgrades` 步骤、不维护开发金样。待 1.0.0 对外发布进入阶段二后，才启用「读取兼容、写入严格」与持久化存储升级链。本文保留两个阶段的定义，让开发前阶段有清晰硬边界，也让未来 1.0 起有现成流程可用。（阶段一各批次的逐项合同变更记录统一收在[第 8 节](#8-阶段一已做对插件作者有影响的合同改动)。）
 
+
 ## 1. 哪些算合同
 
 这里的合同是别人（别的包、别的进程、外部插件、用户的数据）依赖的形状：
@@ -48,11 +49,10 @@
 
 ### 当前保留机制
 
-2026-11-26 清理说明：本节不再作为新增数据迁移或历史格式兼容读取的审批通道。开发前阶段全部具体数据迁移段、旧 Home 一次性补丁与历史格式双读（含早先的 M1-B1/B2、记忆账本 1→2、外观状态 1→2、第 107/108 批旧 Home 成员补写与 `removedHomeStores()`、导入文档 v1 兼容读取、`agent-definitions` 1→2、`feed/→security/` 搬家等）均已删除，全量回归干净 v1。下表仅列出不属于历史兼容或数据迁移的现行机制与第三方路径：
+2026-11-26 清理说明：本节不再作为新增数据迁移或历史格式兼容读取的审批通道。开发前阶段全部具体数据迁移段、旧 Home 一次性补丁与历史格式双读（含早先的 M1-B1/B2、记忆账本 1→2、外观状态 1→2、第 107/108 批旧 Home 成员补写与 `removedHomeStores()`、导入文档 v1 兼容读取、`agent-definitions` 1→2、`feed/→security/` 搬家，以及 2026-11-27 按决定 69 进一步清除的退役 `materials/` Home 条目、`plugin_consents` 的 `'always_on'` 约束和 `HOST_PLUGIN_IDS` 中的 `"io.molis.work.files"` 占位）均已删除，全量回归干净 v1。下表仅列出不属于历史兼容或数据迁移的现行机制与第三方路径：
 
 | 机制 | 目的与允许边界 | owner 与生命周期 |
 | --- | --- | --- |
-| 退役的 `materials/` Home 条目（第 112-1 批） | 本机语音转写删除后没有代码创建或读写 `{home}/materials`；`homeStores()` 保留一条只排除、不建目录的登记（不随快照备份、恢复时重置、卸载时清除），不读其中任何内容 | `apps/local-host`；第 90 批 v1 封板时删除 |
 | 第三方插件升级声明（`upgrade_compatibility`）与发行物留存 | 面向第三方签名包与未来 1.0 发布的现行产品能力；开发前阶段内置库一律固定 v1、不写升级段 | Manifest 合同与 plugin SDK（见 [插件开发手册](../platform/PLUGIN-DEVELOPMENT.md)） |
 | 休眠中的通用升级引擎（Plan A） | `packages/storage` / `apps/local-host` / `packages/plugin-runtime` 中通用的升级编排与校验框架代码保留休眠供未来 1.0 启用；开发前阶段零具体迁移段、零开发金样、零旧 Home 补丁 | `packages/storage`、`apps/local-host`、`packages/plugin-runtime`；1.0 正式发布后按需激活 |
 | pdfjs 的 `legacy/build` 路径 | 第三方包给 Node 的构建入口名，不是本产品的旧格式读取分支 | 引用 pdfjs 的现行功能及该依赖；随上游构建入口调整 |
@@ -420,3 +420,4 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 - **2026-11-28 第 109-3 批（平台侧）：Home 签名包控制动作删除、沙箱分区独立库接上宿主、签名包密钥按安装保存**（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) §7）：`plugins.home.installed.{disable,enable,uninstall,repair}@1` 四个动作删除（宿主不再接线；钉住它们的调用方不再解析），宿主设置入口 `/api/settings/plugin-permissions/` 只留 `list` 与 `set`（`plugins.home.installed.list@1`、`plugins.home.permissions.set@1` 不变）；签名包的停用、启用、卸载与修复只经所在项目的 `installed/*` 入口。声明 `databases.partition` 的签名沙箱包由宿主给 `database_statements`，库是 `<分区根>/libraries/<库名>.db`，语句在可杀的语句进程里跑；库在确认换版时于每个分区一并升级（见下条）；不保留数据的卸载从每个分区删去这份库。签名包的网络密钥按安装编号保存在 Home 的加密密钥库（`plugin-secret:<install_id>:<名字>`，名字与请求头索引 `plugin-secret-index:<install_id>` 同在密钥库），不再写进项目库、不随删除项目而删，卸载时删；宿主网络端口的 `secret` 回调改收安装编号。干净 v1：旧的 `plugin-builder-secret:<项目>:…` 条目与项目库里的 `plugin-builder:secrets:` 索引不读取、不迁移。外部插件作者：SDK 形状不变。动作快照已刷新，没有库结构变化。
 - **2026-11-28 第 109-3 批（作者侧）：签名包与创作台不再有 Home 范围**（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) §7）：SDK `SandboxManifestInput` 删去 `runtime`（`sandboxPluginManifest` 不再写 Manifest 的 `runtime`），`sandboxIntegrationManifest` 不再写 `runtime: { scope: "home" }`；宿主读签名包时按同一份 SDK 重建清单比对，所以写了 `runtime` 的签名包以 `plugin.declaration_invalid` 拒。同步分发合同 `PluginDistributionVerifier` 的 `runtimeScope` 只认 `'project'`。创作台的发布范围选择（`scope` 动作、草稿的 `runtimeScope`/`checksScope`）删除，发布记录的 `distribution.runtime_scope` 只认 `project`，同步来的草稿带这些字段或 `home` 取值按形状不符拒（干净 v1，不兼容读取）。`HostSurfaceRegistration.runtime`、技能文件夹与内容包的 Home 范围（`skill-folder.ts`、`pack-content --scope home`）不变。API 快照已刷新，没有库结构变化。
 - **2026-11-28 第 109-3 批（签名包进统一装配）**（[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) §7 协调方裁定 (a)(b)）：声明 `databases.partition` 的签名沙箱包按（包，分区）各起一个自己的实例（`PartitionPluginHost.signedInstance`），不再随分区主库组平台运行；没有分区独立库的签名包照旧在分区平台上。确认换版且分区独立库版本变化时，宿主对磁盘上每个有这份库的分区先在副本上跑包自己声明的升级步骤并按新声明核对，全部通过才原地升级，任何一个失败就拒绝换版（`plugin.upgrade_validation_failed`）、已升级的按换版前的副本恢复；换版后续步没有完成时同样恢复。分区第一次打开时不再惰性升级：库停在旧版本时这个分区里的包不启动（`plugin.upgrade_validation_failed`）。语句进程的 `initialize-partition-library` 新增可选 `upgrade`（宿主内部协议，非公开合同）。「装在这里」按分区：装进哪个分区就在那个分区的 `partition_plugins` 启用它，项目目录的插件登记（`homeProjectPlugins`）认 Home 安装表里的签名包（按 Manifest ID）；别的分区不列出、不启动、不能控制它，在别的分区再装同一版本只是在那里启用（批准按当时的确认记下）。签名包的 `dependencies[].enable_with` 生效：装进分区时同一次成员变更一起启用依赖（内置的按目录键，已装签名包按自己的 ID）。SDK `sandboxPluginManifest` 新增可选 `dependencies` 输入，读包时按包里的 Manifest 重建核对（外部插件作者：可以声明依赖；不写时形状不变）。没有存储结构变化，不加升级步骤。
+- **2026-11-27 第 108 批 B2 复核**。带独立分区库的插件可声明 `overview_projection.rolling_window: true`。本人重新启用已有库时，宿主为该安装登记现有的 `OVERVIEW_REFRESH_ENTRY_KEY`，插件在原来的 `onDue` 中续展窗口。参见[分区插件手册](../../skills/molis-plugin-dev/partitions.md)。Jelly 单次与循环日程可设置提前提醒。Images 的本人默认连接由本人设置保存，可同步配置与设备凭据分别存储。`PluginDueReminder.title` 保留用户原文。到期工作中断时，插件可返回 `interrupted: true`。助理按查看时的语言显示原因，并通过 `AssistantNotice.reminder_source` 找到原安装声明的来源名称。分区目录使用显式成员关系。Jelly 与目录库采用决定 69 的干净 v1。本人设置增加启动时的变更订阅 `onChange`。总览动作可用 `incomplete` 表明部分获准来源暂时读不到，`updating` 仅表示重建尚在进行。[修复与验收](../../specs/b108-review-remediation/spec.md)

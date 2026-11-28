@@ -434,8 +434,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly user_action?: ActionUserAction;
     readonly project_id: string | null;
     readonly audience: ActionAudience;
+    readonly readable_project_ids?: readonly string[];
     readonly calling_plugin_id?: string;
-    readonly calling_install_id?: string;
     readonly acting_for?: {
         readonly provider_id: string;
         readonly kind: string;
@@ -535,6 +535,8 @@ export declare class ActionError extends Error {
     readonly code: string;
     readonly kind?: ActionErrorKind;
     readonly details?: Readonly<Record<string, unknown>>;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
     constructor(code: string, message: string, options?: ActionErrorOptions);
 }
 
@@ -543,7 +545,14 @@ export type ActionErrorKind = (typeof ACTION_ERROR_KIND_NAMES)[number];
 export interface ActionErrorOptions {
     readonly kind?: ActionErrorKind;
     readonly details?: Readonly<Record<string, unknown>>;
+    readonly text_key?: string;
+    readonly text_args?: Readonly<Record<string, string | number>>;
     readonly cause?: unknown;
+}
+
+export interface ActionErrorText {
+    readonly key: string;
+    readonly args?: Readonly<Record<string, string | number>>;
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
@@ -583,6 +592,7 @@ export interface ActionInvokeTransport {
 export type ActionLocale = UiLanguageTag;
 
 export interface ActionMetadata {
+    readonly agent_scenario?: AgentActionScenario;
     readonly title: string;
     readonly title_text?: TextRef;
     readonly description: string;
@@ -617,6 +627,7 @@ export interface ActionMetadata {
         readonly role: "context" | "reply";
         readonly subject_kind: string;
     };
+    readonly project_reach?: "person";
     readonly placement_relation?: PlacementRelationDeclaration;
     readonly subject_offer_choices?: readonly SubjectOfferChoice[];
     readonly fragment_offer_choices?: readonly FragmentOfferChoice[];
@@ -632,6 +643,10 @@ export interface ActionMetadata {
         readonly input_type: string;
         readonly output_type: string;
     }[];
+    readonly input_subject?: {
+        readonly id: string;
+        readonly expected_revision?: string;
+    };
     readonly result_subject?: {
         readonly id: string;
         readonly revision?: string;
@@ -929,6 +944,20 @@ export interface ActionView extends ActionReference {
     readonly action: ActionMetadata;
     readonly provider: ActionProvider;
     readonly availability: ActionAvailability;
+}
+
+export interface AgentActionScenario {
+    readonly id: string;
+    readonly title: string;
+    readonly instructions: string;
+    readonly review?: {
+        readonly kind: string;
+        readonly title: string;
+        readonly fields: readonly {
+            readonly field: string;
+            readonly label: string;
+        }[];
+    };
 }
 
 export interface ArtifactCompareInput {
@@ -2411,7 +2440,7 @@ export interface DueReminderWindow {
 }
 
 export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionErrorKind>>> = {
-    readonly [Reason in keyof Reasons & string]: (message: string, details?: Readonly<Record<string, unknown>>) => ActionError;
+    readonly [Reason in keyof Reasons & string]: (message: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText) => ActionError;
 };
 
 export type ExactActionReference = ActionReference & {
@@ -2579,10 +2608,10 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
                             type: string;
                             properties: {
                                 surface: {
-                                    type: string;
-                                    minLength: number;
-                                    maxLength: number;
-                                    pattern: string;
+                                    readonly type: "string";
+                                    readonly minLength: 1;
+                                    readonly maxLength: 64;
+                                    readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                                 };
                                 id: {
                                     type: string;
@@ -2672,10 +2701,10 @@ export declare const FILE_ENTRY_SCHEMA: {
                 type: string;
                 properties: {
                     surface: {
-                        type: string;
-                        minLength: number;
-                        maxLength: number;
-                        pattern: string;
+                        readonly type: "string";
+                        readonly minLength: 1;
+                        readonly maxLength: 64;
+                        readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                     };
                     id: {
                         type: string;
@@ -3088,6 +3117,25 @@ export declare const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, {
 }>;
 
 export declare const IMAGE_GENERATION_ROLES: readonly ["services.list", "generate", "generations.get", "image.read"];
+
+export declare const IMAGE_GENERATION_SCHEMAS: {
+    readonly "services.list": {
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+    };
+    readonly generate: {
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+    };
+    readonly "generations.get": {
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+    };
+    readonly "image.read": {
+        readonly input: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+        readonly output: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
+    };
+};
 
 export declare const ITEM_ATTACH_POSITIONS: readonly ["cursor", "selection", "end"];
 
@@ -4297,10 +4345,10 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
                             type: string;
                             properties: {
                                 surface: {
-                                    type: string;
-                                    minLength: number;
-                                    maxLength: number;
-                                    pattern: string;
+                                    readonly type: "string";
+                                    readonly minLength: 1;
+                                    readonly maxLength: 64;
+                                    readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                                 };
                                 id: {
                                     type: string;
@@ -4377,10 +4425,10 @@ export declare const SEARCH_ENTRY_SCHEMA: {
                 type: string;
                 properties: {
                     surface: {
-                        type: string;
-                        minLength: number;
-                        maxLength: number;
-                        pattern: string;
+                        readonly type: "string";
+                        readonly minLength: 1;
+                        readonly maxLength: 64;
+                        readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
                     };
                     id: {
                         type: string;
@@ -4402,10 +4450,10 @@ export declare const SEARCH_OPEN_TARGET_SCHEMA: {
     type: string;
     properties: {
         surface: {
-            type: string;
-            minLength: number;
-            maxLength: number;
-            pattern: string;
+            readonly type: "string";
+            readonly minLength: 1;
+            readonly maxLength: 64;
+            readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
         };
         id: {
             type: string;
@@ -4417,6 +4465,13 @@ export declare const SEARCH_OPEN_TARGET_SCHEMA: {
 };
 
 export declare const SEARCH_SOURCE_AUDIENCES: readonly ActionAudience[];
+
+export declare const SEARCH_SURFACE_SCHEMA: {
+    readonly type: "string";
+    readonly minLength: 1;
+    readonly maxLength: 64;
+    readonly pattern: "^[a-zA-Z0-9_-]+(?:\\.[a-zA-Z0-9_-]+)*$";
+};
 
 export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
     readonly type: "object";
@@ -6070,7 +6125,6 @@ export interface WorkTerminalOpenResult {
     readonly panel_id: string;
     readonly key: string;
     readonly started: boolean;
-    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
 }
 
 export interface WorkTerminalPanelRow {
@@ -6206,6 +6260,8 @@ export declare function actionFieldOptions(declared?: unknown): Array<{
 }> | null;
 
 export declare function actionFieldValue(key: string, value: unknown, declared?: unknown, readText?: ActionFieldTextReader): string;
+
+export declare function actionInputRevision(action: Pick<ActionDefinition["action"], "input_subject">, input: unknown, expectedId: string): string | number | undefined;
 
 export declare function actionPermissionDeclarations(definitions: readonly ActionDefinition[], reason: string, declared?: readonly {
     readonly permission: string;

@@ -7,6 +7,8 @@ import { pluginErrors, type PluginAppContribution, type PluginDefinition, type P
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { trustedDecisionSubmitted } from '@molis-ai/molis-work-kernel';
 import { assertCapturedPluginActionCurrent, currentPluginAction, inPluginInstance, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
+import { installedPluginScene } from './installed-plugin-scenes.js';
+import { sandboxSceneId } from '@molis-ai/molis-work-plugin-sdk';
 import { exposedActionReference } from './installed-plugin-exposed-actions.js';
 import { rememberInstalledActionSource } from './installed-action-registration.js';
 import type { SandboxEffects, SandboxIdentity, SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
@@ -15,7 +17,7 @@ import { resolvePluginComponentCall, validatePluginPresentation } from '@molis-a
 import { actionErrorFromResponse, sandboxUpgradeOperation, actionErrorResponse, isRecord, sandboxUiDeclaration, sandboxOperationEffects } from '@molis-ai/molis-work-plugin-sdk';
 import { installedStageFrame } from './installed-stage-section.js';
 import { releaseInstructions } from './installed-plugin-prompts.js';
-import type { InstalledRelease } from './installed-release.js';
+import { installedInstanceOperations, type InstalledRelease } from './installed-release.js';
 import { activeLocale } from './web-locale.js';
 import { sandboxTextPacks } from './ui-text-provider.js';
 import { capabilityLimits, capabilityPolicyBinding, latestCapability, slowOperations, type Lane, type CapabilityExecution } from './installed-plugin-capabilities.js';
@@ -129,11 +131,13 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
       // The approval as this activation may use it (BL-701): an effect whose switch is off never reaches the broker.
       const allowed = grantedEffects(approved, liveGrants());
       const backgroundServices = sandboxServicesFor(context.services, instructions ? { ...host, instructions } : host);
-      background = createBackgroundLane({ contract: release.design.contract, create: () => createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256,
+      const operations = installedInstanceOperations(release, context.project_id == null ? 'home' : 'project');
+      background = createBackgroundLane({ contract: { ...release.design.contract, operations }, create: () => createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256,
         contract: release.design.contract, grants: allowed, identity, services: backgroundServices, limits: SANDBOX_BACKGROUND_LIMITS, localePacks }) });
       const lane = background;
       const guardedBackground: SandboxBackgroundLane = { check: lane.check, stop: lane.stop, async run(operationId, input, control) {
-        const operation = release.design.contract.operations.find(item => item.id === operationId)!;
+        const operation = operations.find(item => item.id === operationId);
+        if (!operation) throw new ActionError('actions.forbidden', '这个后台操作不属于当前实例');
         const effects = sandboxOperationEffects(release.design.contract, operation);
         host.assertLive?.(identity);
         assertOperationGranted(effects, liveGrants());
@@ -150,7 +154,16 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
         await beforeEffect();
         return lane.run(operationId, input, { ...control, beforeEffect, locale: host.backgroundLocale?.() });
       } };
-      const services = sandboxServicesFor(context.services, { ...host, ...(instructions ? { instructions } : {}), backgroundLane: guardedBackground });
+      const sceneClient = context.project_id ? context.services?.scenes : undefined;
+      const sceneRunner: SandboxServices['scenes'] = sceneClient && { async run(control, local, input) {
+        const sceneId = sandboxSceneId(release.buildId, local);
+        context.requireGrant('scenes:use');
+        await control.beforeEffect?.();
+        const scene = manifest.action_scenes?.find(entry => entry.scene_id === sceneId);
+        if (!scene) throw pluginErrors.declaration_invalid('安装包没有声明这个判断场景');
+        return await sceneClient.runScene({ scene_id: scene.scene_id, version: scene.version }, sceneId, input) as SandboxJson;
+      } };
+      const services = sandboxServicesFor(context.services, { ...host, scenes: sceneRunner, ...(instructions ? { instructions } : {}), backgroundLane: guardedBackground });
       const open = (lane: Lane) => {
         const existing = lanes.get(lane); if (existing) return existing;
         const created = createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256, contract: release.design.contract, grants: allowed, services,
@@ -161,12 +174,13 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
       // A bundle that cannot start fails the installation, not the person's first click.
       await open('quick').catch(rethrowInstalledSandboxStartup);
       const contribution: PluginAppContribution = { kind: 'app',
-        routes: [sandboxedPluginCall({ release, context, host, identity, lanes, open, upgradeOperation, liveGrants })],
+        routes: [sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation, liveGrants })],
         views: [{ descriptor, render: () => installedStageFrame({ pluginId: release.pluginId, label: manifest.name,
           prefix: context.project_id ? '/projects/' + encodeURIComponent(context.project_id) : '',
           installation: { scope: context.project_id ? 'project' : 'home', install_id: context.install_id,
             installation_generation: context.installation_generation, version: manifest.version, manifest_digest: manifestDigest } }) }],
       };
+      if (context.project_id && manifest.action_scenes?.length) contribution.action_scenes = manifest.action_scenes.map(scene => installedPluginScene(scene, context));
       if (manifest.actions) contribution.actions = manifest.actions.map(action => ({ capability_id: action.capability_id, version: action.version,
         handle: async (caller, input) => {
           const response = await contribution.routes![0]!.handle({ method: 'POST', pathname: '/call', params: {}, query: {}, actor_id: caller.actor_id,
@@ -193,7 +207,8 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
 }
 
 /** Execute the original registered action in the correct sandbox lane, preserving its host refusal or uncertain outcome. */
-function sandboxedPluginCall({ release, context, host, identity, lanes, open, upgradeOperation, liveGrants }: {
+function sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation, liveGrants }: {
+  operations: ReturnType<typeof installedInstanceOperations>;
   release: InstalledRelease;
   context: PluginStartContext;
   host: SandboxedPluginHost;
@@ -214,7 +229,7 @@ function sandboxedPluginCall({ release, context, host, identity, lanes, open, up
       const call = raw ? { operationId: installedOperation(release, context, body.operation), input: Object.hasOwn(body, 'input') ? body.input : {} }
         : resolvePluginComponentCall(node!, 'read', body.payload ?? {});
       await request.execution?.beforeEffect(); request.execution?.signal?.throwIfAborted();
-      const operation = release.design.contract.operations.find(item => item.id === call.operationId && item.id !== upgradeOperation);
+      const operation = operations.find(item => item.id === call.operationId && item.id !== upgradeOperation);
       if (!operation) throw new ActionError('actions.forbidden', '这个操作不在已安装页面的合同内');
       const effects = sandboxOperationEffects(release.design.contract, operation), dependencies = effects.capabilities ?? [];
       // Before any of its code runs, whichever door it came through (BL-701, S-48).

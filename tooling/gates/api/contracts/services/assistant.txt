@@ -367,6 +367,10 @@ export interface AssistantNotice {
     kind: AssistantNoticeKind;
     work_id: string;
     work_title: string;
+    reminder_source?: {
+        plugin_id: string;
+        install_id: string;
+    };
     text: AssistantSavedText;
     directory_origin?: DirectoryReadOrigin;
     additional_count?: number;
@@ -858,6 +862,15 @@ export interface AssistantWorkConnection {
     tools: "callable" | "partial" | "blocked" | "none-discovered";
 }
 
+export interface AssistantWorkGit {
+    repository: string | null;
+    branch: string | null;
+    ahead: number;
+    behind: number;
+    changed: number;
+    conflicted: number;
+}
+
 export interface AssistantWorkObject {
     relation: AssistantRelation;
     subject: {
@@ -895,6 +908,7 @@ export interface AssistantWorkSurroundings {
                 name: string;
                 path: string;
             } | null;
+            git: AssistantWorkGit | null;
             problem?: string;
         };
     };

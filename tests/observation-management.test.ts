@@ -142,8 +142,8 @@ test("AC-09 record queries include queued work while preference reads leave the 
   const stored = () => f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE call_id = ?").get(callId)?.n;
   assert.equal(stored(), 0);
 
-  const result = await f.service.invoke(person(), observationActions.recordsQuery, { call_id: callId });
-  assert.equal(result.records.length, 1);
+  const result = await bindActionClient(f.service, person).invoke(observationActions.recordsQuery, { call_id: callId });
+  assert.deepEqual(result.records.map(record => record.work.call_id), [callId]);
   assert.equal(stored(), 1);
 });
 

@@ -4,7 +4,7 @@
  * Host rebuilds it from a sandbox package to check the package's own Manifest against it; this is the one place that writes it.
  */
 import { createHash } from 'node:crypto';
-import { PLUGIN_PROJECTS_EXIST_PERMISSION, pluginErrors, type HomePluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginManifest, type PluginOwnerFileEntry, type SandboxPackageManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLUGIN_PROJECTS_EXIST_PERMISSION, pluginErrors, type PartitionPluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginManifest, type PluginOwnerFileEntry, type SandboxPackageManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { sandboxAgentDeclarations } from './sandbox-agent-declarations.js';
 import type { SandboxEffects, SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { PLUGIN_PRESENTATION_CAPABILITY, type TextRef } from '@molis-ai/molis-work-contracts/platform/ui';
@@ -21,8 +21,8 @@ import { sandboxLocaleProblems } from './locale-declarations.js';
 export const SANDBOX_IMAGE_PERMISSIONS = Object.freeze({ read: 'image-api:read', write: 'image-api:write', generate: 'image-api:generate' });
 const MODEL_READ = 'model:read', MODEL_INVOKE = 'model:invoke';
 
-type DerivedEffects = Pick<SandboxEffects, 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'homeDatabase' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
-const HOME_READ = 'home-database:read', HOME_WRITE = 'home-database:write', FILE_READ = 'owner-files:read', FILE_WRITE = 'owner-files:write';
+type DerivedEffects = Pick<SandboxEffects, 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'database' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
+const FILE_READ = 'owner-files:read', FILE_WRITE = 'owner-files:write';
 
 /**
  * The Manifest's permission rows a contract's effects derive: the package writes only the effects, and the Host writes the rows (so the two never disagree).
@@ -83,7 +83,7 @@ export function sandboxOperationSwitches(effects: Partial<Record<keyof SandboxEf
 
 /** Exact per-operation service permissions. A read-only operation cannot borrow a write grant held by its installation. */
 export function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase = false): string[] {
-  return [...(effects?.background?.length || effects?.homeDatabase?.length || hasProjectDatabase && effects?.projectDatabase?.length || effects?.ownerFiles?.length ? ['storage:private'] : []), ...serviceRows(effects).map(row => row.permission)];
+  return [...(effects?.background?.length || effects?.database?.length || hasProjectDatabase && effects?.projectDatabase?.length || effects?.ownerFiles?.length ? ['storage:private'] : []), ...serviceRows(effects).map(row => row.permission)];
 }
 
 function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<{ permission: string; reason: string; required: false }> {
@@ -97,10 +97,6 @@ function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<
   if (images?.includes('read')) add(SANDBOX_IMAGE_PERMISSIONS.read, '查看你的图片连接');
   if (images?.includes('bind')) add(SANDBOX_IMAGE_PERMISSIONS.write, '选择它用哪个图片连接（只能用你已经设好地址的连接）');
   if (images?.includes('generate')) { add(SANDBOX_IMAGE_PERMISSIONS.generate, '用你的图片连接生成图片，可能产生费用'); add(MODEL_INVOKE, '生成图片会用到你的图片账户'); }
-  if (effects.homeDatabase?.length) {
-    if (shape || effects.homeDatabase.includes('read')) add(HOME_READ, '读取这个插件自己的 Home 库');
-    if (shape || effects.homeDatabase.includes('write')) add(HOME_WRITE, '写入这个插件自己的 Home 库');
-  }
   if (effects.ownerFiles?.length) {
     if (shape || effects.ownerFiles.includes('read')) add(FILE_READ, '读取这个插件自己声明的文件');
     if (shape || effects.ownerFiles.includes('write')) add(FILE_WRITE, '写入这个插件自己声明的文件');
@@ -126,8 +122,9 @@ export interface SandboxManifestInput {
   /** A package's own declaration, for one whose contract says nothing of states; a contract that does is the only source (SMP-11). */
   stateMachines?: PluginManifest['state_machines'];
   /**
-   * Where the plugin runs: absent for a project, `{ scope: "home" }` for one instance every project shares (BL-628). A published package
-   * writes its checked target scope. Whether the Home takes it is the install's to decide (S-80), not the form's.
+   * Where the plugin runs: absent for an app, which runs once in each partition that enables it (the personal space or a project). Whether
+   * the Home takes another scope is the install's to decide (S-80), not the form's; a library of its own (`partitionDatabase`) is only
+   * for a package that runs per partition.
    */
   runtime?: PluginManifest['runtime'];
   /** Optional scene declared by this plugin for memory classification and Skill binding (`memory_scene`). */
@@ -145,32 +142,31 @@ export interface SandboxManifestInput {
   stageTitleText?: TextRef;
   /** Optional localized permission reasons keyed by permission name; defaults to `contract.permission_reasons`. */
   permissionReasons?: Readonly<Record<string, TextRef>>;
-  /** The author chooses only version/schema; the store and read/write names are deterministic platform output. */
-  homeDatabase?: Pick<HomePluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
+  /**
+   * The package's own library in each partition (`databases.partition`, `sdk.database`, batch 109-3). The author chooses only version and schema;
+   * the store and read/write names are deterministic platform output. A package declares this or `projectDatabase`, not both.
+   */
+  partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
   projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
   connections?: PluginManifest['connections'];
   ownerFiles?: readonly PluginOwnerFileEntry[];
 }
 
 function sandboxResources(input: SandboxManifestInput): Pick<PluginManifest, 'databases' | 'connections' | 'owner_files'> {
-  const { effects, homeDatabase, projectDatabase, connections, ownerFiles } = input;
+  const { effects, partitionDatabase, projectDatabase, connections, ownerFiles } = input;
   const refuse = (message: string): never => { throw pluginErrors.declaration_invalid('沙箱资源：' + message); };
-  if (!!homeDatabase !== !!effects?.homeDatabase?.length || projectDatabase && !effects?.projectDatabase?.length || !!connections !== !!effects?.connections?.length || !!ownerFiles !== !!effects?.ownerFiles?.length) {
+  if (!!partitionDatabase !== !!effects?.database?.length || projectDatabase && !effects?.projectDatabase?.length || !!connections !== !!effects?.connections?.length || !!ownerFiles !== !!effects?.ownerFiles?.length) {
     refuse('库、连接槽和文件条目必须与操作实际声明的 effects 一致');
   }
-  if (homeDatabase && input.runtime?.scope !== 'home') refuse('Home 库只给 Home 范围的包');
-  const dualInstance = input.runtime?.scope === 'home' && input.runtime.dual_instance === true;
-  if (projectDatabase && input.runtime?.scope === 'home' && !dualInstance) refuse('Home 范围的包没有项目库');
-  if (dualInstance && input.contract?.operations.some(op => op.effects.projectDatabase?.length && (op.effects.homeDatabase?.length || op.effects.modelSettings?.length || op.effects.imageGeneration?.length))) {
-    refuse('双实例包的单个操作不能同时声明项目库与 Home 专属效果（homeDatabase、modelSettings、imageGeneration）');
-  }
+  if (partitionDatabase && projectDatabase) refuse('分区独立库与项目库只能声明一个');
+  if ((partitionDatabase || projectDatabase) && input.runtime?.scope === 'home') refuse('库只给按分区运行的包');
   const storeName = 'sbxdb-' + createHash('sha256').update(input.pluginId).digest('hex').slice(0, 32);
   const library = (scope: Pick<PluginDatabaseDeclaration, 'schema' | 'version' | 'upgrades'>, read_permission: string, write_permission: string) => ({
     store_name: storeName, version: scope.version, schema: scope.schema, read_permission, write_permission,
     ...(scope.upgrades === undefined ? {} : { upgrades: scope.upgrades }),
   });
-  const databases = homeDatabase || projectDatabase ? {
-    ...(homeDatabase ? { home: library(homeDatabase, HOME_READ, HOME_WRITE) } : {}),
+  const databases = partitionDatabase || projectDatabase ? {
+    ...(partitionDatabase ? { partition: library(partitionDatabase, 'storage:private', 'storage:private') } : {}),
     ...(projectDatabase ? { project: library(projectDatabase, 'storage:private', 'storage:private') } : {}),
   } : undefined;
   const resources: Pick<PluginManifest, 'databases' | 'connections' | 'owner_files'> = {
@@ -226,7 +222,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     operation.background_job || operation.effects.background?.length || operation.external !== undefined || operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.trusted_review !== undefined
     || operation.start !== undefined || operation.title_text !== undefined || operation.description_text !== undefined))
     ? sandboxOperationActions({ contract: input.contract, ...actionIdentity,
-      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project', dualInstance: input.runtime?.scope === 'home' && input.runtime.dual_instance === true,
+      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project',
       upgradeOperation: sandboxUpgradeOperation(sandboxUpgradeFields(input)), hasProjectDatabase: !!input.projectDatabase }) : undefined;
   const readGroups = input.contract?.read_groups?.map(group => ({
     group_id: group.group_id, title: group.title,

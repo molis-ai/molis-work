@@ -71,10 +71,10 @@ function sdk(callId: string): SandboxSdk {
         sql, parameters: parameters ?? [], ...(expected_changes === undefined ? {} : { expected_changes }),
       }))]) as Promise<Array<{ changes: number }>>,
     },
-    homeDatabase: {
-      get: (sql, parameters) => invoke('homeDatabase.get', [sql, parameters ?? []]) as Promise<SandboxSqlRow | null>,
-      all: (sql, parameters) => invoke('homeDatabase.all', [sql, parameters ?? []]) as Promise<SandboxSqlRow[]>,
-      transaction: statements => invoke('homeDatabase.transaction', [statements.map(item => ({ sql: item.sql, parameters: item.parameters ?? [] }))]) as Promise<Array<{ changes: number }>>,
+    database: {
+      get: (sql, parameters) => invoke('database.get', [sql, parameters ?? []]) as Promise<SandboxSqlRow | null>,
+      all: (sql, parameters) => invoke('database.all', [sql, parameters ?? []]) as Promise<SandboxSqlRow[]>,
+      transaction: statements => invoke('database.transaction', [statements.map(item => ({ sql: item.sql, parameters: item.parameters ?? [] }))]) as Promise<Array<{ changes: number }>>,
     },
     connections: {
       request: (slot, request) => answer<SandboxConnectionResponse>(invoke('connections.request', [slot, json(request)])),

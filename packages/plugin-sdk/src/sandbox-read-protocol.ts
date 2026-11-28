@@ -13,7 +13,7 @@ import { canonicalJsonText, isRecord } from './json-value.js';
 
 interface Identity { capabilityId: string; version: number; title: string; scope: ActionMetadata['scope']; permissions: readonly string[] }
 const schemaIdentity: Identity = { capabilityId: 'sandbox.protocol', version: 1, title: 'Sandbox read protocol', scope: 'project', permissions: [] };
-const localStores = new Set(['storage', 'artifacts', 'projectDatabase', 'homeDatabase', 'ownerFiles']);
+const localStores = new Set(['storage', 'artifacts', 'projectDatabase', 'database', 'ownerFiles']);
 const invalid = (message: string) => pluginErrors.declaration_invalid(message);
 const subjectKind = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const validRelation = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,63}$/.test(value);

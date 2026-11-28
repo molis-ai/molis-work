@@ -72,7 +72,7 @@ Manifest、定义与 Runtime 拒绝共用 `ActionError`；作者捕获 SDK 导�
 
 可从[本地 Plugin 示例](../../examples/plugin-sample/README.md)开始：示例使用 context.services 存取私人状态、发布 Artifact 并注册 UI，完整授权和开发步骤见开发指南。
 
-沙箱 Manifest 的唯一生成模块是 SDK 的 `sandbox-manifest`（由根入口具名导出）：`sandboxPluginManifest` / `sandboxIntegrationManifest` 生成平台认可的形状，`effectsFromContract` 合并并排序操作的效果，`sandboxDerivedPermissions` / `sandboxRequestedPermissions` / `sandboxOperationPermissions` 分别派生资源形状、整包实际请求与单次操作权限；read/write 形状不把只读操作变成写授权。创作台、Host reader 与 CLI 使用同一实现。整页呈现的协议标识 `PLUGIN_PRESENTATION_CAPABILITY` 来自 contracts 的 `platform/ui`；渲染器实现仍属于 design-system。
+沙箱 Manifest 的唯一生成模块是 SDK 的 `sandbox-manifest`（由根入口具名导出）：`sandboxPluginManifest` / `sandboxIntegrationManifest` 生成平台认可的形状，`effectsFromContract` 合并并排序操作的效果，`sandboxDerivedPermissions` / `sandboxRequestedPermissions` / `sandboxOperationPermissions` 分别派生资源形状、整包实际请求与单次操作权限；read/write 形状不把只读操作变成写授权。包自己的表二选一：`projectDatabase`（分区主库里的表）或 `partitionDatabase`（每个分区一份的独立库 `databases.partition`，代码里 `sdk.database`）；没有 Home 库，也不派生双实例（第 109-3 批）。创作台、Host reader 与 CLI 使用同一实现。整页呈现的协议标识 `PLUGIN_PRESENTATION_CAPABILITY` 来自 contracts 的 `platform/ui`；渲染器实现仍属于 design-system。
 
 后台 launcher 的 `background_job` 只指本包实际 query 的 operation id。`sandboxBackgroundProblems` 校验必需的业务 id、输入和状态路径及互斥终态；`sandboxOperationActions` 统一派生静态动作、同包 status 的精确引用与目标资源权限，`sandboxPluginManifest({ contract, ... })` 把投影放进签名清单。运行环境的实际依赖权限、费用和提供方绑定由 Host 的同一次遍历解析，不改已验签清单；调用者权限和安装 grant 分别检查。`sandboxActionId` 与 `sandboxPackageBuildId` 是这些动作现用的身份算法。
 

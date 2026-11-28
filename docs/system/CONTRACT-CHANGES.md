@@ -337,6 +337,11 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **Manifest 新增**（可选）：`databases.partition.pinned_rows`（`PluginPinnedRowsDeclaration`，记成果版本的那张表，宿主把它和分区主库放进同一个事务）、`databases.partition.deletion`（`label`／`order`，删项目确认里这份库的说法与步骤顺序；整份库随分区删除）。SDK 的 `databaseDeclarationProblems` 认这两项。
   - **新增放置合同**（`platform/placement`）：`defineObjectExportAction`／`defineObjectPutAction`／`defineObjectRemoveAction`，读出与放入用推送的两种动作类型（`molis.push.export.{input,output}.v1`、`molis.push.put.{input,output}.v1`，常量 `PUSH_EXPORT_*`／`PUSH_PUT_*`，Manifest `push` 的 `export_action`／`put_action` 指的就是它们，第 111 批直接用），去掉用 `molis.placement.remove.{input,output}.v1`；`sameCarriedRecord` 供放入时认重放。跨分区移动／复制由放置服务读出、放入、再去掉原来那份（用户 2026-11-25 定「平台搬运」），插件不碰别的分区的库；放入前在放置库记一条「正在搬」（关系类型 `placement.carrying`），断在中途的由放置服务按两处现状收尾（S-35）；两处都改过时报 `placement.carry_unsettled`。
   - 快照：API 快照（`pnpm api:update`）与动作快照（`pnpm actions:update`）随本批刷新；分区主库与分区独立库保持干净 v1 基线。
+- **第 109-3 批（作者侧）：签名沙箱包对齐分区独立库**（[109.md](../../specs/post-anticorruption-roadmap/reference/batches/109.md#batch-109-item-3) ②、[统一工作分区](../../specs/unified-partition-plugins/spec.md) §8「第三方签名沙箱包」；Clean v1，没有兼容读取）
+  - **改名**（`platform/plugin-sandbox`）：操作效果 `homeDatabase` → `database`，SDK 对象 `sdk.homeDatabase` → `sdk.database`，通道方法 `homeDatabase.get/all/transaction` → `database.get/all/transaction`。它是包在**每个分区一份**的独立库（`databases.partition`，`<分区根>/libraries/<库名>.db`），和内置插件的 `services.database` 是同一个文件；宿主给沙箱实例的仍是 `services.database_statements`（合同文字改为分区库）。合同里同时有 `projectDatabase` 与 `database` 的包以 `sandbox.invalid_contract` 拒。
+  - **SDK**：`SandboxManifestInput.homeDatabase` 换成 `partitionDatabase`（只给 `version`、`schema`、`upgrades`，写出 `databases.partition`，库名 `sbxdb-…`、读写权限 `storage:private`）；不再派生 `home-database:read/write` 两行权限；与 `projectDatabase` 同给、带库又写 `runtime.scope: "home"` 以 `plugin.declaration_invalid` 拒；`sandboxOperationActions` 去掉 `dualInstance` 入参与按效果分半的路由。
+  - **CLI**：`pack-sandbox` 删 `--scope` 与 `--home-database`，新增 `--partition-database <JSON>`。`pack-content` 的 `--scope` 保留（内容包与本人全局技能仍是 Home 级，§8「官方集成、内容包」与 R22）。
+  - 对调用方：已签名、在 Manifest 写了 `databases.home` 的沙箱应用包装不上（清单与 SDK 重建的不符）；要每个分区一份库的改写 `effects.database` 并重新打包签名。API 快照随本批刷新（`contracts/platform/plugin-sandbox.txt`、`plugin-sdk/index.txt`）。
 
 ### 8.1 近期阶段一合同变更记录（从文首及正文归拢）
 

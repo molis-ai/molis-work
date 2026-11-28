@@ -107,7 +107,7 @@ function assertSandboxActivationScope(projectId: string | null | undefined, appr
 function effectsForHalf(effects: SandboxEffects, projectId: string | null | undefined, dualInstance: boolean): SandboxEffects {
   if (!dualInstance) return effects;
   if (projectId) {
-    const { homeDatabase: _h, modelSettings: _m, imageGeneration: _i, ...projectEffects } = effects;
+    const { modelSettings: _m, imageGeneration: _i, ...projectEffects } = effects;
     return projectEffects;
   }
   const { projectDatabase: _p, ...homeEffects } = effects;

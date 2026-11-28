@@ -31,6 +31,7 @@ import type { CapabilityImplementations } from './installed-plugin-capabilities.
 import { capabilityCatalog, catalogCapabilities, registerPlatformCapabilities, type ProjectActions } from './installed-plugin-catalog.js';
 import { hostNetwork } from './installed-plugin-network.js';
 import { pluginSecrets } from './installed-plugin-secrets.js';
+import { discardSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
 import { createPluginModelGeneration } from './installed-plugin-model.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
@@ -146,8 +147,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const capabilityFor = (live: (identity: Readonly<SandboxIdentity>) => boolean): NonNullable<SandboxServices['capability']> => catalogCapabilities({ actions, catalog, live, author: titleOf,
     declaration: identity => sandboxDeclaration(identity, trials, release => manifestOf(release), { recordFor, releaseFor }),
     granted: grantedCapabilities });
-  const secrets = pluginSecrets(homeDirectory, projectId, storage);
-  const network = hostNetwork({ reach: identity => identity.namespace === 'installed' ? 'all' : 'read', secret: (pluginId, name) => secrets.resolve(pluginId, name) });
+  // One set per installation at the Home level, whichever partition runs it (spec 4.2 第 6 条, batch 109-3): never this project's.
+  const secrets = pluginSecrets(homeDirectory);
+  const network = hostNetwork({ reach: identity => identity.namespace === 'installed' ? 'all' : 'read', secret: (installId, name) => secrets.resolve(installId, name) });
   const generate = options.generate ?? createPluginModelGeneration({ homeDirectory,
     declaredPrompts: async (pluginId, caller) => {
       if (closed || caller?.project_id !== actions.project_id || !caller.plugin_install_id) throw new SandboxError('plugin.capability_denied', '模型调用缺少当前项目的执行身份');
@@ -185,6 +187,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     discardDatabase(previous, next) {
       const schema = (manifest?: PluginManifest) => manifest?.databases?.project && { declaration: manifest.databases.project, ...projectPluginPlatformExtension(manifest) };
       return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
+    },
+    discardPartitionLibraries(record) {
+      // The store name comes from the verified Manifest the installation was made from; with its kept package gone, nothing is removed.
+      const declaration = packages.installedManifest(record)?.databases?.partition;
+      if (declaration) discardSandboxPartitionLibraries(homeDirectory, declaration.store_name);
     },
     async forget(pluginId, installId) {
       declared.release(pluginId);

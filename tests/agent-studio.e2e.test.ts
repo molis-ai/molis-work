@@ -838,5 +838,5 @@ test('W2-18-UPGRADE-SECRETS-01 an upgrade saves the key the person typed and the
   const called = await installed.actions.client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }, null);
   assert.equal(called, 'received'); assert.equal(await received.promise, secretValue);
   assert.equal(fixtureConnections, 1); assert.equal(checkedResolutions, 1, 'the new connection still ran the production DNS/address/authority checks');
-  assert.ok(!JSON.stringify(installed.secrets.list(pluginId)).includes(secretValue)); assert.ok(!String(installed.storage.get('plugin-builder:agent-studio:approved:' + pluginId)).includes(secretValue));
+  assert.ok(!JSON.stringify(installed.secrets.list(installed.records().find(record => record.plugin_id === pluginId)!.install_id)).includes(secretValue)); assert.ok(!String(installed.storage.get('plugin-builder:agent-studio:approved:' + pluginId)).includes(secretValue));
 });

@@ -103,8 +103,19 @@
 - 删除的测试（主题是已删机制）：`home-installed-plugins`、`home-package-project-reach`（含 e2e 与夹具）、`security-invariants-hidden-personal-plugin`、`security-invariants-sandbox-home-instance`、`security-invariants-sandbox-home-signed-model`、`sandbox-integration-home`，以及 `plugin-trust-rules` 的两条项目同意用例、`health-gates-source-counts` 的 G2 待清变异用例。
 - 未做（交下一轮）：①签名包按分区的「装在这里」判定（批准键 `APPROVED_KEY + pluginId` 在该分区 `studioStorage` 里才算装在此处；今天 Home 安装表的一行在所有分区实例里都列出）与安装界面按分区路由 `databases.partition` 包；②沙箱分区库的宿主侧（可杀 `ProjectStatementProcess` 承载 `<分区根>/libraries/<store>.db`）与四个红测试；③密钥与提示词按安装一份（S-80/S-84/S-87/S-91）；④签名包的 `dependencies[].enable_with`；⑤WBR-23 取消跳过；⑥约 66 个测试文件仍用 `pluginFixtures.home`，需改为分区夹具（§6 ③），以及仍读项目库 `plugin_runtime_installs` 的测试；⑦S-18/S-34/S-60/S-66/S-72/S-80/S-84/S-91/S-95 行引用了已删测试，须改指到分区下断言拒绝的测试；⑧创作台与插件 SDK 仍带 `runtime_scope: "home"` 的取值（宿主在预览、创作台检查、发布与同步分发处拒绝），合同取值待删。
 
+本工作树（`batch-109-platform3`，统一装配平台侧）做到的：
+
+- 删除未接线的 `plugins.home.installed.{disable,enable,uninstall,repair}@1`（合同、宿主路由、设置页按钮、版本登记与动作快照）；`plugins.home.installed.list@1` 与 `plugins.home.permissions.set@1` 仍接线，保留；`controlHome` 仍被技能创作调用，保留。S-94 行与 RAC-2603（删）/RAC-2604/RAC-2606 已改。
+- 沙箱分区独立库的宿主侧：`plugin-sandbox-partition-library.ts`（`openSandboxPartitionLibrary`、Worker 专用 `initializeSandboxPartitionLibrary`、`discardSandboxPartitionLibraries`），语句进程新增准备操作 `initialize-partition-library`，`plugin-host-services.ts` 给沙箱实例 `database_statements`。签名包今天随分区主库组平台启动，分区作用域由宿主按平台自己的分区派生（库名来自插件 ID 的哈希，不与别的库相撞）；装配给出 `partitionScope` 时须与安装一致。
+- 签名包密钥按安装保存在 Home 一级（`installed-plugin-secrets.ts`），删除项目不再删它，卸载删；提示词与方法今天已按安装编号在 Home 引用计数登记（`declaredOnlyHolds`/`forgetPluginAgentDefinitions`），各分区实例只持有一份引用，未改代码。S-91 行已改。
+- 测试：`security-invariants-sandbox-signed-resources` 的 RAC2866/RAC2870、B27-UN-02、RAC2867 改为分区库用例（真实签名包装进项目，读 `<分区根>/libraries/sbxdb-…db`）并通过；`agent-built-plugins-network`、`project-deletion-studios`（创作台夹具默认改为项目范围）、`security-invariants-plugin-permissions` 通过。
+- 未做（交下一轮）：①「装在这里」判定与安装界面按分区路由；②`signed-resources` 其余 Home 用例（离线检查、RAC2865、RAC2868、RAC2869）、`signed-background` 与夹具、`installed-database-upgrade` 的 Home 用例、`plugin-uninstall-retained` 未改；③`dependencies[].enable_with` 对签名包；④创作台、宿主创作台端口、合同 `runtimeScope` 与 SDK `sandboxPluginManifest` 的 `runtime` 输入里的 `"home"` 取值未删（`studio-signed-publishing` 的 PUB-2、KEY-2、SDK-1 仍红），`sandboxIntegrationManifest` 仍写 `runtime: { scope: "home" }`，签名集成包今天在预览被拒；⑤S-84/S-87 行未改。
+
 待用户确认：
 
 - 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。
 - 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
-- `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。
+- `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 与权限开关仍接线。）
+- 签名沙箱包的分区独立库按分区惰性升级：该分区实例第一次打开库时，在可杀的语句进程里按包声明的升级步骤一次做完；做不到就保持原样、包在这个分区不启动。版本切换本身不预先升级各分区的库（分区可能关着），也不跑 `validateUpgrade`。
+- 签名包今天随分区主库组平台运行（不是设计里每个（包，分区）一个实例），库路径与作用域仍按包与分区派生。
+- 不保留数据的卸载删去每个分区（按磁盘上的分区根）里这个包的库；保留数据的卸载不动。安装的密钥按安装一份，旧的按项目存放的密钥不迁移、不读取。

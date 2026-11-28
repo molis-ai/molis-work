@@ -336,7 +336,7 @@
 | `POST /builds/<id>/action` | 创作台处理范围、选择、意见、组件、检查、暂停、续跑、撤销和删除。启用依赖插件交项目目录，发布交创作台发布流程，生成签名包 | 保持所见 revision 和同一构建的执行令牌 |
 | `POST /builds/<id>/call` | 按界面组件的 `read` 或 `submit` 绑定，把操作交给创作台试用或验收沙箱 | 构建、试用身份、操作声明与取消沿现行核对 |
 | `POST /api/host/plugin-page-install` | 外壳安装单以本人身份调用 `plugins.install.preview@1` 与 `plugins.install.confirm@1`。安装提供方验签、核对签名发布者和范围，监督器按所选权限启动，由 Runtime 记安装状态 | 外壳收密钥，宿主封存；关页或换版检查原授权 |
-| `POST …/installed/repair` | 损坏卡经项目或个人空间的受保护入口调用 `plugins.installed.repair@1` 或 `plugins.home.installed.repair@1`。宿主核对原安装、发布者和 Manifest 摘要，重读签名包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
+| `POST …/installed/repair` | 损坏卡经项目的受保护入口调用 `plugins.installed.repair@1`（个人空间的 `plugins.home.installed.repair@1` 已于第 109-3 批删除）。宿主核对原安装、发布者和 Manifest 摘要，重读签名包并按原批准恢复 | 目标固定到安装身份、版本、摘要与范围。卸载沿用设置中的保留或删除数据选择 |
 | `POST /api/plugins/<id>/call` | 已装页面由 `installed-plugin-http.ts` 或 `home-plugin-http.ts` 转给对应 Runtime，执行插件已声明的操作 | 页面授权绑定确切安装与范围。同编号的 Home 和项目安装各自读写自己的数据 |
 | 首次读取创作台 | `ensureStudio` 初次打开时，创作台初始化会恢复已持久化的构建，先把旧活动阶段标记暂停，再从原检查点续跑 | 把初始化恢复与普通状态、预览、下载及事件流分开盘点，避免一次读取另起一轮恢复 |
 

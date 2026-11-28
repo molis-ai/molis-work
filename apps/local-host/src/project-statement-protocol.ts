@@ -1,5 +1,5 @@
 import { ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomePluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { HomePluginDatabaseDeclaration, PartitionPluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import type { InstalledLibraryOwner } from "./installed-plugin-libraries.js";
 import type { ProjectReviewCommit } from "./project-review-effect.js";
@@ -30,6 +30,9 @@ export type HomePreparationCall =
   | { readonly op: "validate-home-schema"; readonly declaration: HomePluginDatabaseDeclaration }
   | { readonly op: "initialize-owned-home-library"; readonly home: string; readonly owner: InstalledLibraryOwner;
       readonly declaration: HomePluginDatabaseDeclaration; readonly reserved: readonly { readonly path: string; readonly owner: string }[] }
+  /** A signed package's own library in one partition (`databases.partition`): `path` is the one the Host derived from the partition root. */
+  | { readonly op: "initialize-partition-library"; readonly home: string; readonly path: string; readonly plugin_id: string;
+      readonly declaration: PartitionPluginDatabaseDeclaration }
   | DatabaseUpgradeCall;
 export type HomePreparationCommand = HomePreparationCall & {
   readonly limits: StatementMemoryLimits; readonly startDeadline: number; readonly executionMs: number;
@@ -61,7 +64,7 @@ export type StatementMessage = StatementReply | StatementFatal | StatementPrepar
 export const isDatabaseUpgrade = <T extends { op: string }>(request: T): request is T & DatabaseUpgradeCall =>
   request.op === "upgrade-home-database" || request.op === "upgrade-project-database";
 export const isPreparation = (request: StatementRequest): request is StatementRequest & HomePreparationCommand =>
-  request.op === "validate-home-schema" || request.op === "initialize-owned-home-library" || isDatabaseUpgrade(request);
+  request.op === "validate-home-schema" || request.op === "initialize-owned-home-library" || request.op === "initialize-partition-library" || isDatabaseUpgrade(request);
 
 export type StatementFailure = "refused" | "too_large" | "decision_conflict" | "decision_expired" | "error";
 export type StatementReply =

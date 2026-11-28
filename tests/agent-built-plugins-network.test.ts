@@ -71,13 +71,12 @@ test('an approved https request goes out with the saved secret, comes back bound
       // Reach the local test server as if it were the approved site: its port and certificate, on a connection of its own that still asks our lookup.
       const testServer = { port, ca: cert };
       // W2-18-UPGRADE-SECRETS-01: the same sealed-store staging used by a version switch feeds the actual HTTPS header.
-      const privateValues = new Map<string, string>(), storage = { get: (key: string) => privateValues.get(key) ?? null,
-        set: (key: string, value: string) => { privateValues.set(key, value); }, delete: (key: string) => privateValues.delete(key) };
-      const secrets = pluginSecrets(dir, 'p', storage), pluginId = 'studio.weather';
-      secrets.save(pluginId, { name: 'weather', header: 'Authorization', value: 'Bearer previous' });
-      const changed = secrets.stage!(pluginId, [{ name: 'weather', header: 'Authorization', value: 'Bearer s3cret' }]); changed.apply();
+      // The secret is the installation's (`context().identity.installationId`), not the project's or the plugin id's (batch 109-3).
+      const secrets = pluginSecrets(dir), installId = 'i';
+      secrets.save(installId, { name: 'weather', header: 'Authorization', value: 'Bearer previous' });
+      const changed = secrets.stage!(installId, [{ name: 'weather', header: 'Authorization', value: 'Bearer s3cret' }]); changed.apply();
       const network = hostNetwork({ reach: () => 'all', lookup: lookupTo('127.0.0.1'), allowAddress: () => true, testServer,
-        secret: (plugin, reference) => secrets.resolve(plugin, reference) });
+        secret: (installation, reference) => secrets.resolve(installation, reference) });
       const ok = await network.request(context(), { url: 'https://api.weather.example/today', headers: { Accept: 'application/json', Cookie: 'x=1', Authorization: 'forged' }, secretRefs: ['weather'] }, { ...approved, secretRefs: ['weather'] });
       assert.deepEqual(undated(ok), { status: 200, headers: { 'content-type': 'application/json' }, body: '{"temperature":21}' }, 'no cookies come back');
       assert.deepEqual(seen[0], { path: '/today', method: 'GET', authorization: 'Bearer s3cret', cookie: undefined, accept: 'application/json' }, 'the saved secret replaces what the plugin wrote; cookies never leave');
@@ -106,29 +105,29 @@ test('an approved https request goes out with the saved secret, comes back bound
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
-test('a plugin\'s saved secrets: listed without values, one plugin cannot read another\'s, the host\'s headers are off limits, uninstall forgets them', async () => {
-  const values = new Map<string, string>(), kept = new Map<string, string>();
+test('an installation\'s saved secrets: listed without values, one installation cannot read another\'s, the host\'s headers are off limits, uninstall forgets them', async () => {
+  const values = new Map<string, string>();
   const sealed = { put: (ref: string, value: string) => { values.set(ref, value); }, get: (ref: string) => values.get(ref) ?? null, delete: (ref: string) => { values.delete(ref); } } as never;
-  const storage = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string) => { kept.set(key, value); }, delete: (key: string) => kept.delete(key) } as never;
-  const secrets = pluginSecrets(undefined, 'board', storage, sealed);
-  const a = 'studio.a', b = 'studio.b';
+  const secrets = pluginSecrets(undefined, sealed);
+  // Two installations, keyed by install id rather than by project or plugin id (batch 109-3).
+  const a = 'install-a', b = 'install-b';
   secrets.save(a, { name: 'weather', header: 'X-Api-Key', value: 'k-123' });
   assert.deepEqual(secrets.list(a), [{ name: 'weather', header: 'X-Api-Key' }]);
   assert.deepEqual(await secrets.resolve(a, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
-  assert.equal(await secrets.resolve(b, 'weather'), null, 'another plugin naming the same secret gets nothing');
+  assert.equal(await secrets.resolve(b, 'weather'), null, 'another installation naming the same secret gets nothing');
+  assert.throws(() => secrets.save('../x', { name: 'x', header: 'X-Api-Key', value: 'v' }), /安装编号无效/);
   assert.throws(() => secrets.save(a, { name: 'x', header: 'Cookie', value: 'v' }), /不能用来放密钥/);
   assert.throws(() => secrets.save(a, { name: 'x', header: 'Authorization', value: 'a\r\nHost: evil' }), /不能换行/);
-  assert.ok(![...kept.values()].some(value => value.includes('k-123')), 'the value never lands in plain plugin storage');
+  assert.ok([...values.keys()].every(key => key.startsWith('plugin-secret')), 'names, headers and values all stay in the sealed store');
   secrets.remove(a);
   assert.deepEqual(secrets.list(a), []); assert.equal(values.size, 0);
 });
 
 // W2-18-UPGRADE-SECRETS-01: prevalidation and selective restoration never erase a later direct edit.
 test('staged secret values reject malformed batches before writing and restore only their own keys', async () => {
-  const values = new Map<string, string>(), kept = new Map<string, string>();
+  const values = new Map<string, string>();
   const sealed = { put: (ref: string, value: string) => { values.set(ref, value); }, get: (ref: string) => values.get(ref) ?? null, delete: (ref: string) => { values.delete(ref); } } as never;
-  const storage = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string) => { kept.set(key, value); }, delete: (key: string) => kept.delete(key) };
-  const secrets = pluginSecrets(undefined, 'project', storage, sealed), id = 'plugin';
+  const secrets = pluginSecrets(undefined, sealed), id = 'install';
   secrets.save(id, { name: 'original', header: 'Authorization', value: 'old' });
   assert.throws(() => secrets.stage!(id, [{ name: 'original', header: 'Authorization', value: 'new' }, { name: 'bad', header: 'Cookie', value: 'bad' }]), /不能用来放密钥/);
   assert.deepEqual(await secrets.resolve(id, 'original'), { header: 'Authorization', value: 'old' });

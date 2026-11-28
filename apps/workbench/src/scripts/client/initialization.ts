@@ -423,7 +423,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       const form = event.target;
       const scope = form?.dataset?.packageRepair;
       const stage = form?.closest?.("[data-work-surface]");
-      if (!["home", "project"].includes(scope) || !restartWorkspace?.contains(stage) ||
+      if (scope !== "project" || !restartWorkspace?.contains(stage) ||
           !stage?.matches('[data-' + scope + '-plugin-unavailable="workbench"]') || form.parentElement !== stage.firstElementChild) return;
       event.preventDefault();
       const button = form.querySelector('button[type="submit"]'), note = form.querySelector('[role="status"]');
@@ -438,7 +438,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
           if (file.size > 24 * 1024 * 1024) throw new Error();
           body.bundle = JSON.parse(await file.text());
         }
-        const door = scope === "home" ? "/api/settings/plugin-permissions/repair" : route("/api/plugin-trust/installed/repair");
+        // A signed package is installed in a partition (batch 109-3): its repair is that partition's door alone.
+        const door = route("/api/plugin-trust/installed/repair");
         await molisWorkRequest(door, { body });
         const here = new URL(location.href);
         here.searchParams.set("openSurface", stage.dataset.workSurface);

@@ -427,11 +427,7 @@ plugins.consents.list	1	plugin-consents	query	query	home	read	-	user	plugin-cons
 plugins.consents.revoke	1	plugin-consents	command	operation	home	write	-	user	plugin-consents:write	-	-	-	3d297df1d589	b4be02272574	-
 plugins.data.export	1	system.plugin-data	query	query	home	read	-	user	plugin-data:export	-	-	-	5036b986abb0	62678d2f6fd2	-
 plugins.data.sections	1	system.plugin-data	query	query	home	read	-	user	plugin-data:export	-	-	-	8a1780fc64da	4ed0d9a10024	-
-plugins.home.installed.disable	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	52c1f91a2943	ed1bbfdbc8a1	-
-plugins.home.installed.enable	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	52c1f91a2943	ed1bbfdbc8a1	-
 plugins.home.installed.list	1	plugin-install	query	query	home	read	-	user	plugin-install:read	-	-	-	99334726611c	23c4938248ef	-
-plugins.home.installed.repair	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	5852d070e958	4904b238a9a9	-
-plugins.home.installed.uninstall	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	cff98cd7383f	57ec6c573f4d	-
 plugins.home.permissions.set	1	plugin-install	command	operation	home	write	-	user	plugin-install:write	-	-	-	a84e21e82492	5f69cd6b08ba	-
 plugins.install.confirm	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	74e767ae1b5a	1f4c2f9a0aca	-
 plugins.install.preview	1	plugin-install	command	operation	project	write	-	user	plugin-install:write	-	-	-	750c5d5fd01c	48e28a6d4a33	-

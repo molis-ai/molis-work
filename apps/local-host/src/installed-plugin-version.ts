@@ -22,7 +22,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   const earlier = c.releaseFor(pluginId), earlierApproval = c.approvedFor(pluginId), approval = c.storage.get(APPROVED_KEY + pluginId), next = c.definition(release, nextApproval);
   const epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
-  const changes = inputs.length ? c.secrets.stage?.(pluginId, inputs) : undefined;
+  const changes = inputs.length ? c.secrets.stage?.(record.install_id, inputs) : undefined;
   if (inputs.length && !changes) throw new Error('密钥存储尚未接通版本切换');
   const same = (expected: PluginInstanceRecord, requireState = true) => {
     const current = c.recordFor(pluginId);

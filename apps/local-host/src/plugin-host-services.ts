@@ -1,4 +1,6 @@
 import { realpathSync } from "node:fs";
+import { openSandboxPartitionLibrary } from "./plugin-sandbox-partition-library.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { pluginOverviewFor } from "./plugin-overview-service.js";
 import { pluginEvidenceFor } from "./plugin-evidence-service.js";
 import { mainOverviewLibrary, runningPartitionPlatformServices } from "./partition-platform-services.js";
@@ -100,6 +102,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   let disposeArtifacts = () => {};
   let library: ReturnType<typeof openPluginDatabase> | undefined;
   let projectLibrary: ReturnType<typeof openPluginProjectLibrary> | undefined;
+  let partitionStatements: Awaited<ReturnType<typeof openSandboxPartitionLibrary>> | undefined;
   let background: ReturnType<typeof pluginBackgroundFor>, scheduler: ReturnType<typeof pluginSchedulerFor>, agents: ReturnType<typeof pluginAgentsFor>;
   let withdrawAgentDefinitions: (() => void) | undefined;
   let withdrawCaller: (() => void) | undefined, withdrawPages: (() => void) | undefined;
@@ -117,7 +120,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         disposeArtifacts(); library?.close(); sqlClosed = projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
       } finally {
-        try { withdrawText?.(); } finally { await (sqlClosed ?? projectLibrary?.close()); }
+        try { withdrawText?.(); partitionStatements?.close(); } finally { await (sqlClosed ?? projectLibrary?.close()); await partitionStatements?.exited(); }
       }
     }
   };
@@ -138,6 +141,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       author: () => { const scope = currentPluginInvocation(); return inPluginInstance(scope, context) ? scope!.caller.actor_id : undefined; } });
     disposeArtifacts = artifactService.dispose;
     library = openDeclaredLibrary(options, definition, context, assertActive);
+    partitionStatements = await openSandboxPartitionStatements(options, definition, context, assertActive);
     projectLibrary = openProjectTables(options, definition, context, assertActive);
     const ownerFiles = sandboxOwnerFilesFor(options, definition, context, assertActive) ?? partitionOwnerFilesFor(options, definition, context, assertActive);
     withdrawAgentDefinitions = registerPluginAgentDefinitions(options.home, definition, context.install_id, readRecord());
@@ -159,7 +163,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const imageGeneration = partitionImageGenerationFor(options, definition, context, assertActive);
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
-      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, database_statements: partitionStatements?.statements, model: pluginModelFor(options.home, definition, context, assertActive),
       imageGeneration,
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
@@ -252,6 +256,8 @@ export function pluginTextViews(contribution: PluginContribution, activation: Pl
  * nothing, its own `stop` hook included.
  */
 function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
+  // A sandboxed package's statements run in a process of their own (`openSandboxPartitionStatements`); the Host opens no connection for it here.
+  if (definition.execution === "sandbox" && definition.manifest.databases?.partition) return undefined;
   if (definition.manifest.databases?.partition) {
     // Only the per-partition assembly starts such a plugin, one instance per (plugin, partition), each with its own partition's library
     // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
@@ -275,6 +281,24 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   const { directory, stores } = options.home;
   const open = () => openPluginDatabase(directory, library.declaration, permission => { assertActive(); context.requireGrant(permission); }, context, definition.manifest);
   return library.installed ? openInstalledPluginLibrary(directory, library.installed, library.declaration, stores, open) : open();
+}
+
+/**
+ * A signed sandboxed package's own library in the partition this platform runs in (`databases.partition`, batch 109-3), as statements run in a
+ * process the Host can kill (`openSandboxPartitionLibrary`). The partition is the platform's own (`options.project_id`, from the trusted entry),
+ * never a value from the package: the scope the assembly gave when it started the package as its own instance, else the same scope derived here
+ * for the package running among the partition's main-library group (its library name comes from its plugin id, so it never meets another's).
+ */
+async function openSandboxPartitionStatements(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
+  const declaration = definition.manifest.databases?.partition;
+  if (definition.execution !== "sandbox" || !declaration) return undefined;
+  if (!options.home || !options.project_id) throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 的分区独立库只在一个分区里打开`);
+  const given = options.partitionScope;
+  if (given && (given.plugin_id !== definition.manifest.plugin_id || given.install_id !== context.install_id || given.partition_id !== options.project_id)) {
+    throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 的分区作用域与它的安装不一致`);
+  }
+  const scope = given ?? partitionPluginScope(options.home.directory, options.project_id, definition.manifest.plugin_id, context.install_id);
+  return openSandboxPartitionLibrary(scope, options.home.directory, declaration, permission => { assertActive(); context.requireGrant(permission); }, context);
 }
 
 /**
@@ -339,6 +363,8 @@ interface SessionParts {
   readonly project_database: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectDatabase | undefined;
   /** The same tables for a plugin the Host runs outside its own process: its statements run in a process the Host can kill (`openProjectTables`). It gets this in place of `project_database`. */
   readonly project_statements: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectStatements | undefined;
+  /** A sandboxed package's own library in the partition, as statements run in a process the Host can kill (`openSandboxPartitionStatements`). */
+  readonly database_statements: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectStatements | undefined;
   readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
   readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
   /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` and the Host runs the plugin itself (`pluginModelFor`); only `model:invoke` sends requests. */
@@ -425,6 +451,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(database === undefined ? {} : { database }),
       ...(parts.ownerFiles === undefined ? {} : { ownerFiles: parts.ownerFiles }),
       ...(parts.project_statements !== undefined ? { project_statements: parts.project_statements } : parts.project_database === undefined ? {} : { project_database: parts.project_database }),
+      ...(parts.database_statements === undefined ? {} : { database_statements: parts.database_statements }),
       ...(parts.scheduler === undefined ? {} : { scheduler: parts.scheduler }),
       ...(parts.agents === undefined ? {} : { agents: parts.agents }),
       ...(parts.model === undefined ? {} : { model: parts.model }),

@@ -146,13 +146,12 @@ const uninstallOutput = { ...controlOutput, properties: { ...controlOutput.prope
 const controlInput = { plugin_id: { type: "string", minLength: 1, maxLength: 200 } } as const;
 type EnableInput = Pick<Extract<ProjectPackageControl, { action: "enable" }>, "plugin_id" | "expected_installation">;
 const controlled = (title: string, description: string) => ({ ...metadata, scope: "project", title, description, kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE] }) as const;
-const homeControlled = (title: string, description: string) => ({ ...metadata, scope: "home", title, description, kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE] }) as const;
 
 /**
  * What the person does with a plugin installed from a signed package once it is installed (ac-trust BL-623): switch it off, switch it on,
  * take it off. Upgrading is installing a newer package of the same plugin and publisher (`preview`, then `confirm`). Each is the person's act
- * in a project, like the install: `user` audience and the protected entry's `user_action`. The same three for a package installed in the Home are the
- * Host settings door's (BL-715), with no project.
+ * in a project, like the install: `user` audience and the protected entry's `user_action`. A signed package is installed in a partition and
+ * nowhere else (batch 109-3), so these have no Home counterpart.
  */
 const repairContract = {
   input_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "target"],
@@ -166,8 +165,6 @@ const repairDescription = "本人在宿主设置入口装回损坏的插件包�
 export const pluginControlActions = {
   repair: { capability_id: "plugins.installed.repair", version: /* @version action.plugins.installed.repair */ 1, operation: "command",
     action: { ...controlled(repairTitle, repairDescription), ...repairContract } } as RepairAction,
-  homeRepair: { capability_id: "plugins.home.installed.repair", version: /* @version action.plugins.home.installed.repair */ 1, operation: "command",
-    action: { ...homeControlled(repairTitle, repairDescription), ...repairContract } } as RepairAction,
   disable: { capability_id: "plugins.installed.disable", version: /* @version action.plugins.installed.disable */ 1, operation: "command", action: { ...controlled("停用签名包装的插件",
     "停用这个项目里一个从签名的包装进来的插件：它的动作停止提供，数据保留，之后可以再启用或卸载。有常开同意的插件不能停用。"),
     input_schema: { type: "object", properties: controlInput, required: ["plugin_id"], additionalProperties: false }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
@@ -178,16 +175,6 @@ export const pluginControlActions = {
     } }), output_schema: controlOutput } } as ActionDefinition<EnableInput, { plugin_id: string; state: string }>,
   uninstall: { capability_id: "plugins.installed.uninstall", version: /* @version action.plugins.installed.uninstall */ 1, operation: "command", action: { ...controlled("卸载签名包装的插件",
     "把这个项目里一个从签名的包装进来的插件卸载：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除，也删除它存的密钥。有常开同意的插件不能卸载。发布者已被撤销信任的插件可以卸载。"),
-    input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"], additionalProperties: false }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
-  // The same three for a signed package installed in the Home (BL-715): the person's act in the Host settings, no project in the call.
-  homeDisable: { capability_id: "plugins.home.installed.disable", version: /* @version action.plugins.home.installed.disable */ 1, operation: "command", action: { ...homeControlled("停用个人空间里签名包装的插件",
-    "停用运行在个人空间（所有项目共用）的一个从签名的包装进来的插件：它的动作在每个项目里都停止提供，数据保留，之后可以再启用或卸载。有常开同意的插件不能停用。"),
-    input_schema: { type: "object", properties: controlInput, required: ["plugin_id"], additionalProperties: false }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
-  homeEnable: { capability_id: "plugins.home.installed.enable", version: /* @version action.plugins.home.installed.enable */ 1, operation: "command", action: { ...homeControlled("启用个人空间里签名包装的插件",
-    "启用个人空间里一个停用了的、从签名的包装进来的插件。发布者已被撤销信任的插件不能启用，只能卸载。"),
-    input_schema: { type: "object", properties: controlInput, required: ["plugin_id"], additionalProperties: false }, output_schema: controlOutput } } as ActionDefinition<{ plugin_id: string }, { plugin_id: string; state: string }>,
-  homeUninstall: { capability_id: "plugins.home.installed.uninstall", version: /* @version action.plugins.home.installed.uninstall */ 1, operation: "command", action: { ...homeControlled("卸载个人空间里签名包装的插件",
-    "把个人空间里一个从签名的包装进来的插件卸载，每个项目都不再有它：`keep_data` 为真时它的数据留下（以后重装可以接上），为假时数据一并删除，也删除它存的密钥。有常开同意的插件不能卸载。发布者已被撤销信任的插件可以卸载。"),
     input_schema: { type: "object", properties: { ...controlInput, keep_data: { type: "boolean" }, target: uninstallTarget }, required: ["plugin_id", "keep_data", "target"], additionalProperties: false }, output_schema: uninstallOutput } } as ActionDefinition<{ plugin_id: string; keep_data: boolean; target: PluginUninstallTarget }, PluginUninstallResult>,
 };
 
@@ -243,21 +230,10 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       assertPluginPermissionSettingsEntry(caller);
       return service.repair({ plugin_id, expected_installation: { scope: "project", ...target }, bundle }, caller);
     }),
-    bindActionHandler(pluginControlActions.homeRepair, async ({ plugin_id, target, bundle }, caller) => {
-      assertHomePluginPermissionSettingsEntry(caller);
-      return service.repair({ plugin_id, expected_installation: { scope: "home", ...target }, bundle }, caller);
-    }),
     bindActionHandler(pluginControlActions.enable, async (input, caller) => {
       const who = pluginInstallPerson(caller);
       return { plugin_id: input.plugin_id, ...await service.control({ ...input, action: "enable", caller }, who) };
     }),
-    ...([["homeDisable", "disable"], ["homeEnable", "enable"], ["homeUninstall", "uninstall"]] as const).map(([name, action]): ActionHandlerBinding => ({ capability_id: pluginControlActions[name].capability_id, version: pluginControlActions[name].version, handle: async (caller, input) => {
-      // Only the Host settings door's credential for the Home's own plugins (S-94), asked before the Home's plugin host is touched.
-      assertHomePluginPermissionSettingsEntry(caller);
-      await caller.beforeEffect();
-      const { plugin_id, keep_data, target } = input as { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget };
-      return { plugin_id, ...await service.controlHome(action, { plugin_id, keep_data: keep_data === true, ...target ? { target } : {} }, caller) };
-    } })),
     { capability_id: pluginInstallActions.setPermission.capability_id, version: pluginInstallActions.setPermission.version, handle: async (caller, input) => {
       assertPluginPermissionSettingsEntry(caller);
       await caller.beforeEffect();

@@ -31,7 +31,7 @@ async function withHost<T>(run: (env: { home: string; catalog: Catalog; host: Ho
 }
 const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: `delete-${id}` });
 
-test("deleting a project removes its Plugin Studio builds and releases and the secrets saved for its generated plugins", async () => {
+test("deleting a project removes its Plugin Studio builds and releases and leaves the secrets of an installation other partitions run (batch 109-3, S-87)", async () => {
   await withHost(async ({ home, catalog }) => {
     const project = await catalog.createProject({ display_name: "创作项目", actor_id: "test-user" });
     const other = await catalog.createProject({ display_name: "留下的项目", actor_id: "test-user" });
@@ -39,12 +39,11 @@ test("deleting a project removes its Plugin Studio builds and releases and the s
       mkdirSync(join(home, "plugin-builder", id, "releases", "build-1", "v1"), { recursive: true });
       writeFileSync(join(home, "plugin-builder", id, "releases", "build-1", "v1", "plugin.mjs"), "export default {};");
     }
-    const secrets = (id: string) => `plugin-builder-secret:${id}:com.example.plugin:token`;
+    // An installation's secrets are kept at the Home level by its install id (`installed-plugin-secrets.ts`), whichever partition the person saved them from.
+    const value = "plugin-secret:install-shared:token", index = "plugin-secret-index:install-shared";
     runWithMolisWorkHome(home, () => {
       const store = createFileSecretStore();
-      store.put(secrets(project.project_id), "sk-deleted");
-      store.put(secrets(other.project_id), "sk-kept");
-      store.put(`plugin-builder-secret:${project.project_id}-sibling:com.example.plugin:token`, "sk-sibling");
+      store.put(value, "sk-installation"); store.put(index, JSON.stringify({ token: "X-Api-Key" }));
     });
 
     // CLEAN-1: the real publisher's identity belongs to Home, not the deleted project's network-secret namespace.
@@ -61,9 +60,8 @@ test("deleting a project removes its Plugin Studio builds and releases and the s
     assert.equal(existsSync(join(home, "plugin-builder", project.project_id)), false, "builds and releases are gone");
     assert.equal(existsSync(join(home, "plugin-builder", other.project_id, "releases", "build-1", "v1", "plugin.mjs")), true);
     runWithMolisWorkHome(home, () => {
-      assert.equal(peekSealedEntry(secrets(project.project_id)), null, "the sealed secret is gone");
-      assert.notEqual(peekSealedEntry(secrets(other.project_id)), null, "another project's secret stays");
-      assert.notEqual(peekSealedEntry(`plugin-builder-secret:${project.project_id}-sibling:com.example.plugin:token`), null, "a project whose id only starts the same keeps its secret");
+      assert.equal(createFileSecretStore().get(value), "sk-installation", "deleting a partition leaves the installation's secret for its other partitions");
+      assert.equal(createFileSecretStore().get(index), JSON.stringify({ token: "X-Api-Key" }), "and the names it saved");
     });
   });
 });

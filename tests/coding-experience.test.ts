@@ -17,7 +17,7 @@ test("语法高亮只切分文本并标注种类，不产出任何标记；常�
   assert.equal(codeLanguage("language-typescript"), "ts"); assert.equal(codeLanguage("src/a/b.test.mts"), "ts"); assert.equal(codeLanguage("README"), "");
 });
 
-test("@ 提到的文件：只认词首的路径，不认邮箱；发送时附上当时的内容，读不到的说明原因，且不计入“你写的话”", async () => {
+test("AC-16 @ 提到的文件：只认词首的路径，不认邮箱；发送时附上当时的内容，读不到的说明原因，且不计入“你写的话”", async () => {
   assert.deepEqual(mentionedPaths("看看 @src/streaks.ts 和 @README.md，联系 me@example.com，@../secret 不算"), ["src/streaks.ts", "README.md"]);
   const reads: string[] = [];
   const read = async (query: { path: readonly string[]; kind: string }) => { reads.push(query.kind + ":" + query.path.join("/"));

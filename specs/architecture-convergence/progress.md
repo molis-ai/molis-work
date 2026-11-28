@@ -7,7 +7,7 @@
 | 17 个插件动作文案，8 个插件权限说明 | 最多复制。先对比真正登记的动作与权限，优先删除平行表，保留插件自己的语言文件与默认说明。 |
 | 安装器文件探测 | 名称相同的 stat/lstat 有不同链接语义；在安装器内部统一缺失文件读法，按跟随策略分别命名。原子替换的授权检查与模式恢复单独保留。 |
 | Unicode 前缀 | [BL-977](../backlog/BL-977.md)；按字符单位迁移。 |
-| 插件存储 owner、分区装配 | 与 [109-3](../post-anticorruption-roadmap/reference/batches/109.md) 在途工作重叠，直接看对应分支；这里追踪文档描述与基线的偏差。 |
+| 插件存储 owner、分区装配 | 与 [109-3](../post-anticorruption-roadmap/reference/batches/109.md) 在途工作重叠，直接看对应分支；当前 HOME-DATA §2 的 11 种独立库漏列了 work-brief，§3.3 提到两种 Home 插件库但表内无行。109-3 也在修改这两段，合入后按实际 Manifest 与 homeStores() 重核整份库清单。 |
 | 设置入口 | [现有任务](../backlog/BL-settings-doors-web-entry.md)。普通动作与本人确认入口对调用者、项目绑定和凭据寿命要求不同；须保留这些拒绝条件。 |
 | 首页等待事项与缓存 | [第 56 批](../backlog/BL-home-waiting-unified-read.md)有明确排期；[BL-458](../backlog/BL-458.md)涉及缓存失效与共享浏览器资源。 |
 | 余下同体函数 | [基线清单](duplicates.md)。先看调用方、跨包依赖、抽掉后会扩散的知识。小型 DOM 创建、同形不同 owner 的注册、展示样例等保留独立。 |

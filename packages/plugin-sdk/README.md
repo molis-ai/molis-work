@@ -4,6 +4,8 @@
 
 包名：`@molis-ai/molis-work-plugin-sdk`。工作区内部包，通过仓库构建和 Host 装配使用。
 
+动作和权限的清单文案由插件提供。多个动作一起声明时，`localizeManifestActions(definitions, keys)` 按能力 ID 填入标题键与说明键。`localizeManifestPermissions(permissions, reasons)` 按权限名填入默认说明和语言键。对应表中使用完整的键名，供翻译检查找到它们；缺少对应项时沿用原声明。参见[实现](src/manifest-text.ts)和 [Feed 的动作对应表](../../plugins/native/feed/src/manifest-action-text.ts)。
+
 ## Home 插件服务
 
 公共 `createSyncDocument` 用原子 `SyncDocumentStorage.read/compareAndSet` 同次保存业务 JSON、变更日志和冻结上传。owner 显式给出 `authorizeKey/validate/observe/read/apply`；SDK 不遍历 Home，也不解释业务字段。`update` 是一次同步提交，不重跑 CAS 失败的回调；接收不生成回传，ACK 只结算冻结前缀。恢复保留双方并核对所见修订；缺原子存储或键授权声明须拒绝。实际 Runtime 私有 KV 可按单 key 绑定此端口，不用 get/set 模拟 CAS。它不自动注册插件或授予同步权限；完整动态接线仍以个人同步规格为准。

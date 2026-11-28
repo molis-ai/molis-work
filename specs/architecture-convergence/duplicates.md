@@ -60,7 +60,7 @@
 | Schedule 的 operation-actions 与 reminder-actions 的 define | 两处均调用 SDK 的 createActionDefinition，受众均为插件，权限和主体列表为空，时限均为 10 秒且无费用。可共用这些声明默认值，动作 ID、版本、输入与输出仍归各自协议。 |
 | plugin-runtime 的 events 与 host-events 的 #fail | 各自从自己的投递实例读取项目、时钟及监听者；协议相同，订阅状态和运行身份有独立生命周期。 |
 | 门禁 browser-graph 与 translations 的表达式解包 | 两者都剥除 TypeScript 包装节点。本次门禁修改的确认范围只覆盖动作合同环。 |
-| evidence 与 person-settings 的 SQLite write | 两者同步开启 IMMEDIATE 事务并在失败时回滚。仓内另有保留原始异常的回滚工具，需区分主事务、嵌套事务与回滚再次失败；person-settings 同时有在途修改。 |
+| evidence 与 person-settings 的 SQLite write | 两者同步开启 IMMEDIATE 事务并在失败时回滚。仓内另有保留原始异常的回滚工具，需区分主事务、嵌套事务与回滚再次失败。 |
 | Goals 的 decision-action 与 tree-actions 的 availability | 两处把各自的授权检查转成目录可用性。两者均检查本人管理入口，提案树与普通决定各有自己的拒绝码和错误字段。共同部分是返回可用性、保留拒绝码与原因、继续上抛非 ActionError。 |
 | ci-linux-probe 与 ci-product-subset 的 unfinished | 作业收尾判断；CI 与门禁变更有单独授权要求。 |
 

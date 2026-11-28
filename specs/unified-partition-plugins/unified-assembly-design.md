@@ -76,3 +76,11 @@
 - 第 3 步的双实例部分：删 `dual_instance` 合同、Runtime 的部分兑现、宿主的两半分流与 `dual-instance.mjs`，S-48 退役；`plugin-scope-entries.ts` 收成只核夹具范围与 `host` 信任（`assertFixtureScopes`、`projectScopeEntries`），文件本身与 `assertScopeKept`、`home-package-admission.ts` 仍在，计入 G2 待清名单。项目页里构建外插件（宿主夹具）的舞台与读取改由本分区实例提供（`partitionStageEntries`、`stageEntryFor`）。
 - 第 9 步：G2（`scripts/gates/zero-dual-track.mjs`，已删名字绝对零、待清名字按文件只许减少，今天 177 处）与 G3（`partitionProjectIdSql` 转绝对零）；SCS-16 与 W2-18 跳过用例随 Home 运行时删除；WBR-23 仍跳过：把分区插件移出它唯一的项目后，Home 安装表里那一行随之删去，首页目录读不到可给加回卡片的安装记录，要等第 6、7 步的安装表合一（待用户确认：没有安装行时是否按内置 Manifest 给出加回卡片）。
 - 未做：第 2、4、5、6、7 步与第 8 步（`project_reach`、`project_rows`/`artifact_join`、个人骨架与隐藏、安装表合一与统一装配、`enable_with` 签名包、决定 67 的方法与角色过滤）。`personal_prompt_overrides` 今天已只在个人 home-store 同步域（`personal-config-sync.ts` 的 `homeConfig`）里读写，无需改动。
+
+本工作树（`batch-109-deletions`，与统一装配无关的删除）做到的：
+
+- 第 2 步的跨项目读协议：合同 `project_reach`、`readable_project_ids`、权限 `projects:reach`、`homeProjectReach` 与 SDK 两条检查删除，S-74 退役（`tests/security-invariants-project-reach.test.ts` 删除，与跨项目读无关的 T405-FULL-08 移入 `tests/system-search.test.ts`）。Home 包按项目的读写同意（同意账本 `project_reach` 条目、`plugin-project-reach-consent.ts`、`plugins.project_reach.*@1`、S-107）挂在 `HomeInstalledPlugins` 的项目调用上，留给第 7 步随 Home 运行时一并删，G2 的 `project_reach` 仍在待清名单。
+- 第 4 步：`databases.home.project_rows`、跨库 `artifact_join`、`plugin-project-rows.ts` 与 Home 库成果固定分支删除，S-86 退役（`tests/project-rows-deletion.test.ts` 删除，两条分区库删除用例移入 `tests/partition-library-deletion.test.ts`）。G2 把 `project_rows`、`artifact_join`、`projects:reach` 移进绝对名单。
+- 第 8 步的决定 67 护栏：`scope-installations.ts` 按调用分区的启用集合（`projectPluginReach`）滤掉未启用的目录插件安装，技能目录、AI 工具箱报告与角色绑定读同一份清单；证明 `tests/skill-catalog-runtime.test.ts`「decision-67 …」。不带分区的 Home 调用不滤。
+- 第 1 步的 `_projectId` 已在 `2eb8e81f1a` 做完，剩下的两处是丢弃字段的解构与接口规定的回调参数。
+- 第 5 步（个人骨架与隐藏）未动：`reachEntry({ personal: true })`、`isPersonal?`、`hidden`/`listHiddenPlugins`、`project_plugin_exclusions` 都是 `outsideBuild` → `projectReachablePlugins` 链的一部分；`isPersonalPlugin`/`group: "personal"` 给 Home 包与构建外 Home 插件分组；`home-package-admission.ts` 与 `assertScopeKept` 守 Home 包与项目包的范围；`plugin-scope-entries.ts` 是项目装配本身。都随第 6、7 步删。

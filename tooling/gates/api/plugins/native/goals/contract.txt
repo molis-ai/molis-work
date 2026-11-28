@@ -1950,7 +1950,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            project_reach?: "person";
             placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
@@ -2033,7 +2032,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            project_reach?: "person";
             placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
@@ -2132,7 +2130,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            project_reach?: "person";
             placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
@@ -2215,7 +2212,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            project_reach?: "person";
             placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
@@ -2310,7 +2306,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            readonly project_reach?: "person";
             readonly placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             readonly subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             readonly fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];
@@ -2398,7 +2393,6 @@ export declare const goalEntryActions: {
                 readonly role: "context" | "reply";
                 readonly subject_kind: string;
             };
-            readonly project_reach?: "person";
             readonly placement_relation?: import("@molis-ai/molis-work-contracts/platform/actions").PlacementRelationDeclaration;
             readonly subject_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").SubjectOfferChoice[];
             readonly fragment_offer_choices?: readonly import("@molis-ai/molis-work-contracts/platform/actions").FragmentOfferChoice[];

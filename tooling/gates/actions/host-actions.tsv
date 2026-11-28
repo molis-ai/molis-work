@@ -204,7 +204,7 @@ characters.imports.discover	1	system.characters	query	query	project	read	-	user	
 characters.imports.file	1	system.characters	query	query	project	read	-	user	-	character	-	-	1c838445b140	a2c799262a3c	-
 characters.imports.import	1	system.characters	command	operation	project	write	-	user	-	character	-	-	5f351bc179a1	ff4100ec6bfb	-
 characters.kit.report	1	system.characters	query	query	project	read	concurrent	user	-	-	molis.kit-report.input.v1	molis.kit-report.output.v1	d746974fa9af	d068f659568b	-
-characters.launch	1	system.characters	command	operation	project	write	-	user	artifact:read	character	-	-	c94cb65f2031	b89894b8524e	-
+characters.launch	1	system.characters	command	operation	project	write	-	user	artifact:read	character	-	-	c94cb65f2031	9f15d2c2796e	-
 characters.members.add	1	system.characters	command	operation	project	write	-	agent,mcp,user	-	character	-	-	44df6cdf3dc3	1852aa4b8410	5e0374458cf9
 characters.members.save	1	system.characters	command	operation	project	write	-	agent,mcp,user	-	character	-	-	01d8e9474901	b2ad461cfc86	5e0374458cf9
 characters.members.section	1	system.characters	command	operation	project	write	-	agent,mcp,user	-	character	-	-	dd14cc425608	1852aa4b8410	5e0374458cf9
@@ -472,15 +472,6 @@ projects.settings.runtime.read	1	platform	query	query	project	read	-	agent,mcp,u
 projects.settings.runtime.select	1	platform	command	operation	project	write	-	user	projects:settings	project	-	project.runtime.optional	65d08d19afe5	8c923fd28c9a	-
 projects.settings.write	1	system.project-runtime	command	operation	project	write	-	user	projects:settings	-	molis.settings.write.request.v1	molis.settings.values.v1	c737fddc8897	e1302800e8b3	-
 projects.workspace.files.read	1	platform	query	query	project	read	-	agent,mcp,user,workflow	workspace:read	workspace	-	-	9a0d0d76ae5b	a2c799262a3c	-
-projects.workspace.git.inspect	1	platform	query	query	project	read	-	agent,mcp,user,workflow	workspace:read	workspace	-	-	5c51a17cf8a5	a2c799262a3c	-
-projects.workspace.git.operation.prepare	1	platform	command	operation	project	write	-	plugin	review:git-operation	workspace	-	-	3994c5ceffab	18a6c013818d	-
-projects.workspace.git.operations	1	platform	query	query	project	read	-	plugin	workspace:read	workspace	-	-	614f112549e5	52405559fce7	-
-projects.workspace.git.prepare-index	1	platform	command	operation	project	write	-	plugin	review:git-index	workspace	-	-	f2b96d30b920	18a6c013818d	-
-projects.workspace.git.results	1	platform	query	query	project	read	-	plugin	workspace:read	workspace	-	-	614f112549e5	49e0010f0e0c	-
-projects.workspace.writers.integration.prepare	1	platform	command	operation	project	write	-	plugin	review:git-integration	workspace	-	-	5e15535caa04	18a6c013818d	-
-projects.workspace.writers.integration.read	1	platform	query	query	project	read	-	plugin	workspace:read	workspace	-	-	efffc229e8f8	5030011c841c	-
-projects.workspace.writers.list	1	platform	query	query	project	read	-	plugin	workspace:read	workspace	-	-	614f112549e5	444ca2382039	-
-projects.workspace.writers.prepare	1	platform	command	operation	project	write	-	plugin	review:git-worktree	workspace	-	-	0a2e064efc3f	4c2f70ec1224	-
 scenes.disable:feed.capture	1	io.molis.work.feed	command	operation	project	write	-	agent,mcp,plugin,user,workflow	feed:write	-	-	-	440ceca300ea	7606656fb550	-
 scenes.disable:home.dock	1	system.home	command	operation	project	write	-	agent,mcp,plugin,user,workflow	home:write	-	-	-	440ceca300ea	7606656fb550	-
 scenes.disable:inbox.next	1	io.molis.work.inbox	command	operation	project	write	-	agent,mcp,plugin,user,workflow	inbox:write	-	-	-	440ceca300ea	7606656fb550	-
@@ -731,5 +722,5 @@ surfaces.compose	1	system.surfaces	query	query	project	read	concurrent	plugin,us
 surfaces.correct	1	system.surfaces	command	operation	project	write	-	user	-	-	-	-	bc75f60bd856	e2b416124e26	-
 work_terminals.close	1	system.work-terminal	command	operation	project	write	-	user	work_terminals:write	-	-	-	4d066d6f0755	d4ffecc7fc02	9a20bdba744a
 work_terminals.list	1	system.work-terminal	query	query	project	read	-	user	work_terminals:read	-	-	-	8143968439c6	5875bf21af81	-
-work_terminals.open	1	system.work-terminal	command	operation	project	write	-	user	work_terminals:write	-	-	-	7e06765ba362	2d9cf46a0245	9a20bdba744a
+work_terminals.open	1	system.work-terminal	command	operation	project	write	-	user	work_terminals:write	-	-	-	7e06765ba362	46853e1bb132	9a20bdba744a
 work_terminals.prompt	1	system.work-terminal	query	query	project	read	-	user	work_terminals:read	-	-	-	2230ea9e2139	5d44eba463d8	-

@@ -124,12 +124,14 @@ test("UAD-G3 the SQL half is absolute since batch 109-3: one project_id filter o
 test("UAD-G2 zero dual track: a retired name fails anywhere in a source, a pending name is counted per file, and other words are not counted", () => {
   const file = "apps/local-host/src/a.ts";
   assert.equal(countZeroDualTrack(file, "const dual_instance = 1; x.dualInstance; type DualInstance = 1; 'dual-instance'; installOtherHalf(); permissionBound;", "retired"), 6);
+  assert.equal(countZeroDualTrack(file, "library.project_rows; rows.artifact_join; 'projects:reach'", "retired"), 3);
   // Longer identifiers that only contain a name, and other words, are not counted.
   assert.equal(countZeroDualTrack(file, "dualInstances; isDualPackaged; dual_instance_x; individual; outside_projects", "retired"), 0);
   // A plugin's Manifest declaring the Home scope counts under retired; the same text on a Host surface does not.
   assert.equal(countZeroDualTrack("plugins/native/todo/src/manifest.ts", 'runtime: { scope: "home" }', "retired"), 1);
   assert.equal(countZeroDualTrack("modules/shelf/src/surface/manifest.ts", 'runtime: { scope: "home" }', "retired"), 0);
-  assert.equal(countZeroDualTrack(file, "listHiddenPlugins(); 'project_rows'; \"projects:reach\"; import './plugin-scope-entries.js'; HomeInstalledPlugins", "pending"), 5);
+  assert.equal(countZeroDualTrack(file, "listHiddenPlugins(); kind: 'project_reach'; import './plugin-scope-entries.js'; HomeInstalledPlugins", "pending"), 4);
+  assert.equal(countZeroDualTrack(file, "project_rows", "pending"), 0, "a retired name is not pending");
   assert.equal(countZeroDualTrack(file, "dual_instance", "pending"), 0, "a retired name is not pending");
   assert.deepEqual(zeroDualTrackRetiredProblems({}), []);
   assert.match(zeroDualTrackRetiredProblems({ [file]: 2 })[0]!, /^zeroDualTrackRetired: apps\/local-host\/src\/a\.ts names a mechanism batch 109-3 deleted 2 times/u);

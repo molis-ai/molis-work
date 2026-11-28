@@ -11,10 +11,9 @@
 // counted under RETIRED: only a Host surface (Shelf, the studio) runs in the Home.
 
 export const ZERO_DUAL_TRACK_RETIRED = Object.freeze(["dual_instance", "dualInstance", "DualInstance", "dual-instance", "isDualPackage", "installOtherHalf",
-  "permissionBound", "redemptionIn", "outside_project"]);
-export const ZERO_DUAL_TRACK_PENDING = Object.freeze(["isPersonalPlugin", "listHiddenPlugins", "project_plugin_exclusions", "project_rows", "artifact_join",
-  "project_reach", "projects:reach", "outsideBuild", "homePluginsOutsideBuild", "HomeInstalledPlugins", "assertScopeKept", "plugin-scope-entries",
-  "home-package-admission"]);
+  "permissionBound", "redemptionIn", "outside_project", "project_rows", "artifact_join", "projects:reach"]);
+export const ZERO_DUAL_TRACK_PENDING = Object.freeze(["isPersonalPlugin", "listHiddenPlugins", "project_plugin_exclusions", "project_reach", "outsideBuild",
+  "homePluginsOutsideBuild", "HomeInstalledPlugins", "assertScopeKept", "plugin-scope-entries", "home-package-admission"]);
 
 const escape = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const wordPattern = (words) => new RegExp(`(?<![\\w-])(?:${words.map(escape).join("|")})(?![\\w-])`, "g");

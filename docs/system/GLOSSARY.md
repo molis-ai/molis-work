@@ -279,8 +279,8 @@
 
 **项目（Project）**
 
-- 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目、项目数据库和库里 Goals 的根记录都用它（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个项目一个 SQLite 库；部分个人插件的 Home 级库按 `project_id` 区分本项目与个人。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
-- 项目插件和个人插件的分法见 `PRODUCT.md`「Platform and Plugins」。
+- 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目用它标识项目，宿主据此选择分区数据库（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个分区有一个 SQLite 主库，插件按声明使用主库或持有分区独立库。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
+- 内置插件在个人空间与项目的启用方式见 `PRODUCT.md`「Platform and Plugins」。
 
 **项目的目录（输入目录 / 输出目录）**
 

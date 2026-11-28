@@ -95,7 +95,10 @@ export function bindActionClient(client: ActionClient, context: () => ActionCall
  */
 export function withControlChecks(caller: ActionCallContext, control: Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current">): Pick<ActionCallContext, "validate_authority" | "assert_authority_current"> {
   return {
-    validate_authority: async reference => { await control.beforeEffect(); await caller.validate_authority?.(reference); },
+    validate_authority: async reference => {
+      await control.beforeEffect();
+      await caller.validate_authority?.(reference);
+    },
     assert_authority_current: (reference, requiredPermissions) => {
       // The control belongs to its original caller; the bound caller owns the child's reference and permissions.
       requireSynchronous(control.assert_authority_current?.(), "最终授权检查必须同步完成");
@@ -111,14 +114,22 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
   const own = caller.retain_background_authority?.(references, additionalPermissions);
   const check = () => {
     requireSynchronous(parent.assertCurrent());
-    if (own) { requireSynchronous(own.assertCurrent()); return; }
+    if (own) {
+      requireSynchronous(own.assertCurrent());
+      return;
+    }
     caller.signal?.throwIfAborted();
     for (const ref of references) requireSynchronous(caller.assert_authority_current?.(ref, required));
   };
   return Object.assign(async () => {
-    check(); await parent();
-    if (own) await own();
-    else { for (const ref of references) await caller.validate_authority?.(ref); await caller.validate_permissions?.(required); }
+    check();
+    await parent();
+    if (own) {
+      await own();
+    } else {
+      for (const ref of references) await caller.validate_authority?.(ref);
+      await caller.validate_permissions?.(required);
+    }
     check();
   }, { assertCurrent: check });
 }

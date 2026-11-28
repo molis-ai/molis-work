@@ -87,14 +87,13 @@ export function assertHomeScopeAllowed(manifest: PluginManifest, trust: PluginTr
  * The Runtime a plugin is installed into is the one its Manifest names (BL-628): a plugin that is not of the Host's build and writes
  * `runtime.scope: "home"` is never installed into a project's Runtime, and a signed package that writes none is never installed into the
  * Home's. Without this an entry that guessed wrong, or a package whose scope was changed, would run in a place its Manifest never asked
- * for. The Host's own build is not asked (the halves of a dual-instance plugin share one Manifest and run in both), and neither is a
+ * for. The Host's own build is not asked, and neither is a
  * definition the Host itself was handed for a test (`unsigned`): only the Host's configuration can put one in the Home.
  */
 export function assertScopeFitsRuntime(manifest: PluginManifest, trust: PluginTrust, runtimeScope: "home" | "project" | undefined): void {
   if (runtimeScope === undefined || isHostTrust(trust)) return;
   const declaredHome = manifest.runtime?.scope === "home";
-  const declaredDual = declaredHome && manifest.runtime?.dual_instance === true;
-  if (runtimeScope === "project" && declaredHome && !(declaredDual && trust.level === "pinned")) {
+  if (runtimeScope === "project" && declaredHome) {
     throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 声明了 runtime.scope: home，只能装进 Home，不能装进项目");
   }
   if (runtimeScope === "home" && trust.level === "pinned" && !declaredHome) {

@@ -138,13 +138,17 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature
       && record.publisher_trust === "host");
     const fromHome = halves?.entries.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature);
-    const stage = builtin ?? fromHome;
-    const key = stage?.project_plugin_id ?? id;
     const sandbox = record.execution === "sandbox" && record.publisher_trust !== "host";
+    // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
+    // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
+    const fixture = !builtin && !fromHome && !sandbox && scope === "project" && record.publisher_trust !== "host" && project
+      ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
+    const stage = builtin ?? fromHome ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
+    const key = stage?.project_plugin_id ?? id;
     if ((!stage && !sandbox) || membership.hidden.has(key) || membership.hidden.has(id)) return [];
     const wanted = membership.shown.has(key);
     const removed = !!builtin?.project_runtime && scope === "project" && !wanted && membership.removed.has(key) && record.state === "disabled";
-    if (builtin && !wanted && !removed || !builtin && !fromHome && !sandbox) return [];
+    if (builtin && !wanted && !removed || !builtin && !fromHome && !fixture && !sandbox) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
     const platform = scope === "home" ? home?.surfacePlatform() : sandbox ? installed?.platform : project && projectPluginPlatform(project, id);
@@ -167,7 +171,7 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
     const directory = { id: route?.shell ?? key, plugin_id: id, name: exact?.name ?? stage?.manifest.name ?? id,
-      chosen: builtin !== undefined, ...(!builtin && scope === "home" && !home?.dualInstance(id) ? { personal: true as const } : {}), ui: { views: exact?.ui.views ?? [] } };
+      chosen: builtin !== undefined, ...(!builtin && scope === "home" ? { personal: true as const } : {}), ui: { views: exact?.ui.views ?? [] } };
     return [{ record, installation, route, directory, presentation: exact?.presentation, slots, forms, signedForms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));

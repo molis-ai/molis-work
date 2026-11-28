@@ -16,7 +16,7 @@ const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
 const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
-const RUNTIME_FIELDS = new Set(["scope", "dual_instance"]);
+const RUNTIME_FIELDS = new Set(["scope"]);
 const IMAGE_FIELDS = new Set(["store_name", "read_permission", "write_permission", "generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
@@ -71,7 +71,7 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
   return problems;
 }
 
-/** `runtime` says where a plugin runs (PG-011, PEQ-06): `scope: "home"`, optionally with `dual_instance: true` for plugins with both Home and project halves (S-48, S-80). */
+/** `runtime` says where a plugin runs (PG-011): `scope: "home"` for a package whose registry is the Home's (S-80); absent, once in each partition. */
 export function runtimeDeclarationProblems(value: unknown): string[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return ["runtime 必须为对象"];
@@ -79,7 +79,6 @@ export function runtimeDeclarationProblems(value: unknown): string[] {
   const unknown = Object.keys(value).filter(field => !RUNTIME_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`runtime 不认这些字段：${unknown.join("、")}`);
   if (value.scope !== "home") problems.push("runtime.scope 只能写 \"home\"（项目级插件不写 runtime）");
-  if (value.dual_instance !== undefined && value.dual_instance !== true) problems.push("runtime.dual_instance 只能写 true");
   return problems;
 }
 

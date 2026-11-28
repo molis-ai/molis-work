@@ -158,7 +158,8 @@ import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contr
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 
-for (const selected of ["project", "home"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
+// Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
+for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
   const id = `com.example.stage-${selected}`, contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
   const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, version: 1, operation: "query", action: {
     title: suffix, description: "Owned read", kind: "query", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
@@ -174,12 +175,12 @@ for (const selected of ["project", "home"] as const) test(`RAC-2507 RAC-2508 RAC
   const reads = { stage: 0, object: 0, other: 0 }, draws: UiRenderRequest[] = [], seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, start() {
-    return { kind: "app", actions: half === selected ? [stage, object].map(definition => ({ ...definition, async handle(caller, input) {
+    return { kind: "app", actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
       reads[definition === stage ? "stage" : "object"]++; seen.push({ caller, input });
       const wait = held; held = undefined;
       if (wait && definition === object) { wait.entered.resolve(); await wait.release.promise; }
       return { half, sequence: reads.stage, input };
-    } })) : [{ ...other, handle() { reads.other++; return { half }; } }], views: half === selected ? [{
+    } })), { ...other, async handle() { reads.other++; return { half }; } }] : [{ ...other, handle() { reads.other++; return { half }; } }], views: half === selected ? [{
       descriptor: { contribution_id: contribution, kind: "embedded", label: "Owner", slots: [], surfaces: [
         ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
         ...["directory", "source-directory"].map(surface_id => ({ surface_id, target_slot_id: "workbench.directory", format: "declarative-html" })),
@@ -189,7 +190,7 @@ for (const selected of ["project", "home"] as const) test(`RAC-2507 RAC-2508 RAC
       { descriptor: { contribution_id: foreign, kind: "embedded", label: "Foreign", slots: [], surfaces: [{ surface_id: "foreign-object", target_slot_id: "workbench.main", format: "declarative-html" }] },
         render() { throw new Error("foreign contribution must never render"); } }] : [] };
   } });
-  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [{ definition: owner("home"), dual_instance: true }], project: [owner("project")] } });
+  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner(selected)] } });
   const one = await project("Owner surfaces"), base = `/projects/${one.project_id}`, path = `${base}/api/stage/${id}`;
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
   const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
@@ -226,7 +227,7 @@ for (const selected of ["project", "home"] as const) test(`RAC-2507 RAC-2508 RAC
     const response = await request(path + suffix); assert.notEqual(response.status, 200, suffix); await response.text();
   }
   assert.equal(reads.object, before); assert.equal(draws.length, rendered, "invalid requests never read or render");
-  const platform = selected === "home" ? await host.homePlugins!.ready() : await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
+  const platform = await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
   assert.ok(platform); const install = platform.supervisor.state(id)!.install_id!;
   held = { entered: deferred(), release: deferred() }; const wait = held;
   const pending = request(`${path}/objects/held?surface=persisted-detail`);

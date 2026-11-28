@@ -190,7 +190,7 @@ test("CIP-12 the workflow narrows gate self-tests only for a successful PR or me
   const built = jobBlock("gates-built");
   const security = built.split("\n      - ").find(item => item.startsWith("name: Security invariant gate regressions"))!;
   assert.ok(security.includes("if: ${{ matrix.slice == 'contracts' }}"));
-  assert.ok(security.includes("run: node scripts/run-tests.mjs tests/secret-scan.test.ts tests/health-gates-dual-instance.test.ts"));
+  assert.ok(security.includes("run: node scripts/run-tests.mjs tests/secret-scan.test.ts"));
   const rules = jobBlock("gate-rules");
   const condition = /^    if: \$\{\{ (.*) \}\}$/m.exec(rules)![1]!;
   const steps = [

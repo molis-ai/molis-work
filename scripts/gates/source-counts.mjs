@@ -58,6 +58,7 @@
 //                       and read a template's text before its first substitution. General slices, chained calls after
 //                       slice, comments, text inside a string, and test fixtures do not count.
 import ts from "typescript";
+import { measureZeroDualTrack, zeroDualTrackRetiredProblems } from "./zero-dual-track.mjs";
 import { browserFetchScan, browserFetchProblems } from "./browser-fetch.mjs";
 import { countPackedStatements, measurePackedStatements } from "./packed-statements.mjs";
 export { countPackedStatements };
@@ -415,5 +416,15 @@ export const SOURCE_COUNT_RULES = [...[
   { id: "partitionProjectIdSql", title: "project_id filters and columns in plugin SQL (G3 SQL half)", summary: "project_id in plugin SQL",
     what: "project_id filters or columns in a plugin's SQL",
     hint: "a plugin's database belongs to one partition: drop the project_id column and filter, and take the project from the call when it is needed",
-    measure: (snapshot, scope) => measurePartitionProjectIdSql(snapshot, scope) },
+    measure: (snapshot, scope) => measurePartitionProjectIdSql(snapshot, scope),
+    // Batch 109-3: every plugin library is its partition's own, so the count is absolute zero (specs/unified-partition-plugins/unified-assembly-design.md, G3).
+    absolute: (counts) => Object.entries(counts ?? {}).map(([file, count]) => `partitionProjectIdSql: ${file} has ${count} project_id filter${count === 1 ? "" : "s"} or column${count === 1 ? "" : "s"} in its SQL; a plugin's database belongs to one partition, so take the project from the call when it is needed`) },
+  { id: "zeroDualTrackRetired", title: "Names of the mechanisms batch 109-3 deleted (G2 retired)", summary: "retired dual-track names",
+    what: "names of a deleted dual-track or privileged mechanism",
+    hint: "a plugin runs once in each partition it is added to; only a Host surface runs in the Home (scripts/gates/zero-dual-track.mjs)",
+    measure: (snapshot, { isSource }) => measureZeroDualTrack(snapshot, isSource, "retired"), absolute: zeroDualTrackRetiredProblems },
+  { id: "zeroDualTrackPending", title: "Names of the dual-track and privileged mechanisms still being removed (G2 pending)", summary: "pending dual-track names",
+    what: "names of a dual-track or privileged mechanism still being removed",
+    hint: "these only fall: read the plugin's facts from its partition instance and the Home install table (scripts/gates/zero-dual-track.mjs)",
+    measure: (snapshot, { isSource }) => measureZeroDualTrack(snapshot, isSource, "pending") },
 ];

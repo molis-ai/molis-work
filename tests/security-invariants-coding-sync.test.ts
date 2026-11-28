@@ -43,15 +43,15 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  (await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'Complete unsent input',question_drafts:{question:'An unsent answer'}}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'session','source-only-sdk-session','2026-10-19T00:01:00Z'));
  (await f.stores[0]!.setState(noEffect,p,'session','running','2026-10-19T00:02:00Z'));
- (await f.stores[0]!.setBackground(noEffect,p,'session',[{task_id:'source-only-command',summary:'do not dispatch',started_at_ms:10}]));
+ (await f.stores[0]!.setBackground(noEffect,'session',[{task_id:'source-only-command',summary:'do not dispatch',started_at_ms:10}]));
  const next=f.replicas[0]!.next()!;assert.doesNotMatch(JSON.stringify(next.value),/source-only-native-directory|source-only-sdk-session|source-only-command|do not dispatch/);
  f.send();const copied=f.stores[1]!.get(p,'session'),draft=f.stores[1]!.plan(p,'session')!;
  assert.equal(copied.title,'Saved session');assert.equal(copied.goal_id,'unresolved-goal');assert.equal(copied.state,'idle');assert.equal(copied.runtime_session_id,null);assert.equal(copied.runtime_id,'source-runtime','metadata keeps the declared Runtime instead of selecting an engine');
- assert.equal(f.stores[1]!.backgroundOf(p,'session'),null);assert.equal(f.stores[1]!.stepsOf(p,'session'),null);
+ assert.equal(f.stores[1]!.backgroundOf('session'),null);assert.equal(f.stores[1]!.stepsOf('session'),null);
  assert.equal(draft.source.task,'Original complete request');assert.equal(draft.source.workspace_path,'');assert.equal(draft.confirmed,null);assert.equal(draft.revision,1);
  assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Complete unsent input',question_drafts:{question:'An unsent answer'},revision:1});
  assert.equal(f.replicas[1]!.next(),null);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
- (await f.stores[0]!.setSteps(noEffect,p,'session',{mine:1,subtasks:0,unowned:0}));(await f.stores[0]!.setBackground(noEffect,p,'session',[]));
+ (await f.stores[0]!.setSteps(noEffect,'session',{mine:1,subtasks:0,unowned:0}));(await f.stores[0]!.setBackground(noEffect,'session',[]));
  (await f.stores[0]!.setState(noEffect,p,'session','done','2026-10-19T00:03:00Z'));
  assert.throws(()=>f.replicas[0]!.next(),{code:'storage.sync_busy'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
 });
@@ -96,9 +96,9 @@ test('S-116 PCSYNC-23 explicit conflict adoption still checks local execution an
  (await f.stores[0]!.rename(noEffect,p,'session','Remote edit','2026-10-19T00:03:00Z'));const event=f.send(2);
  assert.equal(f.replicas[1]!.conflicts()[0]!.waiting,false,'this is an actual edit conflict, not the coordinator waiting shortcut');
  assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',2),{code:'coding.sync_active'});assert.equal(f.stores[1]!.get(p,'session').title,'My pending edit');
- (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:04:00Z'));(await f.stores[1]!.setBackground(noEffect,p,'session',[{task_id:'still-active',summary:'Keep the real command',started_at_ms:1}]));
+ (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:04:00Z'));(await f.stores[1]!.setBackground(noEffect,'session',[{task_id:'still-active',summary:'Keep the real command',started_at_ms:1}]));
  assert.throws(()=>f.replicas[1]!.resolve(event.key,'remote',2),{code:'coding.sync_active'});assert.equal(f.stores[1]!.planRevision(p,'session'),1);
- (await f.stores[1]!.setBackground(noEffect,p,'session',[]));f.replicas[1]!.resolve(event.key,'remote',2);
+ (await f.stores[1]!.setBackground(noEffect,'session',[]));f.replicas[1]!.resolve(event.key,'remote',2);
  assert.equal(f.stores[1]!.get(p,'session').title,'Remote edit');assert.equal(f.stores[1]!.planRevision(p,'session'),2);assert.deepEqual(f.replicas[1]!.conflicts(),[]);
 });
 

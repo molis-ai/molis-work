@@ -59,7 +59,7 @@ export class GoalsPlanningEngine implements GoalsPlanningApi {
       this.context.repository.listGoals(projectId),
       this.context.repository.listRelations(projectId),
       changedGoalIds,
-      this.currentWork(projectId),
+      this.currentWork(),
     );
   }
 
@@ -91,7 +91,7 @@ export class GoalsPlanningEngine implements GoalsPlanningApi {
     return validatePlanningGraph(goals, relations);
   }
 
-  private currentWork(_projectId: string): Map<string, PlanningWorkStatus> {
+  private currentWork(): Map<string, PlanningWorkStatus> {
     const rows = this.context.repository.db.prepare(
       "SELECT goal_id, work_status FROM goal_event_work_status",
     ).all() as Array<{ goal_id: string; work_status: string }>;

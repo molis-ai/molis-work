@@ -132,7 +132,7 @@ export class FeedSources {
       description: source.description,
       status: source.status,
       enabled: source.enabled,
-      item_count: this.ports.feed.query.countBySource(source.project_id, source.source_id),
+      item_count: this.ports.feed.query.countBySource(source.source_id),
       origin: source.origin,
       config: source.config,
       schedule: source.schedule,

@@ -184,7 +184,7 @@ export function createFeedPlugin(): PluginDefinition {
         };
         return input.holding
           ? releaseHeldHistory(input.holding, releasePorts)
-          : releaseHistoryPages(feed, input.project_id, input.source_id, releasePorts);
+          : releaseHistoryPages(feed, input.source_id, releasePorts);
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
       if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Feed 没有使用账号来源的权限");

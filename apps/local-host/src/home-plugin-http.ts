@@ -5,20 +5,19 @@ import type { HomePluginHost, HomePluginPlatform } from "./home-plugins.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { declaredStageContributionId, renderHomePluginPage, sideOpenedPlugins, stageContributionId, renderStagePage, type RenderedStagePage, type UnavailablePluginStage, type WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
 import type { UiContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { builtinPluginByProjectKey, runsInHome, shippedPartByManifestId, shippedPartByProjectKey } from "./plugin-registry.js";
+import { shippedPartByProjectKey } from "./plugin-registry.js";
 import { describePluginTablesRefusal, rollbackHrefFor } from "./home-unavailable-owners.js";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
-import { runningProjectPlatform } from "./project-plugins.js";
-import type { PluginPlatform } from "./plugin-platform.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { shellPageRead } from "./web-sessions.js";
 import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson } from "./web-http.js";
-import { captureRuntimeStageOwner, type HomeStageHalves } from "./project-plugin-stages.js";
+import { captureRuntimeStageOwner, type HomeStageHalves, type StageEntry } from "./project-plugin-stages.js";
+import { hostLog } from "./host-log.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
@@ -118,13 +117,9 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
     sendLocalWebJson(response, missing.status, missing.body); return true;
   }
   if (operation === "retry" && request.method !== "POST") { sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") }); return true; }
-  // A dual-instance plugin's routes are split between its halves (specs/archive/dual-instance-plugins): the Home answers those its running half
-  // binds and leaves every other declared route to the project's instance, next in the request chain. Only the Host's start list marks a plugin so.
-  const split = Boolean(route) && !PLUGIN_MANAGEMENT_OPERATIONS.has(operation) && home.dualInstance(pluginId);
   let platform;
   try { platform = await (operation === "retry" ? home.retry() : home.ready()); }
   catch (error) {
-    if (split) return false;
     const message = localizeWebErrorMessage(error, "common.error.plugin-unavailable");
     if (page && entry) {
       response.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
@@ -134,32 +129,14 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   }
   const install = home.installation(pluginId);
   if (bound && (!install || !sameInstalledRelease(bound.release, install))) return unavailableStage(response, { scope: "home", ...bound.release });
-  // A running Home half that does not bind the route leaves it to the project's half, unchanged. A Home half that binds nothing
-  // (stopped, revoked or uninstalled) leaves it only to a project half that binds it; one that does not, or whose platform cannot be
-  // started, is not this route's to answer: the Home answers it as it answers any stopped Home plugin's (RAC-1300, RAC-1301).
-  let earlyProject: (LocalHostProjectReference & { display_name?: string }) | undefined;
-  // A platform start may prepare this request's context; the route that answers reuses it instead of preparing the same authority twice (N42).
-  let splitContext: (() => Promise<ActionCallContext>) | undefined;
-  if (split && projectHalfRoute(platform, install, request.method, url.pathname)) {
-    if (install?.state === "running" || !prefixed) return false;
-    const found = await routeProject(prefixed[1]!, pluginId, projectPlugins, split);
-    if (!(found instanceof ActionError)) {
-      earlyProject = found;
-      splitContext = requestProjectContext(host, found);
-      const projectPlatform = await projectPluginPlatform(host, found, splitContext);
-      // A project whose plugins cannot run is the project chain's to refuse, as it does for any project plugin route today.
-      if (!projectPlatform) return false;
-      if (projectHalfBinds(projectPlatform, pluginId, request.method, url.pathname)) return false;
-    }
-  }
   if (route && !install) {
     const missing = localizeActionErrorResponse(new ActionError("actions.missing", readErrorWord("common.error.plugin-unavailable")));
     sendLocalWebJson(response, missing.status, missing.body); return true;
   }
   if (operation === "retry") { sendLocalWebJson(response, 200, { ready: true }); return true; }
-  let project = earlyProject;
-  if (prefixed && !project) {
-    const found = await routeProject(prefixed[1]!, pluginId, projectPlugins, split);
+  let project: (LocalHostProjectReference & { display_name?: string }) | undefined;
+  if (prefixed) {
+    const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
     if (found instanceof ActionError) { const refused = localizeActionErrorResponse(found); sendLocalWebJson(response, refused.status, refused.body); return true; }
     project = found;
   }
@@ -216,11 +193,11 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
     abort.signal.throwIfAborted();
-    const caller = splitContext ? await splitContext() : await localOwnerContext(host, project);
+    const caller = await localOwnerContext(host, project);
     abort.signal.throwIfAborted();
     routed = projectRouteControl(plain, project?.project_id ?? null, project ? host.actionClient(project) : host.homeActionClient(), async () => {
       if (!project || !prefixed) return;
-      const found = await routeProject(prefixed[1]!, pluginId, projectPlugins, split);
+      const found = await routeProject(prefixed[1]!, pluginId, projectPlugins);
       if (found instanceof ActionError) throw found;
     }, caller, { id: randomUUID() });
     const execution = routed?.control ?? plain;
@@ -258,79 +235,20 @@ async function registeredPage(homePlugins: HomePluginHost, key: string): Promise
 /**
  * The project the path names, while it exists and reaches this plugin (the shared judgement: a shipped plugin while the project shows it,
  * a personal Home plugin outside the build unless the project hid it); otherwise why not. Asked when the route starts and before each
- * write. A dual-instance plugin the build does not ship (a Host's fixture) has no key in the project's list: like its project half,
- * which every project reaches, it is shown wherever the project exists.
+ * write.
  */
-async function routeProject(segment: string, pluginId: string, projectPlugins: HomeRouteProjectPlugins | undefined, dualInstance: boolean)
+async function routeProject(segment: string, pluginId: string, projectPlugins: HomeRouteProjectPlugins | undefined)
   : Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {
   let projectId: string;
   try { projectId = decodeURIComponent(segment); } catch { return new ActionError("actions.missing", readErrorWord("common.error.not-found")); }
   const found = projectPlugins ? await projectPlugins(projectId) : null;
   if (!found) return new ActionError("actions.missing", readErrorWord("common.error.not-found"));
-  const shipped = shippedPartByManifestId(pluginId);
-  if (!found.reaches(pluginId) && (!dualInstance || (shipped && runsInHome(shipped)))) return new ActionError("actions.plugin_disabled", readErrorWord("common.error.plugin-disabled"));
+  if (!found.reaches(pluginId)) return new ActionError("actions.plugin_disabled", readErrorWord("common.error.plugin-disabled"));
   return { ...molisWorkHostProjectReference({ databasePath: found.database_path, projectId }), display_name: found.display_name };
-}
-
-/**
- * Whether this request is the project half's: it matches a route the Manifest declares and the Home half does not bind now (a half that
- * is not running binds none). A path the Manifest does not declare stays the Home's, which answers it as for any Home plugin.
- */
-function projectHalfRoute(platform: HomePluginPlatform, install: PluginInstanceRecord | null, method: string | undefined, pathname: string): boolean {
-  let match;
-  try { match = platform.router().match(method ?? "GET", pathname); }
-  catch (error) {
-    // Bad percent-encoding throws before the matcher can say whose route this is. The request is handed to the project chain (true means
-    // it is the project half's, as for a declared route this half does not bind): the project and its enablement are judged first, then
-    // the Runtime's own declared-shape answer. The Home half neither answers it nor refuses it on its own. Other failures propagate.
-    if (error instanceof URIError) return true;
-    throw error;
-  }
-  return match ? !binds(platform, install, match.route_id) : false;
-}
-
-/** Whether a running installation's app contribution binds this route: each half binds only the routes of its own installation. */
-function binds(platform: Pick<PluginPlatform, "runtime">, install: PluginInstanceRecord | null, routeId: string): boolean {
-  const contribution = install?.state === "running" ? platform.runtime.contribution(install.install_id) : null;
-  return Boolean(contribution?.kind === "app" && (contribution.routes ?? []).some(binding => binding.route_id === routeId));
 }
 
 /** The local owner's context in a project (or in none): Home plugin routes and the Home's overview build it the same way. */
 export const localOwnerContext = (host: MolisWorkLocalHost, project: LocalHostProjectReference | undefined) => localWebActionContext(host, project, LOCAL_OWNER_PERMISSIONS);
-
-/** One request's person context for a project, built on first use: starting the platform and the route that answers share it (N42). */
-function requestProjectContext(host: MolisWorkLocalHost, project: LocalHostProjectReference): () => Promise<ActionCallContext> {
-  let pending: Promise<ActionCallContext> | undefined;
-  return () => pending ??= localOwnerContext(host, project);
-}
-
-/**
- * The project's plugin platform, started through the Host's own preparation path when nothing has started it yet. Null when it still
- * does not run: the route is then the project chain's to answer, as it answers any project plugin route whose platform cannot start.
- * `caller` prepares the person's context on first use and keeps it for the rest of the request (N42).
- */
-async function projectPluginPlatform(host: MolisWorkLocalHost, project: LocalHostProjectReference,
-  caller: () => Promise<ActionCallContext>): Promise<PluginPlatform | null> {
-  const running = () => host.withProject(project, runtime => runningProjectPlatform(runtime.store, project.project_id));
-  const started = await running();
-  if (started) return started;
-  await host.actionClient(project).discover(await caller());
-  return running();
-}
-
-/** Whether the project's half answers this declared route now: its installation runs and its contribution binds the route. */
-function projectHalfBinds(platform: PluginPlatform, pluginId: string, method: string | undefined, pathname: string): boolean {
-  let match;
-  try { match = platform.router().match(method ?? "GET", pathname); }
-  catch (error) {
-    // Same malformed path: the project chain decides (it judges the project, enablement and then the Runtime's declared-shape answer).
-    if (error instanceof URIError) return true;
-    throw error;
-  }
-  if (!match) return false;
-  const state = platform.supervisor.state(pluginId);
-  return binds(platform, state?.install_id ? platform.runtime.get(state.install_id) : null, match.route_id);
-}
 
 /** A Home page's report names the registered plugin it shows, when it shows one. */
 function homePageContext(request: IncomingMessage, url: URL, registered: ReturnType<HomePluginHost["registered"]>) {
@@ -351,15 +269,16 @@ function homeViewModel(_pluginId: string) {
  * stages do not draw it again.
  */
 export async function renderHomePluginStages(host?: HomePluginHost, options?: { project_id?: string; page_owner?: string; model(projectPluginId: string): unknown;
-  shown?: readonly string[]; views?: Readonly<Record<string, UiContribution & { readonly producer?: string } | null>> }) {
+  shown?: readonly string[]; views?: Readonly<Record<string, UiContribution & { readonly producer?: string } | null>>;
+  /** The other plugins this partition runs with a stage (`partitionStageEntries`); each draws from its prepared `project:` view. */
+  partition?: readonly StageEntry[] }) {
   const html: string[] = [], overlays: string[] = [], panels: Record<string, string> = {};
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
   let page: RenderedStagePage | undefined;
-  if (!host) return { html, panels, overlays, surfaces, unavailable };
   let platform: HomePluginPlatform | undefined, failure: { code: string; message: string } | undefined;
-  try { platform = await host.ready(); }
+  if (host) try { platform = await host.ready(); }
   catch (error) { failure = { code: error instanceof ActionError ? error.code : "actions.plugin_unavailable", message: uiText.text("workbench.home-plugin-http.start-failed") }; }
-  const registered = host.registered().flatMap(entry => {
+  const registered = (host?.registered() ?? []).flatMap(entry => {
     if (options?.shown && !options.shown.includes(entry.key)) return [];
     const byKey = shippedPartByProjectKey(entry.key);
     const registration = byKey?.manifest.plugin_id === entry.manifest.plugin_id ? byKey : undefined;
@@ -367,7 +286,7 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
     return [{ project_plugin_id: entry.key, manifest: entry.manifest, workbench: registration?.workbench }];
   });
   const prefix = options?.project_id ? `/projects/${encodeURIComponent(options.project_id)}` : "";
-  for (const damaged of host.damagedPackages()) {
+  for (const damaged of host?.damagedPackages() ?? []) {
     if (options?.shown && !options.shown.includes(damaged.record.plugin_id)) continue;
     const repair = installedRepairStage(damaged, "home", prefix);
     if (repair) unavailable.push(repair.unavailable);
@@ -387,6 +306,7 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
     || options?.views && Object.hasOwn(options.views, `home:${entry.project_plugin_id}`))) {
     const pluginId = entry.manifest.plugin_id, stage = stageContributionId(entry.manifest), key = `home:${entry.project_plugin_id}`;
     if (unavailable.some(item => item.surface === entry.project_plugin_id) || (options?.views && !Object.hasOwn(options.views, key))) continue;
+    if (!host) continue;
     if (host.hasPackage(pluginId)) {
       const release = host.packageStage(pluginId), record = host.installation(pluginId);
       const actual = captureRuntimeStageOwner(platform, "home", entry);
@@ -398,11 +318,17 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
       continue;
     }
     const view = options?.views ? options.views[key] : stage ? homeStageView(host, platform, pluginId, stage) : undefined;
-    if (!options?.views && host.dualInstance(pluginId) && !view) continue;
     if (view) {
       try { draw(entry, view); }
       catch (error) { unavailable.push(homeUnavailableStage(host, platform, { code: error instanceof ActionError ? error.code : "actions.plugin_unavailable", message: uiText.text("workbench.home-plugin-http.start-failed") }, entry)); }
     } else unavailable.push(homeUnavailableStage(host, platform, failure, entry));
+  }
+  for (const entry of options?.partition ?? []) {
+    const view = options?.views?.[`project:${entry.project_plugin_id}`];
+    if (!view) continue;
+    const drawn = { project_plugin_id: entry.project_plugin_id, manifest: entry.manifest, workbench: undefined };
+    try { draw(drawn, view); }
+    catch (error) { hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_id }); }
   }
   return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
@@ -432,28 +358,20 @@ function homeStageView(host: HomePluginHost, platform: HomePluginPlatform | unde
     && view.descriptor.surfaces?.some(surface => surface.surface_id === "workbench")) : undefined;
 }
 
-/**
- * The Home halves of the dual-instance plugins, read for one project page, which draws every such stage the Home half does not
- * (`renderProjectRuntimeStages`). The Home dual-instance plugins outside the build are listed for it: the build's are its own catalog.
- */
+/** The Home's own plugins, read for one project page. */
 export async function homeStageHalves(host?: HomePluginHost): Promise<HomeStageHalves | undefined> {
   if (!host) return undefined;
-  let platform: HomePluginPlatform | undefined, failure: { code: string; message: string } | undefined;
+  let platform: HomePluginPlatform | undefined;
   try { platform = await host.ready(); }
-  catch (error) { failure = { code: error instanceof ActionError ? error.code : "actions.plugin_unavailable", message: uiText.text("workbench.home-plugin-http.start-failed") }; }
-  return currentHomeStageHalves(host, platform, failure);
+  catch { platform = undefined; }
+  return currentHomeStageHalves(host, platform);
 }
 
 /** The same projection from the live Home, without opening it or waiting for startup. */
-export function currentHomeStageHalves(host?: HomePluginHost, platform = host?.surfacePlatform(), failure?: { code: string; message: string }): HomeStageHalves | undefined {
+export function currentHomeStageHalves(host?: HomePluginHost, platform = host?.surfacePlatform()): HomeStageHalves | undefined {
   if (!host) return undefined;
   const entries = host.registered().map(entry => ({ project_plugin_id: entry.key, manifest: entry.manifest }));
-  const outsideCatalog = entries.filter(entry => host.dualInstance(entry.manifest.plugin_id)
-    && builtinPluginByProjectKey(entry.project_plugin_id)?.manifest.plugin_id !== entry.manifest.plugin_id);
-  return { outsideCatalog, entries,
+  return { entries,
     owner: entry => captureRuntimeStageOwner(platform, "home", entry),
-    hasPackage: pluginId => host.hasPackage(pluginId),
-    dualInstance: pluginId => host.dualInstance(pluginId),
-    half: (pluginId, contributionId) => ({ running: platform ? host.installation(pluginId)?.state === "running" : false, view: homeStageView(host, platform, pluginId, contributionId) !== undefined }),
-    unavailable: entry => homeUnavailableStage(host, platform, failure, entry) };
+    hasPackage: pluginId => host.hasPackage(pluginId) };
 }

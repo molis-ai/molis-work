@@ -305,10 +305,8 @@ const reachData = await reachApi("list");
 if (revision !== loading) return;
 current = data.plugins; personal = homeData; projectName = reachData.project_name;
 reachViews = new Map(reachData.plugins.map((item) => [item.plugin_id, item])); reachCapabilities = new Map(reachData.capabilities.map((item) => [item.capability_id, item]));
-const managed = new Set(data.home_managed_install_ids || []);
 draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins.map((plugin) => {
-const paired = personal.some((home) => home.install_id === plugin.install_id && home.plugin_id === plugin.plugin_id && home.publisher_signature === plugin.publisher_signature && home.trust === plugin.trust);
-const item = installed(plugin, undefined, revoked, undefined, managed.has(plugin.install_id) ? paired ? "workbench.settings-plugins.manage-plugin-s-optional-permissions-personal-space" : "workbench.settings-plugins.plugin-s-permissions-currently-unavailable-personal-space" : undefined);
+const item = installed(plugin, undefined, revoked);
 // A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
 if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
 return item;

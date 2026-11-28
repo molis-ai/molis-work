@@ -14,13 +14,13 @@ import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
-import { fixtureAdmission, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { fixtureAdmission, homeFixtureEntries, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { projectScopeEntries } from "./plugin-scope-entries.js";
 import { installationSwitchedOff, projectPluginEnablement, projectPluginEnablementRefresh, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { projectPluginDatabaseRefusal, withoutRefusedPlugins } from "./project-plugin-databases.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { projectRuntimeDeclarations } from "./plugin-registry.js";
+import { homeDefinitionEntries, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { assembledPerPartition, type PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginRemoved, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
@@ -236,12 +236,13 @@ async function startPlatform(ports: ProjectPluginPorts): Promise<ProjectPluginSt
   try {
     // Scope and trust belong to the complete declaration list, before either library refusals or absent Home services filter it.
     const fixtures = projectFixtureEntries(ports.homeDirectory);
-    const scoped = projectScopeEntries([...projectPluginEntries(), ...fixtures], ports.homeDirectory);
+    const scoped = projectScopeEntries([...projectPluginEntries(), ...fixtures], new Set([...homeDefinitionEntries(),
+      ...(ports.homeDirectory ? homeFixtureEntries(ports.homeDirectory) : [])].map(entry => entry.definition.manifest.plugin_id)));
     // A plugin with a library in each partition runs as its own (plugin, partition) instance of the Home's per-partition assembly, never on
     // this platform (batch 107); without a Home there are no partitions, so it does not run.
     const partitioned = ports.homeDirectory === undefined ? [] : scoped.filter(entry => assembledPerPartition(entry.definition.manifest));
     const entries = scoped.filter(entry => !assembledPerPartition(entry.definition.manifest)
-      && (ports.homeDirectory !== undefined || !entry.definition.manifest.databases?.home || entry.dual_instance));
+      && (ports.homeDirectory !== undefined || !entry.definition.manifest.databases?.home));
     record.plugins = [...entries, ...partitioned].map(entry => entry.definition.manifest.plugin_id);
     // Before the project's platform reads any installation record: the per-partition plugins' records are the Home install table's.
     const partitionHost = partitioned.length && ports.homeDirectory !== undefined ? partitionPluginHostFor(ports.homeDirectory, startPartitionPluginInstance) : undefined;

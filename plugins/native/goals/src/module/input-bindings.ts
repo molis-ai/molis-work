@@ -11,7 +11,7 @@ type BindingRow = GoalInputBindingRecord & { source_edge_key: string | null };
 export class GoalInputBindings implements GoalInputBindingsApi {
   constructor(private readonly db: GoalsSqliteDatabase, private readonly ledger: ContextLedgerApi) {}
 
-  list(_projectId: string): GoalInputBindingRecord[] {
+  list(): GoalInputBindingRecord[] {
     return (this.db.prepare("SELECT * FROM input_bindings ORDER BY created_at, binding_id")
       .all() as BindingRow[]).map((row) => ({
       binding_id: String(row.binding_id), project_id: libraryPartition(this.db), goal_id: String(row.goal_id),
@@ -37,18 +37,18 @@ export class GoalInputBindings implements GoalInputBindingsApi {
     }).immediate();
   }
 
-  deactivate(_projectId: string, bindingId: string): boolean {
+  deactivate(bindingId: string): boolean {
     const result = this.db.prepare("UPDATE input_bindings SET state = 'inactive' WHERE binding_id = ? AND state <> 'inactive'").run(bindingId);
     return Number(result.changes) > 0;
   }
 
-  accept(_projectId: string, bindingId: string): boolean {
+  accept(bindingId: string): boolean {
     const result = this.db.prepare("UPDATE input_bindings SET state = 'confirmed' WHERE binding_id = ? AND state = 'proposed'").run(bindingId);
     return Number(result.changes) > 0;
   }
 
   /** Writes the outcome only while the reviewed, confirmed version is still current. */
-  acknowledgeSourceChange(_projectId: string, bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean {
+  acknowledgeSourceChange(bindingId: string, expectedOldDigest: string, nextDigest: string | null, reason: string): boolean {
     const result = this.db.prepare(`UPDATE input_bindings SET snapshot_digest = coalesce(?, snapshot_digest),
       state = CASE WHEN ? IS NULL THEN 'inactive' ELSE state END, reason = ?
       WHERE binding_id = ? AND state = 'confirmed' AND snapshot_digest = ?`)

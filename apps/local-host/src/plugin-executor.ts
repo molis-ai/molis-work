@@ -55,7 +55,7 @@ export interface PluginHostExecutorOptions {
    * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
    * from its install record (`record`). Only these are refused there: a Manifest that declares `project_rows` for such a library,
    * and a missing install record or one for another plugin id. A sandboxed definition that declares a library in the Home is
-   * refused in a project's platform before this is asked, unless it is a dual project half (`openDeclaredLibrary`). Needs `home`.
+   * refused in a project's platform before this is asked. Needs `home`.
    */
   databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;
   /**
@@ -63,8 +63,6 @@ export interface PluginHostExecutorOptions {
    * library at the scope's `<partition root>/libraries/<store>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /** The Host's checked start list identifies a dual project half; absent Home services are not redeemed for that half. */
-  dualInstance?(definition: PluginDefinition): boolean;
   /**
    * The project's library, where a plugin whose Manifest declares `databases.project` gets its own tables
    * (`services.project_database`); absent or `null`: none, and such a plugin does not start.

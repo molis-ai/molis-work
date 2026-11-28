@@ -8,7 +8,7 @@ import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runti
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 
 /**
@@ -268,12 +268,14 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
 });
 
-// A catalog declaration only counts as Runtime assembly when the real Home supervisor activates its exact factory.
+// A hosted surface's Home code only counts as Runtime assembly when the real Home supervisor activates its exact factory (no catalog plugin
+// names Home code since batch 109-3).
 test("Home Runtime declarations resolve shipped factories and start once without a project", async () => {
+  assert.deepEqual(HOME_RUNTIME_ENTRIES, [], "no catalog plugin runs in the Home");
   const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     const platform = await host.homePlugins!.ready();
-    for (const entry of HOME_RUNTIME_ENTRIES) {
+    for (const entry of HOST_FRAMED_SURFACES.filter(surface => surface.runtime)) {
       const declaration = entry.runtime!;
       const module = await import(declaration.package_name);
       assert.equal(module[declaration.factory_export], declaration.create);

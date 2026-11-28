@@ -17,27 +17,14 @@ import {
  * stays the whole contract.
  */
 
-/**
- * Which redemption a start owes. A Plugin that runs both in the Home and in a project (S0-2) starts once in each, and
- * each half is `partial`: what it returns is still checked against the Manifest in full, but a declared view, route,
- * action or scene it leaves out belongs to the other half. Ports and events reach only project instances, so a
- * partial half still answers them unless the Host says no project reaches it (`outside_project`). Without a scope every
- * declared item is owed.
- */
+/** Which redemption a start owes: every declared item, always; only state machines depend on who wrote the code. */
 export interface RedemptionScope {
-  readonly partial?: boolean;
-  readonly outside_project?: boolean;
   /**
    * Whether the code owes the Manifest's state machines (specs/state-machine-platform §4.3). A plugin shipped with the Host
    * writes both sides, so every declared machine must come back from `start()`. Elsewhere (a development plugin, a sandboxed one
    * whose Manifest the Host wrote) code that returns machines is checked, and code that returns none owes none.
    */
   readonly state_machines_owed?: boolean;
-}
-
-/** A Runtime that serves a project (its own `actions.project_id`) is never outside one, whatever its Host says of a definition. */
-export function redemptionIn(scope: RedemptionScope | undefined, projectId: string | undefined): RedemptionScope {
-  return projectId ? { ...scope, outside_project: false } : scope ?? {};
 }
 
 export function viewContributionId(manifest: PluginManifest, viewId: string): string {
@@ -57,7 +44,7 @@ function assertKind(manifest: PluginManifest, contribution: PluginContribution):
   }
 }
 
-function assertViews(manifest: PluginManifest, contribution: PluginAppContribution, scope: RedemptionScope): string[] {
+function assertViews(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
   const problems: string[] = [];
   const declared = manifest.ui.views ?? [];
   const expected = new Map(declared.map((view) => [viewContributionId(manifest, view.view_id), view.view_id]));
@@ -79,14 +66,14 @@ function assertViews(manifest: PluginManifest, contribution: PluginAppContributi
     delivered.set(contributionId, true);
   }
   for (const [contributionId, viewId] of expected) {
-    if (!delivered.has(contributionId) && !scope.partial) {
+    if (!delivered.has(contributionId)) {
       problems.push(`声明的视图 ${viewId} 没有兑现`);
     }
   }
   return problems;
 }
 
-function assertRoutes(manifest: PluginManifest, contribution: PluginAppContribution, scope: RedemptionScope): string[] {
+function assertRoutes(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
   const problems: string[] = [];
   const declared = new Set((manifest.routes ?? []).map((route) => route.route_id));
   const delivered = new Set<string>();
@@ -102,19 +89,18 @@ function assertRoutes(manifest: PluginManifest, contribution: PluginAppContribut
     delivered.add(binding.route_id);
   }
   for (const routeId of declared) {
-    if (!delivered.has(routeId) && !scope.partial) problems.push(`声明的路由 ${routeId} 没有兑现`);
+    if (!delivered.has(routeId)) problems.push(`声明的路由 ${routeId} 没有兑现`);
   }
   return problems;
 }
 
-function assertHandlers(manifest: PluginManifest, contribution: PluginAppContribution, scope: RedemptionScope): string[] {
+function assertHandlers(manifest: PluginManifest, contribution: PluginAppContribution): string[] {
   const problems: string[] = [];
-  const projectInputsOwed = !(scope.partial && scope.outside_project);
   const subscribes = manifest.events?.subscribes ?? [];
   if (contribution.onEvent && subscribes.length === 0) {
     problems.push("提供了 onEvent 但 Manifest 没有声明任何订阅");
   }
-  if (!contribution.onEvent && subscribes.length > 0 && projectInputsOwed) {
+  if (!contribution.onEvent && subscribes.length > 0) {
     problems.push("声明了事件订阅但没有提供 onEvent");
   }
   // Due entries only reach a plugin the per-partition assembly runs (batch 108).
@@ -124,7 +110,7 @@ function assertHandlers(manifest: PluginManifest, contribution: PluginAppContrib
   if ((contribution.onUpstreamReady || contribution.onUpstreamUnavailable) && inputs.length === 0) {
     problems.push("提供了上游输入回调但 Manifest 没有声明输入端口");
   }
-  if (inputs.length > 0 && !contribution.onUpstreamReady && projectInputsOwed) {
+  if (inputs.length > 0 && !contribution.onUpstreamReady) {
     problems.push("声明了输入端口但没有提供 onUpstreamReady");
   }
   return problems;
@@ -136,14 +122,14 @@ export function assertContributionMatchesManifest(
   scope: RedemptionScope = {},
 ): void {
   assertKind(manifest, contribution);
-  const problems = [...assertActions(manifest, contribution, scope), ...assertStateMachines(manifest, contribution, scope)];
+  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution, scope)];
   if (contribution.kind === "integration" && Boolean(manifest.source_presentations?.length) !== (typeof contribution.presentSource === "function")) {
     problems.push("source_presentations 声明与 presentSource 必须一同兑现");
   }
   if (contribution.kind === "app") problems.push(
-    ...assertViews(manifest, contribution, scope),
-    ...assertRoutes(manifest, contribution, scope),
-    ...assertHandlers(manifest, contribution, scope),
+    ...assertViews(manifest, contribution),
+    ...assertRoutes(manifest, contribution),
+    ...assertHandlers(manifest, contribution),
     ...syncContributionProblems(manifest, contribution),
   );
   if (problems.length > 0) {
@@ -168,7 +154,7 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   const declared = new Map((manifest.state_machines ?? []).map(machine => [machine.machine_id, machine]));
   const delivered = contribution.state_machines;
   if (delivered === undefined) {
-    return scope.state_machines_owed && !scope.partial ? [...declared.keys()].map(id => `声明的状态机 ${id} 没有兑现`) : [];
+    return scope.state_machines_owed ? [...declared.keys()].map(id => `声明的状态机 ${id} 没有兑现`) : [];
   }
   if (!Array.isArray(delivered) || delivered.length > STATE_MACHINE_DECLARATION_LIMITS.machines) return ["运行时的 state_machines 不是有效清单"];
   const problems: string[] = [], seen = new Set<string>();
@@ -185,11 +171,11 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
     else if (!sameMachine(expected, machine)) problems.push(`状态机 ${id} 与 Manifest 声明的版本、状态或家族不一致`);
     seen.add(machine.machine_id);
   }
-  if (!scope.partial) for (const id of declared.keys()) if (!seen.has(id)) problems.push(`声明的状态机 ${id} 没有兑现`);
+  for (const id of declared.keys()) if (!seen.has(id)) problems.push(`声明的状态机 ${id} 没有兑现`);
   return problems;
 }
 
-function assertActions(manifest: PluginManifest, contribution: PluginContribution, scope: RedemptionScope): string[] {
+function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
   const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}@${d.version}`));
   const actions = new Set<string>();
@@ -198,7 +184,7 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
     actions.add(key);
   }
-  for (const key of expectedActions) if (!actions.has(key) && !scope.partial) problems.push(`声明的能力 ${key} 没有兑现`);
+  for (const key of expectedActions) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
   const expectedScenes = new Set((manifest.action_scenes ?? []).map(d => `${d.scene_id}@${d.version}`));
   const scenes = new Set<string>();
   for (const h of contribution.action_scenes ?? []) {
@@ -208,13 +194,13 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
     }
     scenes.add(key);
   }
-  for (const key of expectedScenes) if (!scenes.has(key) && !scope.partial) problems.push(`声明的消费场景 ${key} 没有兑现`);
+  for (const key of expectedScenes) if (!scenes.has(key)) problems.push(`声明的消费场景 ${key} 没有兑现`);
   return problems;
 }
 
 /**
  * The Manifest as far as a redeemed contribution delivers it: the declared actions and scenes it offers, in declared
- * order. For a full redemption that is every declared one; a partial half registers only its own.
+ * order: every declared one, as redemption owes them all.
  */
 export function offeredManifest(manifest: PluginManifest, contribution: PluginContribution): PluginManifest {
   const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}@${h.version}`));

@@ -2,7 +2,7 @@ import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-c
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { PLATFORM_PLUGIN_REGISTRATIONS, runsOnlyInHome } from "./plugin-registry.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { optionalPluginQuery } from "./web-view.js";
 
 /**
@@ -17,7 +17,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
   requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}): Promise<Record<string, unknown>> {
   const showing = new Set(shown);
   const reads = PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => {
-    const action = showing.has(entry.project_plugin_id) && !runsOnlyInHome(entry) ? stageDataAction(entry.manifest) : undefined;
+    const action = showing.has(entry.project_plugin_id) ? stageDataAction(entry.manifest) : undefined;
     return action ? [{ id: entry.project_plugin_id, action }] : [];
   });
   const answers = await Promise.all(reads.map(async ({ id, action }) => [id, await optionalPluginQuery(bind(action), action, requests[id] ?? {})] as const));
@@ -34,7 +34,7 @@ export function declaredStageRequests(shown: readonly string[], match: DeclaredP
   const showing = new Set(shown);
   const requests: Record<string, Readonly<Record<string, string>>> = {};
   for (const entry of entries) {
-    const input = showing.has(entry.project_plugin_id) && !runsOnlyInHome(entry) ? stageDataInput(entry.manifest) : undefined;
+    const input = showing.has(entry.project_plugin_id) ? stageDataInput(entry.manifest) : undefined;
     if (!input || !match || match.rejected || match.plugin_id !== entry.manifest.plugin_id) continue;
     requests[entry.project_plugin_id] = stageRequestParams(input, match.params);
   }

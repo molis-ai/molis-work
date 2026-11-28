@@ -1981,12 +1981,12 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   const refs = Array.from({ length: 405 }, (_, n) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`);
   // A single large receipt is expanded and deduplicated inside the owner database, never loaded as a JS snapshot.
   f.store.db.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ content_refs: [...refs, ...refs] }), source.source_id);
-  const refPages = [...feed.reads.history(DEMO_PROJECT_ID, source.source_id, "refs")];
+  const refPages = [...feed.reads.history(source.source_id, "refs")];
   assert.ok(refPages.every(page => page.length <= 200));
   const expected = [...new Set([...refs, ...f.holds().map(row => row.content_ref)])].sort();
   assert.deepEqual(refPages.flat(), expected);
   // Since batch 109-1 a partition's library holds one project, so there is no other project in it to keep these references from.
-  assert.deepEqual([...feed.reads.history(DEMO_PROJECT_ID, "foreign-source", "refs")], []);
+  assert.deepEqual([...feed.reads.history("foreign-source", "refs")], []);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

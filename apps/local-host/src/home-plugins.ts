@@ -49,7 +49,6 @@ export interface HomePluginEntry {
   readonly manifest: PluginManifest;
   readonly create: () => PluginDefinition;
   readonly project_data?: PluginProjectCleanup;
-  readonly dual_instance?: true;
   readonly package_name: string;
   readonly factory_export: string;
 }
@@ -113,10 +112,10 @@ export class HomePluginHost {
   }
   /**
    * The registered Home plugins outside the start list that have no project half, by plugin id: personal plugins of every project
-   * unless it hides them (#679, B3). A dual-instance one is reached through its project half, as before.
+   * unless it hides them (#679, B3).
    */
   outsideBuild(): readonly string[] {
-    return [...pluginFixtureEntries(this.options.fixtures ?? []).map(entry => entry.definition.manifest.plugin_id).filter(id => !this.dualInstance(id)),
+    return [...pluginFixtureEntries(this.options.fixtures ?? []).map(entry => entry.definition.manifest.plugin_id),
       ...this.installed?.running() ?? []];
   }
   /** Whether this is a signed package installed in the Home (BL-628), as opposed to a plugin of the Host's build or one of its fixtures. */
@@ -234,30 +233,11 @@ export class HomePluginHost {
       // A package switched off is not known to the supervisor after a restart, and is still the person's to switch on.
       ?? this.installed?.releaseFor(pluginId)?.packaged?.manifest;
   }
-  /** Whether the Host's start list (or an installed pinned dual-instance sandbox package, PEQ-06) runs a Home half and project halves. */
-  dualInstance(pluginId: string): boolean {
-    return this.options.entries.some(entry => entry.dual_instance === true && entry.manifest.plugin_id === pluginId)
-      || (this.options.fixtures ?? []).some(fixture => !("manifest" in fixture) && fixture.dual_instance === true && fixture.definition.manifest.plugin_id === pluginId)
-      || this.installed?.isDualInstance(pluginId) === true;
-  }
   /** An installation by its plugin id or its installation id. */
   installation(id: string): PluginInstanceRecord | null {
     return this.installations().find(record => (record.plugin_id === id || record.install_id === id) && record.state !== "uninstalled") ?? null;
   }
-  /** Whether the matching Home half of a dual-instance plugin is currently running (S-48, PEQ-06). */
-  dualHomeRunning(project: PluginInstanceRecord): boolean {
-    return !this.closed && Boolean(this.platform && matchingDualHomeRecord(this, project));
-  }
-  /** Only the matching trusted project half may use this Home activation as its optional permission upper bound. */
-  capturePermission(project: PluginInstanceRecord, permission: string): () => void {
-    const home = matchingDualHomeRecord(this, project);
-    if (!home || !this.platform) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-    const check = this.platform.runtime.capturePermission(home.install_id, permission);
-    return () => {
-      if (this.installation(home.install_id)?.state !== "running") throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-      check();
-    };
-  }
+
   invalidateView(id: string): void {
     const record = this.installation(id);
     if (record) this.platform?.invalidateView(record.plugin_id);
@@ -324,20 +304,6 @@ export class HomePluginHost {
   }
 }
 
-function matchingDualHomeRecord(
-  host: { installation(id: string): PluginInstanceRecord | null; dualInstance(pluginId: string): boolean },
-  project: PluginInstanceRecord,
-): PluginInstanceRecord | null {
-  const pinnedSandbox = project.publisher_trust === "pinned" && project.execution === "sandbox";
-  const home = host.installation(pinnedSandbox ? project.plugin_id : project.install_id);
-  const sameIdentity = pinnedSandbox
-    ? Boolean(home && home.publisher_trust === "pinned" && home.execution === "sandbox")
-    : Boolean(home && home.install_id === project.install_id);
-  return home && sameIdentity && host.dualInstance(project.plugin_id) && home.plugin_id === project.plugin_id
-    && home.publisher_id === project.publisher_id && home.publisher_signature === project.publisher_signature && home.state === "running"
-    ? home : null;
-}
-
 async function startHomePlatformRuntime(input: {
   options: ConstructorParameters<typeof HomePluginHost>[0];
   views: PluginViewRevisions;
@@ -356,7 +322,7 @@ async function startHomePlatformRuntime(input: {
   const { options, views, installationScope } = input;
   const identity = pluginEntryIdentity();
   const shipped = options.entries.map(entry => {
-    const binding = { trust: HOST_BUILD_TRUST, project_data: entry.project_data, dual_instance: entry.dual_instance };
+    const binding = { trust: HOST_BUILD_TRUST, project_data: entry.project_data };
     const loaded: ReturnType<typeof registeredNativePlugin> = registeredNativePlugin(entry, definition => identity.remember([{ ...binding, definition, localePacks: loaded.localePacks }]));
     return { ...loaded, ...binding };
   });
@@ -375,19 +341,15 @@ async function startHomePlatformRuntime(input: {
   identity.remember(entries);
   const { db, storage } = openHomePluginStore(options.home);
   const repository = pluginInstallRecords(db);
-  const isDualDefinition = (definition: PluginDefinition): boolean =>
-    identity.dualInstance(definition) || (definition.execution === "sandbox" && definition.manifest.runtime?.scope === "home" && definition.manifest.runtime.dual_instance === true);
   let livePlatform: HomePluginPlatform | undefined;
   let installationDirectory: ReturnType<typeof openPluginInstallationDirectory> | undefined;
   const executor = new HomePluginExecutor({ ...options, storage, active: input.active, record: id => repository.get(id),
     invalidateView: pluginId => livePlatform?.invalidateView(pluginId), wakeView: id => views.wake(id), installations: () => installationDirectory?.client, database: identity.databaseFor,
     imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
-    dualInstance: isDualDefinition, localePacks: identity.localePacks });
-  // The Home half of a dual-instance plugin offers only its share, and no project reaches it: its ports and events are the project half's.
+    localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
   const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission(pluginFixtureEntries(options.fixtures ?? []), options.installed), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.settingsVersionClaims), reservedRuleKeys: hostReservedRuleKeys,
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
-    redemption: definition => isDualDefinition(definition) ? { partial: true, outside_project: true } : {},
     actions: { registry: options.registry,
       register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,
         { registry: options.registry, client: options.client, project_id: null }),

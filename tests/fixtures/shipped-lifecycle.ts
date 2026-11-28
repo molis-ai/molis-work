@@ -31,11 +31,6 @@ export interface Shipped {
   /** A project does not start with it (it is neither personal nor on by default): the person adds it when making the project. */
   readonly joins?: true;
   /**
-   * A dual-instance plugin: by default the Home half holds what the person writes and is the one the walk follows (its
-   * `home`-scope actions); each project's own half is a second installation that the Home half's uninstall does not touch.
-   */
-  readonly dual?: true;
-  /**
    * A project plugin that is not personal: taking it out of the project stops the project's installation (`disabled`) and adding it
    * back runs it again, where a personal plugin's installation keeps running whoever may reach it (apps/local-host/src/project-plugin-enablement.ts).
    */
@@ -98,7 +93,7 @@ export function declared(pluginId: string): string[] {
 }
 
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */
-export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope" | "dual">) {
+export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope">) {
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
   const platform = async () => plugin.scope === "home" ? await served.host.homePlugins!.ready()
     : await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
@@ -112,7 +107,7 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
     call,
     platform: async () => { const running = await own(); assert.ok(running, `${plugin.key}: the ${plugin.scope} platform runs`); return running; },
     /** The plugin's actions the person may call in the project now: those of the half the walk follows, or of the scope asked for. */
-    async callable(scope: "home" | "project" | undefined = plugin.dual ? "home" : undefined) {
+    async callable(scope?: "home" | "project") {
       const views = await served.host.actionClient(project.reference).discover(await served.host.localPersonContext(project.reference));
       return views.filter(view => view.provider.plugin_id === plugin.plugin_id && view.availability.available && (scope === undefined || view.action.scope === scope))
         .map(view => `${view.capability_id}@${view.version}`).sort();
@@ -200,7 +195,6 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     // The directory asks the project's platform for the plugin it expects; that also starts the platform a fresh start has not opened yet.
     assert.deepEqual(await at.callable(), []);
     assert.equal((await at.installation())?.state, "uninstalled", `${plugin.key}: still uninstalled after a restart`);
-    if (plugin.dual) assert.ok((await at.callable("project")).length > 0, `${plugin.key}: the project's own half is another installation, still there`);
   } catch (error) {
     walkFailure = { error };
     throw error;

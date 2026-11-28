@@ -41,7 +41,7 @@ export interface ListenerHostApi {
   checkpoint(projectId: string, sourceId: string): ListenerCheckpoint;
   getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;
   listRuns(projectId: string): ListenerRunRecord[];
-  recoverInterruptedRuns(projectId: string): number;
+  recoverInterruptedRuns(): number;
   run(input: {
     project_id: string;
     source_id: string;

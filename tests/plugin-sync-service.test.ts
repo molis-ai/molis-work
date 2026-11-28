@@ -77,6 +77,9 @@ test('sections reject empty, foreign and duplicate owner declarations and ignore
   const whole={...section,tables:[{name:'records',columns:['id','body'],keys:['id']}]},own=new Map([['records',new Set(['id','body'])]]);
   assert.doesNotThrow(()=>assertPluginSyncDeclarations(manifestFor([whole]),own));
   assert.throws(()=>assertPluginSyncDeclarations(manifestFor([{...whole,tables:[{...whole.tables[0]!,projectColumn:'project_id'}]}]),own),{code:'actions.input_invalid'},'a named partition column must exist');
+  // Batch 109-1 tail ④: a table that has the partition column while the declaration leaves it out would be read whole as the library's one partition.
+  assert.throws(()=>assertPluginSyncDeclarations(manifestFor([whole]),tables),{code:'actions.input_invalid'},'an undeclared project_id column is refused');
+  assert.throws(()=>assertPluginSyncDeclarations(manifestFor([{...whole,tables:[{...whole.tables[0]!,columns:['id','body'],projectColumn:'scope'}]}]),new Map([['records',new Set(['id','body','scope'])]])),{code:'actions.input_invalid'},'a named partition column outside the declared columns is refused');
   const port:PluginSyncServicePort={manifest:manifestFor([section]),tables,assertActive(){},sections(){throw new Error('accepted');},aggregate(){throw new Error('unexpected');},copy(){throw new Error('unexpected');},collection(){throw new Error('unexpected');},collectionCopy(){throw new Error('unexpected');},retain(){throw new Error('unexpected');}};
   assert.throws(()=>createPluginSyncService(port).sections('records',{kind:'records',business:[{...section,validate(){}}],platform:[],journal:false}),/accepted/);
 });

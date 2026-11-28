@@ -5,9 +5,9 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, PartitionPlatformServices, partitionOverviewLibraries, partitionPluginScope,
 } from "@molis-ai/molis-work-app-local-host";
@@ -15,7 +15,8 @@ import { DUE_ENTRY_LIMIT, DueTimer, openDueRegistry } from "@molis-ai/molis-work
 import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, homeSqlitePath, openOverviewIndex, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { openTestHome } from "./fixtures/test-home.js";
 import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -535,3 +536,120 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     assert.deepEqual(failures, [], "post-close closed-DB settle does not trigger failed callback");
   }
 }));
+
+// S-98 through a real Host: a plugin's partition instance is given `services.evidence` (batch 109: holds are recorded per partition and
+// installation). Since batch 109-3 a plugin runs once per partition, so the probe below is one project instance; these proofs moved here
+// from the retired dual-instance services test, without its Home half.
+const EVIDENCE_PROBE = "com.example.evidenceprobe";
+type EvidenceUse = (services: PluginHostServices, caller: ActionExecutionContext) => unknown;
+type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
+
+function evidenceProbe() {
+  const action = (name: string, operation: "command" | "query" = "command", permissions: readonly string[] = ["evidence:collect"]): ActionDefinition => ({
+    capability_id: `evidenceprobe.${name}`, version: 1, operation,
+    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+      permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } });
+  // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
+  const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
+  const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+    publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, required: true, reason: "Evidence probe" })),
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
+  let services: PluginHostServices | undefined, next: EvidenceUse | undefined;
+  const definition: PluginDefinition = { manifest, start(context) {
+    services = context.services;
+    const handle = async (caller: ActionExecutionContext): Promise<EvidenceOutcome> => {
+      const use = next; next = undefined;
+      try { return { outcome: "ok", value: await use!(services!, caller) ?? null }; }
+      catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+    };
+    return { kind: "app", actions: Object.values(actions).map(item => ({ ...item, handle })) };
+  } };
+  return { actions, definition, use(run: EvidenceUse) { next = run; } };
+}
+
+async function openEvidenceProbe(t: TestContext) {
+  const probe = evidenceProbe();
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await home.createProject("Evidence");
+  const context = await home.host.localPersonContext(project.reference), client = home.host.actionClient(project.reference);
+  const run = async (inside: keyof typeof probe.actions, use: EvidenceUse) => { probe.use(use); return await client.invoke(context, probe.actions[inside], {}) as EvidenceOutcome; };
+  const bodies = runWithMolisWorkHome(home.home, () => createEvidenceContentStore());
+  return { run, bodies };
+}
+
+test("S-98: a partition instance is given services.evidence, and a body another holder keeps stays", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const shared = bodies.write("shared body").contentRef, mine = bodies.write("only mine").contentRef, foreign = "research:not-a-body-of-this-store";
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-a", [shared, mine])), { outcome: "ok", value: { held: 2 } });
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-b", [shared])), { outcome: "ok", value: { held: 1 } });
+  // Only the store's own body references are taken: a research package's material is its library's, not a body here.
+  assert.equal((await run("command", services => services.evidence!.release("source-a", [mine, foreign]))).outcome, "actions.input_invalid");
+  assert.ok(bodies.has(mine), "a refused request gives nothing back");
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-a", [shared, mine, shared])),
+    { outcome: "ok", value: { holds_released: 2, bodies_deleted: 1, bodies_kept: 1 } });
+  assert.deepEqual([bodies.has(shared), bodies.has(mine)], [true, false], "the body another holder keeps stays, the one nothing holds goes");
+  // Reclaiming gives back only the named holds of one holder; then nothing holds the shared body and it goes.
+  assert.deepEqual(await run("command", services => services.evidence!.reclaim("source-b", [shared])), { outcome: "ok", value: { holds_released: 1, bodies_deleted: 1, bodies_kept: 0 } });
+  assert.equal(bodies.has(shared), false);
+  // The request is closed: a holder key of 1 to 200 characters and a bounded list of references.
+  assert.equal((await run("command", services => services.evidence!.release("", []))).outcome, "actions.input_invalid");
+  assert.equal((await run("command", services => services.evidence!.hold("x".repeat(201), []))).outcome, "actions.input_invalid");
+  assert.equal((await run("command", services => services.evidence!.release("source-a", Array.from({ length: 5_001 }, (_, index) => `x${index}`)))).outcome, "actions.input_invalid");
+});
+
+test("S-98: a services.evidence handle kept past its call is refused outside every action and deletes nothing", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("kept body").contentRef;
+  let kept: PluginHostServices["evidence"];
+  await run("command", services => { kept = services.evidence; return null; });
+  await assert.rejects(kept!.release("source-a", [body]), { code: "actions.forbidden" });
+  await assert.rejects(kept!.reclaim("source-a", [body]), { code: "actions.forbidden" });
+  assert.ok(bodies.has(body), "a call outside every action deleted nothing");
+});
+
+test("S-98: a read-only call can neither hold nor give back, an action that does not declare evidence:collect cannot give back, and neither deletes anything", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("held body").contentRef, loose = bodies.write("loose body").contentRef;
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-held", [body])), { outcome: "ok", value: { held: 1 } });
+  for (const inside of ["query", "undeclared"] as const) {
+    for (const [name, use] of [
+      ["hold", (services: PluginHostServices) => services.evidence!.hold("source-new", [loose])],
+      ["release", (services: PluginHostServices) => services.evidence!.release("source-held", [body, loose])],
+      ["reclaim", (services: PluginHostServices) => services.evidence!.reclaim("source-held", [body])],
+    ] as const) {
+      // The declaration is asked of the calls that delete; a hold deletes nothing, so only a read-only call is refused it.
+      if (inside === "undeclared" && name === "hold") continue;
+      const answer = await run(inside, use);
+      assert.equal(answer.outcome, "actions.forbidden", `${inside} ${name}: ${JSON.stringify(answer)}`);
+      assert.match(answer.message!, inside === "query" ? /只读调用/ : /evidence:collect/, `${inside} ${name}`);
+    }
+  }
+  assert.deepEqual([bodies.has(body), bodies.has(loose)], [true, true], "the refused calls deleted nothing");
+  // Nothing was recorded or given back: the held body is still held, and the refused hold left the loose body unheld.
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-held", [body, loose])),
+    { outcome: "ok", value: { holds_released: 1, bodies_deleted: 2, bodies_kept: 0 } });
+});
+
+test("S-98: a hold or a release still running after its action ended waits for the action's beforeEffect and records nothing", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("late body").contentRef, held = bodies.write("held body").contentRef;
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-held", [held])), { outcome: "ok", value: { held: 1 } });
+  // The work starts inside the action and reaches the ledger only after the action answered: its call is over, so its beforeEffect refuses.
+  let release!: () => void;
+  const ended = new Promise<void>(resolve => { release = resolve; });
+  let lateHold!: Promise<unknown>, lateRelease!: Promise<unknown>;
+  assert.deepEqual(await run("command", services => {
+    lateHold = (async () => { await ended; return services.evidence!.hold("source-late", [body]); })();
+    lateRelease = (async () => { await ended; return services.evidence!.release("source-held", [held]); })();
+    lateHold.catch(() => undefined); lateRelease.catch(() => undefined);
+    return null;
+  }), { outcome: "ok", value: null });
+  release();
+  await assert.rejects(lateHold, (error: Error & { code?: string }) => typeof error.code === "string", "a hold after its call ended is refused");
+  await assert.rejects(lateRelease, (error: Error & { code?: string }) => typeof error.code === "string", "a release after its call ended is refused");
+  assert.ok(bodies.has(held), "the refused release deleted nothing");
+  // Nothing was recorded for the late hold: giving its holder's holds back finds none, and the body nobody holds goes.
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
+    { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
+});

@@ -332,37 +332,6 @@ test("S-surface-composition SCS-16 Placement can call into the project while its
   } finally { releasePlacement.resolve(); }
 });
 
-// Skipped since batch 109-1 (user 2026-11-27): it needs a Home plugin the build ships with host trust, and the build ships none (Feed and
-// Work Brief run per partition); a fixture never has host trust (S-75), so it cannot stand in. The path goes with the Home runtime in 109-3,
-// which deletes this case or proves its successor on the per-partition assembly.
-test("S-surface-composition SCS-16 a built-in Home enable waits on the installation line before following the current build",
-  { skip: "no built-in Home plugin in the build since batch 109-1; the Home runtime goes in 109-3" }, async t => {
-  const h = await fixture(t), pluginId = "io.molis.work.feed";
-  const previousHost = h.host.homePlugins!, platform = await previousHost.ready();
-  const installation = previousHost.installation(pluginId), current = previousHost.manifest(pluginId);
-  assert.ok(installation && current);
-  platform.supervisor.revoke(pluginId);
-  await platform.runtime.stop(installation.install_id);
-  // Seed a disabled record for the build the Home ran before this Host.
-  const oldVersion = current.version === "0.1.0" ? "0.0.1" : "0.1.0";
-  const old: PluginDefinition = { manifest: { ...current, version: oldVersion }, start: async () => assert.fail("disabled old build should not start") };
-  platform.runtime.install({ definition: old, trust: HOST_BUILD_TRUST, deployment: installation.deployment });
-  await h.reopen();
-  const home = h.host.homePlugins!, web = await serveTestHost(null, { home: h.home, host: h.host });
-  const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
-  const held = home.installationScope.run(async () => { entered.resolve(); await release.promise; });
-  try {
-    await entered.promise;
-    const enabling = web.web.post(`/api/plugins/${pluginId}/enable`, {});
-    assert.equal(await within(enabling), PENDING);
-    assert.deepEqual([home.installation(pluginId)?.state, home.installation(pluginId)?.version], ["disabled", oldVersion]);
-    release.resolve();
-    await enabling;
-    const followed = home.installation(pluginId);
-    assert.deepEqual([followed?.state, followed?.version, followed?.installation_generation], ["running", current.version, installation.installation_generation]);
-  } finally { release.resolve(); await held; await web.close(); }
-});
-
 test("S-surface-composition SCS-16 the Runtime refuses a presented definition without its trusted catalog hook", async t => {
   const publisher = newPublisher(), bundle = surfacePackage(publisher);
   const definition: PluginDefinition = { manifest: readSandboxPackage(bundle.payload).manifest, execution: "sandbox", start: async () => ({ kind: "app" }) };

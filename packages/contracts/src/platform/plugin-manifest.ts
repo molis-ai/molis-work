@@ -134,13 +134,11 @@ export interface ArtifactLinkDeclaration {
 }
 
 /**
- * Where a plugin runs (PG-011, PEQ-06). `scope: "home"` runs a Home instance shared across projects; adding
- * `dual_instance: true` runs both a Home half and a project half. Only Host-build plugins or signed pinned
- * sandbox packages may run with `scope: "home"` or `dual_instance: true` (S-48, S-80).
+ * Where a plugin runs (PG-011). Absent: once in each partition that enables it. `scope: "home"` is for a hosted platform surface and a
+ * signed integration package, whose registry is the Home's (BL-530, S-80); no catalog plugin says it (batch 109-3).
  */
 export interface PluginRuntimeDeclaration {
   readonly scope: "home";
-  readonly dual_instance?: true;
 }
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
 export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;

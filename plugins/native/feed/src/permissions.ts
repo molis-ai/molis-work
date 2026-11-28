@@ -4,7 +4,7 @@ import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts
 
 /**
  * Every permission of Feed's Manifest. Required collection/read permissions stay independent of the optional Functions management grant.
- * Feed's two instances retain their own grants; Home also caps the project's optional permission (specs/archive/dual-instance-plugins, U1).
+ * Each partition instance of Feed keeps its own grants (batch 109-3: one instance per partition, no Home half).
  * The gate reads this literal list. `tests/feed-runtime-plugin.test.ts` holds it to the actions, jobs and services, so a new permission
  * cannot be used without being listed here.
  */

@@ -5869,7 +5869,6 @@ export interface PluginRuntimeApi {
 
 export interface PluginRuntimeDeclaration {
     readonly scope: "home";
-    readonly dual_instance?: true;
 }
 
 export interface PluginRuntimeRepository {

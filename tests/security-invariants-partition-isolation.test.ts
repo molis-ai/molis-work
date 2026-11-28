@@ -699,7 +699,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       createPluginPlatform({
         project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, db: store.db, journal: store, ...openProjectVersionStores(store),
         ui: new UiHost(), privateStorageFor: (ctx, m) => storage.forPlugin(ctx, m),
-        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), capturePermission: () => () => {}, assertStorageOwner: () => ({} as never) },
+        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) },
         inProcess: { admit: new Set([definition]) }, installDatabase: installs.db, partitionScope: scope,
       });
     const platformA = makePlatform(a, storeA, storageA, scopeA);
@@ -894,7 +894,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
   const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_id, installId);
   const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_id, installId);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
-  const homePort = { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), capturePermission: () => () => {}, assertStorageOwner: () => ({} as never) };
+  const homePort = { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) };
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival, badUpgrade]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {

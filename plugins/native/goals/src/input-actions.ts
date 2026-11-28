@@ -111,7 +111,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
     return version ? { binding_id: record.binding_id, goal_id: record.goal_id, subject: { kind: GOAL_MATERIAL_SNAPSHOT_SOURCE, id: record.source_ref }, title: record.input_name,
       state: record.state, created_at: record.created_at, snapshot_digest: record.snapshot_digest, readable: false } : null;
   };
-  const active = () => inputs.list(projectId).map(view).filter((item): item is GoalBoundObject => !!item && item.state !== "inactive");
+  const active = () => inputs.list().map(view).filter((item): item is GoalBoundObject => !!item && item.state !== "inactive");
   const requireGoal = (goalId: string) => { if (!goalExists(goalId)) throw new ActionError("goals.not_found", "找不到这个目标"); };
   /** The fixed versions among `items`, read back as the caller: their exact reference and file, or left as they are when unreadable. */
   const restored = async (caller: ActionExecutionContext, items: GoalBoundObject[]): Promise<GoalBoundObject[]> => {
@@ -165,7 +165,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const kept = CONFIRMED_SOURCES[value.source.kind];
       const locator = `${kept.locator}${value.source.id}`;
       const view = (record: GoalInputBindingRecord) => confirmedView(record, { kind: value.source.kind, id: value.source.id });
-      const existing = inputs.list(projectId).find(record => record.goal_id === value.goal_id && record.source_type === kept.source_type
+      const existing = inputs.list().find(record => record.goal_id === value.goal_id && record.source_type === kept.source_type
         && record.source_ref === locator && record.state !== "inactive");
       const person = personAsked(caller, value.source.kind);
       // The person's confirmation is not answered with someone else's proposal as if it were settled: accepting it is its own step.
@@ -182,13 +182,13 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
     { ...goalsInputActions.accept, handle: (_caller, input) => {
       const value = input as { goal_id: string; binding_id: string };
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
-      const find = () => inputs.list(projectId).find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
+      const find = () => inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const found = find(), source = found && keptSource(found);
       if (!found || !source) throw new ActionError("goals.not_found", "找不到这条输入");
       if (found.state === "inactive") throw new ActionError("goals.input_released", "这条输入已经移除，不能再认可");
       if (found.state === "proposed") {
         if (!inputs.accept) throw new ActionError("actions.unavailable", "当前环境不能认可输入");
-        inputs.accept(projectId, found.binding_id);
+        inputs.accept(found.binding_id);
       }
       // Read again: a call that came in between may have settled it the other way.
       const settled = find();
@@ -197,13 +197,13 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
     } },
     { ...goalsInputActions.release, handle: (caller, input) => {
       const value = input as { goal_id: string; binding_id: string };
-      const found = inputs.list(projectId).find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
+      const found = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
       if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "找不到这条输入");
       // The person decides what a Goal took as input: others withdraw what they proposed, and only the person takes off a confirmed one.
       if (!bound && found.state === "confirmed" && caller.audience !== "user") throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
       if (!inputs.deactivate) throw new ActionError("actions.unavailable", "当前环境不能移除输入");
-      return { released: inputs.deactivate(projectId, value.binding_id) };
+      return { released: inputs.deactivate(value.binding_id) };
     } },
     { ...goalsInputActions.list, handle: async (caller, input) => {
       const value = (input ?? {}) as { goal_id?: string | null; subject?: { kind: string; id: string } | null };
@@ -227,7 +227,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
   ports: Pick<GoalsInputPorts, "read" | "write" | "readMaterial">, currentDecision: () => ProjectTrustedDecision | undefined, audit: GoalSourceReviewAudit): ActionHandlerBinding[] {
   const stale = () => new ActionError("actions.conflict", "原文或这条引用已变化，请重新查看后再复核");
   const find = (goalId: string, bindingId: string, expectedOldDigest: string) => {
-    const binding = inputs.list(projectId).find(row => row.binding_id === bindingId && row.goal_id === goalId && row.state === "confirmed");
+    const binding = inputs.list().find(row => row.binding_id === bindingId && row.goal_id === goalId && row.state === "confirmed");
     const ref = binding?.source_type === GOAL_PLUGIN_OBJECT_SOURCE ? parseGoalPluginObjectRef(binding.source_ref) : null;
     if (!binding || ref?.kind !== WORKSPACE_FILE_SUBJECT_KIND || !goalExists(goalId)) throw new ActionError("goals.not_found", "找不到待复核的来源引用");
     if (binding.snapshot_digest !== expectedOldDigest) throw stale();
@@ -266,7 +266,7 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;
         const outcome = nextDigest ? "人工已复核来源变更" : "人工已移除来源引用";
         const reason = `${outcome}（${proof.decided_at}）${note ? "：" + note : ""}`;
-        if (!inputs.acknowledgeSourceChange(projectId, binding_id, expected_old_digest, nextDigest, reason)) throw stale();
+        if (!inputs.acknowledgeSourceChange(binding_id, expected_old_digest, nextDigest, reason)) throw stale();
         // The approval is paired with immutable Goal history in this transaction. Its event scope grants no further action.
         const actor_id = proof.actor_id, actor_kind = "user" as const;
         const { conversation_ref, message_ref } = proof.source.entry;

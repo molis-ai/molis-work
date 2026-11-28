@@ -40,12 +40,11 @@ function harness(t: TestContext) {
     next(sourceId: string) { const schedule = current.service.feed.sources.get(DEMO_PROJECT_ID, sourceId).schedule; return schedule.mode === "interval" ? schedule.next_pull_at : null; },
     tick: () => current.scheduler.tick(clock.now),
     /** Every row nobody decided on, expired or not, as Feed keeps it. */
-    missed: () => current.service.feed.sources.missed.list(DEMO_PROJECT_ID, 500, "1970-01-01T00:00:00.000Z"),
+    missed: () => current.service.feed.sources.missed.list(500, "1970-01-01T00:00:00.000Z"),
     decide: (run_id: string, decision: "run_now" | "skip") => decideMissedPull(current.service.feed, DEMO_PROJECT_ID, { run_id, decision }, clock.now),
     overview: (expiredAfter: string | null = null) => feedRunsOverview(current.service.feed, DEMO_PROJECT_ID,
       { now: clock.now.toISOString(), upcoming_until: new Date(clock.now.getTime() + 2 * 86_400_000).toISOString(), expired_after: expiredAfter }),
-    record: (sourceId: string, dueAt: string, missedAt = new Date(Date.parse(dueAt) + 3_600_000).toISOString()) => current.service.feed.sources.missed.record(DEMO_PROJECT_ID,
-      { run_id: `pull:${sourceId}:${dueAt}`, source_id: sourceId, title: "来源", due_at: dueAt, missed_at: missedAt }),
+    record: (sourceId: string, dueAt: string, missedAt = new Date(Date.parse(dueAt) + 3_600_000).toISOString()) => current.service.feed.sources.missed.record({ run_id: `pull:${sourceId}:${dueAt}`, source_id: sourceId, title: "来源", due_at: dueAt, missed_at: missedAt }),
     restart() { store.close(); store = new LocalProjectDatabase(databasePath); current = open(); },
     later(ms: number) { clock.now = new Date(clock.now.getTime() + ms); },
   };
@@ -218,13 +217,13 @@ test("BL-missed-runs-never-expire Feed keeps each ended row a month: a decision 
   h.record(sourceId, "2026-09-10T09:00:00.000Z");
   h.record(sourceId, "2026-09-20T09:00:00.000Z");
   h.record(sourceId, "2026-10-01T09:00:00.000Z");
-  h.feed.sources.missed.decide(DEMO_PROJECT_ID, `pull:${sourceId}:2026-09-01T09:00:00.000Z`, "skip", "2026-10-15T09:00:00.000Z");
-  h.feed.sources.missed.decide(DEMO_PROJECT_ID, `pull:${sourceId}:2026-09-20T09:00:00.000Z`, "skip", "2026-09-21T09:00:00.000Z");
+  h.feed.sources.missed.decide(`pull:${sourceId}:2026-09-01T09:00:00.000Z`, "skip", "2026-10-15T09:00:00.000Z");
+  h.feed.sources.missed.decide(`pull:${sourceId}:2026-09-20T09:00:00.000Z`, "skip", "2026-09-21T09:00:00.000Z");
   // Written on Nov 1: a month back is Oct 2; an undecided row ends seven days after it is due, so one due before Sep 25 is gone.
   h.record(sourceId, "2026-11-01T08:00:00.000Z", "2026-11-01T09:00:00.000Z");
   const kept = h.feed.sources.missed;
-  assert.equal(kept.get(DEMO_PROJECT_ID, `pull:${sourceId}:2026-09-01T09:00:00.000Z`)?.decision, "skip", "decided on Oct 15: kept, however old its time");
-  assert.equal(kept.get(DEMO_PROJECT_ID, `pull:${sourceId}:2026-09-20T09:00:00.000Z`), null, "decided on Sep 21: gone");
-  assert.equal(kept.get(DEMO_PROJECT_ID, `pull:${sourceId}:2026-09-10T09:00:00.000Z`), null, "nobody decided, ran out on Sep 17: gone");
-  assert.equal(kept.get(DEMO_PROJECT_ID, `pull:${sourceId}:2026-10-01T09:00:00.000Z`)?.decision, null, "ran out on Oct 8: kept");
+  assert.equal(kept.get(`pull:${sourceId}:2026-09-01T09:00:00.000Z`)?.decision, "skip", "decided on Oct 15: kept, however old its time");
+  assert.equal(kept.get(`pull:${sourceId}:2026-09-20T09:00:00.000Z`), null, "decided on Sep 21: gone");
+  assert.equal(kept.get(`pull:${sourceId}:2026-09-10T09:00:00.000Z`), null, "nobody decided, ran out on Sep 17: gone");
+  assert.equal(kept.get(`pull:${sourceId}:2026-10-01T09:00:00.000Z`)?.decision, null, "ran out on Oct 8: kept");
 });

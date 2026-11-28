@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, withoutPagePublisher, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
-import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey, runsOnlyInHome } from "./plugin-registry.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { ActionError, actionEffect, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -23,7 +23,7 @@ import { projectTextPacks } from "./ui-text-provider.js";
 import { installedStageIdentity } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
-/** A plugin whose stage the project page draws: a catalog registration, or a Home dual-instance plugin outside the build. */
+/** A plugin whose stage the project page draws: a catalog registration. */
 export type StageEntry = { readonly project_plugin_id: string; readonly manifest: PluginManifest;
   readonly workbench?: Pick<PluginWorkbenchRegistration, "clientFactory" | "clientMounts" | "pageClient"> };
 
@@ -40,37 +40,15 @@ export function projectHomeStageLocation(manifest: PluginManifest, contribution?
 /** What a project page's plugin surfaces are drawn with: the project plugin services plus the page's escape. */
 export interface ProjectPluginSurfacePorts extends ProjectPluginHttpPorts {
   escapeHtml(value: unknown): string;
-  /** The Home's plugins: a dual-instance plugin's Home half decides, with its project half, which of them draws the stage. */
+  /** The Home's plugins (Shelf and fixtures), whose stages and owners the Home answers. */
   homePlugins?: HomePluginHost;
 }
 
-/** One half of a dual-instance plugin as its stage sees it: whether it runs, and whether it offers that stage's own view. */
-export interface StageHalf { readonly running: boolean; readonly view: boolean }
-
-/** The Home halves of dual-instance plugins, read for one project page (`homeStageHalves`). */
+/** The Home's own plugins, read for one project page (`homeStageHalves`). */
 export interface HomeStageHalves {
-  /** The Home's dual-instance plugins that are not the build's registrations (a fixture), by their Home key and Manifest. */
-  readonly outsideCatalog: readonly StageEntry[];
   readonly entries: readonly StageEntry[];
   owner(entry: StageEntry): RuntimeStageOwner | undefined;
   hasPackage(pluginId: string): boolean;
-  dualInstance(pluginId: string): boolean;
-  half(pluginId: string, contributionId: string): StageHalf;
-  /** The Home's placeholder for the plugin's stage, saying why the Home half does not draw it. */
-  unavailable(entry: StageEntry): UnavailablePluginStage;
-}
-
-/**
- * Which half of a dual-instance plugin draws its stage, from the two halves as they are now and never from whether the build ships
- * the plugin (T-127). Exactly one half offers the stage's view (DUAL-14), and the half that offers it draws it. A running half
- * without the view proves the view is the other half's, and that half answers with its placeholder. With both halves stopped the
- * project answers: its placeholder is the one that can offer a restart, and once a half runs again the page settles on the owner.
- * Both running and neither offering the view is the Home's, the placeholder the Home has always shown then.
- */
-export function dualStageOwner(home: StageHalf, project: StageHalf): "home" | "project" {
-  if (home.view) return "home";
-  if (project.view) return "project";
-  return project.running ? "home" : "project";
 }
 
 export interface ProjectRuntimeStageOptions {
@@ -84,7 +62,7 @@ export interface ProjectRuntimeStageOptions {
   views?: Readonly<Record<string, PreparedStageView | null>>;
   /** The model a plugin's stage is drawn with: the one the shell would give the same stage. */
   model(projectPluginId: string): unknown;
-  /** The Home halves of dual-instance plugins; without them every stage here is its project half's, as on a page with no Home. */
+  /** The Home's own plugins; without them every stage here is the project's, as on a page with no Home. */
   home?: HomeStageHalves;
   /** The Home the library is in: with it, a plugin whose tables an upgrade left behind gets the upgrade card (U3 §2.4). */
   homeDirectory?: string;
@@ -94,34 +72,24 @@ export interface ProjectRuntimeStageOptions {
  * W5-06 (PG-060): the stage of a built-in plugin this project's Runtime runs is drawn by its running instance, not from the build
  * catalog, so a stopped, failed or refused instance does not come back on the page from the catalog; it gets the unavailable
  * shell in its stage instead. Each stage drawn here is reported by its contribution id, so the shell's declared stages do not draw
- * it again. A Home plugin's stage is the Home's (`renderHomePluginStages`). A dual-instance plugin's is the half `dualStageOwner`
- * names: one the Home half drew is skipped here, and the rest are drawn here, the Home's placeholder included. That holds for the
- * Home's dual-instance plugins outside the build too, which the project reaches through the half it runs.
+ * it again. A Home plugin's stage is the Home's (`renderHomePluginStages`).
  */
 export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
   options: ProjectRuntimeStageOptions) {
-  const runs = new Set(state.plugins ?? []), shown = new Set(options.shown), home = options.home;
+  const runs = new Set(state.plugins ?? []), shown = new Set(options.shown);
   const html: string[] = [], overlays: string[] = [], panels: Record<string, string> = {};
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   let page: RenderedStagePage | undefined;
   const unavailable: UnavailablePluginStage[] = [];
   const candidates = [
-    ...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !runsOnlyInHome(entry) && shown.has(entry.project_plugin_id))
+    ...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => shown.has(entry.project_plugin_id))
       .map(entry => ({ entry: entry as StageEntry, contributionId: declaredStageContributionId(entry) })),
-    ...(home?.outsideCatalog ?? []).filter(entry => shown.has(entry.project_plugin_id)).map(entry => ({ entry, contributionId: stageContributionId(entry.manifest) })),
   ];
   for (const { entry, contributionId } of candidates) {
     const pluginId = entry.manifest.plugin_id;
     if (!runs.has(pluginId) || !contributionId) continue;
     const key = `project:${entry.project_plugin_id}`;
     if (options.views && !Object.hasOwn(options.views, key)) continue;
-    if (!options.views && home?.dualInstance(pluginId)) {
-      const half = home.half(pluginId, contributionId);
-      if (dualStageOwner(half, { running: Boolean(projectPluginPlatform(state, pluginId)?.supervisor.contribution(pluginId)), view: Boolean(stageView(state, pluginId, contributionId)) }) === "home") {
-        if (!half.view) unavailable.push(home.unavailable(entry));
-        continue;
-      }
-    }
     const prepared = options.views ? options.views[key] : undefined;
     const stage = runtimeStage(state, store, entry, contributionId, options, prepared);
     if ("html" in stage) {
@@ -294,15 +262,10 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
     capturePermission: permission => platform.runtime.capturePermission(record.install_id, permission) };
 }
 
-/** The chosen half, without reading either half's data or rendering it. */
+/** The owner of the stage, without reading its data or rendering it. */
 export function runtimeStageOwner(state: ProjectPluginState, entry: StageEntry, home?: HomeStageHalves): { scope: RuntimeStageOwner["scope"]; owner?: RuntimeStageOwner } {
   const platform = projectPluginPlatform(state, entry.manifest.plugin_id);
   const project = captureRuntimeStageOwner(platform, "project", entry), fromHome = home?.owner(entry);
-  if (home?.dualInstance(entry.manifest.plugin_id)) {
-    const id = stageContributionId(entry.manifest) ?? "";
-    const scope = dualStageOwner(home.half(entry.manifest.plugin_id, id), { running: Boolean(platform?.supervisor.contribution(entry.manifest.plugin_id)), view: Boolean(project) });
-    return { scope, owner: scope === "home" ? fromHome : project };
-  }
   return project ? { scope: "project", owner: project } : fromHome ? { scope: "home", owner: fromHome }
     : { scope: entry.manifest.runtime?.scope === "home" ? "home" : "project" };
 }
@@ -347,11 +310,33 @@ export async function readRuntimeStageOwner(owner: RuntimeStageOwner, bind: (act
   return result;
 }
 
+/**
+ * The plugins a project page shows, in the Host's order: the built-ins, the Home's entries, then each other plugin this partition runs (a
+ * Host's fixture), read from its own running instance here. Since batch 109-3 a plugin runs once per partition, so a plugin outside the
+ * build has its stage here and no Home half.
+ */
+export function partitionStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>, home: HomeStageHalves | undefined): StageEntry[] {
+  return [...showing].filter(id => !builtinPluginByProjectKey(id) && !home?.entries.some(entry => entry.project_plugin_id === id)).flatMap(id => {
+    const manifest = projectPluginPlatform(state, id)?.supervisor.manifest(id);
+    return manifest ? [{ project_plugin_id: id, manifest }] : [];
+  });
+}
+
+/** One shown plugin's stage entry by its key: a built-in, the Home's entry, else the plugin this partition runs under that key. */
+export function stageEntryFor(state: ProjectPluginState, key: string, home: HomeStageHalves | undefined): StageEntry | undefined {
+  return builtinPluginByProjectKey(key) ?? home?.entries.find(entry => entry.project_plugin_id === key) ?? partitionStageEntries(state, new Set([key]), home)[0];
+}
+
+function shownStageEntries(state: ProjectPluginState, showing: ReadonlySet<string>, home: HomeStageHalves | undefined): StageEntry[] {
+  return [...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => showing.has(entry.project_plugin_id)),
+    ...(home?.entries ?? []).filter(entry => showing.has(entry.project_plugin_id) && !builtinPluginByProjectKey(entry.project_plugin_id)),
+    ...partitionStageEntries(state, showing, home)];
+}
+
 /** The running owners of the plugins a project page shows that have a stage, in the order the Host lists its plugins (GAS-01). */
 export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly string[], home: HomeStageHalves | undefined): RuntimeStageOwner[] {
   const showing = new Set(shown);
-  const entries = [...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => showing.has(entry.project_plugin_id)),
-    ...(home?.entries ?? []).filter(entry => showing.has(entry.project_plugin_id) && !builtinPluginByProjectKey(entry.project_plugin_id))];
+  const entries = shownStageEntries(state, showing, home);
   return entries.flatMap(entry => stageContributionId(entry.manifest) ? runtimeStageOwner(state, entry, home).owner ?? [] : []);
 }
 
@@ -359,8 +344,7 @@ export function shownRuntimeOwners(state: ProjectPluginState, shown: readonly st
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[], home: HomeStageHalves | undefined,
   bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}) {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
-  const entries = [...PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => showing.has(entry.project_plugin_id)),
-    ...(home?.entries ?? []).filter(entry => showing.has(entry.project_plugin_id) && !builtinPluginByProjectKey(entry.project_plugin_id))];
+  const entries = shownStageEntries(state, showing, home);
   for (const entry of entries) {
     if (!stageContributionId(entry.manifest)) continue;
     const selected = runtimeStageOwner(state, entry, home), key = `${selected.scope}:${entry.project_plugin_id}`, owner = selected.owner;

@@ -3,11 +3,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
-import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installedStageSection } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installHostUiText, installedStageSection } from "@molis-ai/molis-work-app-local-host";
 import { CLIENT_SCRIPT, clientPluginDirectory, isPersonalPlugin, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { openDualHome } from "./fixtures/dual-home.js";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): the parts of a Home package's stage that need
@@ -18,39 +16,6 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 // `renderHomePluginNavigation`: a Home package is offered by the plugin directory the Host gives every page, as every plugin is, in the
 // switcher's 个人 group and ＋'s 「个人 · 所有项目共用」 (口径 9). The cases below read that directory instead.
 
-/** The Home directory's entry for a plugin, or none. */
-const homeEntry = async (host: MolisWorkLocalHost, pluginId: string) => (await homePluginDirectory(host.homePlugins)).find(entry => entry.plugin_id === pluginId);
-
-test("RAC-2682 a dual plugin is never offered as the person's own, whichever half supplies its stage and whether it runs, stopped or failed", async t => {
-  for (const mode of ["home", "project", "wrong-contribution", "wrong-target"] as const) await t.test(mode, async t => {
-    const dual = dualPlugin(`nav-${mode}`, false, mode === "project" ? "project" : "home");
-    const expected = dual.view;
-    dual.stage.descriptor.surfaces = [{ surface_id: "workbench", target_slot_id: mode === "wrong-target" ? "workbench.overlay" : "workbench.main", format: "declarative-html" }];
-    if (mode === "wrong-contribution") dual.stage.descriptor.contribution_id += ".other";
-    const manifest = { ...dual.manifest, ui: { ...dual.manifest.ui, contributions: [...new Set([expected, dual.stage.descriptor.contribution_id])],
-      views: [...dual.manifest.ui.views ?? [], ...(mode === "wrong-contribution"
-        ? [{ view_id: "other", slot: "side" as const, title: "Other", contribution_id: dual.stage.descriptor.contribution_id }] : [])] } };
-    let fail = false;
-    const originalStart = dual.home.start;
-    const home = { ...dual.home, manifest, start: (...args: Parameters<typeof originalStart>) => {
-      if (fail) throw new Error("Home navigation start failure");
-      return originalStart(...args);
-    } };
-    const h = await openDualHome(t, probe => probe.project, { ...dual, manifest, home, project: { ...dual.project, manifest } });
-    await h.page();
-    const host = h.home.host.homePlugins!, platform = await host.ready();
-    assert.equal(platform.supervisor.state(dual.id)?.status, "running", JSON.stringify(platform.supervisor.state(dual.id)));
-    // Before 07-1 S4b the titlebar offered a dual plugin's Home stage as a Home tool when that half supplied it. There is no Home tool
-    // any more: a dual plugin is reached as a project plugin, and the Home directory never marks it the person's.
-    const own = async () => { const entry = await homeEntry(h.home.host, dual.id); return entry ? isPersonalPlugin(entry) : false; };
-    assert.equal(await own(), false, `${mode}: running, not the person's own`);
-    await platform.runtime.stop(h.provider());
-    assert.equal(await own(), false, `${mode}: stopped, not the person's own`);
-    fail = true;
-    assert.equal((await platform.supervisor.restart(dual.id)).status, "failed");
-    assert.equal(await own(), false, `${mode}: failed, not the person's own`);
-  });
-});
 
 test("RAC-2620.1 SCS-11 installed stages defer the frame of their exact installation, and Home packages keep their personal directory entry and icon", () => {
   const pluginId = "studio.00000000-0000-4000-8000-000000000000";
@@ -75,7 +40,9 @@ test("RAC-2620.1 SCS-11 installed stages defer the frame of their exact installa
   const plus = clientPluginDirectory(directory);
   assert.deepEqual([notes, books, local].map(id => plus.find(item => item.id === id)?.personal === true), [true, true, false], "＋ lists the two Home packages with the person's own");
   // The built-ins by the same rule: none is the person's own since batch 108. Jelly, Cognia, Images, Issues and Todo run in each partition
-  // they are added to, as 灵光, Pages, PPT, Dataset, Forms and Workflows have since batch 107; Goals and Feed (dual) and the studio are not either.
+  // they are added to, as 灵光, Pages, PPT, Dataset, Forms and Workflows have since batch 107; Goals, Feed and the studio are not either.
+  // The directory's words are the plugins' own, read through the Host's text context as a running Host installs it.
+  installHostUiText();
   const own = builtinMarketDirectory().filter(isPersonalPlugin).map(item => item.id).sort();
   assert.deepEqual(own, []);
 });

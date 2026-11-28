@@ -67,8 +67,6 @@ export class HomePluginExecutor implements PluginExecutor {
     database(definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined;
     ownerFiles(definition: PluginDefinition): PluginOwnerFilesBinding | undefined;
     imageGeneration(definition: PluginDefinition): import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationDeclaration | undefined;
-    /** The Host's start list said this is the Home half of a dual-instance plugin (specs/archive/dual-instance-plugins). */
-    dualInstance(definition: PluginDefinition): boolean;
     storage: SqlitePluginPrivateStorage;
     active(): boolean;
     record(installId: string): PluginInstanceRecord | null;
@@ -87,9 +85,8 @@ export class HomePluginExecutor implements PluginExecutor {
     // Before anything is built: a package the sandbox cannot serve does not start here either (S-60).
     refuseUngivenSandboxServices(definition, context);
     const manifest = definition.manifest, execution = definition.execution;
-    // A dual-instance plugin's Home half leaves these to its project half, and is still given none of their services here.
-    if (!this.options.dualInstance(definition) && declaresProjectHalf(manifest)) {
-      throw pluginErrors.state_invalid("Home 级插件不往项目里固定成果，也不给端口和事件：需要它们的插件作双实例，由项目那一半拿这些服务（specs/archive/dual-instance-plugins）");
+    if (declaresProjectHalf(manifest)) {
+      throw pluginErrors.state_invalid("Home 级插件不往项目里固定成果，也不给端口和事件：需要它们的插件按分区运行");
     }
     let active = true, stopped = false;
     const record = this.options.record(context.install_id), generation = record?.installation_generation;

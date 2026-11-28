@@ -1,7 +1,7 @@
 import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
-import { pluginErrors, type PluginDefinition, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeStoreRegistry, type HomeStore, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { homeStores } from "./home-stores.js";
@@ -34,10 +34,6 @@ export interface PluginPlatformHome {
   /** What a person agreed to for the plugins of this Home, and the publishers they pinned (ac-trust): one answer for every project. */
   readonly consents: PluginConsentLedger;
   readonly settingsVersionClaims?: SettingsVersionClaims;
-  /** Captures the matching Home activation's permission, never exposes that activation to a project. */
-  capturePermission(project: PluginInstanceRecord, permission: string): () => void;
-  /** Whether a dual-instance plugin's matching Home half is currently running (S-48, PEQ-06). */
-  dualHomeRunning?(project: PluginInstanceRecord): boolean;
   assertStorageOwner(): StorageOwner;
 }
 
@@ -81,18 +77,7 @@ export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const side = sides.get(directory);
   const settingsVersionClaims = side?.settingsVersionClaims;
   return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), ...(settingsVersionClaims ? { settingsVersionClaims } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
-    consents: new HomeConsentLedger(directory), capturePermission(project, permission) {
-      const owner = sides.get(directory)?.host.homePlugins;
-      if (!owner) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-      const check = owner.capturePermission(project, permission);
-      return () => {
-        if (sides.get(directory)?.host.homePlugins !== owner) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-        check();
-      };
-    }, dualHomeRunning(project) {
-      const owner = sides.get(directory)?.host.homePlugins;
-      return owner ? owner.dualHomeRunning(project) : false;
-    }, assertStorageOwner: homeStorageAssertion(directory) };
+    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory) };
 }
 
 function homeStorageAssertion(directory: string): () => StorageOwner {
@@ -129,8 +114,8 @@ export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]):
 }
 
 /**
- * A plugin a Host is given for a test or a probe: a definition, or a definition with the half of a dual-instance plugin it is (what a
- * start-list entry does for a shipped plugin). Its library in the Home is the one its Manifest declares (`databases.home`).
+ * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one. Its library in the Home is the one its
+ * Manifest declares (`databases.home`).
  */
 export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
 

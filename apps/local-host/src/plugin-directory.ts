@@ -64,15 +64,14 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
  * The Home Runtime's plugins; a Home that did not start has none. What runs in the Home holds the person's data across projects, so a
  * package installed there is the person's as the built-in Home plugins are: the Host marks it `personal` and `home` (07-1 S4b, 口径 9),
  * and the switcher, the bar's right tray and ＋ list it with them (`isPersonalPlugin`). A built-in keeps the marks its registration
- * gives (Goals and Feed are not registered personal, so they are not marked; Shelf, also one instance each side, is). An installed
- * package that runs one instance each side is no one's own tool: it is not marked. A package that did not come back keeps its place, as it kept it on the
+ * gives. A package that did not come back keeps its place, as it kept it on the
  * titlebar before: its stage says why, and wherever it is named it carries the amber point.
  */
 export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
   if (!host) return [];
   try {
     const running = runningPluginDirectory((await host.ready()).supervisor)
-      .map(entry => entry.chosen || host.dualInstance(entry.plugin_id) ? entry : { ...entry, personal: true as const, home: true as const });
+      .map(entry => entry.chosen ? entry : { ...entry, personal: true as const, home: true as const });
     const present = new Set(running.map(entry => entry.plugin_id));
     let installed: ReturnType<HomePluginHost["registered"]> = [];
     try { installed = host.registered(); } catch { /* A library that cannot be read now has no stalled package to add; the running ones stay. */ }
@@ -93,7 +92,7 @@ export async function pagePluginDirectory(host: HomePluginHost | undefined): Pro
   return mergePluginDirectories(await homePluginDirectory(host), builtinMarketDirectory());
 }
 
-/** Several Runtimes' entries as one directory: a plugin that runs in more than one (a dual-instance one) is listed once, by its first. */
+/** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */
 export function mergePluginDirectories(...parts: readonly PluginDirectory[]): PluginDirectoryEntry[] {
   const seen = new Set<string>();
   return parts.flat().filter(entry => !seen.has(entry.id) && (seen.add(entry.id), true));

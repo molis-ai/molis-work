@@ -80,6 +80,12 @@
 | [server](../../server/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [tooling/plugin-cli](../../tooling/plugin-cli/package.json) | `packages/contracts`、`packages/plugin-runtime`、`packages/plugin-sdk` |
 
+## 包声明与真实引用
+
+在 `cb4297126c` 的生产 src 与 adapters 目录按 TypeScript AST 查静态包名导入、重导出、类型引用及带字面值包名的动态导入和 require，按工作区包名解析到上表。262 对不同包之间存在源码引用，全部已登记为直接依赖。其中 7 对在此范围只找到显式类型引用。统计保留作者没有显式标记为 type 的导入；实际是否进入产物需查看编译输出。
+
+264 条声明边中余下两条来自桌面应用。Web [启动器](../../apps/desktop/launchers/web/server.ts)直接导入 SDK 的文字接口；Tauri 的 [build.rs](../../apps/desktop/src-tauri/build.rs)读取 Design System 的资源生成桌面外观。由此 264 条均可追到仓内消费者。只搜索 TS 源目录会把这两条误判为多余依赖。
+
 ## 包内源码与原生程序
 
 在仓库根目录运行 `node scripts/inspect-module-graph.mjs` 可查看当前互相依赖的文件组。附加 `--json` 输出所有文件、逐文件有向边和扫描范围外的相对引用。从 Git 索引取文件路径，从工作区读当前内容，按来源与目标对边去重。范围覆盖 apps、horizontal、modules、packages、plugins、server 的 src 和 adapters，按语法排除显式类型引用。只用于 ReturnType 等类型推导的普通导入仍会计入。包名导入查上表，运行时动作分发查调用链。动态 import 与 CommonJS require 尚未计入。

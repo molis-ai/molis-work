@@ -120,6 +120,14 @@
 
 `batch-109-platform3` 第二轮：创作台、宿主创作台端口、同步分发合同 `runtimeScope` 与 SDK 的 `"home"` 取值删除。`sandboxPluginManifest` 不再收 `runtime`，`sandboxIntegrationManifest` 不再写 `runtime: { scope: "home" }`，读包时的重建也不再带 `runtime`。创作台去掉发布范围选择（`scope` 动作、`runtimeScope`/`checksScope` 字段与相关文案），检查与发布只对所在分区。`HostSurfaceRegistration.runtime`、`skill-folder.ts` 与 `pack-content --scope home` 保留。`studio-signed-publishing` 的 SCOPE-1 与 PUB-2 的 scope 变体随机制删除，KEY-2 改为装进目录里的项目、经项目入口卸载。
 
+本工作树（`batch-109-signed`，签名包进统一装配）做到的：
+
+- 裁定 (b)：声明 `databases.partition` 的签名包按（包，分区）各起一个自己的实例。`PartitionPluginHost.signedInstance` 在分区打开时给它一个裸平台（`startPartitionPluginInstance` 收空条目时只建平台、带 `partitionScope`），安装宿主在其上安装、恢复、升级与卸载（生命周期每个动作先经 `onPlatformOf` 取这个包的平台）；分区关闭、宿主关闭时停。分区主库组只剩内置主库插件与 Git、Diff。没有分区独立库的签名包仍在分区平台上。
+- 裁定 (a)：确认换版且分区独立库版本变化时，`upgradeSandboxPartitionLibraries` 先对磁盘上每个有这份库的分区在副本上跑声明的升级步骤并核对，全部通过才原地升级（语句进程里跑，S-59），失败一个就拒绝换版并按副本恢复已升级的；换版后续没完成时同样恢复。成功后别的分区里打开着的安装宿主重启这个包的新版本。分区打开时不再惰性升级（`initialize-partition-library` 只有带 `upgrade` 才升级，否则旧版库被拒）。
+- 第 1 项：「装在这里」按分区成员表。装进哪个分区就经项目目录（`ProjectPluginHost.catalog`，由 `project-host` 接上）在那个分区的 `partition_plugins` 启用它；目录登记 `homeProjectPlugins` 认 Home 安装表里的签名包。安装宿主只列出、启动、控制本分区启用的签名包；从成员表拿掉后下次刷新时停下。在另一个分区再装同一版本只是在那里启用并按这次确认记下批准，较新版本走换版。
+- 第 4 项：签名包的 `dependencies[].enable_with` 经目录登记的 `companions` 在同一次成员变更里启用（内置按目录键，已装签名包按 ID）；SDK `sandboxPluginManifest` 新增 `dependencies` 输入，读包时据包里的 Manifest 重建核对。
+- 测试：`security-invariants-sandbox-signed-resources` 新增「109-3 ruling (b) item 1」「109-3 item 4」「UPG-02 UPG-03 109-3 ruling (a)」。
+
 待用户确认：
 
 - 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。

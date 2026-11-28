@@ -157,14 +157,15 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
   const installId = f.installId(SCHEDULE_PLUGIN_ID);
   const stop = f.platform.runtime.stop.bind(f.platform.runtime);
   const failedStops: string[] = [];
+  // Fail the partition instance's stop from both the revoke's queued stop and the refresh's explicitly awaited stop. A stop in a partition is
+  // kept by the running instance, not written to a table (batch 109-3), so the failure is the stop's own.
+  let failing = true;
   t.mock.method(f.platform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
-    try { return await stop(...args); }
-    catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
+    try {
+      if (failing && args[0] === installId) throw new Error("test Schedule disabled write");
+      return await stop(...args);
+    } catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
   });
-  // Fail the actual persistence from both the revoke's queued stop and the refresh's explicitly awaited stop.
-  f.db.exec(`CREATE TEMP TRIGGER fail_schedule_disable BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'test Schedule disabled write'); END`);
   await f.setMember("schedule", false);
   const saved = await f.membership(), events = f.events();
   assert.equal(saved.plugins.includes("schedule"), false);
@@ -175,7 +176,7 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
     assert.equal(f.platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
     assert.equal(f.platform.runtime.get(installId).state, "running", "the disabled record was refused");
     assert.equal((await f.page()).status, 200, "other project content remains available during failure");
-  } finally { f.db.exec("DROP TRIGGER fail_schedule_disable"); }
+  } finally { failing = false; }
 
   assert.equal((await f.page()).status, 200);
   assert.equal(f.platform.runtime.get(installId).state, "disabled");

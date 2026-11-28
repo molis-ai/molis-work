@@ -59,16 +59,14 @@ test("RAC-710 forged marks are refused: honest changes still bring companions an
   // The page claims Feed is personal and brings nothing along; the Host adds Inbox with it, as its registration says.
   const added = await change("POST", "feed", { personal: true, companions: [] });
   assert.equal(added.status, 200);
-  const membership = await added.json() as { plugins: string[]; hidden: string[] };
+  const membership = await added.json() as { plugins: string[] };
   assert.ok(membership.plugins.includes("feed") && membership.plugins.includes("inbox"), "Inbox comes along whatever the page says");
-  assert.deepEqual(membership.hidden, []);
 
-  // No built-in is personal since batch 108: whatever the page claims, taking Feed out takes it out, and nothing is listed as hidden.
+  // No built-in is personal since batch 108: whatever the page claims, taking Feed out takes it out.
   const removed = await change("DELETE", "feed", { personal: true });
   assert.equal(removed.status, 200);
-  const after = await removed.json() as { plugins: string[]; hidden: string[] };
+  const after = await removed.json() as { plugins: string[] };
   assert.ok(!after.plugins.includes("feed"));
-  assert.deepEqual(after.hidden, []);
 
   // Shelf is a platform part (44B): whatever the page claims, there is no project plugin of that name to remove.
   const forged = await change("DELETE", "shelf", { personal: true });

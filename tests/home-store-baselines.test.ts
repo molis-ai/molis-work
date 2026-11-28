@@ -57,19 +57,20 @@ test("W3-06-F-04 Home Runtime created by the public Host is the complete indepen
   } finally { db?.close(); try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } }
 });
 
-test("RAC-2645 the prior Runtime consent shape falsely labeled as current is refused intact, with no implicit schema conversion", () => {
+test("RAC-2645 a Runtime consent shape that still carries the removed project consent column, labeled as current, is refused intact", () => {
   const home = mkdtempSync(join(tmpdir(), "project-reach-old-baseline-")), directory = join(home, "plugin-runtime"), file = join(directory, "plugin-runtime.db");
   try {
     mkdirSync(directory);
     const current = pluginRuntimeBaseline().schema;
-    const old = current.replace(", 'project_reach'", "").replace(/revoked_at TEXT,\s*approved_capability_ids TEXT,\s*CHECK \(\(kind = 'project_reach'[\s\S]*?approved_capability_ids IS NULL\)\)/u, "revoked_at TEXT");
-    assert.ok(!old.includes("approved_capability_ids"));
+    // Batch 109-3 removed project consent: a store with its column is not the current baseline, and is not converted.
+    const old = current.replace(/(CREATE TABLE IF NOT EXISTS plugin_consents \([\s\S]*?revoked_at TEXT)/u, "$1,\n      approved_capability_ids TEXT");
+    assert.ok(old.includes("approved_capability_ids") && !current.includes("approved_capability_ids"));
     const db = new DatabaseSync(file);
     db.exec(old + " PRAGMA user_version=1;");
-    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?)").run("kept", "com.example.old", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null);
+    db.prepare("INSERT INTO plugin_consents VALUES (?,?,?,?,?,?,?,?,?,?)").run("kept", "com.example.old", "publisher", "default_wiring", "default_wiring", "old", "then", "user", null, null);
     db.close();
     const bytes = readFileSync(file), files = readdirSync(directory);
-    assert.throws(() => new HomeConsentLedger(home).revokeProjectReach({ project_id: "A" }, "now"), /结构与当前基线不一致/u);
+    assert.throws(() => new HomeConsentLedger(home).revoke("kept", "now"), /结构与当前基线不一致/u);
     assert.deepEqual(readFileSync(file), bytes); assert.deepEqual(readdirSync(directory), files);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
@@ -79,7 +80,7 @@ test("RAR-01 repeated Home consent reads and revocations do not rebuild the expe
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const ledger = new HomeConsentLedger(home);
   ledger.publishers();
-  ledger.revokeProjectReach({ project_id: "missing" }, "now");
+  ledger.revoke("missing", "now");
   const execute = DatabaseSync.prototype.exec, ddl: string[] = [];
   t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
     if (/CREATE\s+TABLE/iu.test(sql)) ddl.push(sql);
@@ -88,7 +89,7 @@ test("RAR-01 repeated Home consent reads and revocations do not rebuild the expe
   const started = performance.now();
   for (let i = 0; i < 10; i += 1) {
     assert.deepEqual(ledger.publishers(), []);
-    assert.equal(ledger.revokeProjectReach({ project_id: "missing" }, "now"), 0);
+    assert.equal(ledger.revoke("missing", "now"), null);
   }
   t.diagnostic(`20 public ledger operations: ${(performance.now() - started).toFixed(1)} ms; ${ddl.length} schema executions`);
   assert.equal(ddl.length, 0, "warm reads must inspect the actual store without executing the immutable reference DDL again");
@@ -108,7 +109,7 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
     const fixture = new DatabaseSync(file);
     try { fixture.exec(schema); } finally { fixture.close(); }
     const ledger = new HomeConsentLedger(home);
-    assert.equal(ledger.revokeProjectReach({ project_id: "missing" }, "now"), 0);
+    assert.equal(ledger.revoke("missing", "now"), null);
     assert.deepEqual(ledger.publishers(), []);
     const db = new DatabaseSync(file);
     try {
@@ -122,7 +123,7 @@ test("RAR-02 cached expectations keep both space shapes and still refuse changed
       }
     } finally { db.close(); }
     const bytes = readFileSync(file), files = readdirSync(directory);
-    const operation = damage === "owner" ? () => ledger.publishers() : () => ledger.revokeProjectReach({ project_id: "missing" }, "now");
+    const operation = damage === "owner" ? () => ledger.publishers() : () => ledger.revoke("missing", "now");
     assert.throws(operation, damage === "owner" ? /SPACE_OWNERSHIP_MISMATCH/u
       : damage === "version" ? /结构版本是 99/u : /结构与当前基线不一致/u);
     assert.deepEqual(readFileSync(file), bytes, `${damage}: refusal must leave the store unchanged`);

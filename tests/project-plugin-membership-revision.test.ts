@@ -111,7 +111,6 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
 
   const saved = await service.invoke(person, set, change) as VersionedProjectPluginMembership;
   assert.deepEqual(saved.plugins, ["pages"]);
-  assert.deepEqual(saved.hidden, []);
   assert.notEqual(saved.revision, before.revision);
   assert.deepEqual(await service.invoke(person, get, {}), saved);
   assert.deepEqual(f.get(otherProjectId), other);
@@ -126,11 +125,11 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   assert.deepEqual(f.events(), events);
 });
 
-test("SPC-C08 set follows companion and personal hiding rules", t => {
+test("SPC-C08 set follows companion rules", t => {
   const f = fixture(t);
   const before = f.get();
   assert.deepEqual(before.plugins, [], "a new project has no member nobody chose (44B: nothing is 常开)");
-  assert.deepEqual(f.projects.query.storedProjectPluginMembership(projectId), { plugins: [], hidden: [] });
+  assert.deepEqual(f.projects.query.storedProjectPluginMembership(projectId), { plugins: [] });
   assert.deepEqual(f.portable.read(projectId)?.plugins, []);
   assert.deepEqual(f.events(), []);
 
@@ -141,20 +140,10 @@ test("SPC-C08 set follows companion and personal hiding rules", t => {
   assert.notEqual(withoutFeed.revision, before.revision);
   assert.throws(() => f.set("goals", true, before.revision), { code: "actions.conflict" });
 
-  const hidden = f.set("personal", false, withoutFeed.revision);
-  assert.deepEqual(hidden.hidden, ["personal"]);
-  assert.deepEqual(hidden.plugins, withoutFeed.plugins);
-  assert.deepEqual(f.set("personal", false, hidden.revision), hidden);
-  const shown = f.set("personal", true, hidden.revision);
-  assert.deepEqual(shown.hidden, []);
-  assert.deepEqual(shown.plugins, withoutFeed.plugins);
-  assert.notEqual(shown.revision, withoutFeed.revision);
-  assert.throws(() => f.set("personal", false, withoutFeed.revision), { code: "actions.conflict" });
-  assert.deepEqual(f.get(), shown);
+  assert.deepEqual(f.get(), withoutFeed);
   assert.deepEqual(f.events().map(event => [event.type, event.plugin_id]), [
     ["project.plugin_added", "feed"], ["project.plugin_added", "inbox"],
     ["project.plugin_removed", "inbox"], ["project.plugin_removed", "feed"],
-    ["project.plugin_removed", "personal"], ["project.plugin_added", "personal"],
   ]);
 });
 
@@ -173,7 +162,6 @@ test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership A
   const reopened = f.open();
   const after = reopened.get();
   assert.deepEqual(after.plugins, before.plugins);
-  assert.deepEqual(after.hidden, before.hidden);
   assert.notEqual(after.revision, before.revision);
   assert.throws(() => reopened.set("pages", true, before.revision), { code: "actions.conflict" });
   assert.deepEqual(reopened.get(), after);
@@ -243,14 +231,14 @@ test("BL-project-membership-revision-read one versioned read is one statement, w
   };
   const unversioned = read(() => projects.query.projectPluginMembership(projectId));
   const versioned = read(() => projects.query.projectPluginMembershipWithRevision(projectId));
-  // Before: the project looked up twice, members, hidden marks, then a separate latest-event query (5); the unversioned read is 4.
+  // Before: the project looked up twice, members, then a separate latest-event query; the versioned read is one statement.
   assert.equal(versioned.length, 1, versioned.join("\n---\n"));
   assert.ok(versioned.length < unversioned.length);
   assert.match(versioned[0]!, /project_events/u);
   assert.deepEqual(projects.query.projectPluginMembershipWithRevision(projectId), f.get());
 });
 
-test("BL-project-membership-revision-read lists and hidden rules match the unversioned read, and the revision keeps its formula", t => {
+test("BL-project-membership-revision-read the member list matches the unversioned read, and the revision keeps its formula", t => {
   const f = fixture(t);
   const { get, set, projects } = f.open(registry);
   const latestEvent = (project: string) => (f.db.prepare<[string], { event_id: string }>(`
@@ -259,23 +247,20 @@ test("BL-project-membership-revision-read lists and hidden rules match the unver
   `).get(project))?.event_id ?? null;
   const check = (project: string, label: string) => {
     const versioned = get(project);
-    const { plugins, hidden } = versioned;
-    assert.deepEqual({ plugins, hidden }, projects.query.projectPluginMembership(project), label);
-    const facts = [project, [...plugins].sort(), [...hidden].sort(), latestEvent(project)];
+    const { plugins } = versioned;
+    assert.deepEqual({ plugins }, projects.query.projectPluginMembership(project), label);
+    const facts = [project, [...plugins].sort(), latestEvent(project)];
     assert.equal(versioned.revision, createHash("sha256").update(JSON.stringify(facts)).digest("hex"), label);
   };
   check(projectId, "fresh project");
   check(otherProjectId, "untouched second project");
-  const withFeed = set("feed", true, get().revision);
-  set("personal", false, withFeed.revision);
-  check(projectId, "stored members with a companion and a hidden personal plugin");
-  // Rows a sync can leave: a stored member that is also marked hidden, and ids whose byte order differs from a case-insensitive one.
+  set("feed", true, get().revision);
+  check(projectId, "stored members with a companion");
+  // Rows a sync can leave: ids whose byte order differs from a case-insensitive one.
   const at = "2026-11-08T02:00:00.000Z";
   f.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, 'goals', ?, ?), (?, 'Zeta', ?, ?)").run(projectId, at, actorId, projectId, at, actorId);
-  f.db.prepare("INSERT INTO project_plugin_exclusions (project_id, plugin_id, removed_at) VALUES (?, 'goals', ?), (?, 'Alpha', ?)").run(projectId, at, projectId, at);
-  check(projectId, "a stored member that is also marked hidden");
+  check(projectId, "stored members in byte order");
   assert.deepEqual(get().plugins, ["Zeta", "feed", "goals", "inbox"]);
-  assert.deepEqual(get().hidden, ["Alpha", "goals", "personal"]);
 
   const recycle = f.projects.recycle;
   recycle.change({
@@ -292,7 +277,7 @@ test("BL-project-membership-revision-read adding a plugin and removing it again 
   const before = f.get();
   const added = f.set("pages", true, before.revision);
   const back = f.set("pages", false, added.revision);
-  assert.deepEqual({ plugins: back.plugins, hidden: back.hidden }, { plugins: before.plugins, hidden: before.hidden });
+  assert.deepEqual(back.plugins, before.plugins);
   assert.notEqual(back.revision, before.revision);
   const events = f.events();
   for (const enabled of [true, false]) {
@@ -403,13 +388,16 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
 
   // Open the project runtime and force runtime refresh failure after commit: error observation must preserve partition_id.
   assert.equal((await f.request(`/projects/${project.project_id}/`)).status, 200);
-  const { platform, db } = await f.host.withProject(project.reference, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, project.project_id), db: runtime.store.db,
-  }));
+  const platform = await f.host.withProject(project.reference, async runtime => runningProjectPlatform(runtime.store, project.project_id));
   assert.ok(platform);
-  db.exec(`CREATE TEMP TRIGGER refuse_schedule_stop_partition BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'fixture partition schedule stop failed'); END`);
+  // Taking a member out of a partition stops its instance there; the stop is kept in the running instance, not in a table (batch 109-3), so the
+  // failure is injected at the partition instance's own stop.
+  const runtime = platform.runtime as { stop: typeof platform.runtime.stop };
+  const stop = runtime.stop.bind(platform.runtime);
+  runtime.stop = async (installId, ...rest) => {
+    if (platform.runtime.get(installId)?.plugin_id === SCHEDULE_PLUGIN_ID) throw new Error("fixture partition schedule stop failed");
+    return stop(installId, ...rest);
+  };
   try {
     let caught: ActionError | undefined;
     try {
@@ -424,6 +412,6 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
     assert.equal(details?.membership?.partition_id, project.project_id, "refresh failure re-read preserves partition_id (P2 #4)");
     assert.equal(details?.membership?.plugins.includes("schedule"), false);
   } finally {
-    db.exec("DROP TRIGGER IF EXISTS refuse_schedule_stop_partition");
+    delete (runtime as { stop?: unknown }).stop;
   }
 });

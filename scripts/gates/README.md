@@ -97,6 +97,21 @@ W4-08 给记忆、放置、搜索加同类规则时，可以在同一个模块�
 
 验证：`node scripts/run-tests.mjs tests/health-gates-dual-instance.test.ts`。每条规则在内存里的小树上违反一次，必须报出对应的话；仓库自己的树没有问题；入口里的接线在临时仓库里验证，`--base main` 要失败。文件名落在 CI「Health gates reject what they claim to」那一步的 `tests/health-gates-*.test.ts` 里，不用改 `ci.yml`。
 
+## 改仓库的插件不碰 Node 内置模块（`plugin-builtin-imports.mjs`，109-2）
+
+用户 2026-11-28 定（[设计稿 §4](../../specs/unified-partition-plugins/git-plugin-contract-design.md#4-拍板记录)，[第 109 批 109-2](../../specs/post-anticorruption-roadmap/reference/batches/109.md#batch-109-item-2)）。Git、Coding、Diff 随宿主跑在同一个进程里，「起进程只经平台的受限执行服务」「Git 写用户仓库只经两步审查写入」没有门禁就只是约定。它不属于 `pnpm health:check`，挂在 `pnpm boundary:check`（入口 `scripts/check-package-boundaries.mjs`，报错前缀 `[plugin-builtin-import]`），没有基线、没有例外名单，出现一处就失败。
+
+| 项 | 说明 |
+| --- | --- |
+| (a) | `plugins/native/{git,coding,diff}` 不许引入 `child_process`（含 `node:` 前缀） |
+| (b) | `plugins/native/git` 不许引入 `fs`、`fs/promises`、`module`（含 `node:` 前缀）。读自己打好的页面脚本也不例外：构建经 `scripts/client-module.mjs` 把它写成默认导出字符串的 `dist/git-client-bundle.js`，`src/client.ts` import 它 |
+| 怎么判 | 扫这几个包目录下全部代码文件（不只 `src`；`dist`、`node_modules` 不走），用 test-kit 的 `extractImportSpecifiers` 抽静态 `import`、`export … from`、动态 `import()`、`require`，另认 `process.getBuiltinModule("…")`；`import()`/`require` 的参数是带 `${…}` 的模板（门禁读不出名字）也拒绝 |
+| 失败时说什么 | `<文件>: plugins/native/<包> may not import <名> (109-2 a: …)`、`… (109-2 b: …)`、`… may not load a computed module \`…\`` |
+| 怎么办 | 起进程用平台的受限执行服务；读写文件用平台的私有存储、`scratch()` 与审查写入原语；随包的文本在构建时打成模块再 import |
+| 已知限制 | `createRequire` 本身来自 `module`，在 Git 里已被 (b) 拒；Coding、Diff 里经别名间接加载不在此检查内 |
+
+验证：`node scripts/run-tests.mjs tests/plugin-builtin-imports-boundary.test.mjs`（`pnpm boundary:test:built` 里跑，CI 的边界作业经它）。真实的树通过；三个插件里静态 `import`、`export … from`、动态 `import()`、`require`、`getBuiltinModule` 各违反一次都必须报；Git 的 `client.ts` 同样被拒；规则只在设定的目录生效（Coding 的 `fs`、别的插件的 `child_process`、`gitlab` 一类前缀相同的目录不报），注释与字符串不算；在临时树里核对走到了 `src` 以外的代码、跳过 `dist` 与依赖。
+
 ## 错误模型（`error-scan.mjs`、`error-owners.mjs`、`error-metrics.mjs`，W3-02-B）
 
 四个按文件计数、只许减少的数（`errorSubclasses`、`errorCodeShape`、`errorStatusDecisions`、`errorCodeOwner`）和一张主人表（`tooling/gates/error-owners.json`，指标 `errorOwnerTable`）。口径、读不到的（已知限制）、表的规则和「表只许变严」的含义写在 [tooling/gates/README.md](../../tooling/gates/README.md) 的「错误模型」一节，实现在三个模块开头的注释里：`error-scan.mjs` 一次解析读出类、代码字面量和状态判断，`error-owners.mjs` 读表、认文件的主人、数不合主人名的码，`error-metrics.mjs` 把它们接成入口的指标。突变用例（每条规则在临时仓库里被违反一次）在 `tests/health-gates-errors.test.ts`，每个判断（读哪些名字、数字落在哪些位置、表怎样挑文件的主人、两张表比出什么算松）的小用例在 `tests/health-gates-error-pieces.test.ts`：后一个文件里的每条都对应过一次「把门禁里的这一处改坏，其余测试仍然全绿」（CI 里由 `tests/health-gates-*.test.ts` 的通配跑到）。

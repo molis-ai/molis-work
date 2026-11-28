@@ -241,7 +241,7 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
   const scope = partitionPluginScope(home, a, PLUGIN, installIdentity(definition.manifest));
   try {
     // With a release package, so the start keeps one: it goes to the Home's install table with the installation, never the partition's.
-    const instance = await startPartitionPluginInstance(ports, scope, { definition, releaseArtifact: { capture: () => "export {};", restore: () => definition } }, installs.db);
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition, releaseArtifact: { capture: () => "export {};", restore: () => definition } }], installs.db);
     try {
       const library = join(partitionRoot(home, a), "libraries", "notes.db");
       assert.equal(existsSync(library), true, "its library is A's own");
@@ -251,15 +251,16 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
       assert.equal(existsSync(join(partitionRoot(home, b), "libraries")), false, "nothing in B");
       const installed = installs.db.prepare("SELECT install_id FROM plugin_runtime_installs").all().map(row => row.install_id);
       assert.equal(installed.length, 1, "the installation is recorded once, in the Home's install table");
-      assert.equal((store.db.prepare("SELECT count(*) AS count FROM plugin_runtime_installs").get() as { count: number }).count, 0, "and not in the partition's library");
       const releases = (db: { prepare(sql: string): { get(): unknown } }) => (db.prepare("SELECT count(*) AS count FROM plugin_runtime_release_artifacts").get() as { count: number }).count;
       assert.equal(releases(installs.db), 1, "its release package is kept with the installation, in the Home");
-      assert.equal(releases(store.db), 0, "and not in the partition's library");
+      // A partition's library has no install table at all (batch 109): neither the installation nor its release package can be there.
+      assert.deepEqual(store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('plugin_runtime_installs', 'plugin_runtime_release_artifacts')").all(), [],
+        "and the partition's library has no place for either");
     } finally { await instance.stop(); }
     const otherInstall = partitionPluginScope(home, a, PLUGIN, "another-install");
-    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, { definition }, installs.db), /不一致/u, "a scope for another installation is refused before any start");
+    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, [{ definition }], installs.db), /不一致/u, "a scope for another installation is refused before any start");
     const inB = partitionPluginScope(home, b, PLUGIN, installIdentity(definition.manifest));
-    await assert.rejects(startPartitionPluginInstance(ports, inB, { definition }, installs.db), /不一致/u, "and one for another partition than the library it is given");
+    await assert.rejects(startPartitionPluginInstance(ports, inB, [{ definition }], installs.db), /不一致/u, "and one for another partition than the library it is given");
   } finally { installs.db.close(); store.close(); }
 }));
 
@@ -579,8 +580,8 @@ test("UPP-21 batch 107 a signed package with a library in each partition install
   const scope = partitionPluginScope(home, a, SIGNED, installIdentity(first.manifest));
   const trust = { level: "pinned" as const, publisher_key_id: SIGNED_KEY };
   try {
-    const instance = await startPartitionPluginInstance(ports, scope, { definition: first, trust, grants: ["storage:private", "notes:read", "notes:write"],
-      releaseArtifact: { capture: () => "export {};", restore: () => first } }, installs.db);
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, trust, grants: ["storage:private", "notes:read", "notes:write"],
+      releaseArtifact: { capture: () => "export {};", restore: () => first } }], installs.db);
     try {
       assert.equal(instance.platform.supervisor.state(SIGNED)?.status, "running");
       const homeRows = new SqlitePluginRuntimeRepository(installs.db);
@@ -605,7 +606,7 @@ test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedB
   const scope = partitionPluginScope(home, a, PLUGIN, installIdentity(definition.manifest));
   try {
     await assert.rejects(
-      startPartitionPluginInstance(ports, scope, { definition }, installs.db),
+      startPartitionPluginInstance(ports, scope, [{ definition }], installs.db),
       (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_unavailable"
         && (error.details as { code?: unknown } | undefined)?.code === "plugin.in_process_denied",
       "omitting installedByHand must deny non-host in-process plugins (S-75 ⑥)",
@@ -667,8 +668,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   });
   const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: installId };
   try {
-    const instanceA = await startPartitionPluginInstance(portsA, scopeA, { definition }, installs.db);
-    const instanceB = await startPartitionPluginInstance(portsB, scopeB, { definition }, installs.db);
+    const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
+    const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
     assert.deepEqual(started, [a, b]);
     const homeRows = installs.db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
     assert.equal(homeRows.length, 1, "one shared Home install row for both partitions");
@@ -684,7 +685,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
 
     // Crashing B on restart must not mark Home crashed or break A either.
     failStartOn = b;
-    await assert.rejects(startPartitionPluginInstance(portsB, scopeB, { definition }, installs.db), unavailable);
+    await assert.rejects(startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db), unavailable);
     failStartOn = null;
     assert.deepEqual(await actionsA.client.invoke(callerFor(a), ref, { id: "a-3" }), { count: 3, partition: a }, "A keeps serving actions after B crashed on start");
 

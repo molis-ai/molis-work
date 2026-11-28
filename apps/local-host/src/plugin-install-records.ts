@@ -1,82 +1,141 @@
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { forgetInDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
 /**
  * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; within one
  * action directory that is one read per installation (`rememberInDirectoryPass`). Anything else, a call included, reads the row as it is,
  * and a save within the pass makes the next read in it fresh.
+ *
+ * There is one install table, the Home's (`plugin-runtime.db`, specs/unified-partition-plugins §4.2 第 1 条, batch 109): a partition's library
+ * has none. A reader given a partition's connection reads the Home's rows, each overlaid with the running state of the instance that runs that
+ * plugin in this partition, when one does (`notePartitionInstalls`); a connection that is neither (a test's standalone library, see
+ * `homelessInstallDatabase`) reads its own table.
  */
 export function pluginInstallRecords(db: PluginRuntimeDatabase): PluginRuntimeRepository {
-  const rows = new SqlitePluginRuntimeRepository(db);
   const joined = partitionInstalls.get(db);
-  if (!joined) return { get: installId => rememberInDirectoryPass(rows, installId, () => rows.get(installId)), list: () => rows.list(), save: record => {
-    rows.save(record);
-    forgetInDirectoryPass(rows, record.install_id);
-  } };
-  // A plugin with a library in each partition has its installation in the Home's one install table (batch 107): it is read from there, and a
-  // row of it left in this table from before is not its record. Each partition instance keeps its running state in memory (`plugin-platform`):
-  // while it runs here, its record is read and written through that instance, so this partition's readers see it running; else the Home row.
-  // The Home install table is opened on the first read that needs it, not when the partition opens: a Home whose table cannot be opened
-  // (too new, damaged) leaves the partition's own plugins readable, and its per-partition plugins read as not installed here; starting
-  // one of them opens the table itself and reports why it cannot (`partition-plugin-host`).
-  // Asked each time: the Home's table is closed with the partition plugin host, and a later read opens a new one or none.
+  const home = joined ? undefined : partitionHomeOf(db);
+  if (home !== undefined) return homeRowsFor(home);
+  if (!joined) {
+    const rows = new SqlitePluginRuntimeRepository(db);
+    return { get: installId => rememberInDirectoryPass(rows, installId, () => rows.get(installId)), list: () => rows.list(), save: record => {
+      rows.save(record);
+      forgetInDirectoryPass(rows, record.install_id);
+    } };
+  }
+  // Each instance keeps its running state in memory (`plugin-platform`): while one runs a plugin here, that plugin's record is read and written
+  // through it, so this partition's readers see it running; else the Home row. The Home install table is opened on the first read that needs
+  // it, not when the partition opens: a Home whose table cannot be opened (too new, damaged) reads as nothing installed here, and starting
+  // anything opens the table itself and reports why it cannot (`partition-plugin-host`). Asked each time: the Home's table is closed with the
+  // partition plugin host, and a later read opens a new one or none.
   let opened: { db: PluginRuntimeDatabase; rows: SqlitePluginRuntimeRepository } | undefined;
-  const partition = () => {
-    const db = joined.installs();
-    if (opened?.db !== db) opened = { db, rows: new SqlitePluginRuntimeRepository(db) };
+  const rows = () => {
+    const installs = joined.installs();
+    if (opened?.db !== installs) opened = { db: installs, rows: new SqlitePluginRuntimeRepository(installs) };
     return opened.rows;
   };
-  const readable = () => { try { return partition(); } catch { return undefined; } };
-  const own = (record: PluginInstanceRecord | null) => !!record && joined.plugins().has(record.plugin_id);
+  const readable = () => { try { return rows(); } catch { return undefined; } };
   const live = (record: PluginInstanceRecord) => joined.running(record.plugin_id)?.get(record.install_id) ?? record;
   return {
-    get: installId => rememberInDirectoryPass(rows, installId, () => {
-      const here = rows.get(installId);
-      if (here && !own(here)) return here;
+    get: installId => rememberInDirectoryPass(joined, installId, () => {
       const there = readable()?.get(installId) ?? null;
-      return there && own(there) ? live(there) : null;
+      return there ? live(there) : null;
     }),
-    list: () => [...rows.list().filter(record => !own(record)), ...(readable()?.list() ?? []).filter(own).map(live)],
+    list: () => (readable()?.list() ?? []).map(live),
     save: record => {
-      if (!own(record)) rows.save(record);
-      else {
-        const instance = joined.running(record.plugin_id);
-        // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
-        // facts reach the Home row (installed, disabled, uninstalled), never one partition's lifecycle (running, crashed, quarantined).
-        if (instance) instance.save(record);
-        else partition().save(INSTALL_STATES.has(record.state) ? record : { ...record, state: partition().get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null });
-      }
-      forgetInDirectoryPass(rows, record.install_id);
+      const instance = joined.running(record.plugin_id);
+      // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
+      // facts reach the Home row (installed, disabled, uninstalled), never one partition's lifecycle (running, crashed, quarantined).
+      if (instance) instance.save(record);
+      else rows().save(INSTALL_STATES.has(record.state) ? record : { ...record, state: rows().get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null });
+      forgetInDirectoryPass(joined, record.install_id);
     },
   };
 }
 
-/** For each partition's database: the Home install table its per-partition plugins' records are in, and which plugins those are. */
+/**
+ * The Home of a partition's library opened outside the assembly (a restore, a read of a closed project), by its file: `<Home>/projects/<id>/` or
+ * `<Home>/personal-space/` in a Home with a storage space. None for any other connection.
+ */
+export function partitionHomeOf(db: PluginRuntimeDatabase): string | undefined {
+  const file = (db as { readonly name?: unknown }).name;
+  if (typeof file !== "string" || file === "" || file === ":memory:") return undefined;
+  const partition = partitionOfDatabasePath(path.resolve(file));
+  return partition && existsSync(path.join(partition.homeDirectory, "storage-space.json")) ? partition.homeDirectory : undefined;
+}
+
+/** The Home's rows as a partition opened outside the assembly reads them: read-only, each read on its own connection; nothing runs here to overlay. */
+function homeRowsFor(home: string): PluginRuntimeRepository {
+  const read = <T>(work: (rows: SqlitePluginRuntimeRepository) => T, none: T): T => {
+    const store = openReadOnlyHomePluginStore(home);
+    if (!store) return none;
+    try { return work(new SqlitePluginRuntimeRepository(store)); } finally { store.close(); }
+  };
+  return {
+    get: installId => read(rows => rows.get(installId), null),
+    list: () => read(rows => rows.list(), []),
+    save: () => { throw new Error("没有运行的分区不改 Home 的安装记录"); },
+  };
+}
+
 /** The states that are the installation's, kept in the Home row; any other is one partition instance's lifecycle. */
 const INSTALL_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["installed", "disabled", "uninstalled"]);
 
 interface PartitionInstalls {
   /** The Home install table, opened when first needed. */
   installs(): PluginRuntimeDatabase;
-  plugins(): ReadonlySet<string>;
-  /** The records of this plugin's instance running in this partition, if one is. */
+  /** The records of the instance running this plugin in this partition, if one is. */
   running(pluginId: string): PluginRuntimeRepository | undefined;
 }
 const partitionInstalls = new WeakMap<PluginRuntimeDatabase, PartitionInstalls>();
 
-/** Where this plugin's installation is kept when it runs per partition: the Home install table (its archived builds are there too); else none. */
-export function partitionInstallDatabase(partition: PluginRuntimeDatabase, pluginId: string): PluginRuntimeDatabase | undefined {
-  const joined = partitionInstalls.get(partition);
-  return joined?.plugins().has(pluginId) ? joined.installs() : undefined;
+/** Where a partition's installations are kept: the Home install table (their archived builds are there too); undefined for a connection that is no partition's. */
+export function partitionInstallDatabase(partition: PluginRuntimeDatabase): PluginRuntimeDatabase | undefined {
+  return partitionInstalls.get(partition)?.installs();
 }
 
-/** The per-partition assembly says where a partition's per-partition plugins keep their installations, so every reader of the partition's records sees them. */
-export function notePartitionInstalls(partition: PluginRuntimeDatabase, installs: () => PluginRuntimeDatabase, plugins: () => ReadonlySet<string>,
+/** The assembly says where a partition's installations are kept, so every reader of the partition's records reads the Home's. */
+export function notePartitionInstalls(partition: PluginRuntimeDatabase, installs: () => PluginRuntimeDatabase,
   running: (pluginId: string) => PluginRuntimeRepository | undefined): void {
   partitionInstalls.set(partition, { installs: () => {
     const db = installs();
     if (db === partition) throw new Error("分区的安装记录要从 Home 的安装表读");
     return db;
-  }, plugins, running });
+  }, running });
+}
+
+/** Whether this connection is a partition's: its installations are the Home's, never a table of its own. */
+export const isPartitionConnection = (db: PluginRuntimeDatabase): boolean => partitionInstalls.has(db);
+
+const homeless = new WeakSet<PluginRuntimeDatabase>();
+
+/**
+ * The install table of a platform that runs without a Home (a test's standalone library, a generated plugin's trial): kept beside its data in
+ * its own connection, made on first use. A Home's partition never gets one; its installations are the Home's one table.
+ */
+export function homelessInstallDatabase<Database extends PluginRuntimeDatabase & { exec(sql: string): unknown }>(db: Database): Database {
+  if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("分区的安装记录在 Home 的安装表里");
+  if (!homeless.has(db)) {
+    db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
+    homeless.add(db);
+  }
+  return db;
+}
+
+/**
+ * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
+ * partition (opened read-only for this read when the partition is not running), a homeless library's own.
+ */
+export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "publisher_signature" | "version" | "manifest_digest">) {
+  const archive = partitionInstallDatabase(db);
+  if (archive) return readPluginReleaseManifest(archive, record);
+  const home = partitionHomeOf(db);
+  if (home === undefined) return readPluginReleaseManifest(db, record);
+  const store = openReadOnlyHomePluginStore(home);
+  if (!store) return null;
+  try { return readPluginReleaseManifest(store, record); } finally { store.close(); }
 }

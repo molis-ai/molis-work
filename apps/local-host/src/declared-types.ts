@@ -1,6 +1,7 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { readPluginReleaseManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 import { HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 
@@ -35,7 +36,7 @@ function shippedDeclaration(pluginId: string): Declares | undefined {
  * yet, and says so in its warnings. Its fresh connection reads the target's persisted installations and their exact release Manifests,
  * including disabled installations, without starting them. An unreadable installation or release refuses; ordinary writes still ask only their supervisors.
  */
-export function projectTypeDeclared(db: Parameters<typeof readPluginRuntimeRecords>[0], restoring = false) {
+export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false) {
   return (producer: { plugin_id: string }, type: { artifact_type_id: string; schema_version: number }, kind: "artifact" | "process_item"): string | null => {
     const store = kind === "artifact" ? "成果库" : "过程项";
     // A platform producer (the materials service) is never installed: its one registration says what it writes, and it writes only process items.
@@ -47,11 +48,11 @@ export function projectTypeDeclared(db: Parameters<typeof readPluginRuntimeRecor
     try {
       if (restoring) {
         // The restore opens another connection, with no supervisor bound to it. Ask the target's own persistent owner instead.
-        const records = readPluginRuntimeRecords(db).filter(record => record.plugin_id === producer.plugin_id);
+        const records = pluginInstallRecords(db).list().filter(record => record.plugin_id === producer.plugin_id);
         known = records.length > 0;
         const record = records.find(record => record.state !== "uninstalled");
         if (record) {
-          installed = readPluginReleaseManifest(db, record) ?? undefined;
+          installed = installedReleaseManifest(db, record) ?? undefined;
           if (!installed) throw new Error(`读不到已装插件 ${producer.plugin_id}@${record.version} 的 Manifest`);
         }
       } else {

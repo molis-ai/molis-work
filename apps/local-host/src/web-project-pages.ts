@@ -1,4 +1,4 @@
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { hostLog } from "./host-log.js";
 import { installedPluginStages } from "./installed-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -50,7 +50,7 @@ function redirectProjectRules(response: ServerResponse, projectId: string, deskt
 }
 
 async function projectSettingsRequirements(homeDirectory: string | undefined, store: LocalProjectDatabase, projectId: string, withCatalog: LocalWebCatalogRunner) {
-  const installed = new Set(readPluginRuntimeRecords(store.db).filter(record => record.state !== "uninstalled").map(record => record.plugin_id));
+  const installed = new Set(pluginInstallRecords(store.db).list().filter(record => record.state !== "uninstalled").map(record => record.plugin_id));
   return withCatalog({ homeDirectory }, catalog => catalog.projectPluginRequirements(projectId)
     .map(plugin => ({ plugin_id: plugin.plugin_id, installed: plugin.installed || installed.has(plugin.plugin_id) })));
 }

@@ -2,12 +2,24 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { registration as briefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+
+// An earlier import of the package root can hide an initialization cycle in these handlers.
+test("AC-08 plugin action and sync handlers load before their manifest is imported", () => {
+  for (const file of [
+    "../plugins/native/schedule/dist/missed-runs.js",
+    "../plugins/native/coding/dist/onboarding-take.js",
+    "../horizontal/plugin-studio/dist/sync-owner.js",
+  ]) {
+    execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);
+  }
+});
 
 test("scene result labels belong to a finite recommendation contract", () => {
   const scene: ActionSceneDefinition = { scene_id: "example.review", version: 1, title: "Review", description: "Review the original note", trigger: "Note submitted",

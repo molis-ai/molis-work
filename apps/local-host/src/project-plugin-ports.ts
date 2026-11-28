@@ -181,7 +181,10 @@ export async function savedPackageSecrets(source: ProjectPluginHost, projectId: 
   if (projectId === null) return [];
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) return [];
-  return await source.host.withRuntime(reference, async runtime => (await installedPluginsOf(source, reference, runtime)).secrets.list(pluginId).map(item => item.name));
+  return await source.host.withRuntime(reference, async runtime => {
+    const installed = await installedPluginsOf(source, reference, runtime), record = installed.records().find(item => item.plugin_id === pluginId);
+    return record ? installed.secrets.list(record.install_id).map(item => item.name) : [];
+  });
 }
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */

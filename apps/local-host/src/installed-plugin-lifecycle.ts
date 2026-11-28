@@ -49,6 +49,8 @@ export interface InstalledLifecycleContext {
   storage: PluginPrivateStorage;
   privateStorage: SqlitePluginPrivateStorage;
   discardDatabase(previous: PluginInstanceRecord, next: PluginManifest): { restore(): void; close(): void } | undefined;
+  /** An uninstall that does not keep the data: a sandboxed package's own library in every partition (`databases.partition`, batch 109-3). */
+  discardPartitionLibraries?(record: PluginInstanceRecord): void;
   secrets: PluginSecrets;
   recoveryErrors: RecoveryErrors;
   closed(): boolean;
@@ -200,7 +202,7 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
     try {
       const { install } = platform.runtime.install({ ...entry, deployment: 'local', ...(discard ? { discard_kept_data: true } : {}) }, stageDiscard);
       candidate = install;
-      for (const secret of secrets) c.secrets.save(pluginId, secret);
+      for (const secret of secrets) c.secrets.save(install.install_id, secret);
       c.storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
       await platform.start([entry], { assertCurrent });
       assertCurrent();
@@ -337,9 +339,9 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
  * the executor's own clean-up; every step can be run again.
  */
 async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: string, record: PluginInstanceRecord): Promise<void> {
-  c.secrets.remove(pluginId);
+  c.secrets.remove(record.install_id);
   await c.forget(pluginId, record.install_id);
-  if (!record.retain_private_data) c.privateStorage.deleteInstallationData(record.install_id);
+  if (!record.retain_private_data) { c.privateStorage.deleteInstallationData(record.install_id); c.discardPartitionLibraries?.(record); }
   c.storage.delete(APPROVED_KEY + pluginId); c.recoveryErrors.delete(pluginId);
 }
 

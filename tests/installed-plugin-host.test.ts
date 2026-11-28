@@ -478,8 +478,13 @@ test('an install that cannot start leaves nothing behind: no secrets, no approva
     await installed.lifecycle('uninstall', fixture.release, { keepData: false });
     const broken = fixture.next(2, undefined, { code: "throw new Error('broken bundle');" });
     await assert.rejects(installed.lifecycle('install', broken, { consent: true, secrets: [secret] }), /安装没有完成/);
-    assert.deepEqual(installed.secrets.list(pluginId), [], 'the secret from the consent dialog was not kept');
-    assert.equal(await installed.secrets.resolve(pluginId, 'weather'), null);
+    // Secrets are the installation's (batch 109-3): no installation of this plugin, the failed one included, kept what was typed.
+    const tried = installed.platform.runtime.list().filter(record => record.plugin_id === pluginId);
+    assert.ok(tried.length >= 1, 'the failed install left its uninstalled row');
+    for (const record of tried) {
+      assert.deepEqual(installed.secrets.list(record.install_id), [], 'the secret from the consent dialog was not kept');
+      assert.equal(await installed.secrets.resolve(record.install_id, 'weather'), null);
+    }
     assert.equal(installed.storage.get(approvalKey), null, 'no approval for an installation that does not exist');
     assert.deepEqual(installed.records(), [], 'no crashed record blocks the next install');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).state, 'uninstalled');
@@ -490,8 +495,9 @@ test('an install that cannot start leaves nothing behind: no secrets, no approva
 
     await installed.lifecycle('install', fixture.release, { consent: true, secrets: [secret] });
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
-    assert.deepEqual(installed.secrets.list(pluginId), [{ name: 'weather', header: 'X-Api-Key' }], 'a finished install keeps what the person typed');
-    assert.deepEqual(await installed.secrets.resolve(pluginId, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
+    const finished = installed.records().find(record => record.plugin_id === pluginId)!.install_id;
+    assert.deepEqual(installed.secrets.list(finished), [{ name: 'weather', header: 'X-Api-Key' }], 'a finished install keeps what the person typed');
+    assert.deepEqual(await installed.secrets.resolve(finished, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
   } finally { await rig.host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -626,8 +632,8 @@ test('an install that fails after another install replaced it leaves that instal
     assert.deepEqual(installed.platform.runtime.get(installId), replacing, 'the row is still the second install\'s');
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not put the old data back over it');
-    assert.deepEqual(installed.secrets.list(pluginId), [{ name: 'weather', header: 'X-Api-Key' }], 'nor remove its secrets');
-    assert.deepEqual(await installed.secrets.resolve(pluginId, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
+    assert.deepEqual(installed.secrets.list(installId), [{ name: 'weather', header: 'X-Api-Key' }], 'nor remove its secrets');
+    assert.deepEqual(await installed.secrets.resolve(installId, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
     assert.notEqual(installed.storage.get(approvalKey), null, 'nor its approval');
     assert.equal(installed.platform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -666,8 +672,8 @@ test('a first-ever install that fails after the person uninstalled it and instal
     assert.deepEqual(installed.platform.runtime.get(installId), replacing, 'the row is still the second install\'s');
     assert.deepEqual(installed.installations().map(({ state, version }) => ({ state, version })), [{ state: 'running', version: 1 }]);
     assert.equal(await client.invoke(caller, action('read'), null), 'newer data', 'the first install did not delete the data');
-    assert.deepEqual(installed.secrets.list(pluginId), [{ name: 'weather', header: 'X-Api-Key' }], 'nor remove its secrets');
-    assert.deepEqual(await installed.secrets.resolve(pluginId, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
+    assert.deepEqual(installed.secrets.list(installId), [{ name: 'weather', header: 'X-Api-Key' }], 'nor remove its secrets');
+    assert.deepEqual(await installed.secrets.resolve(installId, 'weather'), { header: 'X-Api-Key', value: 'k-123' });
     assert.notEqual(installed.storage.get(approvalKey), null, 'nor its approval');
     assert.equal(installed.platform.supervisor.state(pluginId)?.status, 'running', 'nor revoke it');
     assert.equal(await client.invoke(caller, action('save'), { value: 'still writable' }), 'still writable');
@@ -823,7 +829,8 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
       } } });
     const pluginId = fixture.release.pluginId, old = { name: 'weather', header: 'X-Api-Key', value: randomUUID() }, replacement = { ...old, value: randomUUID() };
     const fresh = { name: 'new-provider', header: 'Authorization', value: randomUUID() };
-    installed.secrets.save(pluginId, old);
+    const secretsOf = installed.records().find(record => record.plugin_id === fixture.release.pluginId)!.install_id;
+    installed.secrets.save(secretsOf, old);
     const v2 = fixture.next(2, value => { value.design.contract.operations.find(operation => operation.id === 'fetch')!.effects.secretRefs = ['weather', 'new-provider']; });
     const approvalKey = 'plugin-builder:agent-studio:approved:' + pluginId, beforeApproval = installed.storage.get(approvalKey);
     try {
@@ -837,19 +844,19 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
       const record = installed.records().find(record => record.plugin_id === pluginId)!;
       if (choice === 'catalog-failure') {
         assert.equal(record.version, '1.0.0'); assert.equal(record.state, 'running');
-        assert.deepEqual(await installed.secrets.resolve(pluginId, old.name), { header: old.header, value: old.value });
-        assert.equal(await installed.secrets.resolve(pluginId, fresh.name), null); assert.equal(installed.storage.get(approvalKey), beforeApproval);
+        assert.deepEqual(await installed.secrets.resolve(secretsOf, old.name), { header: old.header, value: old.value });
+        assert.equal(await installed.secrets.resolve(secretsOf, fresh.name), null); assert.equal(installed.storage.get(approvalKey), beforeApproval);
       } else {
         assert.equal(record.version, '2.0.0'); assert.equal(record.state, choice === 'disable' ? 'disabled' : 'running');
-        assert.deepEqual(await installed.secrets.resolve(pluginId, fresh.name), { header: fresh.header, value: fresh.value });
-        assert.deepEqual(await installed.secrets.resolve(pluginId, old.name), { header: replacement.header, value: replacement.value });
+        assert.deepEqual(await installed.secrets.resolve(secretsOf, fresh.name), { header: fresh.header, value: fresh.value });
+        assert.deepEqual(await installed.secrets.resolve(secretsOf, old.name), { header: replacement.header, value: replacement.value });
       }
-      assert.ok(!JSON.stringify(installed.secrets.list(pluginId)).includes(fresh.value));
+      assert.ok(!JSON.stringify(installed.secrets.list(secretsOf)).includes(fresh.value));
       assert.ok(!installed.storage.get(approvalKey)!.includes(replacement.value));
       if (choice === 'catalog-failure') {
         await installed.lifecycle('upgrade', v2, { consent: true, secrets: [replacement, fresh] });
         assert.equal(installed.records()[0]!.version, '2.0.0');
-        assert.deepEqual(await installed.secrets.resolve(pluginId, fresh.name), { header: fresh.header, value: fresh.value });
+        assert.deepEqual(await installed.secrets.resolve(secretsOf, fresh.name), { header: fresh.header, value: fresh.value });
       }
     } finally { release.resolve(); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); store.close(); await rm(home, { recursive: true, force: true }); }
   });

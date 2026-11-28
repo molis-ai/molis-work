@@ -30,8 +30,8 @@ const FAILURE_CODES: Record<PublicHttpsFailure, string> = { private_address: 'pl
 interface HostNetworkOptions {
   /** How names resolve; the default is the system resolver. Tests pass their own. */
   lookup?: PublicLookup;
-  /** A secret the person saved for this plugin, by its reference: the header to set and its value. */
-  secret?(pluginId: string, reference: string): Promise<{ header: string; value: string } | null>;
+  /** A secret the person saved for this installation (the Home keeps one set per installation, batch 109-3), by its reference: the header to set and its value. */
+  secret?(installationId: string, reference: string): Promise<{ header: string; value: string } | null>;
   /** Whether this identity may reach the network, and with which methods ('read' = GET/HEAD only). */
   reach(identity: Readonly<SandboxIdentity>): 'none' | 'read' | 'all';
   /** Only for tests: a local TLS server standing in for the site, and which addresses a connection may use. */
@@ -60,7 +60,7 @@ export function hostNetwork(options: HostNetworkOptions): NonNullable<SandboxSer
         headers[key] = value;
       }
       for (const reference of authorization.secretRefs) {
-        const secret = await options.secret?.(context.identity.pluginId, reference);
+        const secret = await options.secret?.(context.identity.installationId, reference);
         if (!secret) throw new SandboxError('plugin.not_authorized', '还没有为这个插件保存密钥「' + reference + '」');
         headers[secret.header.toLowerCase()] = secret.value;
       }

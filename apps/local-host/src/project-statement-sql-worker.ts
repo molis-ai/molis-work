@@ -33,6 +33,12 @@ parentPort!.on("message", async (request: (StatementRequest & { commitGate?: Sha
       const { initializeInstalledSandboxHomeLibrary } = await import("./installed-plugin-libraries.js");
       initializeInstalledSandboxHomeLibrary(request.home, request.owner, request.declaration, homeStoreRegistry(request.reserved));
       reply = { id: request.id, ok: true };
+    } else if (request.op === "initialize-partition-library") {
+      const [{ validateInstalledSandboxHomeSchema }, { initializeSandboxPartitionLibrary }] = await Promise.all([
+        import("./installed-plugin-libraries.js"), import("./plugin-sandbox-partition-library.js")]);
+      validateInstalledSandboxHomeSchema(request.declaration);
+      initializeSandboxPartitionLibrary(request.home, request.path, request.plugin_id, request.declaration);
+      reply = { id: request.id, ok: true };
     } else if (isDatabaseUpgrade(request)) {
       if (!upgrade || !request.commitGate) throw new Error("缺少升级 SQL Worker");
       const view = new Int32Array(request.commitGate);

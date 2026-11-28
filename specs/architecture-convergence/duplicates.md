@@ -59,11 +59,11 @@
 | 位置 | 处置依据 |
 | --- | --- |
 | Dataset 的 browser/list 与 Form 的 browser/dom 的 whenOf | 另与上表第 8 组的 Pages、PPT 同义。四处均对无效日期返回空，本地当年显示月日，其他年份显示日期。灵光当天显示时间，其他日期一律显示月日。 |
-| contracts/platform 的 artifact-pins 与 work-items 的 canonical | 数组顺序敏感，对象键排序相同。固定成果比较先按 JSON 存储往返，事项合同则直接比较声明；可共用内部排序，保留各入口对输入的预处理。 |
-| Schedule 的 operation-actions 与 reminder-actions 的 define | 两处均调用 SDK 的 createActionDefinition，受众均为插件，权限和主体列表为空，时限均为 10 秒且无费用。可共用这些声明默认值，动作 ID、版本、输入与输出仍归各自协议。 |
+| contracts/platform 的 artifact-pins 与 work-items 的 canonical | 数组顺序敏感，对象键排序相同。固定成果比较先按 JSON 存储往返，事项合同则直接比较声明；两项协议继续用各自的比较入口。SDK 的 canonicalJsonText 另定义数字键次序及非 JSON 值的处理。将来若合同明订同一比较规则，再集中内部排序。 |
+| Schedule 的 operation-actions 与 reminder-actions 的 define | 两处均调用 SDK 的 createActionDefinition，受众均为插件，权限和主体列表为空，时限均为 10 秒且无费用。各自两个动作已有 SDK 定义器。操作调度和提醒投递分别管理安装范围、额度与拒绝条件，后续若明确统一授权策略再共享其声明。 |
 | plugin-runtime 的 events 与 host-events 的 #fail | 各自从自己的投递实例读取项目、时钟及监听者；协议相同，订阅状态和运行身份有独立生命周期。 |
 | 门禁 browser-graph 与 translations 的表达式解包 | 两者都剥除 TypeScript 包装节点。本次门禁修改的确认范围只覆盖动作合同环。 |
-| evidence 与 person-settings 的 SQLite write | 两者同步开启 IMMEDIATE 事务并在失败时回滚。仓内另有保留原始异常的回滚工具，需区分主事务、嵌套事务与回滚再次失败。 |
+| evidence 与 person-settings 的 SQLite write | 两者同步开启 IMMEDIATE 事务并在失败时回滚。共享存储驱动另有保留原始异常的回滚工具。在这两个 owner 统一决定嵌套事务与回滚失败的行为前，各自保留当前异常契约。 |
 | Goals 的 decision-action 与 tree-actions 的 availability | 两处把各自的授权检查转成目录可用性。两者均检查本人管理入口，提案树与普通决定各有自己的拒绝码和错误字段。共同部分是返回可用性、保留拒绝码与原因、继续上抛非 ActionError。 |
 | ci-linux-probe 与 ci-product-subset 的 unfinished | 作业收尾判断；CI 与门禁变更有单独授权要求。 |
 

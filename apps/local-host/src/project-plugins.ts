@@ -253,7 +253,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   Object.defineProperty(record, "platform", { enumerable: true, configurable: true, get: () => released.has(record) ? null : live()?.groupPlatform(partitionId) ?? null });
   const ids = new Set(partitioned.map(entry => entry.definition.manifest.plugin_id));
   record.partitions = {
-    runs: pluginId => ids.has(pluginId),
+    runs: pluginId => ids.has(pluginId) || !!live()?.signedPlatform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
     platforms: () => live()?.platforms(partitionId) ?? [],
     failure: pluginId => live()?.failure(pluginId, partitionId),
@@ -307,23 +307,17 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (entries.some(entry => assembledPerPartition(entry.definition.manifest))) throw new Error("分区独立库插件不进分区主库组");
     return startGroupInstance(ports, entries, installDatabase);
   }
+  // A signed package that keeps a library in each partition (ruling (b), batch 109-3) is its own (package, partition) instance, started bare:
+  // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
+  if (entries.length === 0) {
+    const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports);
+    return { platform, updateObservers: observers.update, stop: () => { observers.stop(); return stopProjectPlugins(platform, ports.projectId); } };
+  }
   const [entry] = entries;
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_id !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
     throw new Error("分区插件实例的插件、安装或分区与入口不一致");
   }
-  const storage = new SqlitePluginPrivateStorage(ports.store.db);
-  const platform = createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
-    project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
-    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
-    deleteInstallationData: installId => storage.deleteInstallationData(installId),
-    capturePrivateData: installId => storage.snapshotInstallationData(installId),
-    restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
-    ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
-    ...(ports.acceptDemoRequirements ? { acceptDemoRequirements: ports.acceptDemoRequirements } : {}),
-    inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
-    actions: ports.actions, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
-    installDatabase, partitionScope: scope,
-  });
+  const platform = instancePlatform(ports, scope, installDatabase);
   const observers = instanceObservers(platform, ports);
   try {
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
@@ -343,6 +337,23 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     throw error;
   }
   return { platform, updateObservers: observers.update, stop: () => { observers.stop(); return stopProjectPlugins(platform, ports.projectId); } };
+}
+
+/** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
+function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): PluginPlatform {
+  const storage = new SqlitePluginPrivateStorage(ports.store.db);
+  return createPluginPlatform({ scheduler: scheduleServiceFor(ports.store.db, { home: ports.homeDirectory, projectId: ports.projectId }),
+    project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
+    ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
+    deleteInstallationData: installId => storage.deleteInstallationData(installId),
+    capturePrivateData: installId => storage.snapshotInstallationData(installId),
+    restorePrivateData: (installId, snapshot) => storage.restoreInstallationData(installId, snapshot as ReturnType<typeof storage.snapshotInstallationData>),
+    ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
+    ...(ports.acceptDemoRequirements ? { acceptDemoRequirements: ports.acceptDemoRequirements } : {}),
+    inProcess: fixtureAdmission(projectFixtureEntries(ports.homeDirectory), ports.installedByHand ?? installedFixturesFor(ports.homeDirectory)),
+    actions: ports.actions, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
+    installDatabase, partitionScope: scope,
+  });
 }
 
 /**

@@ -15,7 +15,7 @@ import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInst
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { assertUpgradeOf } from './package-upgrade.js';
-import { UNINSTALL_PENDING, type SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { installIdentity, UNINSTALL_PENDING, type SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
@@ -51,6 +51,12 @@ export interface InstalledLifecycleContext {
   discardDatabase(previous: PluginInstanceRecord, next: PluginManifest): { restore(): void; close(): void } | undefined;
   /** An uninstall that does not keep the data: a sandboxed package's own library in every partition (`databases.partition`, batch 109-3). */
   discardPartitionLibraries?(record: PluginInstanceRecord): void;
+  /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
+  platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
+  /** A version switch moved the package's partition libraries: its instances in the other partitions stop, to start the new version when next opened. */
+  afterLibrarySwitch?(pluginId: string): Promise<void>;
+  /** The verified Manifest an installation was made from, while its kept package is readable. */
+  installedManifest?(record: PluginInstanceRecord): PluginManifest | undefined;
   secrets: PluginSecrets;
   recoveryErrors: RecoveryErrors;
   closed(): boolean;
@@ -135,7 +141,24 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   c.registerPrompts(installed, 'enabled'); c.recoveryErrors.delete(pluginId);
 }
 
+/**
+ * The context with the platform this plugin runs on: a package that keeps a library in each partition runs as its own (package, partition)
+ * instance (ruling (b), batch 109-3), opened here before anything acts on it; every other package on the partition's platform.
+ */
+export async function onPlatformOf(c: InstalledLifecycleContext, pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledLifecycleContext> {
+  return c.platformOf ? { ...c, platform: await c.platformOf(pluginId, installId, manifest) } : c;
+}
+
 export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifecycle {
+  return async (action, release, input) => {
+    const record = c.recordFor(release.pluginId, action === 'uninstall');
+    const manifest = action === 'install' || !record ? release.packaged?.manifest : c.installedManifest?.(record) ?? release.packaged?.manifest;
+    const installId = record?.install_id ?? (release.packaged ? installIdentity(release.packaged.manifest) : '');
+    return lifecycleOn(await onPlatformOf(c, release.pluginId, installId, manifest))(action, release, input);
+  };
+}
+
+function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const { platform } = c;
   /**
    * `attempt`: this is the cleanup of an install that did not finish, not the person's uninstall; `earlier` is the
@@ -359,8 +382,11 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
  * with its first data choice (`keepData` undefined, or the same); a finished one answers as it is. A standing 常开 agreement refuses first.
  * Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
-export async function uninstallInstalledRecord(c: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
-  if (c.closed()) throw new Error('安装运行入口已关闭');
+export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
+  if (given.closed()) throw new Error('安装运行入口已关闭');
+  const found = given.recordFor(pluginId, true);
+  // Its own instance is opened for the take-off as for any other action, from the trusted row; a package that cannot be read runs on the partition's platform.
+  const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);

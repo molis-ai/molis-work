@@ -8,7 +8,7 @@ import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { assembledPerPartition, PARTITION_MAIN_GROUP, PartitionPluginAssembly, type PartitionPluginLease, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+import { assembledPerPartition, PARTITION_MAIN_GROUP, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginLease, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls } from "./plugin-install-records.js";
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
@@ -181,6 +181,8 @@ export class PartitionPluginHost {
   private readonly open = new Map<string, { ports: ProjectPluginPorts; leases: Map<string, PartitionPluginLease>; off: Map<string, () => void> }>();
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
   private readonly failures = new Map<string, { reason: string; code: string | null }>();
+  /** Signed packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
+  private readonly signed = new Map<string, { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance }>();
   private installs: ReturnType<typeof openHomePluginStore> | undefined;
   private opener: PartitionOpener | undefined;
   private sweep: NodeJS.Timeout | undefined;
@@ -365,7 +367,62 @@ export class PartitionPluginHost {
   /** The instance this plugin runs on in this partition, if it is running: its own, or the main-library group's; never starts one. */
   platform(pluginId: string, partitionId: string): PluginPlatform | undefined {
     if (this.entries.has(pluginId)) return this.assembly.started(pluginId, partitionId)?.platform;
-    return this.groupPlatform(partitionId);
+    return this.signedPlatform(pluginId, partitionId) ?? this.groupPlatform(partitionId);
+  }
+
+  /**
+   * A signed package's own (package, partition) instance when it keeps a library in each partition (ruling (b), batch 109-3): opened bare while
+   * its partition is open, for the partition's installed-plugin host to install, restore and upgrade the package on; never in the main-library
+   * group. It stops with its partition, when the package comes off there, and when the Host closes.
+   */
+  async signedInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
+    const key = JSON.stringify([pluginId, partitionId]);
+    const existing = this.signed.get(key);
+    if (existing) {
+      const instance = await existing.ready;
+      if (existing.install_id === installId) return instance.platform;
+      // The package was installed again under a new installation: its old instance goes first.
+      await this.stopSigned(pluginId, partitionId);
+      return this.signedInstance(pluginId, partitionId, installId);
+    }
+    if (this.closed || this.releasing.has(partitionId)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+    const opened = this.open.get(partitionId);
+    if (!opened) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
+    const scope = partitionPluginScope(this.home, partitionId, pluginId, installId);
+    const entry: { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance } = { install_id: installId,
+      ready: this.startInstance(opened.ports, scope, [], this.installDatabase()) };
+    this.signed.set(key, entry);
+    try {
+      entry.current = await entry.ready;
+    } catch (error) {
+      if (this.signed.get(key) === entry) this.signed.delete(key);
+      throw error;
+    }
+    if (this.closed || this.releasing.has(partitionId) || this.signed.get(key) !== entry) {
+      await entry.current.stop().catch(() => {});
+      throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+    }
+    return entry.current.platform;
+  }
+
+  /** The signed package's own instance in this partition while it runs; never starts one. */
+  signedPlatform(pluginId: string, partitionId: string): PluginPlatform | undefined {
+    return this.signed.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
+  }
+
+  /** Stops a signed package's own instances, in one partition or in all of them (but `except`). */
+  async stopSigned(pluginId: string | undefined, partitionId?: string, except?: string): Promise<void> {
+    const failures: unknown[] = [];
+    for (const [key, entry] of [...this.signed]) {
+      const [plugin, partition] = JSON.parse(key) as [string, string];
+      if ((pluginId !== undefined && plugin !== pluginId) || (partitionId !== undefined && partition !== partitionId) || partition === except) continue;
+      this.signed.delete(key);
+      let instance: PartitionPluginInstance;
+      try { instance = await entry.ready; } catch { continue; }
+      try { await instance.stop(); } catch (error) { failures.push(error); }
+    }
+    if (failures.length === 1) throw failures[0];
+    if (failures.length) throw new AggregateError(failures, "签名插件实例停止失败");
   }
 
   /** The partition's main-library group instance's platform while it runs; never starts it. */
@@ -373,9 +430,10 @@ export class PartitionPluginHost {
     return this.assembly.started(PARTITION_MAIN_GROUP, partitionId)?.platform;
   }
 
-  /** Every (plugin, partition) instance running in this partition; the main-library group's is `groupPlatform`. */
+  /** Every (plugin, partition) instance running in this partition, signed packages' own among them; the main-library group's is `groupPlatform`. */
   platforms(partitionId: string): PluginPlatform[] {
-    return this.plugins().flatMap(pluginId => this.assembly.started(pluginId, partitionId)?.platform ?? []);
+    return [...this.plugins().flatMap(pluginId => this.assembly.started(pluginId, partitionId)?.platform ?? []),
+      ...[...this.signed].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];
   }
 
   /** Every platform running in this partition, the group's first. */
@@ -388,6 +446,7 @@ export class PartitionPluginHost {
   updateObservers(partitionId: string): void {
     this.assembly.started(PARTITION_MAIN_GROUP, partitionId)?.updateObservers();
     for (const pluginId of this.plugins()) this.assembly.started(pluginId, partitionId)?.updateObservers();
+    for (const [key, entry] of this.signed) if ((JSON.parse(key) as string[])[1] === partitionId) entry.current?.updateObservers();
   }
 
   /** Why the plugin is not running in this partition, when it was asked to and failed. */
@@ -533,7 +592,9 @@ export class PartitionPluginHost {
         await pending.catch(() => {});
       }
       for (const key of [...this.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.failures.delete(key);
+      const signedStop = this.stopSigned(undefined, partitionId);
       await this.assembly.stopPartition(partitionId);
+      await signedStop;
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();
     } finally {
@@ -562,6 +623,7 @@ export class PartitionPluginHost {
     this.open.clear();
     const failures: unknown[] = [];
     void this.services?.timer.close();
+    await this.stopSigned(undefined).catch(error => { failures.push(error); });
     await this.assembly.close().catch(error => { failures.push(error); });
     await this.services?.timer.drain().catch(error => { failures.push(error); });
     try { this.services?.close(); } catch (error) { failures.push(error); }

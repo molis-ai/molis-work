@@ -10,7 +10,8 @@ import type { RecoveryErrors } from './installed-recovery-errors.js';
 
 interface ExposurePorts {
   actions: Parameters<typeof exposeInstalledPlugin>[0];
-  platform: Pick<PluginPlatform, 'runtime' | 'supervisor' | 'router'>;
+  /** The platform this plugin runs on here: its own (package, partition) instance, or the partition's (ruling (b)). */
+  platformFor(pluginId: string): Pick<PluginPlatform, 'runtime' | 'supervisor' | 'router'>;
   exposed: Map<string, InstalledPluginActions>; recoveryErrors: RecoveryErrors;
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   closed(): boolean; withdraw(pluginId: string): void; changed(): void; catalog(): Promise<unknown>;
@@ -25,13 +26,13 @@ export function installedPluginExposure(c: ExposurePorts) {
       try { control?.assertCurrent(); } catch (error) { refused = { error }; throw error; }
     };
     check();
-    const pluginId = release.pluginId, record = c.recordFor(pluginId), epoch = c.platform.supervisor.generation(pluginId);
+    const pluginId = release.pluginId, record = c.recordFor(pluginId), epoch = c.platformFor(pluginId).supervisor.generation(pluginId);
     if (c.closed() || !record || epoch === undefined || record.state !== 'running' || record.version !== installedVersion(release)) throw new Error('原插件安装或启用状态已变化，不能采用旧曝光结果');
     c.withdraw(pluginId);
     let exposure: InstalledPluginActions | undefined, ready = !control;
     const current = () => {
       const now = c.recordFor(pluginId);
-      return !c.closed() && c.exposed.get(pluginId) === exposure && c.platform.supervisor.generation(pluginId) === epoch
+      return !c.closed() && c.exposed.get(pluginId) === exposure && c.platformFor(pluginId).supervisor.generation(pluginId) === epoch
         && now?.install_id === record.install_id && now.installation_generation === record.installation_generation
         && now.version === record.version && now.manifest_digest === record.manifest_digest && now.state === 'running';
     };
@@ -40,7 +41,7 @@ export function installedPluginExposure(c: ExposurePorts) {
       if (!registered && release.design.contract.operations.some(operation => operation.effects.background?.length)) throw new ActionError('actions.provider_replaced', '后台动作的 Runtime 注册尚未就绪');
       exposure = registered ?? exposeInstalledPlugin(c.actions, release, async (id, operation, input, context) => {
         const execution = { signal: context.signal, beforeEffect: context.beforeEffect, page_context: context.page_context, locale: context.locale, assert_authority_current: context.assert_authority_current };
-        return await c.platform.router().dispatch({ method: 'POST', pathname: '/api/plugins/' + id + '/call', actor_id: context.actor_id, execution, body: { operation, input } })
+        return await c.platformFor(pluginId).router().dispatch({ method: 'POST', pathname: '/api/plugins/' + id + '/call', actor_id: context.actor_id, execution, body: { operation, input } })
           ?? { status: 409, body: { error: '这个插件当前没有运行（可能已停用）' } };
       },
         () => ready && current() ? { available: true } : { available: false, code: 'actions.plugin_unavailable', reason: '插件已停用或版本已变更' }, { install_id: record.install_id, installation_generation: record.installation_generation },
@@ -81,9 +82,9 @@ export function installedPluginExposure(c: ExposurePorts) {
         c.recoveryErrors.set(pluginId, error);
         // Install/enable owns their cleanup; a version switch restores its old release and keys instead of revoking itself first.
         if (onFailure !== 'caller') {
-          c.withdraw(pluginId); c.platform.supervisor.revoke(pluginId);
+          c.withdraw(pluginId); c.platformFor(pluginId).supervisor.revoke(pluginId);
           // The installation may have left running while this exposure was reading the catalog; its own failure is what the person needs.
-          await c.platform.runtime.stop(record.install_id).catch((error: unknown) => {
+          await c.platformFor(pluginId).runtime.stop(record.install_id).catch((error: unknown) => {
             if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
           });
         }

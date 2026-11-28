@@ -144,6 +144,8 @@ export interface SandboxManifestInput {
   projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
   connections?: PluginManifest['connections'];
   ownerFiles?: readonly PluginOwnerFileEntry[];
+  /** Other plugins it relies on in the same partition; one marked `enable_with` is enabled with it where it is installed (V9, batch 109-3). */
+  dependencies?: PluginManifest['dependencies'];
 }
 
 function sandboxResources(input: SandboxManifestInput): Pick<PluginManifest, 'databases' | 'connections' | 'owner_files'> {
@@ -262,6 +264,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     ...sandboxUpgradeFields(input),
     ...(stateMachines === undefined ? {} : { state_machines: stateMachines }),
     ...(input.memoryScene === undefined ? {} : { memory_scene: input.memoryScene }),
+    ...(input.dependencies?.length ? { dependencies: input.dependencies.map(dependency => ({ ...dependency })) } : {}),
     ...sandboxResources(input),
     permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(input.effects)], permissionReasons),
     capabilities: { provides: [], consumes: input.presentation ? [PLUGIN_PRESENTATION_CAPABILITY.capability_id] : [] }, artifacts: { produces: [], consumes: [] },

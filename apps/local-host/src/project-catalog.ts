@@ -8,7 +8,12 @@ import { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
+import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId } from "./plugin-registry.js";
+import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { isInstalledPackage } from "./installed-plugin-common.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -165,8 +170,32 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
  * The registry a Home's partitions validate against. Which Plugins a partition may enable comes from what this build ships, not from a list
  * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
  */
-function homeProjectPlugins(_homeDirectory: string): ProjectPluginRegistry {
-  return BUILTIN_PLUGIN_REGISTRY;
+/**
+ * What a partition may enable (`partition_plugins`): the build's plugins, and the signed packages the Home's one install table holds (batch
+ * 109-3), each by its Manifest id. A signed package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
+ * their catalog key and another installed package under its own id; what is not there is left out, as for a built-in.
+ */
+function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
+  const installed = (pluginId: string): PluginManifest | undefined => {
+    if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
+    return withReadOnlyHomePluginStore(homeDirectory, db => {
+      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && isInstalledPackage(item));
+      return record ? new SandboxPackageStore(homeDirectory).installedManifest(record) : undefined;
+    }) ?? undefined;
+  };
+  return {
+    has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,
+    initial: projectId => BUILTIN_PLUGIN_REGISTRY.initial?.(projectId) ?? [],
+    companions: pluginId => {
+      if (BUILTIN_PLUGIN_REGISTRY.has(pluginId)) return BUILTIN_PLUGIN_REGISTRY.companions(pluginId);
+      return (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
+        if (!dependency.enable_with || dependency.plugin_id === pluginId) return [];
+        const builtin = builtinPluginByManifestId(dependency.plugin_id);
+        if (builtin) return [builtin.project_plugin_id];
+        return installed(dependency.plugin_id) ? [dependency.plugin_id] : [];
+      });
+    },
+  };
 }
 
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */

@@ -322,7 +322,7 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
     presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines,
     ...(manifest.memory_scene === undefined ? {} : { memoryScene: manifest.memory_scene }),
     effects: permissions, contract,
-    partitionDatabase: manifest.databases?.partition, projectDatabase: manifest.databases?.project, connections: manifest.connections, ownerFiles: manifest.owner_files?.entries,
+    partitionDatabase: manifest.databases?.partition, projectDatabase: manifest.databases?.project, connections: manifest.connections, ownerFiles: manifest.owner_files?.entries, dependencies: manifest.dependencies,
     ...(icon ? { icon } : {}), textDeclarations: manifest, stageTitleText: manifest.ui.views?.[0]?.title_text });
   const { agent: wireAgent, methods: wireMethods, ...fixed } = manifest;
   const { agent: projectedAgent, methods: projectedMethods, ...expectedFixed } = expected;

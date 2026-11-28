@@ -12,6 +12,7 @@ import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { effectsFromContract, sandboxPluginManifest, sandboxRequestedPermissions, sandboxOperationPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { homeStores, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, readSandboxPackage, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { backupSnapshotSqlite, inspectSnapshotSqlite, readStorageSpace, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
@@ -153,7 +154,7 @@ test("RAC2865 real signed read-only resources distinguish Declared, Requested an
 // plugin opens, `<partition root>/libraries/<store>.db`; its statements run in a process the Host can kill (S-91). The package is installed into a
 // project through the project's own doors, and every check below reads the real file in that project's partition.
 const PARTITION_CODE = CODE.replaceAll("sdk.homeDatabase", "sdk.database");
-function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string } = {}) {
+function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[] } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
   read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [], additionalProperties: false };
@@ -161,12 +162,12 @@ function partitionResources(files: PackageFiles, manifest: PluginManifest, optio
   read.effects = { storage: ["read"], database: ["read"] };
   write.effects = { storage: ["write"], database: ["read", "write"] };
   const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-    upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract), partitionDatabase: { version: 1, schema: options.schema ?? SCHEMA } });
+    upgradesFrom: options.upgradesFrom ?? ["1.0.0"], effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
   Object.assign(manifest, rebuilt);
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint] = PARTITION_CODE;
 }
-const partitionBundle = (publisher = newPublisher(), options: Parameters<typeof partitionResources>[2] & { id?: string } = {}) =>
-  signedPackage(publisher, (files, manifest) => partitionResources(files, manifest, options), { pluginId: options.id ?? ID });
+const partitionBundle = (publisher = newPublisher(), options: Parameters<typeof partitionResources>[2] & { id?: string; version?: string } = {}) =>
+  signedPackage(publisher, (files, manifest) => partitionResources(files, manifest, options), { pluginId: options.id ?? ID, ...(options.version ? { version: options.version } : {}) });
 const partitionStore = (id = ID) => "sbxdb-" + createHash("sha256").update(id).digest("hex").slice(0, 32);
 
 async function partitionRig(t: TestContext) {
@@ -279,6 +280,99 @@ test("RAC2867 a true signed partition transaction rolls back a real COMMIT refus
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }]);
   await r.call({ op: "db.write", text: "independent next" });
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }, { text: "independent next" }]);
+});
+
+const membersOf = (home: string, partitionId: string) => {
+  const db = new DatabaseSync(join(home, "projects", "catalog.db"), { readOnly: true });
+  try { return db.prepare("SELECT plugin_id FROM partition_plugins WHERE partition_id = ? ORDER BY plugin_id").all(partitionId).map(row => (row as { plugin_id: string }).plugin_id); }
+  finally { db.close(); }
+};
+/** Every platform supervisor that started the package, with every plugin it started: the package's own instance starts it and nothing else. */
+function observeStarts(t: TestContext) {
+  const starts = new Map<PluginSupervisor, Set<string>>();
+  const original = PluginSupervisor.prototype.start;
+  t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
+    const seen = starts.get(this) ?? new Set<string>();
+    for (const entry of args[0]) seen.add(entry.definition.manifest.plugin_id);
+    starts.set(this, seen);
+    return original.apply(this, args);
+  });
+  return (pluginId: string) => [...starts.values()].filter(ids => ids.has(pluginId));
+}
+
+test("109-3 ruling (b) item 1: a signed package with a partition library runs as its own instance per partition, is installed only where the person installed it, and enabled there", mac, async t => {
+  const starts = observeStarts(t), r = await partitionRig(t), publisher = newPublisher();
+  await r.install(partitionBundle(publisher));
+  const [first, second] = r.projects.map(project => project.project_id) as [string, string];
+  assert.ok(membersOf(r.h.home, first).includes(ID), "the partition it was installed into enables it");
+  assert.equal(membersOf(r.h.home, second).includes(ID), false, "another partition does not");
+  await r.call({ op: "db.write", text: "first" });
+  const { client, who } = { client: r.h.host.actionClient(r.projects[1]!.reference), who: { ...person(second), permissions: [...person(second).permissions, "storage:private"] } };
+  assert.deepEqual(await operationsOf(client, who, ID), [], "another partition neither lists nor runs it");
+  assert.equal(existsSync(r.library(ID, 1)), false);
+  for (const ids of starts(ID)) assert.deepEqual([...ids], [ID], "its instance is its own platform: no main-library member starts beside it");
+  // Installed into the second partition too: the Home's one installation, enabled there, with that partition's own library and instance.
+  await r.install(partitionBundle(publisher), 1);
+  assert.ok(membersOf(r.h.home, second).includes(ID));
+  assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [], "its library in the second partition is its own");
+  await r.call({ op: "db.write", text: "second" }, ID, 1);
+  assert.deepEqual(notesIn(r.library()), ["first"]);
+  assert.deepEqual(notesIn(r.library(ID, 1)), ["second"]);
+  assert.ok(starts(ID).length >= 2, "one instance per (package, partition)");
+  for (const ids of starts(ID)) assert.deepEqual([...ids], [ID]);
+  await r.reopen();
+  assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [{ text: "second" }]);
+  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "first" }]);
+});
+
+test("109-3 item 4: a signed package's enable_with dependencies are enabled in the partition it is installed into, built-in and installed alike", mac, async t => {
+  const r = await partitionRig(t), publisher = newPublisher(), dependency = ID + ".dependency";
+  const [first, second] = r.projects.map(project => project.project_id) as [string, string];
+  await r.install(partitionBundle(publisher, { id: dependency }), 1);
+  assert.equal(membersOf(r.h.home, first).includes(dependency), false);
+  const inbox = "io.molis.work.inbox";
+  const withDependencies = signedPackage(publisher, (files, manifest) => {
+    partitionResources(files, manifest);
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+      upgradesFrom: ["1.0.0"], effects: effectsFromContract(JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!)), partitionDatabase: { version: 1, schema: SCHEMA },
+      dependencies: [{ plugin_id: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_id: inbox, enable_with: true, reason: "puts notes in the inbox" },
+        { plugin_id: ID + ".optional", optional: true, reason: "not enabled with it" }] }));
+  }, { pluginId: ID });
+  await r.install(withDependencies);
+  const members = membersOf(r.h.home, first);
+  assert.ok(members.includes(ID));
+  assert.ok(members.includes(dependency), "the installed package marked enable_with is enabled in the same partition");
+  assert.ok(members.includes("inbox"), "a built-in marked enable_with is enabled under its catalog key");
+  assert.equal(members.includes(ID + ".optional"), false, "a dependency without enable_with is not");
+  assert.deepEqual(await r.query({ op: "db.read" }, dependency), [], "the dependency now runs here, over this partition's own library");
+  assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
+});
+
+const libraryVersion = (file: string) => {
+  const db = new DatabaseSync(file, { readOnly: true });
+  try { return { version: Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version),
+    columns: db.prepare("PRAGMA table_info(notes)").all().map(row => (row as { name: string }).name) }; } finally { db.close(); }
+};
+
+test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the package's library in every partition at once; one that cannot be upgraded refuses the switch and changes none", mac, async t => {
+  const r = await partitionRig(t), publisher = newPublisher();
+  await r.install(partitionBundle(publisher)); await r.install(partitionBundle(publisher), 1);
+  await r.call({ op: "db.write", text: "first" }); await r.call({ op: "db.write", text: "shared" }, ID, 1); await r.call({ op: "db.write", text: "second" }, ID, 1);
+  const v2Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT);";
+  await r.install(partitionBundle(publisher, { version: "2.0.0", libraryVersion: 2, schema: v2Schema, upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT;" }] }));
+  for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} was upgraded on the switch, not on a later open`);
+  assert.deepEqual(notesIn(r.library(ID, 1)), ["shared", "second"], "its rows came along");
+  assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [{ text: "shared" }, { text: "second" }]);
+  // Version 3 makes `tag` unique after copying `text` into it with a prefix that collides only in the second partition's rows.
+  const v3Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT); CREATE UNIQUE INDEX notes_tag ON notes(tag);";
+  await r.call({ op: "db.write", statements: [{ sql: "UPDATE notes SET tag = 'same'", parameters: [] }] }, ID, 1);
+  const before = [0, 1].map(index => notesIn(r.library(ID, index)));
+  await assert.rejects(r.install(partitionBundle(publisher, { version: "3.0.0", libraryVersion: 3, schema: v3Schema, upgradesFrom: ["2.0.0"],
+    upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT; CREATE UNIQUE INDEX notes_tag ON notes(tag);" }, { from: 2, sql: "CREATE UNIQUE INDEX notes_tag ON notes(tag);" }] })),
+    { code: "plugin.upgrade_validation_failed" });
+  for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} is still the earlier version`);
+  assert.deepEqual([0, 1].map(index => notesIn(r.library(ID, index))), before);
+  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "first" }], "the installation stays at the earlier version and keeps working");
 });
 
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {

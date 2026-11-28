@@ -8,7 +8,7 @@ import { installedDefinitions } from './installed-plugin-definition.js';
 import { resolve } from 'node:path';
 import type { SandboxEffects, SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
-import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import type { AgentRelease, PluginPrompt } from '@molis-ai/molis-work-plugin-studio';
@@ -20,6 +20,7 @@ import { SandboxError, type SandboxServices } from '@molis-ai/molis-work-plugin-
 import type { LocalProjectDatabase } from './project-database.js';
 import type { PluginPlatform, PluginPlatformOptions } from './plugin-platform.js';
 import { ensureProjectPlugins, projectPlatformActions } from './project-plugins.js';
+import { existingPartitionPluginHost } from './partition-plugin-host.js';
 import { closePlugin, supervisedInstall } from './plugin-platform-close.js';
 import { configuredModelChoices } from './configured-models.js';
 import { studioStorage } from './plugin-builder/storage.js';
@@ -33,7 +34,7 @@ import { hostNetwork } from './installed-plugin-network.js';
 import { pluginSecrets } from './installed-plugin-secrets.js';
 import { discardSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
 import { createPluginModelGeneration } from './installed-plugin-model.js';
-import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
+import { APPROVED_KEY, installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
 import { forgetInstallationConnections } from './plugin-installation-cleanup.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
@@ -52,11 +53,18 @@ export interface InstalledPluginHostOptions {
   dependencyCheck?: PluginPlatformOptions['dependencyCheck'];
   /** Explicit fixture/embed replacement only; production uses the shared Home inference owner. */
   generate?: CapabilityImplementations['generate'];
+  /**
+   * The plugins this partition enables (`partition_plugins`), read from the project catalog: a signed package is installed here when it is one
+   * of them (batch 109-3), whatever other partitions run it. Without it (a standalone test library) every installation is here.
+   */
+  membership?: () => Promise<readonly string[] | null>;
 }
 
 /** One execution owner per project database. Authoring and its Workflow are separate consumers. */
 type InstalledPluginHost = Awaited<ReturnType<typeof openInstalledPlugins>>;
 const hosts = new WeakMap<LocalProjectDatabase, Map<string, { home: string; actor: string; project: string; ready: Promise<InstalledPluginHost>; current?: InstalledPluginHost }>>();
+/** The open installed-plugin hosts of this process, for a version switch in one partition to restart the package in the others (ruling (a)). */
+const live = new Set<{ home: string; projectId: string; reload(pluginId: string): Promise<void> }>();
 
 /** Passive projection of the project's installed plugins once they are open; never opens them. They run on the project's own platform. */
 export async function runningInstalledPlugins(store: LocalProjectDatabase, projectId: string): Promise<InstalledPluginHost | null> {
@@ -119,7 +127,27 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const ledger = new HomeConsentLedger(homeDirectory), standing = publisherStanding(ledger);
   // What is installed here came from a signed package a pinned publisher made, the studio's own included (PG-083). A row the studio's earlier unsigned
   // channel left is not one: it is not listed, started or read (user decision 2026-11-21, nothing is migrated).
-  const listed = installedRecords(() => platform.runtime.list(), isInstalledPackage);
+  // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
+  // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
+  let here: ReadonlySet<string> | undefined;
+  const installing = new Set<string>();
+  const isHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
+  const readHere = async () => { const listed = await options.membership?.(); here = listed ? new Set(listed) : undefined; };
+  await readHere();
+  // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
+  // instance's, so its row is read there while it is open; every other row from the partition's platform. Both read the Home's one install table.
+  const partitionHost = () => existingPartitionPluginHost(homeDirectory);
+  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.signedPlatform(pluginId, projectId) ?? platform;
+  const platformOf = async (pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<PluginPlatform> => {
+    if (!manifest?.databases?.partition) return platform;
+    const host = partitionHost();
+    if (!host) throw new SandboxError('plugin.capability_denied', '这个插件按分区运行，需要分区插件宿主');
+    return host.signedInstance(pluginId, projectId, installId);
+  };
+  const listed = installedRecords(() => platform.runtime.list().map(row => {
+    const own = partitionHost()?.signedPlatform(row.plugin_id, projectId);
+    return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
+  }), record => isInstalledPackage(record) && isHere(record.plugin_id));
   const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();
@@ -162,7 +190,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     selection: () => { const raw = storage.get(INSTALLED_MODEL_KEY); return raw ? JSON.parse(raw) : configuredModelChoices(homeDirectory)[0] ?? null; } });
   const disposePlatform = registerPlatformCapabilities(actions, { generate });
   const recoveryErrors = new RecoveryErrors(), { withdraw } = offers;
-  const expose = installedPluginExposure({ actions, platform, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
+  const expose = installedPluginExposure({ actions, platformFor: platformNow, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
   const { definition, manifestOf, forget: forgetDefinitions } = installedDefinitions({ home: homeDirectory, catalog, capabilityFor, network, assertInstalled, grantedCapabilities,
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platform.runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
@@ -175,7 +203,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     reconcileSkillSettings(homeDirectory, projectId, record.install_id, (value.manifest.methods ?? []).map(method => method.skill_id));
   };
   const stops = publisherStops({
-    standing, platform, recoveryErrors,
+    standing, platformFor: platformNow, recoveryErrors,
     withdraw: id => {
       withdraw(id);
       declared.release(id);
@@ -183,7 +211,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     },
     records,
   });
-  const lifecycleContext: InstalledLifecycleContext = { platform, home: homeDirectory, library: store.path, project_id: projectId, storage, privateStorage, secrets, recoveryErrors, closed: () => closed, trusted: standing.trusted, recordFor, releaseFor, approvedFor, definition, expose, withdraw, registerPrompts,
+  const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
+    afterLibrarySwitch: async pluginId => {
+      for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
+    },
+    home: homeDirectory, library: store.path, project_id: projectId, storage, privateStorage, secrets, recoveryErrors, closed: () => closed, trusted: standing.trusted, recordFor, releaseFor, approvedFor, definition, expose, withdraw, registerPrompts,
     discardDatabase(previous, next) {
       const schema = (manifest?: PluginManifest) => manifest?.databases?.project && { declaration: manifest.databases.project, ...projectPluginPlatformExtension(manifest) };
       return stageProjectDatabaseDiscard(store.db, previous, schema(packages.installedManifest(previous)), schema(next), projectPluginSchemaInspector, store.path);
@@ -219,17 +251,79 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     for (const pluginId of platform.supervisor.enabledPluginIds()) {
       if (owned.has(pluginId)) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId), failures);
     }
+    // Its own instances stop with it (ruling (b)); the partition's release stops any it did not list.
+    for (const pluginId of owned) await partitionHost()?.stopSigned(pluginId, projectId).catch(error => { failures.push(error); });
+    live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
-  const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, definition, expose,
+  /** Another partition switched this package's version and moved its libraries: its instance here restarts the new release (ruling (a)). */
+  const reloading = { home: resolve(homeDirectory), projectId, async reload(pluginId: string) {
+    const record = recordFor(pluginId);
+    if (closed || !record || !owned.has(pluginId)) return;
+    withdraw(pluginId); declared.release(pluginId);
+    platformNow(pluginId).supervisor.revoke(pluginId);
+    await partitionHost()?.stopSigned(pluginId, projectId);
+    try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
+  } };
+  live.add(reloading);
+  const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
     unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装' });
   try {
     await recovery.open();
-    const refreshPublicActions = async () => { await stops.reconcile(); if (exposed.size) await catalog(); };
-    return { platform, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
+    const refreshPublicActions = async () => {
+      await readHere();
+      // Taken out of this partition since: it stops here, and its installation stays the Home's for the partitions that still run it.
+      for (const pluginId of [...owned]) {
+        if (isHere(pluginId)) continue;
+        withdraw(pluginId); declared.release(pluginId); forgetInstalledMemoryScene(projectId, pluginId);
+        platformNow(pluginId).supervisor.revoke(pluginId);
+        await partitionHost()?.stopSigned(pluginId, projectId);
+        owned.delete(pluginId);
+      }
+      await startNewlyHere();
+      await stops.reconcile(); if (exposed.size) await catalog();
+    };
+    /**
+     * Installations enabled in this partition since it opened (with a package installed into it, `enable_with`, or by the person) start here.
+     * The approval is the installation's: one this partition has not recorded is the one its package was installed with.
+     */
+    async function startNewlyHere() {
+      for (const record of records()) {
+        const pluginId = record.plugin_id;
+        if (installing.has(pluginId) || recoveryErrors.has(pluginId) || platformNow(pluginId).supervisor.state(pluginId) !== undefined) continue;
+        const release = releaseFor(pluginId);
+        if (!release) continue;
+        if (!approvedFor(pluginId)) storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
+        try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
+      }
+    }
+    return { platform, platformFor: platformNow, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors,
       /** Installs a release read from a signed package, under the trust it carries; the person's approval of its permissions is `consent`. A package of a plugin already installed here is its upgrade (BL-623). */
-      installPackage: (release: InstalledRelease, input: { consent: true } & InstalledPackageControl) =>
-        lifecycle(recordFor(release.pluginId) ? 'upgrade' : 'install', release, { ...input, refresh: refreshPublicActions }),
+      /**
+       * A package installed into this partition is enabled here (`enableHere`, the project catalog's `partition_plugins`) once its installation
+       * stands. One the Home already has from another partition is enabled here at the version it is, under the approval given now, or
+       * upgraded first when the package is newer (its partition libraries then move in every partition, ruling (a)).
+       */
+      installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
+        const { enableHere, ...control } = input, pluginId = release.pluginId;
+        const elsewhere = !isHere(pluginId) ? platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled') : undefined;
+        installing.add(pluginId);
+        try {
+          if (elsewhere && elsewhere.version === installedVersion(release)) {
+            if (elsewhere.publisher_signature !== release.packaged?.manifest.publisher.signature) throw pluginErrors.definition_conflict('这个插件已经由另一个发布者装进别的空间');
+            control.assertCurrent?.();
+            storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
+            await recovery.restoreOne(recordFor(pluginId) ?? elsewhere, control.assertCurrent);
+            await refreshPublicActions();
+            control.complete?.();
+          } else await lifecycle(recordFor(pluginId) ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
+          await enableHere?.(pluginId);
+          if (here) here = new Set([...here, pluginId]);
+        } finally { installing.delete(pluginId); }
+        // What it enabled with it here (`dependencies[].enable_with`) starts too.
+        await readHere();
+        await startNewlyHere();
+      },
       packageOf: (pluginId: string) => packages.packageForControl(recordFor(pluginId)),
       /** Takes a signed package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
       uninstall: (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => uninstallInstalledRecord(lifecycleContext, pluginId, input),

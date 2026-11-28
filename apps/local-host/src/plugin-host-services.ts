@@ -61,6 +61,7 @@ import { DIRECTORY_READ_PERMISSION, directoryForHome, type DirectoryGrantService
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { refuseUngivenSandboxServices } from "./plugin-sandbox-start.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
+import { pluginVcsFor } from "./plugin-vcs-service.js";
 import { disposeWorkTerminalsForOwner, hasLiveWorkTerminals, registerWorkTerminalOwner } from "./work-terminal-service.js";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -103,11 +104,12 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   let withdrawCaller: (() => void) | undefined, withdrawPages: (() => void) | undefined;
   let directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
   let terminal: ReturnType<typeof pluginTerminalFor>;
+  let vcs: ReturnType<typeof pluginVcsFor>;
   let withdrawText: (() => void) | undefined;
   const dispose = async () => {
     active = false; stopped = true;
     let sqlClosed: Promise<void> | undefined;
-    try { terminal?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally {
+    try { terminal?.dispose(); void vcs?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         disposeArtifacts(); library?.close(); sqlClosed = projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
@@ -147,6 +149,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
     // A project instance has no owner files of its own: only a sandboxed package has them here, and the sandbox is refused the terminal at start.
     terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: undefined, assertActive }) : undefined;
+    // Version control only for the Host's own build (S-git-plugin-command-scope); `{source_run}` reads wait for the agent host's frozen-place
+    // port. WIRING POINT: pass `sourceRuns` here once the agent host lends its run places through the Host.
+    vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,
+      sandboxed: definition.execution === "sandbox", assertActive }) : undefined;
     const imageGeneration = partitionImageGenerationFor(options, definition, context, assertActive);
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
@@ -157,7 +163,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
       // The sandbox is refused `evidence:collect` at start (`refuseUngivenSandboxServices`), so only a plugin the Host runs itself has it.
       evidence: definition.execution === "sandbox" ? undefined : pluginEvidenceFor(manifest, context, options.project_id, options.home?.directory, assertActive),
-      background: background?.client, directory: directory?.client, terminal: terminal?.client,
+      background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
       projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
     const submit = installedComponentSubmit(definition, options.actions, readRecord);
     const record = submit && readRecord();
@@ -187,7 +193,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live()
         || (!!options.home && hasLiveWorkTerminals({ home: options.home.directory, install_id: context.install_id, project_id: projectId })),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
-      revoke: () => { active = false; withdrawText?.(); try { terminal?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally { withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose };
+      revoke: () => { active = false; withdrawText?.(); try { terminal?.dispose(); void vcs?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally { withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose };
   } catch (error) {
     await dispose();
     throw error;
@@ -341,6 +347,8 @@ interface SessionParts {
   readonly directory: PluginDirectoryService | undefined;
   /** Interactive terminals started by the plugin's own user commands, only when the Manifest declares `terminal:run` (`pluginTerminalFor`, S-103). */
   readonly terminal: import("@molis-ai/molis-work-contracts/platform/plugin").PluginTerminalClient | undefined;
+  /** The restricted version-control executor for reading, only for the Host's own build with `vcs` and `vcs:run` (`pluginVcsFor`, S-git-plugin-command-scope). */
+  readonly vcs: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsClient | undefined;
   /** Whether project ids the plugin holds still exist, only when the Manifest declares `projects:exist` (`pluginProjectsFor`, S-96). */
   readonly projects: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectsClient | undefined;
 }
@@ -416,6 +424,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.background === undefined ? {} : { background: parts.background }),
       ...(parts.directory === undefined ? {} : { directory: parts.directory }),
       ...(parts.terminal === undefined ? {} : { terminal: parts.terminal }),
+      ...(parts.vcs === undefined ? {} : { vcs: parts.vcs }),
       ...(parts.projects === undefined ? {} : { projects: parts.projects }),
       ...partitionServices(options, manifest, context, parts.assertActive),
       ...coordinationServices(options, manifest, context, parts),

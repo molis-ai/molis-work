@@ -7,7 +7,7 @@ import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import { uncertainGitResult } from "./operations.js";
 import type { GitFileMode, WriterIntegrationFile, WriterIntegrationView } from "./types.js";
-import { folder, GitRunError, optionalGit, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
+import { folder, optionalGit, runFailure, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
 import { createGitWorktreePort } from "./worktrees.js";
 
 interface Side { text: string | null; mode: GitFileMode | null; fingerprint?: string | null }
@@ -67,7 +67,8 @@ async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current:
     return { text: out, clean: true, conflicts: 0 };
   } catch (error) {
     // merge-file exits with the number of conflicts and still prints the marked result.
-    if (error instanceof GitRunError && error.exit_code > 0 && error.exit_code < 128 && error.stdout) return { text: error.stdout, clean: false, conflicts: error.exit_code };
+    const run = runFailure(error);
+    if (run && run.exit_code > 0 && run.exit_code < 128 && run.stdout) return { text: run.stdout, clean: false, conflicts: run.exit_code };
     throw error;
   }
 }

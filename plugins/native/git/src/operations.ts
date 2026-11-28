@@ -8,7 +8,7 @@ import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/plat
 import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
 import type { GitFileMode, GitOperation, WorkspaceGitResult, WorkspaceGitSummary } from "./types.js";
-import { folder, GitRunError, optionalGit, runGit, type GitReadContext } from "./vcs.js";
+import { folder, gitRunFailed, optionalGit, runFailure, runGit, type GitReadContext } from "./vcs.js";
 
 /**
  * Committing, branching, pushing and opening a pull request, each as one person-reviewed operation (moved from the Host, batch 109-2).
@@ -47,7 +47,7 @@ const uncertainResolve = (error: unknown) => uncertainGitResult("git.error.uncer
 
 const text = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => (await runGit(vcs, folder(workspaceId), args)).trimEnd();
 const optional = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => {
-  try { return (await runGit(vcs, folder(workspaceId), args)).trim(); } catch (error) { if (error instanceof GitRunError) return null; throw error; }
+  try { return (await runGit(vcs, folder(workspaceId), args)).trim(); } catch (error) { if (runFailure(error)) return null; throw error; }
 };
 const configured = async (vcs: PluginVcsClient, workspaceId: string, key: string) => (await optionalGit(vcs, folder(workspaceId), ["config", "--get-all", key], 1))?.trimEnd() ?? "";
 
@@ -365,7 +365,7 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
       try { out = await writer.run({ program: "git", directory: where, presets: [{ pinned_push_remote: name }],
         args: ["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", name, `${commit}:refs/heads/${branch}`] }); }
       catch (error) { throw uncertainGitResult("git.error.uncertain-push", { detail: errorText(error) }, error); }
-      if (out.exit_code !== 0) throw uncertainGitResult("git.error.uncertain-push", { detail: new GitRunError(out.exit_code, out.stdout, out.stderr).message }, null);
+      if (out.exit_code !== 0) throw uncertainGitResult("git.error.uncertain-push", { detail: gitRunFailed(out).message }, null);
       if (setUpstream) {
         if (await configured(writer, workspaceId, `branch.${branch}.remote`) !== branchRemote || await configured(writer, workspaceId, `branch.${branch}.merge`) !== branchMerge
           || await configured(writer, workspaceId, `remote.${name}.fetch`) !== fetch) return gitText("git.host.push-kept", { name });

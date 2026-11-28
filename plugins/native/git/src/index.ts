@@ -51,7 +51,7 @@ export { parsePorcelainStatus, type GitStatus, type GitChange, type GitHead, typ
 export type { WorkspaceGitQuery, WorkspaceGitResult, WorkspaceGitSummary, GitOperation, GitOperationRecord, GitReviewedResult, WriterWorktree, WriterFileTarget,
   PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource, WriterIntegrationResult } from "./types.js";
 /** The repository reads and reviewed operations over the platform's executor, for tests that drive them with a stand-in executor. */
-export { runGit, GitRunError, type GitReadContext } from "./vcs.js";
+export { runGit, runFailure, type GitReadContext, type GitRunFailure } from "./vcs.js";
 export { readStatusOrDiff } from "./repository.js";
 export { prepareGitIndex, inspectGitIndex } from "./index-review.js";
 export { readGitSummary, readPullRequestSupport, readConflictFile, prepareGitOperation } from "./operations.js";

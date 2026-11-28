@@ -4,7 +4,7 @@ import type { PluginVcsClient, PluginVcsDirectory, PluginVcsWriteClient } from "
 import { gitWorktreeErrors } from "./errors.js";
 import { uncertainGitResult } from "./operations.js";
 import type { WriterFileTarget, WriterWorktree } from "./types.js";
-import { folder, GitRunError, optionalGit, runGit } from "./vcs.js";
+import { folder, optionalGit, runFailure, runGit } from "./vcs.js";
 
 const SAFE_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/u;
 const BRANCH_PREFIX = "molis-work/writer/";
@@ -29,7 +29,7 @@ export const derivedArgument = (name: string) => name;
 async function git(vcs: PluginVcsClient, directory: PluginVcsDirectory, args: readonly string[]): Promise<string> {
   try { return await runGit(vcs, directory, args, { presets: ["no-hooks"] }); }
   catch (error) {
-    if (error instanceof GitRunError) throw gitWorktreeErrors.failed(error.message);
+    if (runFailure(error)) throw gitWorktreeErrors.failed((error as Error).message);
     throw error;
   }
 }

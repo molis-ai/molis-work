@@ -3,13 +3,17 @@ import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { parsePorcelainStatus } from "./porcelain.js";
 import type { GitFileMode, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
-import { deniedByPlatform, folder, GitRunError, notRepository, optionalGit, ref, runGit, type GitReadContext } from "./vcs.js";
+import { gitErrors } from "./errors.js";
+import { deniedByPlatform, folder, notRepository, optionalGit, ref, runFailure, runGit, type GitReadContext } from "./vcs.js";
 
 const TEXT_LIMIT = 256 * 1024;
-class GitReadError extends Error {
-  constructor(readonly outcome: Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">, message: string) { super(message); }
+type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">;
+function failure(outcome: ReadOutcome, message: string): never { throw gitErrors.read_failed(message, { outcome }); }
+/** The outcome a read that cannot be shown answers (`git.read_failed`), or undefined for any other failure. */
+function readOutcome(error: unknown): ReadOutcome | undefined {
+  const failed = error as { code?: unknown; details?: { outcome?: ReadOutcome } } | null;
+  return failed?.code === "git.read_failed" ? failed.details?.outcome : undefined;
 }
-function failure(outcome: GitReadError["outcome"], message: string): never { throw new GitReadError(outcome, message); }
 
 /** Whether a byte string is text a review can show. The executor answers text; a NUL in it is binary content. */
 function plainText(text: string): string {
@@ -108,9 +112,10 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
     const revision = createHash("sha256").update(JSON.stringify({ ...snapshot, head: beforeHead, index: index.raw, before_mode: beforeEntry?.mode })).digest("hex");
     return { outcome: "diff", ...snapshot, revision };
   } catch (error) {
-    if (error instanceof GitReadError) return { outcome: error.outcome, message: error.message };
+    const outcome = readOutcome(error);
+    if (outcome) return { outcome, message: (error as Error).message };
     if (notRepository(error)) return { outcome: "not-a-repository", message: "这个目录不是 Git 仓库" };
-    if (error instanceof GitRunError) return { outcome: "error", message: "读取 Git 失败，请检查仓库状态后重试" };
+    if (runFailure(error)) return { outcome: "error", message: "读取 Git 失败，请检查仓库状态后重试" };
     // The platform refused the folder (not the project's, moved, a parent repository above it): the person picks another.
     if (deniedByPlatform(error)) return { outcome: "denied", message: "此工作区不属于当前项目或已取消授权" };
     throw error;

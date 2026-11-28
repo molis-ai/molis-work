@@ -1,3 +1,5 @@
+import { ActionError } from "./action-errors.js";
+
 /** Provider-owned execution facts. Omitted cost means unknown, never free. */
 export interface ActionExecutionPolicy {
   readonly timeout_ms?: number;
@@ -14,4 +16,14 @@ export function validActionExecutionPolicy(value: unknown): value is ActionExecu
   return (policy.timeout_ms === undefined || (positive(policy.timeout_ms) && Number(policy.timeout_ms) <= 2_147_483_647))
     && (policy.max_calls_per_minute === undefined || positive(policy.max_calls_per_minute))
     && (policy.cost === undefined || (typeof policy.cost === "string" && ["none", "metered", "unknown"].includes(policy.cost)));
+}
+
+export function requireSynchronous<T>(value: T, message = "此操作需要异步调用"): Exclude<T, PromiseLike<unknown>> {
+  if (value && (typeof value === "object" || typeof value === "function") && "then" in value
+    && typeof value.then === "function") {
+    // A rejected policy promise must not become an unhandled rejection after rejecting this call.
+    void Promise.resolve(value).catch(() => undefined);
+    throw new ActionError("actions.async_required", message);
+  }
+  return value as Exclude<T, PromiseLike<unknown>>;
 }

@@ -1,5 +1,6 @@
 import { inputSchemaFor } from "./action-input.js";
-import { ActionError, type ActionDefinition } from "./actions.js";
+import { ActionError } from "./action-errors.js";
+import type { ActionDefinition } from "./actions.js";
 
 /**
  * Work a Plugin or the Host runs on its own at a set time (a scheduled task, a feed pull, an assistant follow-up), as its owner

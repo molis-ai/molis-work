@@ -1,5 +1,5 @@
 /** Git's wire shapes, for its own actions; the generic pieces (object, id, path, file mode) are the contracts' shared ones. */
-import { object, id, text, integer, boolean, nullable, fileMode, path } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
+import { object, id, text, integer, boolean, nullable, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const limited = (max: number) => ({ type: "string", maxLength: max });
@@ -27,9 +27,6 @@ export const gitReviewedResult = object({ workspace_id: id, operation_id: id, ou
   review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,
     decided_by: nullable(text), decided_at: nullable(text), failure_reason: text,
     reconciliation: object({ actor_id: text, at: text, reason: text }) }, ["review_id", "action", "paths", "requested_at", "decided_by", "decided_at"]) });
-/** A repository read (`WorkspaceGitQuery`). */
-export const gitQuery = object({ workspace_id: id, kind: { enum: ["status", "summary", "pr-support", "diff", "conflict"] },
-  path: { type: ["array", "string"] }, side: { enum: ["index", "worktree"] } }, ["workspace_id", "kind"]);
 // Parallel writers' wire shapes: what Coding calls for a writer's own worktree and to bring a child's result back.
 /** A writer's directory under the output (`PreparedWriterDirectory`). */
 export const writerDirectory = object({ worktree_id: id, branch: text, base_commit: text, canonical_path: id, problem: text },
@@ -45,8 +42,6 @@ export const writerIntegrationFile = object({ path: { type: "array", items: text
 /** What a child's worktree would bring back to the output (`WriterIntegrationView`). */
 export const writerIntegrationView = object({ workspace_id: id, worktree_id: id, source_path: id, target_path: id, branch: text, base_commit: text,
   files: { type: "array", items: writerIntegrationFile } });
-/** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge, at most 256 KiB. */
-export const writerIntegrationChoice = object({ path, revision: id, resolution: limited(262_144) }, ["path", "revision"]);
 /** What became of one integration (`WriterIntegrationResult`). */
 export const writerIntegrationResult = object({ operation_id: id, review_id: id, source: nullable(object(writerSource, [...writerSourceRequired])), outcome,
   files: { type: "array", items: object({ path: text, before_text: nullable({ type: "string" }), after_text: nullable({ type: "string" }) }, ["path", "before_text", "after_text"]) },

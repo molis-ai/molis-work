@@ -1,13 +1,12 @@
-import type { PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionAudience, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAudience, ActionDefinition, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { object, id, text, integer, path, workspace, reference, nullable, boolean, fileMode } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
 import type { GitView } from "./projection.js";
-import type { GitOperation, GitOperationRecord, GitReviewedResult, PreparedWriterDirectory, WorkspaceGitQuery, WorkspaceGitResult, WorkspaceGitSummary,
-  WriterIntegrationResult, WriterIntegrationSource, WriterIntegrationView } from "./types.js";
-import { gitOperation as operation, gitOperationRecord as operationRecord, gitQuery, gitReviewedResult as result, operationId, reviewIdentity, writerDirectory,
-  writerIntegrationChoice, writerIntegrationResult, writerIntegrationView, writerSource, writerSourceRequired } from "./schemas.js";
+import type { GitOperation, GitOperationRecord, GitReviewedResult, PreparedWriterDirectory, WorkspaceGitResult, WorkspaceGitSummary,
+  WriterIntegrationResult, WriterIntegrationView } from "./types.js";
+import { gitOperation as operation, gitOperationRecord as operationRecord, gitReviewedResult as result, operationId, reviewIdentity, writerDirectory,
+  writerIntegrationResult, writerIntegrationView } from "./schemas.js";
 const define = <Input, Output>(
   capability_id: string,
   version: number,
@@ -64,6 +63,29 @@ interface Workspace { workspace_id: string; name: string; handle: string }
 /** The project folder the page shows (page state); none names the project's output. */
 interface Named { workspace_id?: string }
 const named = object({ workspace_id: id }, []);
+
+// The inputs of the actions Git took over in 109-2, written as literals so each handler's input type is read from its schema (`InferActionInput`).
+const idInput = { type: "string", minLength: 1 } as const;
+const operationIdInput = { type: "string", pattern: "^[a-zA-Z0-9-]{8,80}$" } as const;
+const pathInput = { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 255 } } as const;
+const strict = { type: "object", additionalProperties: false } as const;
+/** A repository read (`WorkspaceGitQuery`): a diff names a file and a side, a conflict one file. */
+const gitQueryInput = { type: "object", oneOf: [
+  { ...strict, properties: { workspace_id: idInput, kind: { enum: ["status", "summary", "pr-support"] } }, required: ["workspace_id", "kind"] },
+  { ...strict, properties: { workspace_id: idInput, kind: { const: "diff" }, path: pathInput, side: { enum: ["index", "worktree"] } }, required: ["workspace_id", "kind", "path", "side"] },
+  { ...strict, properties: { workspace_id: idInput, kind: { const: "conflict" }, path: { type: "string", minLength: 1, maxLength: 1000 } }, required: ["workspace_id", "kind", "path"] },
+] } as const;
+const reconcileInput = { ...strict, properties: { review_id: idInput, operation_id: idInput, workspace_id: idInput }, required: ["review_id", "operation_id", "workspace_id"] } as const;
+const writersListInput = { ...strict, properties: { workspace_id: idInput }, required: ["workspace_id"] } as const;
+const writersPrepareInput = { ...strict, properties: { workspace_id: idInput, operation_id: operationIdInput }, required: ["workspace_id", "operation_id"] } as const;
+/** Whose result, in which run of which session (`WriterIntegrationSource`); the child only for a parallel-writers round. */
+const sourceProperties = { session_id: idInput, run_id: idInput, subagent_id: idInput } as const;
+const integrationReadInput = { ...strict, properties: sourceProperties, required: ["session_id", "run_id"] } as const;
+/** The files a person chose, each at the revision they saw; `resolution` is their finished three-way merge, at most 256 KiB. */
+const integrationChoiceInput = { ...strict, properties: { path: pathInput, revision: idInput, resolution: { type: "string", maxLength: 262_144 } }, required: ["path", "revision"] } as const;
+const integrationPrepareInput = { ...strict, properties: { ...sourceProperties, operation_id: operationIdInput, files: { type: "array", items: integrationChoiceInput } },
+  required: ["session_id", "run_id", "operation_id", "files"] } as const;
+const integrationResultsInput = { ...strict, properties: { workspace_id: idInput }, required: [] } as const;
 export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; revision: string; reference: ArtifactReference }
 interface GitSaved { reference: ArtifactReference; result: GitReviewedResult; saved_at: string }
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
@@ -81,14 +103,14 @@ export const gitActions = {
   prepareOperation: define<{ workspace_id: string; revision: string; operation_id: string; operation: GitOperation }, { review_id: string }>("git.prepare-operation", /* @version action.git.prepare-operation */ 1, "准备提交、分支、推送或 PR 的审阅", "按已查看的仓库状态生成操作审阅；只有用户批准后才执行，审阅期间仓库变化会拒绝执行", ["git.cap.prepare-operation.title", "git.cap.prepare-operation.description"], "operation", read, object({ workspace_id: id, revision: id, operation_id: operationId, operation }), reviewIdentity),
   saveResult: define<{ workspace_id: string; review_id: string }, GitSaved>("git.save-result", /* @version action.git.save-result */ 1, "归档 Git 操作结果", "保存已确定的原始审阅结果，重复调用复用固定版本；不重新执行原操作", ["git.cap.save-result.title", "git.cap.save-result.description"], "operation", write, object({ workspace_id: id, review_id: id }), saved),
   // The repository read every caller shares: the person, the built-in Agent, workflows, MCP clients and plugins (was projects.workspace.git.inspect, 109-2).
-  inspect: define<WorkspaceGitQuery, WorkspaceGitResult>("git.inspect", /* @version action.git.inspect */ 1, "读取项目仓库状态", "读取当前项目一个已关联文件夹的 Git 状态、摘要、差异或冲突文件；只读，不改变仓库；不是仓库的文件夹平静地答「不是仓库」", ["git.cap.inspect.title", "git.cap.inspect.description"], "query", ["workspace:read"], gitQuery, { type: "object" }),
+  inspect: define<InferActionInput<typeof gitQueryInput>, WorkspaceGitResult>("git.inspect", /* @version action.git.inspect */ 1, "读取项目仓库状态", "读取当前项目一个已关联文件夹的 Git 状态、摘要、差异或冲突文件；只读，不改变仓库；不是仓库的文件夹平静地答「不是仓库」", ["git.cap.inspect.title", "git.cap.inspect.description"], "query", ["workspace:read"], gitQueryInput, { type: "object" }),
   // What an uncertain staging review left in the index now: the `git-index` kind's reconcile action, offered on the platform's recovery view.
-  reconcileIndex: define<PluginReviewReconcileInput, GitIndexObservation>("git.reconcile-index", /* @version action.git.reconcile-index */ 1, "核对暂存审查结果", "按一次暂存或取消暂存审查列出的文件，读取暂存区现在的内容，说明与审查前或审查后的哪一边一致；只读", ["git.cap.reconcile-index.title", "git.cap.reconcile-index.description"], "query", ["workspace:read"], object({ review_id: id, operation_id: id, workspace_id: id }), observation, ["user", "plugin"]),
+  reconcileIndex: define<InferActionInput<typeof reconcileInput>, GitIndexObservation>("git.reconcile-index", /* @version action.git.reconcile-index */ 1, "核对暂存审查结果", "按一次暂存或取消暂存审查列出的文件，读取暂存区现在的内容，说明与审查前或审查后的哪一边一致；只读", ["git.cap.reconcile-index.title", "git.cap.reconcile-index.description"], "query", ["workspace:read"], reconcileInput, observation, ["user", "plugin"]),
   // Parallel writers, for a plugin that runs rounds (Coding) only: a writer's worktree and bringing a child's result back (were projects.workspace.writers.*, 109-2).
-  writersList: define<{ workspace_id: string }, PreparedWriterDirectory[]>("git.writers.list", /* @version action.git.writers.list */ 1, "列出独立工作树", "列出输出目录下本插件创建的独立工作树；分支被手动切换或来源缺失的目录也列出并写明原因，但不能分配或整合；不是仓库的文件夹答空列表", ["git.cap.writers-list.title", "git.cap.writers-list.description"], "query", ["workspace:read"], object({ workspace_id: id }), { type: "array", items: writerDirectory }, pluginOnly),
-  writersPrepare: define<{ workspace_id: string; operation_id: string }, { review_id: string; directory: Omit<PreparedWriterDirectory, "canonical_path"> }>("git.writers.prepare", /* @version action.git.writers.prepare */ 1, "发起独立工作树的审查", "为在输出目录旁创建一个独立工作树和本地分支发起审查，供本项目的轮次在其中写入；只返回审查身份和将创建的分支，用户批准后才创建，期间仓库或授权变化会被拒绝", ["git.cap.writers-prepare.title", "git.cap.writers-prepare.description"], "operation", ["workspace:read"], object({ workspace_id: id, operation_id: operationId }), object({ review_id: id, directory: object({ worktree_id: id, branch: text, base_commit: text }) }), pluginOnly),
-  integrationRead: define<WriterIntegrationSource, WriterIntegrationView>("git.writers.integration.read", /* @version action.git.writers.integration.read */ 1, "读取独立工作树里的成果", "读取调用方自己的会话里一个已结束子任务（不点名子任务时，是这一轮跑在其中的独立工作树）相对输出目录的逐文件变更，每个文件能否整合、为什么；两边都改过的文本给出三方合并", ["git.cap.integration-read.title", "git.cap.integration-read.description"], "query", ["workspace:read"], object(writerSource, [...writerSourceRequired]), writerIntegrationView, pluginOnly),
-  integrationPrepare: define<WriterIntegrationSource & { operation_id: string; files: readonly { path: readonly string[]; revision: string; resolution?: string }[] }, { review_id: string }>("git.writers.integration.prepare", /* @version action.git.writers.integration.prepare */ 1, "发起独立工作树成果整合的审查", "按调用方看到的逐文件修订，为把所选文件从子任务（或这一轮跑在其中）的独立工作树整合回输出目录发起审查；只返回审查身份，用户批准后才写入，期间任何一边变化都会被拒绝", ["git.cap.integration-prepare.title", "git.cap.integration-prepare.description"], "operation", ["workspace:read"], object({ ...writerSource, operation_id: operationId, files: { type: "array", items: writerIntegrationChoice } }, [...writerSourceRequired, "operation_id", "files"]), reviewIdentity, pluginOnly),
-  integrationResults: define<{ workspace_id?: string }, readonly WriterIntegrationResult[]>("git.writers.integration.results", /* @version action.git.writers.integration.results */ 1, "读取成果整合的结果", "读取调用方发起的各次成果整合审查现在的结果：等待、执行中、成功、失败、拒绝或需核对；不把等待或未知当作成功", ["git.cap.integration-results.title", "git.cap.integration-results.description"], "query", ["workspace:read"], named, { type: "array", items: writerIntegrationResult }, pluginOnly),
+  writersList: define<InferActionInput<typeof writersListInput>, PreparedWriterDirectory[]>("git.writers.list", /* @version action.git.writers.list */ 1, "列出独立工作树", "列出输出目录下本插件创建的独立工作树；分支被手动切换或来源缺失的目录也列出并写明原因，但不能分配或整合；不是仓库的文件夹答空列表", ["git.cap.writers-list.title", "git.cap.writers-list.description"], "query", ["workspace:read"], writersListInput, { type: "array", items: writerDirectory }, pluginOnly),
+  writersPrepare: define<InferActionInput<typeof writersPrepareInput>, { review_id: string; directory: Omit<PreparedWriterDirectory, "canonical_path"> }>("git.writers.prepare", /* @version action.git.writers.prepare */ 1, "发起独立工作树的审查", "为在输出目录旁创建一个独立工作树和本地分支发起审查，供本项目的轮次在其中写入；只返回审查身份和将创建的分支，用户批准后才创建，期间仓库或授权变化会被拒绝", ["git.cap.writers-prepare.title", "git.cap.writers-prepare.description"], "operation", ["workspace:read"], writersPrepareInput, object({ review_id: id, directory: object({ worktree_id: id, branch: text, base_commit: text }) }), pluginOnly),
+  integrationRead: define<InferActionInput<typeof integrationReadInput>, WriterIntegrationView>("git.writers.integration.read", /* @version action.git.writers.integration.read */ 1, "读取独立工作树里的成果", "读取调用方自己的会话里一个已结束子任务（不点名子任务时，是这一轮跑在其中的独立工作树）相对输出目录的逐文件变更，每个文件能否整合、为什么；两边都改过的文本给出三方合并", ["git.cap.integration-read.title", "git.cap.integration-read.description"], "query", ["workspace:read"], integrationReadInput, writerIntegrationView, pluginOnly),
+  integrationPrepare: define<InferActionInput<typeof integrationPrepareInput>, { review_id: string }>("git.writers.integration.prepare", /* @version action.git.writers.integration.prepare */ 1, "发起独立工作树成果整合的审查", "按调用方看到的逐文件修订，为把所选文件从子任务（或这一轮跑在其中）的独立工作树整合回输出目录发起审查；只返回审查身份，用户批准后才写入，期间任何一边变化都会被拒绝", ["git.cap.integration-prepare.title", "git.cap.integration-prepare.description"], "operation", ["workspace:read"], integrationPrepareInput, reviewIdentity, pluginOnly),
+  integrationResults: define<InferActionInput<typeof integrationResultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", /* @version action.git.writers.integration.results */ 1, "读取成果整合的结果", "读取调用方发起的各次成果整合审查现在的结果：等待、执行中、成功、失败、拒绝或需核对；不把等待或未知当作成功", ["git.cap.integration-results.title", "git.cap.integration-results.description"], "query", ["workspace:read"], integrationResultsInput, { type: "array", items: writerIntegrationResult }, pluginOnly),
 };
 export const GIT_ACTIONS = Object.values(gitActions);

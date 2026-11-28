@@ -506,7 +506,7 @@
     "git.error.not-made": "This folder has not been created yet, so it is not a Git repository",
     "git.error.workspace-revoked": "This folder is no longer part of the project",
     "git.error.not-repository": "This folder is not a Git repository",
-    "git.error.writer.foreign-project": "This run belongs to a session of another project, so it can't be brought back here",
+    "git.error.writer.foreign-project": "This run belongs to a session of another project, so it can’t be brought back here",
     "git.error.writer.foreign-installation": "This run belongs to a session of another plugin installation than the one bringing it back",
     "git.error.writer.run-missing": "This run is not part of that session",
     "git.error.writer.not-worktree": "This run did not happen in a separate worktree, so there is nothing to bring back",

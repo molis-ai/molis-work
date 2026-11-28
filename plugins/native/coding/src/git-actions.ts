@@ -1,5 +1,5 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 // Git's actions as Coding calls them (git-plugin-contract-design §2(d), batch 109-2): by id and version, with the fields Coding reads. A
@@ -13,20 +13,32 @@ export const GIT_PLUGIN_ID = "io.molis.work.git";
  * not Git's contract: the Host resolves the registered action from the id and version and runs that action's own schema, audience and
  * permission checks.
  */
-function consumed<Input, Output>(capability_id: string, version: number, operation: "query" | "operation"): ActionDefinition<Input, Output> {
+function consumed<Input, Output>(capability_id: string, version: number, operation: "query" | "operation", input_schema: ActionSchema): ActionDefinition<Input, Output> {
   return createActionDefinition<Input, Output>(capability_id, operation === "query" ? "query" : "command", { title: capability_id, description: `Git action ${capability_id}, called by Coding`,
-    kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema: { type: "object" }, permissions: ["workspace:read"] }, version);
+    kind: operation, audiences: ["plugin"], subject_kinds: ["workspace"], input_schema, permissions: ["workspace:read"] }, version);
 }
 
+// The fields Coding sends, as schemas its call types are read from (`InferActionInput`); Git's own registered schema is the one that is checked.
+const str = { type: "string" } as const;
+const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"], additionalProperties: false } as const;
+const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"], additionalProperties: false } as const;
+const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"], additionalProperties: false } as const;
+const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
+const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"], additionalProperties: false } as const;
+const integrationInput = { type: "object", properties: { ...sourceProperties, operation_id: str, files: { type: "array", items: { type: "object",
+  properties: { path: { type: "array", items: str }, revision: str, resolution: str }, required: ["path", "revision"], additionalProperties: false } } },
+  required: ["session_id", "run_id", "operation_id", "files"], additionalProperties: false } as const;
+const resultsInput = { type: "object", properties: { workspace_id: str }, additionalProperties: false } as const;
+
 export const GIT_ACTIONS = {
-  inspect: consumed<{ workspace_id: string; kind: "summary" }, GitSummaryRead>("git.inspect", /* @version action.git.inspect */ 1, "query"),
-  writersList: consumed<{ workspace_id: string }, WriterDirectory[]>("git.writers.list", /* @version action.git.writers.list */ 1, "query"),
-  writersPrepare: consumed<{ workspace_id: string; operation_id: string }, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
-    "git.writers.prepare", /* @version action.git.writers.prepare */ 1, "operation"),
-  integrationRead: consumed<WriterIntegrationSource, unknown>("git.writers.integration.read", /* @version action.git.writers.integration.read */ 1, "query"),
-  integrationPrepare: consumed<WriterIntegrationSource & { operation_id: string; files: readonly { path: readonly string[]; revision: string; resolution?: string }[] }, { review_id: string }>(
-    "git.writers.integration.prepare", /* @version action.git.writers.integration.prepare */ 1, "operation"),
-  integrationResults: consumed<{ workspace_id?: string }, readonly WriterIntegrationResult[]>("git.writers.integration.results", /* @version action.git.writers.integration.results */ 1, "query"),
+  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", /* @version action.git.inspect */ 1, "query", summaryInput),
+  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", /* @version action.git.writers.list */ 1, "query", workspaceInput),
+  writersPrepare: consumed<InferActionInput<typeof writerInput>, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
+    "git.writers.prepare", /* @version action.git.writers.prepare */ 1, "operation", writerInput),
+  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", /* @version action.git.writers.integration.read */ 1, "query", sourceInput),
+  integrationPrepare: consumed<InferActionInput<typeof integrationInput>, { review_id: string }>(
+    "git.writers.integration.prepare", /* @version action.git.writers.integration.prepare */ 1, "operation", integrationInput),
+  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", /* @version action.git.writers.integration.results */ 1, "query", resultsInput),
 };
 
 /** Whether Git answers this call now (installed, enabled, running): asked before every call, so a project without Git degrades calmly. */

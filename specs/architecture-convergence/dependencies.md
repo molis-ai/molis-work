@@ -119,6 +119,12 @@
 | 2 | [packages/plugin-runtime/src/private-replication-journal.ts](../../packages/plugin-runtime/src/private-replication-journal.ts) |
 | 2 | [packages/plugin-sdk/src/sandbox-actions.ts](../../packages/plugin-sdk/src/sandbox-actions.ts) |
 
+### AC-13 后的图
+
+在 `a33765c08a` 有 4,433 个模块、12,275 条静态相对边、16 个含环分量。相对上表，Schedule 清单、Coding 清单、CLI、Kernel、SDK 同步文档、Runtime 私有复制这六组已经消除。创作台从八个文件缩为四个同步校验文件。复量命令会列出最新的完整清单。
+
+156 文件的本机宿主组仍是最大分量。逐个工作树对照各自的 Git 分叉点和本分支基线，该组有 69 个文件在其他分支上另有差异。三个文件的会话发现组没有同类差异，回边主要是读取本地工具根目录；工作台放置的四文件组与集成授权的七文件组还需分别核对显示读取、授权和提交顺序。工作树差异是协作线索，实施前还要看确切代码段及其负责人。
+
 | 原生或跨进程路径 | 权威实现与边界 |
 | --- | --- |
 | 桌面应用 | [Tauri crate](../../apps/desktop/src-tauri/Cargo.toml) 的入口在 [Rust 适配器](../../apps/desktop/adapters/tauri/src/main.rs)，配置声明 WebView、托盘与 macOS 系统桥。 |

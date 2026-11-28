@@ -71,4 +71,8 @@
 
 ## 7. 实施记录
 
-（实施中，见提交说明；最终状态在批次 PR 写明。）
+本工作树（`batch-109-assembly`）做到的：
+
+- 第 3 步的双实例部分：删 `dual_instance` 合同、Runtime 的部分兑现、宿主的两半分流与 `dual-instance.mjs`，S-48 退役；`plugin-scope-entries.ts` 收成只核夹具范围与 `host` 信任（`assertFixtureScopes`、`projectScopeEntries`），文件本身与 `assertScopeKept`、`home-package-admission.ts` 仍在，计入 G2 待清名单。项目页里构建外插件（宿主夹具）的舞台与读取改由本分区实例提供（`partitionStageEntries`、`stageEntryFor`）。
+- 第 9 步：G2（`scripts/gates/zero-dual-track.mjs`，已删名字绝对零、待清名字按文件只许减少，今天 177 处）与 G3（`partitionProjectIdSql` 转绝对零）；SCS-16 与 W2-18 跳过用例随 Home 运行时删除；WBR-23 仍跳过：把分区插件移出它唯一的项目后，Home 安装表里那一行随之删去，首页目录读不到可给加回卡片的安装记录，要等第 6、7 步的安装表合一（待用户确认：没有安装行时是否按内置 Manifest 给出加回卡片）。
+- 未做：第 2、4、5、6、7 步与第 8 步（`project_reach`、`project_rows`/`artifact_join`、个人骨架与隐藏、安装表合一与统一装配、`enable_with` 签名包、决定 67 的方法与角色过滤）。`personal_prompt_overrides` 今天已只在个人 home-store 同步域（`personal-config-sync.ts` 的 `homeConfig`）里读写，无需改动。

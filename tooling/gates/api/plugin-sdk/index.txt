@@ -206,41 +206,6 @@ export type { FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platfor
 export type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FragmentRole } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FragmentTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export interface GitChange {
-    path: readonly string[];
-    orig_path?: readonly string[];
-    code: string;
-}
-
-export type GitHead = {
-    kind: "branch";
-    name: string;
-    commit: string;
-} | {
-    kind: "detached";
-    commit: string;
-} | {
-    kind: "unborn";
-    name: string;
-};
-
-export interface GitStatus {
-    head: GitHead;
-    staged: readonly GitChange[];
-    unstaged: readonly GitChange[];
-    untracked: readonly GitChange[];
-    conflicted: readonly GitChange[];
-    upstream?: GitUpstream;
-    truncated: boolean;
-}
-
-export interface GitUpstream {
-    name: string;
-    ahead: number;
-    behind: number;
-}
-
 export type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -422,12 +387,6 @@ export type { PluginSyncSnapshot } from "@molis-ai/molis-work-contracts/platform
 export type { PluginSyncSnapshotAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 export type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginWakeupDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-export interface PorcelainInput {
-    stdout: string;
-    truncated?: boolean;
-}
-
 export type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -513,7 +472,6 @@ export interface SandboxManifestInput {
     upgradesFrom?: readonly string[];
     upgradeCompatibility?: PluginManifest['upgrade_compatibility'];
     stateMachines?: PluginManifest['state_machines'];
-    runtime?: PluginManifest['runtime'];
     memoryScene?: PluginManifest['memory_scene'];
     icon?: PluginIconName;
     effects?: DerivedEffects;
@@ -525,10 +483,11 @@ export interface SandboxManifestInput {
     textDeclarations?: Pick<SandboxPackageManifest, 'plugin_id' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
     stageTitleText?: TextRef;
     permissionReasons?: Readonly<Record<string, TextRef>>;
-    homeDatabase?: Pick<HomePluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
+    partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
     projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
     connections?: PluginManifest['connections'];
     ownerFiles?: readonly PluginOwnerFileEntry[];
+    dependencies?: PluginManifest['dependencies'];
 }
 
 export type SandboxSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
@@ -1027,8 +986,6 @@ export declare function parsePluginPackageManifest(input: unknown): PluginPackag
 
 export declare function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration;
 
-export declare function parsePorcelainStatus(input: PorcelainInput): GitStatus;
-
 export declare function parseSandboxUi(value: unknown): SandboxUiContribution | undefined;
 
 export declare function parseSyncAggregates(value: unknown): readonly SyncAggregateDeclaration[];
@@ -1140,7 +1097,6 @@ export declare function sandboxOperationActions(input: {
     version: number;
     title: string;
     scope: 'home' | 'project';
-    dualInstance?: boolean;
     upgradeOperation?: string;
     hasProjectDatabase?: boolean;
 }): ActionDefinition[];
@@ -1271,7 +1227,7 @@ export declare function zonedParts(timeZone: string | undefined, { seconds, shor
 
 type Contract = Pick<SandboxPluginContract, "pluginId" | "operations" | "state_machines">;
 
-type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'homeDatabase' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
+type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'database' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
 
 interface DocumentConflict {
     event: SyncEvent;

@@ -630,11 +630,10 @@ export class MolisWorkLocalHost {
 
   /** Recheck the current catalog and this caller's project access immediately before data or model history is delivered. */
   overviewReadable(caller: ActionCallContext, candidates: readonly string[]): readonly string[] {
-    const scope = caller.readable_project_ids;
     if (this.webCatalog && !this.webCatalog.access.ready) return [];
     const live = this.webCatalog?.access.ready
       ? this.webCatalog.access.read(catalog => new Set(catalog.listPartitions().map(row => row.project_id))) : undefined;
-    return candidates.filter(id => (!live || live.has(id)) && (!scope || scope.includes(id)) && (this.options.overviewProjectAccess?.(caller, id) ?? true));
+    return candidates.filter(id => (!live || live.has(id)) && (this.options.overviewProjectAccess?.(caller, id) ?? true));
   }
 
   /** The Home this Host serves the partitions of, once its catalog is bound; the Home's lists read its overview index. */

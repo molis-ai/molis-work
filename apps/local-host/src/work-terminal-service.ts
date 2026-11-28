@@ -167,7 +167,6 @@ function assertTargetOwnerActive(target: ResolvedTarget): void {
 }
 
 function assertTargetCurrent(
-  homeDirectory: string,
   projects: Pick<MolisWorkProjectCatalog, "projectPluginMembership">,
   projectId: string,
   pluginId: string,
@@ -249,7 +248,7 @@ async function listWorkTerminals(ports: WorkTerminalProviderPorts, input: WorkTe
   const owner: TerminalOwner = { install_id: target.install_id, project_id: projectId, actor_id: caller.actor_id };
   const { host } = terminalHost(ports.homeDirectory);
   const rows = await withTerminalCatalog(ports.homeDirectory, assertLive, projects => {
-    assertTargetCurrent(ports.homeDirectory, projects, projectId, input.plugin_id, target);
+    assertTargetCurrent(projects, projectId, input.plugin_id, target);
     return projects.terminalPanels.list(owner, subjectStorageKey(input.subject));
   });
   assertLive();
@@ -299,7 +298,7 @@ async function openWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTer
     try {
       return projects.commit(() => {
         check();
-        assertTargetCurrent(ports.homeDirectory, projects, projectId, input.plugin_id, target);
+        assertTargetCurrent(projects, projectId, input.plugin_id, target);
         projects.getProject(projectId);
         assertPassiveProjectAvailable(ports.homeDirectory, projectId);
         const existing = projects.terminalPanels.get(panelId);
@@ -312,7 +311,7 @@ async function openWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTer
           launch_args: [...launch.storedArgs], title: launch.title, host_session_id: launch.session,
         }, cwd);
         check();
-        assertTargetCurrent(ports.homeDirectory, projects, projectId, input.plugin_id, target);
+        assertTargetCurrent(projects, projectId, input.plugin_id, target);
         projects.getProject(projectId);
         assertPassiveProjectAvailable(ports.homeDirectory, projectId);
         withTerminalPageOwner(owner, () => host.spawn({
@@ -356,7 +355,7 @@ async function closeWorkTerminal(ports: WorkTerminalProviderPorts, input: WorkTe
   const { host } = terminalHost(ports.homeDirectory);
   await withTerminalCatalog(ports.homeDirectory, assertLive, projects => projects.commit(() => {
     check();
-    assertTargetCurrent(ports.homeDirectory, projects, projectId, input.plugin_id, target);
+    assertTargetCurrent(projects, projectId, input.plugin_id, target);
     const record = projects.terminalPanels.get(panelId);
     if (!record || record.subject !== subjectKey) throw new ActionError("actions.missing", "找不到这个终端");
     host.kill(panelId);

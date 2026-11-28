@@ -122,7 +122,16 @@ export type BuiltinSyncBinding = ({
     readonly locate?: (key: string) => string | null;
 };
 
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "runtime" | "project_runtime" | "home_store" | "observation">;
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "home_store" | "observation"> & {
+    readonly runtime?: HostSurfaceRuntime;
+};
+
+export interface HostSurfaceRuntime {
+    readonly create: () => PluginDefinition;
+    readonly package_name: string;
+    readonly factory_export: string;
+    readonly keys?: string;
+}
 
 export interface PluginBoardSpecimen {
     readonly id: string;
@@ -142,7 +151,7 @@ export interface PluginBoardSpecimenPorts {
 export type PluginDistributionVerifier = (release: {
     pluginId: string;
     version: number;
-    runtimeScope: 'project' | 'home';
+    runtimeScope: 'project';
     publisherKeyId: string;
 }, signedPackage: unknown, files: ReadonlyMap<string, Uint8Array>) => void;
 
@@ -173,13 +182,7 @@ export interface PluginRegistration {
             readonly description: string;
         }[];
     };
-    readonly runtime?: {
-        readonly create: () => PluginDefinition;
-        readonly package_name: string;
-        readonly factory_export: string;
-        readonly keys?: string;
-        readonly dual_instance?: true;
-    };
+    readonly runtime?: never;
     readonly project_runtime?: {
         readonly create: () => PluginDefinition;
         readonly package_name: string;

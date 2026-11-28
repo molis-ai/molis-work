@@ -5,9 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import type { AuthorizationDetail, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { agentTaskGrantActions, type TaskGrantListResult, type TaskGrantSubject } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
-import { homeIntegrationRegistry, pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { effectsFromContract, parsePluginManifest, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
@@ -20,8 +18,7 @@ import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { functionContextActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import { connectorControl } from "./fixtures/connector-control.js";
-import { SANDBOX_INTEGRATION_CONTRACT, SANDBOX_INTEGRATION_OPERATIONS, type SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_WRITE_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { mac, person as sandboxPerson, ref } from "./fixtures/home-sandbox.js";
@@ -32,7 +29,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
-import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -221,8 +218,6 @@ export const operations = {
   },
   'artifact.preview': async input => ({subject:{kind:'artifact',id:input.artifact.artifact_id},revision:String(input.artifact.version),title:input.artifact.title,
     media_type:'text/plain',encoding:'utf8',data:input.artifact.payload.special_topic,truncated:false}),
-  'integration.health': async () => ({ ok: true, status: 'connected', message: 'Ready' }),
-  'integration.poll': async (input, sdk) => ({ ok: true, items: [{ externalId: 'sample-' + input.source_id, title: sdk.t.text('sandbox-standing.source'), summary: 'From signed source' }], cursor: '1' }),
   'settings.read': async (_input, sdk) => settingValues(await readState(sdk)),
   'settings.write': async (input, sdk) => {
     const state = await readState(sdk);
@@ -322,11 +317,6 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
       agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
         tools: [{ operation: "artifact.save", review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } }] },
       artifact_types: [{ artifact_type_id: "com.example.standing.note", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
-      home_source: {
-        connection_services: [{ service_id: "sample-journal", title: { key: "sandbox-standing.source" }, group_id: "work", summary: "Personal updates", auth_kind: "none",
-          auth: { methods: [] }, capabilities: [{ label: "Read updates", fulfillment: "live" }], origins: ["https://example.org"] }],
-        integrations: [{ integration_id: "sample-journal", kind: "source", service_id: "sample-journal" }],
-      },
       ui: { locales: { default: "en", available: ["en"] } },
       entities: [],
       acceptance: [],
@@ -343,8 +333,6 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
           output: { type: "string" }, effects: { artifacts: ["write"] }, errors: [], examples: [{ input: { word: "example" }, output: "standing-card-example" }] },
         { id: "artifact.preview", kind: "query", read_protocol: { kind: "artifact_preview" }, input: previewArtifact.action.input_schema, output: previewArtifact.action.output_schema!,
           effects: { artifacts: ["read"] }, errors: [], examples: [{ input: { artifact: {} }, outputIncludes: {} }] },
-        ...(["health", "poll"] as const).map(name => ({ id: SANDBOX_INTEGRATION_OPERATIONS[name], ...structuredClone(SANDBOX_INTEGRATION_CONTRACT[name]), errors: [],
-          examples: [{ input: { source_id: "one", config_json: "{}", has_connection: false, ...(name === "poll" ? { rebuild: false } : {}) }, outputIncludes: {} }] })),
         {
           id: "settings.read", project_instance: true, kind: "query", action_protocol: { kind: "settings", role: "read" },
           input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
@@ -419,7 +407,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     };
     Object.assign(manifest, sandboxPluginManifest({
       pluginId: manifest.plugin_id, name: "Signed Sandbox Standing", version: manifest.version,
-      publisher: manifest.publisher, runtime: { scope: "home", dual_instance: true }, presentation: false, effects: effectsFromContract(contract), contract,
+      publisher: manifest.publisher, presentation: false, effects: effectsFromContract(contract), contract,
     }));
     const parts: PluginComponentPlan[] = [
       { id: "title", pageId: "home", regionId: "main", intent: "heading", purpose: "标题", props: { title: "沙箱样例" } },
@@ -435,7 +423,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
     files["locales/en.json"] = JSON.stringify({
       format_version: 1, owner: manifest.plugin_id, locale: "en",
-      messages: { "sandbox-standing.source": "My journal", "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
+      messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
@@ -462,25 +450,14 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   const preview = await projectClient.invoke(installCaller, ref(pluginInstallActions.preview), { bundle: signedStandingPackage(publisher) }) as { preview_id: string };
   await projectClient.invoke(installCaller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Sandbox Publisher" });
 
-  const homeInstall = home.host.homePlugins!.installation(SIGNED_SANDBOX_ID)!;
   const overview = await home.web.get<{ plugins: { plugin_id: string; install_id: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`);
   const projectInstall = overview.plugins.find(plugin => plugin.plugin_id === SIGNED_SANDBOX_ID)!;
   for (const permission of ["artifact:read", "artifact:write", "scenes:use", "model:invoke"]) {
-    await home.web.post("/api/settings/plugin-permissions/set", { install_id: homeInstall.install_id, permission, granted: true });
     await home.web.post(`/projects/${project.project_id}/api/plugin-trust/permissions/set`, { install_id: projectInstall.install_id, permission, granted: true });
   }
   const person = await home.host.localPersonContext(project.reference);
   const views = (await projectClient.discover(person)).filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
   const byLocal = (localId: string) => views.find(item => item.action.local_id === localId)!;
-  assert.ok(home.host.homePlugins!.installation(SIGNED_SANDBOX_ID)?.install_id);
-  const registry = await homeIntegrationRegistry(home.home);
-  assert.equal(registry.integration("sample-journal")?.plugin_id, SIGNED_SANDBOX_ID);
-  assert.ok(!views.some((item: ActionView) => item.action.local_id?.startsWith("integration.")));
-  const pull = async () => (await registry.bind("sample-journal", "source", { source_id: "one", connection_id: null, credential_ref: null, config: {} })).connector_driver.poll({ cursor: null }, connectorControl());
-  const pulled = await pull();
-  assert.ok(pulled.ok);
-  assert.equal(pulled.events[0]?.provider_dedupe_id, "sample-one");
-  assert.equal(pulled.events[0]?.payload.title, "My journal");
 
   const declared = (await home.host.sceneClient(project.reference).discoverScenes(person) as ActionSceneView[]).find(scene => scene.provider.plugin_install_id === projectInstall.install_id && scene.definition.title === "Notebook proofreading");
   assert.ok(declared?.definition.default_rule);
@@ -645,20 +622,10 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   };
   await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });
   assert.ok(!(await projectActions()).some(item => item.action.local_id === "artifact.save"));
-  assert.equal((await pull()).ok, true, "a project switch leaves the personal source available");
   const disabled = (await home.web.get<{ plugins: import("@molis-ai/molis-work-contracts/platform/plugin-trust").ProjectPluginInstalledView[] }>(installed + "/overview")).plugins.find(row => row.plugin_id === SIGNED_SANDBOX_ID)!;
   const { install_id, installation_generation, version, manifest_digest } = disabled;
   await home.web.post(installed + "/installed/enable", { plugin_id: SIGNED_SANDBOX_ID,
     expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } });
-  assert.ok((await projectActions()).some(item => item.action.local_id === "artifact.save"));
-  await home.web.post("/api/plugins/" + SIGNED_SANDBOX_ID + "/disable", {});
-  assert.equal(registry.integration("sample-journal"), undefined);
-  await assert.rejects(pull);
-  assert.ok(!(await projectActions()).some(item => item.action.local_id === "artifact.save"));
-  await home.web.post("/api/plugins/" + SIGNED_SANDBOX_ID + "/enable", {});
-  const resumed = await pull();
-  assert.ok(resumed.ok);
-  assert.equal(resumed.events[0]?.payload.title, "My journal");
   assert.ok((await projectActions()).some(item => item.action.local_id === "artifact.save"));
 
   // 4. work_terminals + P0-5 revokePublisher live OS PID death!
@@ -753,142 +720,4 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
 
     }
   } finally { await browser.close(); }
-});
-
-/** Both publishers use identical operation and group names. Only the scope, signer and values distinguish these installations. */
-function scopedSettingsPackage(scope: "home" | "project", version = "1.0.0") {
-  const pluginId = "com.example.settings", publisher = fixturePublisher(scope);
-  const layer = scope === "home" ? "personal" : "project", key = "greeting-" + scope, title = "Owner " + scope;
-  const example = { values: [{ key, value: title, state: "ok", source: layer, revision: "1" }] };
-  const prompt = defineWorkTerminalPromptAction("settings.work", 1, "settings_note", "Work on note", ["storage:private"]);
-  const promptAnswer = { subject: { kind: "settings_note", id: "one" }, title, read_only: false, instruction: "Continue " + title };
-  return signedPackage(publisher, (files, manifest) => {
-    const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
-    contract.operations.find(item => item.id === "notes.add")!.effects.storage = ["read", "write"];
-    if (scope === "home") contract.operations.find(item => item.id === "notes.list")!.effects.networkDomains = ["example.org"];
-    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"] } },
-      settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: [layer], schema: { type: "string", maxLength: 80 } }], read_operation: "settings.read", write_operation: "settings.write" },
-      read_groups: [{ group_id: "values", title, description: title + " reads", operations: ["notes.list"] }],
-    } satisfies SandboxPluginContract;
-    complete.operations.push({ id: "work.prompt", kind: "query", read_protocol: { kind: "work_terminal_prompt", subject_kind: "settings_note" },
-      input: prompt.action.input_schema, output: prompt.action.output_schema!, errors: [], effects: { storage: ["read"] }, examples: [{ input: { subject_id: "one" }, output: promptAnswer }] },
-    { id: "settings.read", kind: "query", action_protocol: { kind: "settings", role: "read" }, input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-      effects: { storage: ["read"] }, errors: [], examples: [{ input: { keys: [key] }, output: example }] },
-    { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
-      effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer, change: { set: title }, expected_revision: "1", request_id: "set" }, output: example }] });
-    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
-    files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
-      const initial = ${JSON.stringify(example)};
-      async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }
-      export const operations`).replace(/\};\s*$/u, `
-      'work.prompt': async () => (${JSON.stringify(promptAnswer)}),
-      'settings.read': async (_, sdk) => get(sdk),
-      'settings.write': async (input, sdk) => {
-        const state = await get(sdk), row = state.values[0];
-        if (input.expected_revision !== row.revision || input.key !== row.key) throw Error('stale setting');
-        row.value = input.change.set; row.revision = String(Number(row.revision) + 1);
-        await sdk.storage.set('setting', JSON.stringify(state)); return state;
-      },
-    };`);
-    return { ...sandboxPluginManifest({ pluginId, version, name: "Shared settings", publisher: manifest.publisher, presentation: false,
-      contract: complete, effects: effectsFromContract(complete), ...(scope === "home" ? { runtime: { scope } } : {}) }),
-      summary: title, ...(version === "1.0.0" ? {} : { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }) };
-  }, { pluginId, scope, version });
-}
-
-test("44C-01/02 PSD-04 same-id publishers expose separate settings and task categories", { ...mac, timeout: 180_000 }, async t => {
-  let f = await serveHomeRuntime(t);
-  const project = await f.project("Scoped settings"), pluginId = "com.example.settings";
-  const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
-  const install = async (scope: "project" | "home", version?: string) => {
-    const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: scopedSettingsPackage(scope, version) }) as { preview_id: string };
-    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Owner " + scope });
-  };
-  await install("home"); await install("project");
-  const homeId = f.host.homePlugins!.installation(pluginId)!.install_id;
-  assert.equal((await f.request("/api/settings/plugin-permissions/set", { method: "POST", body: { install_id: homeId, permission: "network:request", granted: true } })).status, 200);
-  const query = "?project=" + encodeURIComponent(project.project_id);
-  const nav = await (await f.request("/settings/appearance" + query)).text();
-  const page = async (scope: string) => {
-    const path = nav.match(new RegExp("/settings/com[.]example[.]settings~" + scope + "~plugin-install-[a-f0-9]+"))?.[0];
-    assert.ok(path, scope);
-    const response = await f.request(path + query);
-    assert.equal(response.status, 200);
-    return response.text();
-  };
-  const write = (identity: ReturnType<typeof settingsInstallation>, value: string, revision: string) =>
-    f.request("/api/settings/plugin-entries/write", { method: "POST", body: { ...identity, plugin_id: pluginId, project_id: project.project_id,
-      key: "greeting-" + identity.scope, layer: identity.scope === "home" ? "personal" : "project", change: { set: value }, expected_revision: revision, request_id: value } });
-  const home = settingsInstallation(await page("home")), local = settingsInstallation(await page("project"));
-  assert.notEqual(home.plugin_install_id, local.plugin_install_id);
-  assert.equal((await write(home, "home-updated", "1")).status, 200);
-  assert.doesNotMatch(await page("project"), /home-updated/);
-  assert.equal((await write(local, "project-updated", "1")).status, 200);
-  assert.match(await page("project"), /project-updated/);
-  assert.match(await page("home"), /home-updated/);
-  const owner = await f.host.localPersonContext(project.reference);
-  const terminalPrompt = async () => (await client.invoke(owner, workTerminalActions.prompt,
-    { plugin_id: pluginId, subject: { kind: "settings_note", id: "one" } }) as { prompt: string }).prompt;
-  assert.match(await terminalPrompt(), /Continue Owner project/);
-  const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
-  await addProjectPlugin(web, project.project_id, pluginId);
-  assert.match(await terminalPrompt(), /Continue Owner project/, "both publishers offer this object kind in A");
-  await web.delete(`/api/settings/projects/${project.project_id}/plugins`, { plugin_id: pluginId, expected_revision: await projectPluginRevision(web, project.project_id) });
-  assert.match(await terminalPrompt(), /Continue Owner project/);
-  const dataViews = (await client.discover(owner)).filter(view => view.provider.plugin_id === pluginId);
-  const invokeNote = (installId: string, operation: string, input: unknown) => { const view = dataViews.find(row => row.provider.plugin_install_id === installId && row.action.local_id === operation); assert.ok(view);
-    return client.invoke(owner, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); };
-  for (const [id, label] of [[home.plugin_install_id, "home-only"], [local.plugin_install_id, "project-only"]] as const) {
-    await invokeNote(id, "notes.add", { text: label });
-    assert.deepEqual((await invokeNote(id, "notes.list", {}) as { text: string }[]).map(row => row.text), [label]);
-  }
-  assert.deepEqual((await invokeNote(home.plugin_install_id, "notes.list", {}) as { text: string }[]).map(row => row.text), ["home-only"]);
-  const current = () => client.invoke(owner, ref(agentTaskGrantActions.list), {}) as Promise<TaskGrantListResult>;
-  const categories = (await current()).categories.filter(category => category.plugin_id === pluginId);
-  assert.deepEqual(categories.map(row => row.description).sort(), ["Owner home reads", "Owner project reads"]);
-  assert.equal(new Set(categories.map(row => row.provider_id)).size, 1);
-  const grant = categories.find(row => row.description === "Owner home reads")!;
-  const category = { provider_id: grant.provider_id, group_id: grant.group_id, installation: grant.installation };
-  const set = (categories: typeof category[], expected_revision: string) => client.invoke(owner, ref(agentTaskGrantActions.set),
-    { plugin_install_id: local.plugin_install_id, key: "sample", categories, expected_revision }) as Promise<TaskGrantSubject>;
-  const held = await set([category], "");
-  assert.deepEqual(held.categories.map(row => [row.description, row.status]), [["Owner home reads", "granted"]]);
-  const other = categories.find(row => row.description === "Owner project reads")!;
-  await set([category, { provider_id: other.provider_id, group_id: other.group_id, installation: other.installation }], held.revision);
-  const endpoint = "/api/settings/authorizations?project=" + encodeURIComponent(project.project_id);
-  const list = await (await f.request(endpoint)).json() as AuthorizationList;
-  const entry = list.entries.find(item => item.owner === "task-grant" && item.title === "sample");
-  assert.ok(entry);
-  const narrow = { owner: entry.owner, id: entry.id, expected: entry.expected, kind: "narrow", keep: [category] };
-  const reply = await f.request(endpoint, { method: "POST", body: narrow });
-  assert.equal(reply.status, 200);
-  const narrowed = await reply.json() as AuthorizationDetail;
-  assert.deepEqual(narrowed.categories?.filter(row => row.status === "granted").map(row => row.installation), [grant.installation]);
-  assert.equal((await f.request(endpoint, { method: "POST", body: narrow })).status, 409);
-  const kept = (await current()).subjects.find(row => row.key === "sample")!;
-  await set([], kept.revision);
-  await assert.rejects(set([category], held.revision), { code: "actions.conflict" });
-  await install("project", "1.1.0");
-  assert.notEqual((await write(local, "old-release", "2")).status, 200);
-  assert.match(await page("home"), /home-updated/);
-  const upgraded = settingsInstallation(await page("project"));
-  assert.equal((await f.request(`/api/plugins/${pluginId}/disable`, { method: "POST", body: {} })).status, 200);
-  assert.notEqual((await write(home, "disabled-home", "2")).status, 200);
-  assert.equal((await write(upgraded, "project-active", "2")).status, 200);
-  assert.equal((await f.request(`/api/plugins/${pluginId}/enable`, { method: "POST", body: {} })).status, 200);
-  assert.match(await page("home"), /home-updated/);
-  const beforeRestart = f.home;
-  await f.host.close();
-  f = await serveHomeRuntime(t, { homeDirectory: beforeRestart });
-  try {
-    assert.match(await page("home"), /home-updated/);
-    assert.match(await page("project"), /project-active/);
-    const renewed = settingsInstallation(await page("home"));
-    assert.equal((await f.request("/api/settings/plugin-publishers/revoke", { method: "POST", body: { key_id: fixturePublisher("home").identity } })).status, 200);
-    assert.notEqual((await write(renewed, "revoked-home", "2")).status, 200);
-    assert.match(await page("project"), /project-active/);
-  } finally {
-    await f.host.close();
-  }
 });

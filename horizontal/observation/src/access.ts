@@ -48,7 +48,7 @@ export async function resolveLiveReadableProjects(env: ObservationEnvironment): 
 }
 
 /**
- * Enforce S-74 cross-project boundaries on `records.query@1` and `coverage.get@1` (contract-design §16.3.1, §16.3.6):
+ * Enforce S-observation-records cross-project boundaries on `records.query@1` and `coverage.get@1` (contract-design §16.3.1, §16.3.6):
  * - Non-person callers never get `all_projects`; in a project they read only `caller.project_id`; in Home context (`project_id === null`)
  *   they cannot ask for any project and see Home-only (`project_id IS NULL`) rows at most.
  * - The local person may read a single live project, Home-only (`project_id: null`), or across live projects (`all_projects: true`).
@@ -97,7 +97,7 @@ export async function authorizeObservationScope(
 }
 
 /**
- * Enforce S-74 on `observation.evidence.get@1` after looking up the target record's `project_id` (reviewer P2 #1 & #2).
+ * Enforce S-observation-records on `observation.evidence.get@1` after looking up the target record's `project_id` (reviewer P2 #1 & #2).
  */
 export async function authorizeRecordProject(
   env: ObservationEnvironment,

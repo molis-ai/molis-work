@@ -51,9 +51,7 @@ function dropIssuedIdentity<C extends ActionCallContext>(view: C): C {
   Reflect.deleteProperty(view, "memory_context_selection");
   Reflect.deleteProperty(view, "memory_session");
   Reflect.deleteProperty(view, "stage_scene_metadata");
-  // The Host's own list of projects the person may reach (PG-014) is set by `pluginActionProvider` after this; what a caller carried in is not.
-  Reflect.deleteProperty(view, "readable_project_ids");
-  // Likewise the calling plugin's name: `pluginActionProvider` sets it from the issued caller after this, never from what the call carried.
+  // The calling plugin's name: `pluginActionProvider` sets it from the issued caller after this, never from what the call carried.
   Reflect.deleteProperty(view, "calling_plugin_id");
   Reflect.deleteProperty(view, "calling_install_id");
   // Who a round's Skill reads are for is the Host's word on its own calls to `system.skills` only (S-skill-delegation); a plugin's code never sees it.

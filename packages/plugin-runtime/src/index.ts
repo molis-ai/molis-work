@@ -13,7 +13,7 @@ import { resolveActionProviderId, assertInstallIdentity, assertStartIdentity, is
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
-export { PROJECT_REACH_PERMISSION, registerPluginOffHere, type PluginProjectReach } from "./action-provider.js";
+export { registerPluginOffHere } from "./action-provider.js";
 import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
@@ -708,7 +708,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         if (!actions || !activation) throw pluginErrors.contribution_unredeemed("当前插件激活或宿主动作注册服务不可用");
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
-            checkGrant: permission => { this.capturePermission(record.install_id, permission); } }, actions.projectReach);
+            checkGrant: permission => { this.capturePermission(record.install_id, permission); } });
         this.actionDisposers.set(record.install_id, actions.register?.(definition, contribution, record, registration) ?? actions.registry.registerProvider(registration));
       }
     } catch (error) {

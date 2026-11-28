@@ -41,7 +41,6 @@ const HOP_SCOPED_CALLER_FIELDS = [
   "skill_round",
   "stage_scene_metadata",
   "subject_state_capture",
-  "readable_project_ids",
   "calling_plugin_id",
   "calling_install_id",
   "direct_person_entry",

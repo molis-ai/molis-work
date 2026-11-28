@@ -53,8 +53,7 @@ export interface PluginHostExecutorOptions {
    * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
    * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
    * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
-   * from its install record (`record`). Only these are refused there: a Manifest that declares `project_rows` for such a library,
-   * and a missing install record or one for another plugin id. A sandboxed definition that declares a library in the Home is
+   * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
    * refused in a project's platform before this is asked. Needs `home`.
    */
   databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;

@@ -192,9 +192,9 @@ git.operations	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	
 git.pr-support	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private,workspace:read	git,workspace	-	-	07f86a337608	e45779a93682	35b0686d16d4
 git.prepare-index	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,artifact:write,storage:private	git,workspace	-	-	f2b96d30b920	18a6c013818d	15f78d94b400
 git.prepare-operation	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	da2cbd172e62	18a6c013818d	1048c0aa638b
-git.reconcile-index	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	plugin,user	workspace:read	git,workspace	-	-	18a6c013818d	e5145aaed539	c736f9c7497d
-git.results	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	07f86a337608	102790fa6f82	61f3ef0a1900
-git.save-result	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,artifact:write,storage:private	git,workspace	-	-	d7ec7d486cde	dc8ef367a4c8	3f57f4d3ebbd
+git.reconcile-index	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	plugin,user	workspace:read	git,workspace	-	-	b63181132923	e5145aaed539	c736f9c7497d
+git.results	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private	git,workspace	-	-	07f86a337608	a8469d2c5e98	61f3ef0a1900
+git.save-result	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,artifact:write,storage:private	git,workspace	-	-	d7ec7d486cde	fe1a2de1a7e8	3f57f4d3ebbd
 git.select-diff	1	io.molis.work.git	io.molis.work.git	command	operation	project	write	-	agent,mcp,plugin,user,workflow	artifact:read,artifact:write,storage:private,workspace:read	git,workspace	-	-	c4bd32d28ada	2bb3bd832cd7	dff57cd99127
 git.state	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private,workspace:read	git,workspace	-	-	07f86a337608	da26c6b7b70a	619529b09a19
 git.summary	1	io.molis.work.git	io.molis.work.git	query	query	project	read	-	agent,mcp,plugin,user,workflow	artifact:read,storage:private,workspace:read	git,workspace	-	-	07f86a337608	1e959873bbba	f5c2222045a7

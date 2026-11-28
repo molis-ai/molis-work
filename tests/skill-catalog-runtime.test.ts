@@ -7,7 +7,8 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type S
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { HomeConsentLedger, homeAgentDefinitions, hostTextProblems, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
@@ -412,4 +413,19 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(adoptAfterRevoke.body.details?.field, "applies_to");
   // Reading active scenes across built-in and third-party plugins must not produce spurious ui.text_missing problems.
   assert.deepEqual(hostTextProblems().slice(problemsBefore).filter(item => item.code === "ui.text_missing"), []);
+});
+
+test("decision-67 a partition lists and reads no Skill of a built-in plugin it has not enabled, though that plugin's installation is the Home's", { timeout: 90_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  // Todo is enabled in one project and not the other; its installation, and so its declared methods, belong to the Home (batch 107).
+  const enabled = await f.project("Todo here", ["todo"]), other = await f.project("No todo");
+  const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
+    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_id);
+  const offered = await list(enabled);
+  assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"], "the partition that enabled Todo lists its methods");
+  assert.deepEqual(await list(other), [], "a partition that has not enabled Todo lists none of its methods");
+  // Reading a body by the exact reference the other partition was given is refused too: the body is not offered there.
+  const read = await f.host.actionClient(other.reference).invoke(personIn(SKILLS_PERMISSIONS, other.project_id), skillCatalogActions.readBodies,
+    { refs: [offered[0]!.ref] }) as { results: SkillBodyReadResult[] };
+  assert.equal(read.results[0]!.ok, false);
 });

@@ -16,7 +16,7 @@ import { PLUGIN_PRESENTATION_CAPABILITY, type UiSlotDescriptor } from "@molis-ai
 import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
 import { declarationOwnersFor, type SettingsVersionClaims } from "./declaration-owners.js";
-import { HOST_BUILD_TRUST, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository, type PluginProjectReach } from "@molis-ai/molis-work-plugin-runtime";
+import { HOST_BUILD_TRUST, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginConsentLedger, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { HomePluginExecutor } from "./home-plugin-executor.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
 import { pluginEntryIdentity } from "./plugin-entry-identity.js";
@@ -77,7 +77,7 @@ export class HomePluginHost {
   /** The Home this host runs in, for the stage that says why a plugin stopped (U3 §2.4). */
   readonly homeDirectory: string;
   constructor(private readonly options: { home: string; actorId: string; registry: SurfaceInstallRegistry; client: ActionClient;
-    entries: readonly HomePluginEntry[]; fixtures?: readonly PluginFixture[]; installed?: ReadonlySet<PluginDefinition>; projectReach?: PluginProjectReach;
+    entries: readonly HomePluginEntry[]; fixtures?: readonly PluginFixture[]; installed?: ReadonlySet<PluginDefinition>;
     ownerClosing?(): boolean;
     settingsVersionClaims?: SettingsVersionClaims;
     projectActions?(projectId: string, pluginId: string): Promise<ProjectActions>;
@@ -335,7 +335,7 @@ async function startHomePlatformRuntime(input: {
   }
   const home = pluginHomeFor(options.home);
   assertOwnerFilesEntries(entries, fixtureDeclarationsFor(options.home, "project"), home);
-  assertDatabaseEntries(entries, home, "home");
+  assertDatabaseEntries(entries, home);
   assertImageGenerationEntries(entries, home);
   assertProjectCleanupEntries(entries);
   identity.remember(entries);
@@ -352,8 +352,7 @@ async function startHomePlatformRuntime(input: {
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
     actions: { registry: options.registry,
       register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,
-        { registry: options.registry, client: options.client, project_id: null }),
-      ...(options.projectReach ? { projectReach: options.projectReach } : {}) } });
+        { registry: options.registry, client: options.client, project_id: null }) } });
   const releaseProjectOwners = registerPluginProjectCleanup(options.home, runtime, entries.map(entry => ({
     definition: entry.definition, project_data: identity.projectDataFor(entry.definition), localePacks: identity.localePacks(entry.definition),
   })), executor);

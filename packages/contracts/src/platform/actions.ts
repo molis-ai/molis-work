@@ -187,13 +187,6 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
-   * The projects whose records of a Home-level plugin the person may read and change through this call (PG-014): set by the Host, fresh on
-   * every call, only on an action that declares `project_reach` for an installation holding `projects:reach`, and only for the person.
-   * It is not where the call is made (`project_id`). The plugin's handler never sees one a caller carried in; absent means "only the
-   * project the call is made in". Never business input.
-   */
-  readonly readable_project_ids?: readonly string[];
-  /**
    * The plugin whose installation made this call, as the Host issued its caller (S-15): set on every call of the plugin audience a plugin's own
    * handler answers, fresh on each call, and never one a caller carried in. A plugin's handler never sees the issued caller itself
    * (`host_plugin`), so this is how a handler of one plugin's Home half knows the call came from that plugin's project instance. Never business input.
@@ -345,13 +338,6 @@ export interface ActionMetadata {
   readonly composer_source?: ComposerSourceDeclaration;
   /** Common owner protocol for reading a discussion and committing its fixed reply destination. */
   readonly thread_source?: { readonly role: "context" | "reply"; readonly subject_kind: string };
-  /**
-   * The Host gives this action, of a Home-level plugin, the projects the person may reach through it (`ActionCallContext.readable_project_ids`,
-   * PG-014): the plugin keeps the records of every project in one Home library and reads the list instead of judging the caller itself.
-   * Only a Home-scope action may declare it, and the Manifest must declare the `projects:reach` permission as well; the list is given only
-   * while the installation holds that grant, and only to the person (audience `user`).
-   */
-  readonly project_reach?: "person";
   /**
    * The part this action plays in a relation placement keeps for the person (PG-032): it lists what an object is attached to, attaches,
    * releases, lists what can be attached to, or makes a target and attaches to it. Placement finds the relation's actions by this, never by

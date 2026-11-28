@@ -75,7 +75,7 @@ export async function localWebActionContext(host: MolisWorkLocalHost, reference:
 
 /** Restrict an existing person's project call to the Home directory. Both scopes must still authorize each child. */
 export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin: ActionCallContext): Promise<ActionCallContext> {
-  const base = { ...origin, project_id: null, readable_project_ids: [], user_action: undefined };
+  const base = { ...origin, project_id: null, user_action: undefined };
   const current = () => requireSynchronous(origin.assert_authority_current?.(), "个人设置授权检查必须同步完成");
   current();
   const metadata = await host.inspectPreparedActionMetadata(base);

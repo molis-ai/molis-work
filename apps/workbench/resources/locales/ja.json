@@ -4503,7 +4503,6 @@
     "workbench.project-deletion.character-runs": "このプロジェクトのロール、既定ロール、およびロールの実行履歴",
     "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key": "プロジェクトの削除を確認し、有効な削除リクエストキーを指定してください。",
     "workbench.project-deletion.data": "このプロジェクト内のプラグインデータ",
-    "workbench.project-deletion.external-rows": "{name}のプロジェクトデータ：{detail}",
     "workbench.project-deletion.external-sessions": "このプロジェクトの外部セッションAI読み取り許可と帰属提案",
     "workbench.project-deletion.files-default-output-folder-can-only-be-kept": "既定の出力フォルダ内のファイルは、残すか削除するかのみ選択できます。",
     "workbench.project-deletion.judgment-rules": "このプロジェクトにおける判定ルールのシーン紐付けと判定記録",

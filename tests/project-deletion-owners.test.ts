@@ -239,7 +239,7 @@ test("FSS-36 the delete dialog lists the library owners' data in the person's la
     const owners = projectDeletedHooksFor(home).owners().filter(owner => owner.label !== null);
     const scope = (locale: "zh" | "en") => runWithLocale(locale, () => owners.map(owner => ownerLabel(owner)));
     const chinese = scope("zh");
-    // A library of the Home names the rows it keeps for the project (`project_rows`), a library in each partition what goes with it (`deletion`).
+    // A library in each partition says what goes with it (`deletion`).
     for (const label of ["Pages 文稿与文件夹", "Forms 问卷及收到的全部回答", "这里的待办与修改记录", "灵光里的想法与对话"]) assert.ok(chinese.includes(label), label);
     const english = scope("en");
     assert.equal(english.length, owners.length);

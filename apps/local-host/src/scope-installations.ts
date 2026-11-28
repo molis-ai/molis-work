@@ -99,7 +99,15 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
       assertCurrent: currentInstallation(row.record, () => source.homePlugins()?.installation(row.record.install_id) ?? null) }] as const),
     ...projectInstallations.map(row => [row.record.install_id, row] as const),
   ]);
-  return { reference, installations: [...installations.values()] };
+  // Decision 67: in a partition, a catalog plugin that partition has not enabled offers nothing there. Its installation is the Home's, so
+  // without this its methods, roles and Agent declarations would be listed in every partition; the judgement is the one actions use
+  // (`projectPluginReach`), read now. Packages outside the catalog are not its to judge (`undefined`) and stay. A Host with no project catalog
+  // has no partition plugins to enable, so nothing there is the catalog's to judge either.
+  const reaches = reference && source.localHost ? await source.localHost.projectPluginReach(reference.project_id).catch((error: unknown) => {
+    if ((error as { code?: string })?.code === "host.catalog_unavailable") return undefined;
+    throw error;
+  }) : undefined;
+  return { reference, installations: [...installations.values()].filter(row => reaches?.(row.record.plugin_id) !== false) };
 }
 
 /**

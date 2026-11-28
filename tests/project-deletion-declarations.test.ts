@@ -14,18 +14,16 @@ import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform
 const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
 
 /**
- * An entry for the test: a real entry's other parts with a probe Home library that declares its project's rows (the deletion reads only
- * that library's `project_rows`), under its own id. No shipped Home library declares them since batch 109-1 (Work Brief moved into each
- * partition, as Todo did in 108); the rule stays until the Home runtime goes in 109-3.
+ * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
+ * (the deletion reads only that library's `deletion`), under its own id.
  */
-function declaringEntry(id: string, rows: { label: string; order?: number }): PluginRegistration {
+function declaringEntry(id: string, deletion: { label: string; order?: number }): PluginRegistration {
   const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
   assert.ok(template);
   const library = { store_name: `${id}-probe`, version: 1, read_permission: "storage:private", write_permission: "storage:private",
-    schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY, project_id TEXT NOT NULL);",
-    project_rows: { tables: [{ table: "probe_rows", column: "project_id" }], ...rows } };
+    schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, databases: { home: library } } } as PluginRegistration;
+    manifest: { ...template.manifest, databases: { partition: library } } } as PluginRegistration;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */
@@ -50,11 +48,10 @@ test("RAC-563 a plugin's project data is what it declares, and the confirmation 
       "判断规则在这个项目里的场景绑定和判断记录", "灵光里的想法与对话", "图片生成记录和已生成的图片",
       "这个项目的角色、默认角色与角色的执行记录", "Issue 在这个项目里的数据", "Cognia 在这个项目里的数据", "Jelly 在这个项目里的数据", "成果库保存的大文件原件", "插件创作台的构建、发布包和已保存的密钥", "助理在这个项目里的工作", "这个项目主线上的事项与排列", "项目资料的卡片与整理记录", "这个项目的工作记录与核验备份", "这个项目的外部会话 AI 读取许可与归属建议", "这个项目及其角色的记忆",
     ]);
-    // Rows a library declares in its Manifest (`project_rows`, PG-024); no catalog entry carries code that clears a project's data
-    // (the 成果库's originals are its module's, which the Host names).
+    // No catalog entry carries code that clears a project's data (the 成果库's originals are its module's, which the Host names).
     // A library in each partition says what goes with it (`deletion`); the platform removes its whole file.
     const declared = catalog.flatMap(entry => {
-      const label = entry.manifest.databases?.home?.project_rows?.label ?? entry.manifest.databases?.partition?.deletion?.label;
+      const label = entry.manifest.databases?.partition?.deletion?.label;
       return label ? [{ id: entry.project_plugin_id, label }] : [];
     });
     assert.deepEqual(declared.map(entry => entry.id).sort(), ["dataset", "form", "images", "lingguang", "pages", "ppt", "todo", "work-brief", "workflows"]);
@@ -72,7 +69,7 @@ test("a plugin added to the catalog with a declaration is cleared by a project's
       assert.equal(owners[0]?.id, "declared-in-test", "its declared order puts it first");
       assert.equal(owners[0]?.label, "声明里的数据");
       assert.equal(await hooks.clear("declared-in-test", "project-1"), true);
-      assert.equal(existsSync(join(home, "work-brief")), false, "a library that does not exist yet has nothing to clear and is not made");
+      assert.equal(existsSync(join(home, "projects", "project-1")), false, "a library that does not exist yet has nothing to clear and is not made");
     });
   } finally { catalog.pop(); }
 });

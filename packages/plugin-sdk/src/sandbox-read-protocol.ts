@@ -54,10 +54,7 @@ export function sandboxReadProtocolAction(operation: SandboxReadOperation, ident
     || canonicalJsonText(operation.output) !== canonicalJsonText(definition.action.output_schema)) {
     throw invalid('read_protocol input and output must be the platform schemas');
   }
-  const { project_reach, ...action } = definition.action;
-  // The package's Home overview uses its own data. This declaration cannot give it cross-project reach.
-  void project_reach;
-  return { ...definition, action: { ...action, effect: 'read', scheduling: 'concurrent', execution: { cost: 'none' } } };
+  return { ...definition, action: { ...definition.action, effect: 'read', scheduling: 'concurrent', execution: { cost: 'none' } } };
 }
 
 function actionProtocolDefinitionOf(protocol: unknown, operation: SandboxProtocolOperation, { capabilityId, version, title, scope, permissions }: Identity): ActionDefinition {

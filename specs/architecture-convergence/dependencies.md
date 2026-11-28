@@ -130,3 +130,5 @@
 | 桌面应用 | [Tauri crate](../../apps/desktop/src-tauri/Cargo.toml) 的入口在 [Rust 适配器](../../apps/desktop/adapters/tauri/src/main.rs)，配置声明 WebView、托盘与 macOS 系统桥。 |
 | 远端同步 | [Worker](../../apps/sync-worker/Cargo.toml) 经 Cargo 路径依赖复用[服务端同步库](../../server/Cargo.toml)。Worker 负责部署入口，服务库持有协议与存储处理。Node 的 IM 与接续路径见 [server README](../../server/README.md)。 |
 | 本机能力 | 宿主分别构建[电脑控制助手](../../apps/local-host/native/computer/build.mjs)与[素材转换助手](../../apps/local-host/native/materials/build.mjs)。两者有各自的 Swift 源码、系统框架与产物。两份同体的源码时间检查见重复清单第 6 组。 |
+
+AC-14 移除外部会话协调器、发现执行与运行视图之间的三文件环。在同一口径下测得 4,433 个模块、12,271 条边、15 个含环分量。

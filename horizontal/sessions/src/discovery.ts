@@ -5,8 +5,6 @@ import type { SessionsPorts } from "./ports.js";
 import { findTopLevelTool, isLocationActiveForTool } from "./runtime-view.js";
 import type { SessionsStore } from "./store.js";
 
-export { resolveLocalToolRoot } from "./discovery-runner.js";
-
 const MAX_CONCURRENT_DISCOVERY = 2;
 
 interface QueuedDiscoveryJob {

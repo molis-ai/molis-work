@@ -63,6 +63,8 @@ export interface PluginReviewVcsExecution {
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
+  /** The plugin that called the action the review was asked from, as the Host issued its caller: whose run a `{source_run}` read may name. */
+  readonly calling: { readonly plugin_id: string; readonly install_id: string } | null;
 }
 
 export interface PluginReviewsServiceOptions {
@@ -188,6 +190,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
             paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
           ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
+          calling,
         };
         // 109-2 wiring: plugin-vcs-service — the writing executor bound to this one execution.
         const vcs = options.vcsWriteClientFor?.(execution);

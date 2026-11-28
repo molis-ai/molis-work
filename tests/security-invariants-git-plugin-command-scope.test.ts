@@ -420,10 +420,18 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   try { await refused(f, () => f.read.run(status), "vcs.not_given", "stopped installation"); } finally { f.state.active = true; }
   // A source run whose session gained a running child after approval: the agent host's port refuses it, and nothing runs.
   const sourceRun = { session_id: "s1", run_id: "r1" };
+  const asked: unknown[] = [];
   const guarded = createVcsInstall({ plugin_id: "io.molis.work.git", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
-    sourceRuns: { resolveSourceRun: async () => { throw new ActionError("agent.review_source_running", "a child started"); } } });
-  const guardedRead = createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, check: () => {}, beforeEffect: async () => {}, open: () => true }));
-  await refused(f, () => guardedRead.run({ ...status, directory: { source_run: sourceRun } }), "agent.review_source_running", "source run refused");
+    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
+  const coding = { plugin_id: "io.molis.work.coding", install_id: "coding-install" };
+  const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
+    check: () => {}, beforeEffect: async () => {}, open: () => true }));
+  await refused(f, () => readAs(coding).run({ ...status, directory: { source_run: sourceRun } }), "agent.review_source_running", "source run refused");
+  // Whose run it is, is asked of the plugin that called the action (design §2(b) B3), never of the executor's own installation.
+  assert.deepEqual(asked, [{ ...coding, project_id: "p1" }]);
+  // A read no plugin called has no owner to compare with: refused before the frozen place is looked up.
+  await refused(f, () => readAs(null).run({ ...status, directory: { source_run: sourceRun } }), "vcs.source_foreign", "source run with no calling plugin");
+  assert.equal(asked.length, 1);
   await refused(f, () => f.read.run({ ...status, directory: { source_run: sourceRun } }), "vcs.unavailable", "no frozen-place port");
   await refused(f, () => f.writer().run({ program: "git", args: ["commit", "-F", "-"], directory: { source_run: sourceRun }, stdin: "m" }), "vcs.directory_denied", "writing in a run's place");
   // A disposed installation refuses everything.

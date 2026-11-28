@@ -20,4 +20,4 @@
 3. 再次卸载并保留数据，导入 2.0.0，这次选「放弃旧数据并安装」。打开新版本，笔记列表应为空；写一条新笔记后应能读到。
 4. 在发起安装的插件页面用同样两版包重复以上两个选择，体验安装单。可在提示打开时切换中、英、日，或用 Tab 移到按钮、按 Enter。留意 390 像素宽下能否清楚看完提示并选对按钮。回到「设置 › 插件」，展开一行后原地切换中、英、日，核对来源和状态随语言更新、发布者名字原样显示。
 
-本地验收材料在工作树的 `.impeccable/qa/review/b47-kept-data/`，其中 `samples/` 有两版同一发布者的签名包。两处实操分别覆盖 1440、1024、390 像素宽及三种语言，每组均执行取消和安装。可设置 `MOLIS_WORK_SAVE_SCREENSHOTS=1` 后用 `scripts/run-tests.mjs --jobs 1` 运行 [安装单实操](../../tests/security-invariants-package-install-sheet.e2e.test.ts) 和 [设置导入实操](../../tests/plugin-uninstall-retained.e2e.test.ts) 重现；[双实例用例](../../tests/peq-06-third-party-dual-instance.test.ts) 核对两处业务库及另一项目的数据。最终体验由一骏确认。
+本地验收材料在工作树的 `.impeccable/qa/review/b47-kept-data/`，其中 `samples/` 有两版同一发布者的签名包。两处实操分别覆盖 1440、1024、390 像素宽及三种语言，每组均执行取消和安装。可设置 `MOLIS_WORK_SAVE_SCREENSHOTS=1` 后用 `scripts/run-tests.mjs --jobs 1` 运行 [安装单实操](../../tests/security-invariants-package-install-sheet.e2e.test.ts) 和 [设置导入实操](../../tests/plugin-uninstall-retained.e2e.test.ts) 重现；双实例用例（`tests/peq-06-third-party-dual-instance.test.ts`，已删） 核对两处业务库及另一项目的数据。最终体验由一骏确认。

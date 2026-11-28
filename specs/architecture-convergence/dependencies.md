@@ -82,9 +82,9 @@
 
 ## 包声明与真实引用
 
-在 `cb4297126c` 的生产 src 与 adapters 目录按 TypeScript AST 查静态包名导入、重导出、类型引用及带字面值包名的动态导入和 require，按工作区包名解析到上表。262 对不同包之间存在源码引用，全部已登记为直接依赖。其中 7 对在此范围只找到显式类型引用。统计保留作者没有显式标记为 type 的导入；实际是否进入产物需查看编译输出。
+在 `cb4297126c` 的登记工作区包 src 与 adapters 目录（含 test-kit）按 TypeScript AST 查静态包名导入、重导出、类型引用及带字面值包名的动态导入和 require，按工作区包名解析到上表。262 对不同包之间存在源码引用，全部已登记为直接依赖。其中 7 对在此范围只找到显式类型引用。统计保留作者没有显式标记为 type 的导入；实际是否进入产物需查看编译输出。
 
-264 条声明边中余下两条来自桌面应用。Web [启动器](../../apps/desktop/launchers/web/server.ts)直接导入 SDK 的文字接口；Tauri 的 [build.rs](../../apps/desktop/src-tauri/build.rs)读取 Design System 的资源生成桌面外观。由此 264 条均可追到仓内消费者。只搜索 TS 源目录会把这两条误判为多余依赖。
+桌面包另声明 SDK 和 Design System 两条边。Tauri 的 [build.rs](../../apps/desktop/src-tauri/build.rs) 直接从 Design System 源码目录读取资源，是一条原生构建依赖。桌面目录下的 Web [启动器](../../apps/desktop/launchers/web/server.ts) 导入 SDK，但该启动器由[根产品](../../tsconfig.json)编译，使用根包的 SDK 依赖。桌面 npm 包自身到 SDK 的声明还缺少消费者证据，独立安装与发布打包需另验。
 
 ## 包内源码与原生程序
 

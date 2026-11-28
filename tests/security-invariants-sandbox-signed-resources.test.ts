@@ -199,7 +199,9 @@ async function partitionRig(t: TestContext) {
       ...(action === "uninstall" && target ? { target } : {}), ...(action === "enable" && target ? { expected_installation: projectInstallation(target) } : {}) });
   };
   const library = (id = ID, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "libraries", `${partitionStore(id)}.db`);
-  return { h, install, query, call, control, library, projects,
+  /** The person deletes the project at `index` from its settings, as the 项目设置 page does. */
+  const deleteProject = (index: number, idempotency_key: string) => served.web.post(`/api/settings/projects/${projects[index]!.project_id}/delete`, { delete_confirmed: true, idempotency_key });
+  return { h, install, query, call, control, library, projects, deleteProject,
     async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
 }
 const notesIn = (file: string) => {
@@ -280,6 +282,26 @@ test("RAC2867 a true signed partition transaction rolls back a real COMMIT refus
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }]);
   await r.call({ op: "db.write", text: "independent next" });
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "unknown one" }, { text: "unknown two" }, { text: "independent next" }]);
+});
+
+// RAC-239 under partition semantics (batch 109-3): a signed package keeps what it has in a project inside that project's own partition (its
+// library file, under the partition's folder) and as that partition's membership, so deleting the project clears it without any purge of the
+// package's own; the same package's library in another partition, and its one Home installation, stay.
+test("RAC-239 deleting a project clears what a sandboxed package kept there without any purge of its own: its partition's library and its membership there", mac, async t => {
+  const r = await partitionRig(t), publisher = newPublisher();
+  await r.install(partitionBundle(publisher)); await r.call({ op: "db.write", text: "doomed" });
+  await r.install(partitionBundle(publisher), 1); await r.call({ op: "db.write", text: "kept" }, ID, 1);
+  const [doomed, kept] = r.projects.map(project => project.project_id) as [string, string];
+  const folder = partitionRoot(realpathSync(r.h.home), doomed);
+  assert.ok(existsSync(r.library()), "the package kept its rows in the project's own library before");
+  assert.ok(membersOf(r.h.home, doomed).includes(ID));
+  await r.deleteProject(0, "rac-239-delete-key");
+  assert.equal(existsSync(folder), false, "the project's partition folder, and the library the package kept in it, is gone");
+  for (const suffix of ["", "-wal", "-shm"]) assert.equal(existsSync(r.library() + suffix), false, `the library${suffix} is gone`);
+  assert.deepEqual(membersOf(r.h.home, doomed), [], "no membership of the deleted partition is left behind");
+  assert.ok(membersOf(r.h.home, kept).includes(ID), "the package stays enabled in the other partition");
+  assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [{ text: "kept" }], "and its library there is untouched");
+  assert.deepEqual(notesIn(r.library(ID, 1)), ["kept"]);
 });
 
 const membersOf = (home: string, partitionId: string) => {

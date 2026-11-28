@@ -39,14 +39,18 @@ export function gitPlatform(context: PluginStartContext) {
     if (!services.reviews) throw new ActionError("actions.connection_required", "操作审查服务尚未接通");
     return services.reviews;
   };
-  /** Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). */
-  const writableOutput = async (workspaceId: string) => {
+  /**
+   * Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). `given` is the
+   * executor of an approved review's execution (`PluginReviewExecution.vcs`), which a check after the approval reads through, since no action
+   * call of Git is running then; otherwise reads bind to the running call (`services.vcs`).
+   */
+  const writableOutput = async (workspaceId: string, given?: PluginVcsClient) => {
     const row = await folderOf(workspaceId);
     if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
     if (!row.roles.includes("output")) throw directoryInputOnly(workspaceId);
     // A default output directory not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
     if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), { text: "git.error.not-made" });
-    const client = vcs();
+    const client = given ?? vcs();
     if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
     return { row, client };
   };
@@ -87,9 +91,9 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
   const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
   return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: JSON.stringify([input, prepared.index, prepared.files]) }, {
-    async check() {
-      await platform.writableOutput(input.workspace_id);
-      await prepared.check();
+    async check({ vcs }) {
+      const { client } = await platform.writableOutput(input.workspace_id, vcs);
+      await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
@@ -114,9 +118,9 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields };
   return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
-    async check() {
-      await platform.writableOutput(input.workspace_id);
-      await prepared.check();
+    async check({ vcs }) {
+      const { client } = await platform.writableOutput(input.workspace_id, vcs);
+      await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");

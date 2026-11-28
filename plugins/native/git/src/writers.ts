@@ -1,5 +1,5 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gitWriterErrors, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
@@ -48,8 +48,8 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
   const { row, client } = await platform.writableOutput(input.workspace_id);
   const port = createGitWorktreePort(client, input.workspace_id), id = writerId(input.operation_id);
   const preview = await port.preview(id);
-  const check = async () => {
-    const current = await platform.writableOutput(input.workspace_id);
+  const check = async (given?: PluginVcsClient) => {
+    const current = await platform.writableOutput(input.workspace_id, given);
     if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitWriterErrors.changed("主仓库或授权已改变，请重新预览独立目录");
   };
   await beforeWrite();
@@ -58,10 +58,10 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
     document: { shape: "operation", action_text: gitText("git.review.worktree.action"), boundary_text: gitText("git.review.worktree-boundary"),
       fields: [{ label_text: gitText("git.review.field.output"), value: row.display_name }, { label_text: gitText("git.review.field.new-branch"), value: preview.branch },
         { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
-    check,
+    check: ({ vcs }) => check(vcs),
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
-      await check();
+      await check(vcs);
       await createGitWorktreePort(vcs, input.workspace_id).create(vcs, id, preview.base_commit);
     },
   });
@@ -88,9 +88,9 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
   return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
     proposal_fingerprint: JSON.stringify([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
     quiet_directories: [prepared.view.target_path, prepared.view.source_path], source_run: source }, {
-    async check() {
-      await platform.writableOutput(output.workspace_id);
-      await prepared.check();
+    async check({ vcs }) {
+      const { client } = await platform.writableOutput(output.workspace_id, vcs);
+      await prepared.check(client);
     },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");

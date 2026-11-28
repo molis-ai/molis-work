@@ -53,7 +53,7 @@ export type PluginReviewField = {
 };
 
 export interface PluginReviewHandlers<Result> {
-    check(): Promise<void> | void;
+    check(execution: PluginReviewExecution): Promise<void> | void;
     execute(execution: PluginReviewExecution): Promise<Result>;
 }
 

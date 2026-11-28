@@ -142,7 +142,9 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     } },
   });
   const origin = { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: PROJECT, install_id: installId } as const;
-  const call: VcsReadCall = { project_id: PROJECT, origin, check: () => {}, beforeEffect: async () => {}, open: () => true };
+  // The plugin whose action calls Git, as the Host issued its caller: a `{source_run}` names one of its finished runs (design §2(b) B3).
+  const calling = { plugin_id: "io.molis.work.coding", install_id: "test-calling-install" };
+  const call: VcsReadCall = { project_id: PROJECT, origin, calling, check: () => {}, beforeEffect: async () => {}, open: () => true };
   const read = createVcsReadClient(install, () => call);
   const available = (program: Parameters<PluginVcsClient["available"]>[0]) => options.available === false ? Promise.resolve(false) : read.available(program);
   const firstFolder = () => Object.keys(options.folders)[0] ?? "out";
@@ -157,7 +159,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     readFile: input => read.readFile(input),
     indexState: input => read.indexState(input),
     writer(review = {}, writerOptions = {}) {
-      const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {},
+      const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {}, calling,
         ...(writerOptions.check ? { check: writerOptions.check } : {}),
         review: { workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
       return { ...writing, available, run: input => { runs.push(input); return writing.run(input); } };

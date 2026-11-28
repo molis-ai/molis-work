@@ -1,10 +1,10 @@
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { forgetInDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
 /**
  * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; within one
@@ -16,7 +16,8 @@ import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
  * plugin in this partition, when one does (`notePartitionInstalls`); a connection that is neither (a test's standalone library, see
  * `homelessInstallDatabase`) reads its own table.
  */
-export function pluginInstallRecords(db: PluginRuntimeDatabase): PluginRuntimeRepository {
+export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRuntimeRepository {
+  const db = homeless.get(library) ?? library;
   const joined = partitionInstalls.get(db);
   const home = joined ? undefined : partitionHomeOf(db);
   if (home !== undefined) return homeRowsFor(home);
@@ -111,19 +112,22 @@ export function notePartitionInstalls(partition: PluginRuntimeDatabase, installs
 /** Whether this connection is a partition's: its installations are the Home's, never a table of its own. */
 export const isPartitionConnection = (db: PluginRuntimeDatabase): boolean => partitionInstalls.has(db);
 
-const homeless = new WeakSet<PluginRuntimeDatabase>();
+const homeless = new WeakMap<PluginRuntimeDatabase, PluginRuntimeDatabase>();
 
 /**
- * The install table of a platform that runs without a Home (a test's standalone library, a generated plugin's trial): kept beside its data in
- * its own connection, made on first use. A Home's partition never gets one; its installations are the Home's one table.
+ * The install table of a platform that runs without a Home (a test's standalone library, a generated plugin's trial): a store of its own beside
+ * that library, opened on first use with the Home store's baseline (`openHomelessInstallStore`); every reader given the library reads it. A Home's
+ * partition never gets one; its installations are the Home's one table.
  */
-export function homelessInstallDatabase<Database extends PluginRuntimeDatabase & { exec(sql: string): unknown }>(db: Database): Database {
+export function homelessInstallDatabase(db: PluginRuntimeDatabase): PluginRuntimeDatabase {
   if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("分区的安装记录在 Home 的安装表里");
-  if (!homeless.has(db)) {
-    db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
-    homeless.add(db);
+  let installs = homeless.get(db);
+  if (!installs) {
+    const file = (db as { readonly name?: unknown }).name;
+    installs = openHomelessInstallStore(typeof file === "string" && file !== "" ? path.resolve(file) : undefined);
+    homeless.set(db, installs);
   }
-  return db;
+  return installs;
 }
 
 /**
@@ -134,7 +138,7 @@ export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick
   const archive = partitionInstallDatabase(db);
   if (archive) return readPluginReleaseManifest(archive, record);
   const home = partitionHomeOf(db);
-  if (home === undefined) return readPluginReleaseManifest(db, record);
+  if (home === undefined) return readPluginReleaseManifest(homeless.get(db) ?? db, record);
   const store = openReadOnlyHomePluginStore(home);
   if (!store) return null;
   try { return readPluginReleaseManifest(store, record); } finally { store.close(); }

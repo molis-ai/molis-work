@@ -72,6 +72,12 @@ export interface VcsDirectoryPort {
   workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly output: boolean }>;
 }
 
+/** The plugin installation that called the running action, as the Host issued its caller (S-15); never anything a plugin wrote. */
+export interface VcsCallingPlugin {
+  readonly plugin_id: string;
+  readonly install_id: string;
+}
+
 /** Who asks for a run's frozen place: the platform's identity of the calling installation, never anything the plugin wrote. */
 export interface VcsSourceRunCaller {
   readonly plugin_id: string;
@@ -198,6 +204,8 @@ interface VcsCall {
   readonly signal: AbortSignal | undefined;
   readonly project_id: string | null;
   readonly origin: ActionCallContext | ObservationBackgroundOrigin;
+  /** Whose finished run a `{source_run}` may name: the plugin that called the action (design §2(b) B3), null when no plugin did. */
+  readonly calling: VcsCallingPlugin | null;
   /** Synchronous: the installation runs and holds `vcs:run`, the call is open, not cancelled, not revoked. */
   check(): void;
   beforeEffect(): Promise<void>;
@@ -315,7 +323,9 @@ class VcsExecutor {
       const run = sourceRunOf(directory.source_run);
       const port = this.options.sourceRuns;
       if (!port) throw vcsErrors.unavailable("这台宿主还读不到运行位置");
-      const { directory: frozen } = await port.resolveSourceRun({ plugin_id: this.options.plugin_id, install_id: this.options.install_id, project_id: call.project_id }, run);
+      // The run's session must be the calling plugin's (plugin and installation, from the call), never the executor's own installation.
+      if (!call.calling) throw vcsErrors.source_foreign("运行位置只能由拥有那个会话的插件经动作读取", { reason: "installation" });
+      const { directory: frozen } = await port.resolveSourceRun({ plugin_id: call.calling.plugin_id, install_id: call.calling.install_id, project_id: call.project_id }, run);
       this.alive(call);
       const root = await sameRealDirectory(frozen);
       const { gitdir, output } = await repositoryOf(root, { kind: "source_run", output: null });
@@ -738,6 +748,8 @@ export interface VcsReadCall {
   readonly signal?: AbortSignal;
   readonly project_id: string | null;
   readonly origin: ActionCallContext | ObservationBackgroundOrigin;
+  /** The plugin that called the running action, as the Host issued its caller; absent when no plugin did. */
+  readonly calling?: VcsCallingPlugin | null;
   /** Synchronous: the call is not cancelled or revoked. Throws otherwise. */
   check(): void;
   beforeEffect(): Promise<void>;
@@ -758,7 +770,7 @@ export function createVcsReadClient(install: VcsInstall, bind: () => VcsReadCall
     const read = bind();
     let bound = calls.get(read);
     if (!bound) {
-      bound = Object.freeze({ mode: "read" as const, signal: read.signal, project_id: read.project_id ?? install.project_id, origin: read.origin,
+      bound = Object.freeze({ mode: "read" as const, signal: read.signal, project_id: read.project_id ?? install.project_id, origin: read.origin, calling: read.calling ?? null,
         check: () => read.check(), beforeEffect: () => read.beforeEffect(), open: () => read.open(), allocated: new Set<string>() });
       calls.set(read, bound);
     }
@@ -786,6 +798,8 @@ export interface VcsWriteClientInput {
   readonly check?: () => void;
   /** Whose work the `vcs.run` records belong to; the installation in the background when not given. */
   readonly origin?: ActionCallContext | ObservationBackgroundOrigin;
+  /** The plugin that called the action the review was asked from, as the Host issued its caller: whose finished run a `{source_run}` may name. */
+  readonly calling?: VcsCallingPlugin | null;
 }
 
 /**
@@ -803,6 +817,7 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
   const call: VcsCall = Object.freeze({
     mode: "write" as const, signal: input.signal, project_id: input.install.project_id,
     origin: input.origin ?? { kind: "background" as const, entry: "background" as const, actor_id: `plugin:${input.install.plugin_id}`, project_id: input.install.project_id, install_id: input.install.install_id },
+    calling: input.calling ?? null,
     check: () => {
       input.signal.throwIfAborted();
       input.check?.();
@@ -894,6 +909,7 @@ export function pluginVcsFor(options: {
     }
     return {
       ...(scope.caller.signal ? { signal: scope.caller.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
+      calling: scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null,
       check: () => assertCapturedPluginActionCurrent(scope, context), beforeEffect: () => scope.caller.beforeEffect(), open: () => pluginInvocationOpen(scope),
     };
   };

@@ -63,6 +63,8 @@ export interface PluginReviewVcsExecution {
   };
   /** The frozen place of the `source_run`, resolved and checked by the platform right before this execution. */
   readonly source_run?: PluginVcsSourceRun & { readonly directory: string };
+  /** The plugin that called the action the review was asked from, as the Host issued its caller: whose run a `{source_run}` read may name. */
+  readonly calling: { readonly plugin_id: string; readonly install_id: string } | null;
 }
 
 export interface PluginReviewsServiceOptions {
@@ -155,18 +157,48 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       };
       const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document });
       let reviewId = "";
-      // At approval and right before execution: the installation still holds the kind, the folder and the source are as they were, and
-      // the plugin's own check still passes. While the review is being asked, the plugin's call must still be current too.
-      const check = async () => {
+      // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
+      // While the review is being asked, the plugin's call must still be current too.
+      const platformCheck = async () => {
         assertCallCurrent();
         const now = await place();
         if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory) {
           throw new ActionError("actions.conflict", "操作所在的目录或来源已改变，请重新预览");
         }
         assertCallCurrent();
-        await handlers.check();
-        assertCallCurrent();
         return now;
+      };
+      // The plugin's own check. After the approval it is part of the execution: it gets the same execution-bound executor `execute` gets,
+      // since no action call of the plugin is running then (reads bind to a call, writes to the review's execution).
+      const pluginCheck = async (given: PluginReviewExecution) => {
+        await handlers.check(given);
+        assertCallCurrent();
+      };
+      /** One execution of the approved review: the writing executor bound to it, refused once `close` ran (S-git-plugin-command-scope ⑩). */
+      const openExecution = (now: Awaited<ReturnType<typeof place>>, assertCurrent?: () => void) => {
+        const controller = new AbortController();
+        const stillCurrent = () => {
+          controller.signal.throwIfAborted();
+          assertCurrent?.();
+          assertCallCurrent();
+        };
+        const execution: PluginReviewVcsExecution = {
+          install: { plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation },
+          signal: controller.signal,
+          async beforeEffect() { stillCurrent(); },
+          check: stillCurrent,
+          review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
+            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
+          ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
+          calling,
+        };
+        // 109-2 wiring: plugin-vcs-service — the writing executor bound to this one execution.
+        const vcs = options.vcsWriteClientFor?.(execution);
+        const given: PluginReviewExecution = vcs ? { vcs } : {};
+        return { given, async close() {
+          controller.abort();
+          await vcs?.close();
+        } };
       };
       await scope.caller.beforeEffect();
       assertCallCurrent();
@@ -175,38 +207,27 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       const reviewDocument = pluginDocumentOf(document);
       const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
         authority,
-        async check() { await check(); },
+        async check() {
+          const now = await platformCheck();
+          // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
+          if (preparing) return pluginCheck({});
+          // The person's approval: the check runs as part of the approved execution, with an executor bound to it and closed right after.
+          const approval = openExecution(now);
+          try { await pluginCheck(approval.given); } finally { await approval.close(); }
+        },
         async execute(assertCurrent) {
-          const now = await check();
+          const now = await platformCheck();
           assertCurrent();
-          const controller = new AbortController();
-          const stillCurrent = () => {
-            controller.signal.throwIfAborted();
-            assertCurrent();
-            assertCallCurrent();
-          };
-          const execution: PluginReviewVcsExecution = {
-            install: { plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation },
-            signal: controller.signal,
-            async beforeEffect() { stillCurrent(); },
-            check: stillCurrent,
-            review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
-              paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
-            ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
-          };
-          // 109-2 wiring: plugin-vcs-service — the writing executor bound to this one execution.
-          const vcs = options.vcsWriteClientFor?.(execution);
-          const release = declaration.writes_workspace && home
-            ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
-            : () => {};
+          // One executor for the whole execution: made before the plugin's last check, closed once `execute` settles.
+          const run = openExecution(now, assertCurrent);
           try {
+            await pluginCheck(run.given);
             assertCurrent();
-            const given: PluginReviewExecution = vcs ? { vcs } : {};
-            await handlers.execute(given);
-          } finally {
-            controller.abort();
-            try { await vcs?.close(); } finally { release(); }
-          }
+            const release = declaration.writes_workspace && home
+              ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
+              : () => {};
+            try { await handlers.execute(run.given); } finally { release(); }
+          } finally { await run.close(); }
         },
       });
       preparing = false;

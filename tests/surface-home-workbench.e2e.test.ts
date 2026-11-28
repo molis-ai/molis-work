@@ -199,7 +199,7 @@ test("POLISH-76 POLISH-78 POLISH-79 POLISH-80 POLISH-81 POLISH-83 PEQ-07 RAC-603
   }
 });
 
-test("SCS-12 FSS-34 the project home changes its owners' words in place when the language changes, without composing it again", { timeout: 90_000 }, async t => {
+test("AC-23 SCS-12 FSS-34 the project home changes its owners' words in place when the language changes, without composing it again", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "empty", undefined, null);
   if (!b) return;
   const project = await createProject(b.web, "Home words"), prefix = "/projects/" + project.project_id;

@@ -20,21 +20,24 @@ import { newPublisher, PACKAGE_PLUGIN_ID, payloadOf, signedPackage } from "./fix
 import { mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { grantProjects, projectsProbe } from "./fixtures/plugin-projects.js";
+import { projectsProbe } from "./fixtures/plugin-projects.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
 // S-96 (BL-680, 用户 2026-10-26 弹窗决定): `services.projects` tells a plugin, for project ids it passes in, whether each is still a project of
 // this Home, to a plugin that declared `projects:exist` and holds the person's grant, and says nothing else.
 
+/** The probe runs in each partition, as a member of its main-library group instance (batch 109-3): it is granted, and asked, in one project. */
 async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projectsProbe()) {
-  const served = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await served.host.homePlugins!.ready();
-  const granted = await grantProjects(served.host, probe), action = served.host.homeActionClient();
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const space = await served.project("S-96 asking project");
+  const grant = (permissions: readonly string[] = probe.permissions) => grantPartitionFixture(served.host, space, probe.id, permissions);
+  const granted = await grant(), action = served.host.actionClient(space.reference);
   const remove = async (projectId: string) => {
     const response = await served.request(`/api/settings/projects/${projectId}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: `delete-${projectId}` } });
     assert.equal(response.status, 200, await response.clone().text());
   };
-  return { ...served, ...granted, probe, remove, exist: (ids: string[]) => action.invoke(probe.caller(), probe.exist, { ids }) as Promise<Record<string, boolean>> };
+  return { ...served, ...granted, space, grant, probe, remove, exist: (ids: string[]) => action.invoke({ ...probe.caller(), project_id: space.project_id }, probe.exist, { ids }) as Promise<Record<string, boolean>> };
 }
 
 const manifestWithout = (declared: boolean): PluginManifest => ({ schema_version: 1, host_api_version: 1, plugin_id: "com.example.projectsunit", version: "1.0.0", name: "projectsunit", kind: "app",
@@ -43,7 +46,7 @@ const manifestWithout = (declared: boolean): PluginManifest => ({ schema_version
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
 const gate = { assertActive() {}, requireGrant() {} };
 
-function projectsPackage(ids: readonly string[], scope: "home" | "project") {
+function projectsPackage(ids: readonly string[]) {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const query = contract.operations.find(operation => operation.id === "notes.list")!;
@@ -56,13 +59,13 @@ function projectsPackage(ids: readonly string[], scope: "home" | "project") {
       'notes.add': async () => true
     };`;
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
-      presentation: false, ...scope === "home" ? { runtime: { scope } } : {}, effects: effectsFromContract(contract) }));
+      presentation: false, effects: effectsFromContract(contract) }));
   });
 }
 
 test("S-96 RAC-1060 a plugin that does not declare projects:exist is given no service, and a client the Host built for one refuses it", async t => {
-  const none = projectsProbe("projectsnone", false), served = await serveHomeRuntime(t, { pluginFixtures: { home: [none.entry()] } });
-  await served.host.homePlugins!.ready();
+  const none = projectsProbe("projectsnone", false), served = await serveHomeRuntime(t, { pluginFixtures: { project: [none.entry()] } });
+  await grantPartitionFixture(served.host, await served.project("S-96 undeclared"), none.id);
   assert.equal(none.contexts.at(-1)?.services?.projects, undefined);
   const asked = (await started(t)).probe;
   assert.deepEqual(Object.keys(asked.contexts.at(-1)!.services!.projects!), ["exist"], "the service has one method");
@@ -73,10 +76,11 @@ test("S-96 RAC-1060 a plugin that does not declare projects:exist is given no se
 
 test("S-96 RAC-1061 a plugin the person did not grant projects:exist is refused, and is answered again once it is granted", async t => {
   const f = await started(t), project = await f.project("S-96 grant");
-  await grantProjects(f.host, f.probe, ["storage:private"]);
-  await assert.rejects(f.probe.client().exist([project.project_id]), { code: "actions.forbidden" });
+  await f.grant(["storage:private"]);
+  // The partition's runtime refuses an ungranted service itself (`plugin.grant_denied`, batch 109-3; the Home executor said actions.forbidden).
+  await assert.rejects(f.probe.client().exist([project.project_id]), { code: "plugin.grant_denied" });
   await assert.rejects(f.exist([project.project_id]), { code: "actions.plugin_permission" }, "and the action that asks it is refused by the kernel before it runs");
-  await grantProjects(f.host, f.probe);
+  await f.grant();
   assert.deepEqual(await f.exist([project.project_id]), { [project.project_id]: true });
 });
 
@@ -131,7 +135,8 @@ test("S-96 RAC-2735 a project catalog that cannot be read is answered as actions
   try {
     const logged: HostLogEntry[] = [], stopCapturing = captureHostLog(logged);
     try {
-      await assert.rejects(f.exist([project.project_id]), (error: unknown) => {
+      // The plugin's own client: an action in the project cannot be reached while the catalog it opens the project from is unreadable (batch 109-3).
+      await assert.rejects(f.probe.client().exist([project.project_id]), (error: unknown) => {
         assert.ok(error instanceof ActionError, "the plugin sees an ActionError, not the raw SQLite error");
         assert.equal(error.code, "actions.unavailable");
         assert.equal(error.message, "项目目录暂时读不到");
@@ -161,7 +166,8 @@ test("S-96 RAC-2736 a failed catalog read reports no id as gone", async t => {
   const f = await started(t), kept = await f.project("S-96 kept");
   const restore = breakProjectCatalog(f.home);
   try {
-    const outcome = await f.exist([kept.project_id, "no-such-project"]).then(answer => ({ answer }), error => ({ error }));
+    // The plugin's own client, as in RAC-2735: the project's action line opens the project from the catalog this test breaks.
+    const outcome = await f.probe.client().exist([kept.project_id, "no-such-project"]).then(answer => ({ answer }), error => ({ error }));
     assert.deepEqual(Object.keys(outcome), ["error"], "the failed read is not answered as booleans, so no id is reported gone");
     assert.ok(outcome.error instanceof ActionError && outcome.error.code === "actions.unavailable", "the one answer is the plugin-facing availability error");
   } finally { restore(); }
@@ -188,7 +194,7 @@ test("S-96 RAC-1065 a sandboxed declaration can request the same project-existen
 });
 
 test("S-96 RAC-1065-MANIFEST only the validated projects effect derives an optional permission and the exact package shape is retained", () => {
-  const payload = projectsPackage([], "home").payload;
+  const payload = projectsPackage([]).payload;
   assert.deepEqual(readSandboxPackage(payload).manifest.permissions.map(item => [item.permission, item.required]), [["storage:private", true], ["projects:exist", false]]);
   const mutations: Array<(manifest: PluginManifest, files: Record<string, string>) => void> = [
     manifest => { manifest.permissions = manifest.permissions.filter(item => item.permission !== PLUGIN_PROJECTS_EXIST_PERMISSION); },
@@ -225,23 +231,25 @@ test("S-96 RAC-1065-BROKER operation approval and the unchanged 200-id bound gua
   }
 });
 
-test("S-96 RAC-1065-SIGNED a real Home package queries projects only while its optional permission is approved", mac, async t => {
+// A signed package runs in the partitions it is installed in (batch 109-3; a Home scope is refused): it asks, and its grant is set, in that project.
+test("S-96 RAC-1065-SIGNED a real package queries projects only while its optional permission is approved", mac, async t => {
   const served = await serveHomeRuntime(t), kept = await served.project("sandbox projects kept"), gone = await served.project("sandbox projects gone");
   const removal = await served.request(`/api/settings/projects/${gone.project_id}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: "sandbox-projects-delete" } });
   assert.equal(removal.status, 200, await removal.clone().text());
   const ids = [kept.project_id, gone.project_id, "no-such-project"];
-  const bundle = projectsPackage(ids, "home");
+  const bundle = projectsPackage(ids);
   const client = served.host.actionClient(kept.reference);
   const preview = await client.invoke(person(kept.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
-  assert.equal(preview.runtime_scope, "home");
+  assert.equal(preview.runtime_scope, "project");
   await client.invoke(person(kept.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects test publisher" });
-  const install = served.host.homePlugins!.installation(PACKAGE_PLUGIN_ID); assert.ok(install);
-  const caller = { ...person(null), permissions: [] }, home = served.host.homeActionClient();
-  const views = await operationsOf(home, caller);
-  const query = (input = {}) => operate(home, caller, views, "notes.list", input);
+  const installed = await client.invoke(person(kept.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ install_id: string; plugin_id: string }> };
+  const install = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID); assert.ok(install);
+  const caller = { ...person(kept.project_id), permissions: [] };
+  const views = await operationsOf(client, caller);
+  const query = (input = {}) => operate(client, caller, views, "notes.list", input);
   assert.deepEqual(await query(), [{ id: "denied", text: "sandbox.host_service_error" }], "the real child receives the protocol's sanitized Host-service refusal for an unapproved Runtime grant");
   const permission = async (granted: boolean) => {
-    const response = await served.request("/api/settings/plugin-permissions/set", { method: "POST", body: { install_id: install.install_id, permission: PLUGIN_PROJECTS_EXIST_PERMISSION, granted } });
+    const response = await served.request(`/projects/${kept.project_id}/api/plugin-trust/permissions/set`, { method: "POST", body: { install_id: install.install_id, permission: PLUGIN_PROJECTS_EXIST_PERMISSION, granted } });
     assert.equal(response.status, 200, await response.clone().text());
   };
   await permission(true);
@@ -253,17 +261,16 @@ test("S-96 RAC-1065-SIGNED a real Home package queries projects only while its o
   assert.deepEqual(await query(), [{ id: "denied", text: "sandbox.host_service_error" }], "revocation reaches the same real child service path without exposing a Host error");
 });
 
-for (const scope of ["home", "project"] as const) test(`S-96 RAC-1065-RESTORE-${scope} a disabled signed package's optional grant persists without starting it after a Host restart`, mac, async t => {
+// The Home-scope variant is gone with the Home package runtime (batch 109-3): a signed package's installation is a partition's.
+test("S-96 RAC-1065-RESTORE-project a disabled signed package's optional grant persists without starting it after a Host restart", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("projects grant restart");
   const caller = person(project.project_id), client = home.host.actionClient(project.reference);
-  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: projectsPackage([project.project_id, "unknown"], scope) }) as { preview_id: string };
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: projectsPackage([project.project_id, "unknown"]) }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Projects restart test publisher" });
-  const control = (host: MolisWorkLocalHost, action: "disable" | "enable", expected_installation?: SurfaceInstallationRef) => scope === "home"
-    ? host.homePlugins!.packageAction(PACKAGE_PLUGIN_ID, action)
-    : host.actionClient(project.reference).invoke(caller, ref(pluginControlActions[action]), { plugin_id: PACKAGE_PLUGIN_ID, ...(expected_installation ? { expected_installation } : {}) });
+  const control = (host: MolisWorkLocalHost, action: "disable" | "enable", expected_installation?: SurfaceInstallationRef) =>
+    host.actionClient(project.reference).invoke(caller, ref(pluginControlActions[action]), { plugin_id: PACKAGE_PLUGIN_ID, ...(expected_installation ? { expected_installation } : {}) });
   const list = async (host: MolisWorkLocalHost) => {
-    const target = scope === "home" ? host.homeActionClient() : host.actionClient(project.reference);
-    const result = await target.invoke(scope === "home" ? person(null) : caller, ref(scope === "home" ? pluginInstallActions.homeInstalled : pluginInstallActions.installed), {}) as
+    const result = await host.actionClient(project.reference).invoke(caller, ref(pluginInstallActions.installed), {}) as
       { plugins: Array<{ install_id: string; plugin_id: string; state: string; permissions: Array<{ permission: string; granted: boolean }> }> };
     return result.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
   };
@@ -274,15 +281,16 @@ for (const scope of ["home", "project"] as const) test(`S-96 RAC-1065-RESTORE-${
   const served = await serveTestHost(null, { home: home.home, host: restarted });
   try {
     assert.equal((await list(restarted)).state, "disabled");
-    const path = scope === "home" ? "/api/settings/plugin-permissions/set" : `/projects/${project.project_id}/api/plugin-trust/permissions/set`;
+    const path = `/projects/${project.project_id}/api/plugin-trust/permissions/set`;
     await served.web.post(path, { install_id: before.install_id, permission: PLUGIN_PROJECTS_EXIST_PERMISSION, granted: true });
     const after = await list(restarted);
     assert.equal(after.install_id, before.install_id); assert.equal(after.state, "disabled", "changing a stopped installation's grants does not start it");
     assert.equal(after.permissions.find(item => item.permission === PLUGIN_PROJECTS_EXIST_PERMISSION)?.granted, true);
-    const projectEnable = scope === "project" ? (await restarted.actionClient(project.reference).invoke(caller, ref(pluginInstallActions.installed), {}) as
-      { plugins: Array<{ plugin_id: string } & Omit<SurfaceInstallationRef, "scope">> }).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID) : undefined;
+    const projectEnable = (await restarted.actionClient(project.reference).invoke(caller, ref(pluginInstallActions.installed), {}) as
+      { plugins: Array<{ plugin_id: string } & Omit<SurfaceInstallationRef, "scope">> }).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
     await control(restarted, "enable", projectEnable && projectInstallation(projectEnable));
-    const target = scope === "home" ? restarted.homeActionClient() : restarted.actionClient(project.reference), who = scope === "home" ? person(null) : caller;
+    const target = restarted.actionClient(project.reference), who = caller;
+
     const answer = await operate(target, who, await operationsOf(target, who), "notes.list", {}) as Array<{ id: string; text: string }>;
     assert.deepEqual(answer.map(row => row.id), ["answer"]);
     assert.deepEqual(JSON.parse(answer[0]!.text), { [project.project_id]: true, unknown: false }, "the current grant reaches the real sandbox child through its actual owner");

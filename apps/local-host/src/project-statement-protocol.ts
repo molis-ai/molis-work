@@ -32,7 +32,7 @@ export type HomePreparationCall =
       readonly declaration: HomePluginDatabaseDeclaration; readonly reserved: readonly { readonly path: string; readonly owner: string }[] }
   /** A signed package's own library in one partition (`databases.partition`): `path` is the one the Host derived from the partition root. */
   | { readonly op: "initialize-partition-library"; readonly home: string; readonly path: string; readonly plugin_id: string;
-      readonly declaration: PartitionPluginDatabaseDeclaration }
+      readonly declaration: PartitionPluginDatabaseDeclaration; /** Only a confirmed version switch brings an older library to this version. */ readonly upgrade?: boolean }
   | DatabaseUpgradeCall;
 export type HomePreparationCommand = HomePreparationCall & {
   readonly limits: StatementMemoryLimits; readonly startDeadline: number; readonly executionMs: number;

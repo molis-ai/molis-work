@@ -19,6 +19,7 @@ import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -35,6 +36,33 @@ export interface ProjectPluginHost {
   ownerClosing?(): boolean;
   /** The Home's plugin host, which runs a package that asks for the Home (BL-628); none when the Host has no Home. */
   homePlugins(): HomePluginHost | undefined;
+  /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
+  catalog?(): LocalWebCatalogRunner | undefined;
+}
+
+/** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
+const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
+
+function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<readonly string[] | null>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
+  return () => runner({ homeDirectory: home }, catalog => catalogProject(catalog, projectId) ? catalog.projectPluginMembership(projectId).plugins : null);
+}
+
+/**
+ * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
+ * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
+ */
+function enableInPartition(source: ProjectPluginHost, projectId: string): ((pluginId: string) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return pluginId => runner({ homeDirectory: home }, catalog => {
+    if (!catalogProject(catalog, projectId)) return;
+    const current = catalog.projectPluginMembershipWithRevision(projectId);
+    if (current.plugins.includes(pluginId)) return;
+    catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+  });
 }
 
 export async function readyAgentHost(source: Pick<ProjectPluginHost, "agents">) {
@@ -87,7 +115,8 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const { host, options } = source;
   // The installed plugins run on the project's one platform (47-1 B): open it with the Runtime's own stores first, unless this request already did.
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
-  return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
+  const membership = partitionMembership(source, runtime.project_id);
+  return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID, ...membership ? { membership } : {},
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     dependencyCheck: hostDependencyCheck(host.client(reference)),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
@@ -106,7 +135,8 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const installed = await installedPluginsOf(source, reference, runtime);
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices });
+    const enableHere = enableInPartition(source, projectId);
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {} });
   });
 }
 
@@ -221,7 +251,10 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
-    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
+    // A signed package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
+    const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
+    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && isInstalledPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
+    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
   });
   return entries;
 }
@@ -258,7 +291,7 @@ export async function regrantPluginInProject(source: ProjectPluginHost, projectI
           throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
         }
         assertPermissionSwitchTarget(owned, expected);
-        await installed.platform.runtime.regrant(installId, permission, granted);
+        await installed.platformFor(owned.plugin_id).runtime.regrant(installId, permission, granted);
         return;
       }
     }

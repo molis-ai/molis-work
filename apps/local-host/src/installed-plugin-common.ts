@@ -124,6 +124,10 @@ export function installedPackageRecovery(ctx: {
   recoveryErrors: RecoveryErrors;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   platform: InstalledPluginPlatform;
+  /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)). */
+  platformOf?(pluginId: string, installId: string, manifest: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest | undefined): Promise<InstalledPluginPlatform>;
+  /** The platform it runs on now, never opening one. */
+  platformNow?(pluginId: string): InstalledPluginPlatform;
   definition(release: InstalledRelease, approved: SandboxEffects): Definition;
   expose(release: InstalledRelease): Promise<void>;
   /** What the person is told when an installation has no approval to start under. */
@@ -149,23 +153,26 @@ export function installedPackageRecovery(ctx: {
     ctx.registerPrompts(release, blocked || heldOff(record) || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
     const trust = release.packaged ? { trust: release.packaged.trust } : {};
+    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged?.manifest) : ctx.platform;
     if (heldOff(record)) {
       const restored = ctx.definition(release, approved);
-      ctx.platform.runtime.register(restored);
-      await ctx.platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });
+      platform.runtime.register(restored);
+      await platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });
       return;
     }
     // A packaged release starts under the pin it was installed with, read back from its verified package, as its install did (S-75).
-    const report = await ctx.platform.start([{ definition: ctx.definition(release, approved), grants: record.grants, ...trust }], { assertCurrent });
+    const report = await platform.start([{ definition: ctx.definition(release, approved), grants: record.grants, ...trust }], { assertCurrent });
     assertCurrent?.();
     if (report.running.includes(record.plugin_id)) await ctx.expose(release);
     else {
       ctx.registerPrompts(release, 'disabled');
-      throw new ActionError('actions.plugin_unavailable', ctx.platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+      throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
     }
   }
 
   return {
+    /** Brings one installation back here: one installed from another partition and now enabled in this one (batch 109-3). */
+    restoreOne: (record: PluginInstanceRecord, assertCurrent?: () => void) => restore(record, assertCurrent),
     async open() {
       for (const record of ctx.records()) {
         try { await restore(record); }
@@ -174,7 +181,7 @@ export function installedPackageRecovery(ctx: {
     },
     damaged(record: PluginInstanceRecord) {
       if (!isPackageReadFailure(ctx.recoveryErrors.code(record.plugin_id))) return;
-      if (ctx.platform.supervisor.state(record.plugin_id)?.status === 'running') return;
+      if ((ctx.platformNow?.(record.plugin_id) ?? ctx.platform).supervisor.state(record.plugin_id)?.status === 'running') return;
       return { record, manifest: ctx.packages.installedManifest(record) };
     },
     async repair({ plugin_id, expected_installation, bundle }: InstalledPackageRepair, assertAuthority: () => void) {

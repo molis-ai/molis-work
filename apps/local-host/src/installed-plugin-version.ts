@@ -8,6 +8,7 @@ import type { AgentRelease } from './installed-plugin-host.js';
 import { APPROVED_KEY, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
+import { upgradeSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
 
 /** Runtime owns the version switch; this Host operation owns consent values and its exposure of the new release. */
 export async function changeInstalledVersion(c: InstalledLifecycleContext, release: AgentRelease,
@@ -42,6 +43,23 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
     if (databaseVersionChanged && !ownsScope()) throw new ActionError('actions.provider_replaced', '原插件的启用状态已变更，请重新查看');
   };
   const assertCurrent = () => { control?.assertCurrent?.(); assertScope(); };
+  // A partition library that changes version is brought there in every partition that has one before the switch, all or nothing (ruling (a)).
+  const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
+  if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
+  const libraries = previousPartition && nextPartition && previousPartition.version !== nextPartition.version
+    ? await upgradeSandboxPartitionLibraries(c.home, pluginId, nextPartition) : undefined;
+  try {
+    await switchVersion();
+  } catch (error) {
+    if (!libraries) throw error;
+    try { await libraries.restore(); } catch (failure) { throw new AggregateError([error, failure], '版本切换没有完成，插件库也没能全部恢复', { cause: error }); } finally { libraries.close(); }
+    throw error;
+  }
+  libraries?.close();
+  // The package's instances in the other partitions ran the earlier version over libraries that are now the new one's: they stop, and start the new one when next opened.
+  if (libraries) await c.afterLibrarySwitch?.(pluginId);
+
+  async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;
   try {
     const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest, persistApproval,
@@ -118,4 +136,5 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   }
   // A committed database upgrade is already active. Check who can receive its result outside activation recovery.
   if (databaseVersionChanged) control?.assertCurrent?.();
+  }
 }

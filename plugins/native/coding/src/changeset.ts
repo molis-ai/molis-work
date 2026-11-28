@@ -6,6 +6,7 @@ import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts, splitLines } from "@molis-ai/molis-work-plugin-sdk";
+import type { WriterIntegrationResult } from "./git-actions.js";
 
 export const codingChangeSetReference = (sessionId: string, runId: string) => ({ artifact_id: `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`, version: 1 });
 
@@ -47,14 +48,14 @@ type ReviewRow = { request: AgentReviewRequest; receipt: AgentReviewReceipt | nu
 
 /**
  * The round's change set: every text write it proposed, then each file a confirmed integration of this round's subtasks
- * brought back to the main workspace (added, modified or deleted). An integration's files are listed only for a subtask
- * (`subagent_id`), once approved and confirmed; a session worktree integration, a delete command, an unknown or failed
- * outcome, or a file that is simply gone proves nothing for this round, so none is listed.
+ * brought back to the main workspace (added, modified or deleted). An integration is Git's review (`git.writers.integration.results@1`,
+ * batch 109-2); its files are listed only for a subtask (`subagent_id`) of this round, once it succeeded. A session worktree integration,
+ * a delete command, an unknown or failed outcome, or a file that is simply gone proves nothing for this round, so none is listed.
  */
-export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[]): CodingChangeSet {
+export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[], integrations: readonly WriterIntegrationResult[] = []): CodingChangeSet {
   if (!["completed", "failed", "stopped", "cancelled"].includes(run.phase)) throw codingLocalFailure("coding.server.change-wait-turn", "请等待这一轮结束或先核对中断结果，再固定变更");
   const seen = new Set<string>();
-  const files = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
+  const written = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
     const document = request.document;
     // An integration is a plugin's reviewed `file-changes` operation whose source is a finished run (batch 109-2): the platform names no kind.
     const source = document.kind === "file-changes" && request.run === null && request.operation && "source_run" in request.operation ? request.operation.source_run : undefined;
@@ -88,6 +89,22 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
       ...codingChangedLines(document.before_text, document.after_text),
       diff: "", review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
   });
+  // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by file, once
+  // the person approved and Git ran the integration. Only a child's: Git made its worktree for this round. A worktree the session ran in
+  // may hold several rounds, and its integration brings all of them back, so it names no single round (and that round's writes are its reviews).
+  const brought = integrations.flatMap((result): CodingFileChange[] => {
+    const source = result.source;
+    if (!source?.subagent_id || source.run_id !== run.ref.run_id || source.session_id !== run.ref.session_id || result.outcome !== "succeeded") return [];
+    if (seen.has(result.review_id)) return [];
+    seen.add(result.review_id);
+    return result.files.filter(file => file.before_text !== null || file.after_text !== null).map(file => {
+      parseFilePath(file.path.split("/"));
+      const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
+      return { path: file.path, kind, ...codingChangedLines(file.before_text, file.after_text ?? ""),
+        diff: "", review: { review_id: result.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: "approved" as const, execution: "applied" as const } };
+    });
+  });
+  const files = [...written, ...brought];
   return parseCodingChangeSet({ scope: "run-frozen", run_id: run.ref.run_id, files, applied: files.length > 0 && files.every(file => file.review.execution === "applied"),
     coverage: "text-reviews", origin: { session_id: sessionId, runtime_session_id: run.ref.session_id,
       workspace_id: `${run.ref.session_id}:${run.ref.run_id}`, workspace_name: "本轮授权工作区" } });

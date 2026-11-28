@@ -2317,8 +2317,6 @@
     "coding.permission.materials-read.reason": "貼り付けた画像を会話の添付ファイルとして保存し、このターンでモデルに送信します",
     "coding.permission.model-read.reason": "各ターンで選べるよう、グローバルモデル設定の利用可能なモデル一覧を読み取ります。モデル呼び出しは行いません",
     "coding.permission.model-invoke.reason": "任意：コミットメッセージや履歴の要約を下書きします（明示的に実行したときのみ）",
-    "coding.permission.review-git-worktree.reason": "独立した worktree を作成する承認を依頼します。承認後にのみフォルダを作成して許可します",
-    "coding.permission.review-git-integration.reason": "サブタスクのファイル変更をメインワークスペースへ適用する承認を依頼します。承認後にのみ書き込みます",
     "coding.action.subtasks-conversation.title": "サブタスクの会話を表示",
     "coding.action.subtasks-conversation.description": "サブタスクの元の会話履歴と正確な実行バインドを読み取ります",
     "coding.action.subtasks-wait.title": "サブタスクの進捗を待機",
@@ -2458,7 +2456,7 @@
     "coding.server.continue-unsupported-mode": "このターンのモードは中断点からの再開に対応していません。入力欄に続きの指示を書いて送信してください。",
     "coding.server.continue-missing-task": "このターンの元のタスクを読み取れないため、再開用の指示を作成できません。",
     "coding.server.queued-round-missing": "待機中の次ターン要求が見つかりません。再送信するか待機を取り消してください。",
-    "coding.review.git-worktree.title": "独立ワークツリーを作成",
-    "coding.review.git-integration.title": "サブタスクの成果を統合"
+    "coding.dependency.git.reason": "サブタスクの独立ワークツリーと成果の統合は Git が担います。Git がない場合、各ラウンドはメインワークスペースで順番に書き込みます",
+    "coding.server.writers-need-git": "並行書き込みには、独立ワークツリーを作るための Git とリポジトリが必要ですが、現在は利用できません。メインワークスペースで順番に進めてください。"
   }
 }

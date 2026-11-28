@@ -74,10 +74,10 @@
       "decided": "2026-11-25"
     },
     "apps/local-host/src/demo-plugin-seed.ts": {
-      "count": 3,
-      "kind": "batch-109",
-      "reason": "演示项目暂不开的插件：`git`、`diff` 随第 109 批搬家，`work-brief` 的项目主页随 106～109 批；面板落地前保留",
-      "decided": "2026-11-25"
+      "count": 1,
+      "kind": "deferred",
+      "reason": "演示项目暂不开 `work-brief`：它的项目主页随 106～109 批的简报落地，演示里先没有可显示的简报；`git`、`diff` 已随第 109-2 批搬家后开启",
+      "decided": "2026-11-28"
     },
     "apps/local-host/src/home-actions.ts": {
       "count": 2,
@@ -204,30 +204,6 @@
       "kind": "same-word",
       "reason": "`schedule` 是观测入口、设置后果、组件意图或定时日志分类这类平台取值；不是同名插件",
       "decided": "2026-11-25"
-    },
-    "apps/local-host/src/workspace-git-index.ts": {
-      "count": 4,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
-    },
-    "apps/local-host/src/workspace-git-operations.ts": {
-      "count": 9,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
-    },
-    "apps/local-host/src/workspace-git-worktrees.ts": {
-      "count": 1,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
-    },
-    "apps/local-host/src/workspace-git.ts": {
-      "count": 4,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
     },
     "apps/workbench/src/arrival/project-brief.ts": {
       "count": 1,
@@ -621,9 +597,9 @@
     },
     "horizontal/sessions/src/git-files.ts": {
       "count": 2,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "same-word",
+      "reason": "`git` 指外部 AI 会话目录里的 Git 程序与仓库文件（`.git`、`git` 命令名），不是 Git 插件；第 109-2 批核对后改记",
+      "decided": "2026-11-28"
     },
     "horizontal/surfaces/src/home.ts": {
       "count": 1,
@@ -650,10 +626,10 @@
       "decided": "2026-11-25"
     },
     "packages/contracts/src/modules/workspace-artifacts.ts": {
-      "count": 10,
+      "count": 4,
       "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "reason": "第 109-2 批搬走 Git 类型后只剩变更集的两个类型标识 `diff.changeset`、`coding.changeset`（各在版本注释与取值里出现一次）；交给 109-3 随 Diff、Coding 的共用代码一起处理",
+      "decided": "2026-11-28"
     },
     "packages/contracts/src/platform/external-tools.ts": {
       "count": 1,
@@ -968,12 +944,6 @@
       "decided": "2026-11-24"
     },
     "packages/plugin-sdk/src/diff-view.ts": {
-      "count": 6,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
-    },
-    "packages/plugin-sdk/src/git-porcelain.ts": {
       "count": 6,
       "kind": "batch-109",
       "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",

@@ -6,7 +6,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { characterVersionMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
-import { workspaceReadActions, writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
 import { agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
@@ -134,7 +134,9 @@ export async function chosenWorktree(a: CodingActivation, body: Record<string, u
   if (body.worktree_id === undefined) return undefined;
   const worktreeId = text(body.worktree_id, "coding.field.worktree", 200);
   if (writers) throw codingFailure("coding.server.worktree-parallel");
-  const tree = (await a.context.services!.actions!.invoke(writerDirectoryCapabilities.list, { workspace_id: workspaceId }, codingActionControl(beforeWrite)))
+  const actions = a.context.services!.actions!;
+  // Without Git there are no worktrees: the one chosen earlier is gone like any other that went away.
+  const tree = (gitAnswers(actions, GIT_ACTIONS.writersList) ? await actions.invoke(GIT_ACTIONS.writersList, { workspace_id: workspaceId }, codingActionControl(beforeWrite)) : [])
     .find(child => child.worktree_id === worktreeId && !child.problem);
   if (!tree) throw codingFailure("coding.server.worktree-gone");
   return tree;
@@ -144,8 +146,9 @@ export async function chosenWorktree(a: CodingActivation, body: Record<string, u
 async function roundCodeRevision(a: CodingActivation, beforeWrite: CodingBeforeWrite, workspaceId: string, tree: unknown): Promise<string | undefined> {
   const base = (tree as { base_commit?: string } | undefined)?.base_commit;
   if (base) return base;
+  if (!gitAnswers(a.context.services?.actions, GIT_ACTIONS.inspect)) return undefined;
   try {
-    const git = await codingActions(a.context, beforeWrite).invoke(workspaceReadActions.git, { workspace_id: workspaceId, kind: "summary" });
+    const git = await codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.inspect, { workspace_id: workspaceId, kind: "summary" });
     return git.outcome === "summary" ? git.head_commit ?? undefined : undefined;
   } catch { return undefined; }
 }
@@ -246,8 +249,11 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (role === "writers") {
     const assignments = codingWriterAssignments(body.writer_assignments, true);
     // A listed directory with a problem (its branch was switched by hand) is shown to the person, never assigned. Each writer works in a
-    // worktree the Host made of this folder, named by its `worktree_id`; agent-host checks it is still one when the round starts.
-    const owned = (await context.services!.actions!.invoke(writerDirectoryCapabilities.list, { workspace_id: workspace.workspace_id }, codingActionControl(beforeWrite))).filter(child => !child.problem);
+    // worktree Git made of this folder, named by its `worktree_id`; agent-host checks it is still one when the round starts. Without Git
+    // (or outside a repository) there are none to assign: parallel writers are refused and the round runs serially in the main workspace.
+    const actions = context.services!.actions!;
+    if (!gitAnswers(actions, GIT_ACTIONS.writersList)) throw codingFailure("coding.server.writers-need-git");
+    const owned = (await actions.invoke(GIT_ACTIONS.writersList, { workspace_id: workspace.workspace_id }, codingActionControl(beforeWrite))).filter(child => !child.problem);
     const tasks = assignments.map(assignment => {
       const child = owned.find(child => child.worktree_id === assignment.worktree_id);
       if (!child) throw codingFailure("coding.server.worktree-unauthorized");

@@ -54,19 +54,20 @@ function owners() {
   return { calls, ports, fail: () => { homeFails = true; } };
 }
 
-// Batch 109-2 (the user's decision): the repository summary left 工作环境; the Assistant asks Git's own `git.inspect` when it needs one.
-test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, with no repository read, and its tools are the session's MCP tools", async () => {
+test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, never a credential, and its tools are the session's MCP tools", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls } = owners();
   const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", origin: null,
     executor: { kind: "plugin", plugin_id: EXECUTOR, title: "样例 Agent", session_id: "s-1" } });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
+  // Since batch 109-2 the 工作环境 carries no repository summary: the Git facts are the Git plugin's, not the Assistant's to read.
   assert.deepEqual(read.environment, { scope: { kind: "project", project_id: "p1", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" } } },
     "the session's own directory, not the executor's current one");
+  assert.doesNotMatch(JSON.stringify(read), /ghp_secret123|someone/, "a credential in a remote's address never reaches the page");
   assert.deepEqual(read.tools, { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 1 }], unavailable: [
     { title: "close_issue", provider: "GitHub MCP", reason: "服务里已没有这个工具" }, { title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] },
     "the MCP tools chosen for the session, live only while their server is connected and still offers them");
   assert.deepEqual(calls.filter(call => call.startsWith(`${EXECUTOR}.`)), [`${EXECUTOR}.session.read`, `${EXECUTOR}.state`], "one read of the executor serves both groups");
-  assert.ok(!calls.some(call => call.includes(".git.")), "no repository is read for 工作环境");
+  assert.ok(!calls.some(call => call.startsWith("projects.workspace.git.") || call.startsWith("git.")), "no repository read for the 工作环境");
 });
 
 test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the Assistant can call by provider, what it cannot with the owner's reason", async () => {

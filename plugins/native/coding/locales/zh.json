@@ -2122,8 +2122,6 @@
     "coding.permission.materials-read.reason": "把你贴进来的图片存成这次对话的附件，随本轮发给模型",
     "coding.permission.model-read.reason": "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求",
     "coding.permission.model-invoke.reason": "可选：起草提交说明与历史摘要（仅在你显式触发时调用）",
-    "coding.permission.review-git-worktree.reason": "发起创建独立工作树的审查，经你批准后才创建目录并授权",
-    "coding.permission.review-git-integration.reason": "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入",
     "coding.action.subtasks-conversation.title": "查看子任务对话",
     "coding.action.subtasks-conversation.description": "读取子任务的原始对话记录与精确执行绑定",
     "coding.action.subtasks-wait.title": "等待子任务进展",
@@ -2263,7 +2261,7 @@
     "coding.server.continue-unsupported-mode": "这一轮的方式不支持从断点继续，请在输入框写明要继续的部分再发送",
     "coding.server.continue-missing-task": "读不到这一轮的原任务，不能拼出继续说明",
     "coding.server.queued-round-missing": "找不到排队等待的下一轮请求，请重新发送或取消等待",
-    "coding.review.git-worktree.title": "创建独立工作树",
-    "coding.review.git-integration.title": "整合子任务成果"
+    "coding.dependency.git.reason": "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
+    "coding.server.writers-need-git": "并行写入需要 Git 和一个仓库来建独立工作树；当前不可用，请改为在主工作区依次进行"
   }
 }

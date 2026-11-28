@@ -56,6 +56,7 @@
     "diff.cap.compare.title": "比较两段文本",
     "diff.cap.state.description": "读取明确指定的固定文件版本或当前已选对比组，完整保留版本号、来源和失效状态；只读，不会读取磁盘上的当前文件。",
     "diff.cap.state.title": "读取固定差异",
-    "diff.permission.artifact-read.reason": "读取用于对比的固定文件版本与变更"
+    "diff.permission.artifact-read.reason": "读取用于对比的固定文件版本与变更",
+    "diff.dependency.git.reason": "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本"
   }
 }

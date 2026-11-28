@@ -2,7 +2,8 @@ import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
 import { supports } from "./runtime-choice.js";
-import { parseFilePath, writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingFailure } from "./words.js";
@@ -20,16 +21,24 @@ function integrationChoice(body: Record<string, unknown>) {
   return { operation_id: text(body.operation_id, "coding.field.operation", 80), files };
 }
 
+/** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
+function needGit<T extends { readonly capability_id: string; readonly version: number }>(a: CodingActivation, action: T): T {
+  if (!gitAnswers(a.context.services?.actions, action)) throw codingFailure("coding.server.writers-need-git");
+  return action;
+}
+
 const ROUTES: RouteMaker[] = [
-  // The writers' directories and integrating a child's result are the Host's actions, offered to plugins only (PG-035).
+  // The writers' directories and integrating a child's result are Git's actions, offered to plugins only (PG-035, batch 109-2). Without
+  // Git there are no directories to list, and a round writes in the main workspace one step after another.
   (a) => {
     const { context, route } = a;
-    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ directories: await context.services!.actions!.invoke(writerDirectoryCapabilities.list,
-      { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite)) }));
+    return route("coding.writer-directories", async (request, _api, _execution, beforeWrite) => ({ directories: gitAnswers(context.services?.actions, GIT_ACTIONS.writersList)
+      ? await context.services!.actions!.invoke(GIT_ACTIONS.writersList, { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace") }, codingActionControl(beforeWrite))
+      : [] }));
   },
   (a) => {
     const { context, route } = a;
-    return route("coding.prepare-writer-directory", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(writerDirectoryCapabilities.prepare,
+    return route("coding.prepare-writer-directory", async (request, _api, _execution, beforeWrite) => context.services!.actions!.invoke(needGit(a, GIT_ACTIONS.writersPrepare),
       { workspace_id: text(request.params.workspaceId, "coding.field.main-workspace"), operation_id: text(bodyOf(request).operation_id, "coding.field.operation", 80) }, codingActionControl(beforeWrite)));
   },
   (a) => {
@@ -41,8 +50,8 @@ const ROUTES: RouteMaker[] = [
       if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingFailure("coding.server.no-subtasks");
       const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
       const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
-      if (!prepare) return actions.invoke(writerIntegrationCapabilities.read, source, control);
-      return actions.invoke(writerIntegrationCapabilities.prepare, { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+      return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
     }));
   },
   // A worktree the session ran in (「用于下一轮」) comes back the same way, from the session's latest round there: the Host reads the
@@ -61,8 +70,8 @@ const ROUTES: RouteMaker[] = [
       if (!runId) throw codingFailure("coding.server.worktree-not-run");
       const source = { session_id: record.runtime_session_id, run_id: runId };
       const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
-      if (!prepare) return actions.invoke(writerIntegrationCapabilities.read, source, control);
-      return actions.invoke(writerIntegrationCapabilities.prepare, { ...source, ...integrationChoice(bodyOf(request)) }, control);
+      if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
+      return actions.invoke(needGit(a, GIT_ACTIONS.integrationPrepare), { ...source, ...integrationChoice(bodyOf(request)) }, control);
     }));
   },
   (a) => {

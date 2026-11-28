@@ -6,7 +6,22 @@ import { mkdtemp, writeFile, readFile, rm, realpath, chmod, mkdir, rename, symli
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readGitSummary, prepareGitOperation, readPullRequestSupport, readConflictFile } from "../apps/local-host/src/workspace-git-operations.js";
+import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf } from "@molis-ai/molis-work-plugin-git";
+import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
+
+// A field label is still the literal sentence the Host wrote before 109-2.
+const labelOf = (field: { label_text: object }) => "literal" in field.label_text ? field.label_text.literal : undefined;
+// The repository operations moved from the Host into the Git plugin (batch 109-2); they run here over a stand-in executor, and an
+// operation executes with the writing client a review's execution gets (the same stand-in unless a test gates it).
+type Workspace = { workspace_id: string; canonical_path: string };
+const readGitSummary = (workspace: Workspace) => summaryOf(workspaceContext(workspace), workspace.workspace_id);
+const readPullRequestSupport = (workspace: Workspace) => prSupportOf(workspaceContext(workspace), workspace.workspace_id);
+const readConflictFile = (workspace: Workspace, file: string) => conflictOf(workspaceContext(workspace), workspace.workspace_id, file);
+async function prepareGitOperation(workspace: Workspace, revision: string, operation: Parameters<typeof prepareOf>[3]) {
+  const context = workspaceContext(workspace), prepared = await prepareOf(context, workspace.workspace_id, revision, operation);
+  return { ...prepared, execute: (writer: PluginVcsWriteClient = context.vcs) => prepared.execute(writer) };
+}
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 const exec = promisify(execFile);
 
@@ -20,7 +35,7 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   const summary = await readGitSummary(workspace);
   const prepared = await prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "reviewed", checkout: true });
   let current = true;
-  const executing = prepared.execute(() => assert.ok(current, "original approval revoked"));
+  const executing = prepared.execute(gatedWriter(workspaceContext(workspace).vcs, () => assert.ok(current, "original approval revoked")));
   current = false;
   await assert.rejects(executing, /original approval revoked/);
   assert.equal((await git("branch", "--list", "reviewed")).stdout, ""); assert.equal((await git("branch", "--show-current")).stdout.trim(), "main");
@@ -51,7 +66,7 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "   " }), /请写提交说明/);
     const commit = await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Add a second line\n\n- a.txt" });
     assert.equal(commit.tool, "git-commit");
-    assert.deepEqual(commit.fields.find(field => field.label === "暂存的文件"), { label: "暂存的文件", value: "M a.txt" });
+    assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { literal: "暂存的文件" }, value: "M a.txt" });
     await writeFile(path.join(root, "b.txt"), "later\n"); await git("add", "b.txt");
     await assert.rejects(commit.execute(), /审查期间变化了/, "a change after review stops the operation instead of committing something else");
     await git("reset", "-q", "b.txt"); await rm(path.join(root, "b.txt"));
@@ -68,7 +83,7 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     // Push: a new branch gets its upstream; afterwards there is nothing left to push.
     summary = await readGitSummary(workspace);
     const push = await prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-    assert.match(push.fields.find(field => field.label === "推送的提交")!.value, /远端还没有这个分支/);
+    assert.match(push.fields.find(field => labelOf(field) === "推送的提交")!.value, /远端还没有这个分支/);
     assert.match(await push.execute(), /^已推送到 origin：/);
     summary = await readGitSummary(workspace);
     assert.equal(summary.upstream, "origin/feature/x"); assert.equal(summary.ahead, 0);
@@ -118,7 +133,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), /还有冲突标记/);
     const resolve = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "shared\nmain line\ntopic line\n" });
-    assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.fields.find(field => field.label === "解决后的内容")!.value, /topic line/);
+    assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.fields.find(field => labelOf(field) === "解决后的内容")!.value, /topic line/);
     assert.equal(await resolve.execute(), "已解决并暂存 a.txt");
     assert.equal((await git("show", ":a.txt")).stdout, "shared\nmain line\ntopic line\n", "the staged bytes are exactly the approved resolution");
     summary = await readGitSummary(workspace);
@@ -183,7 +198,7 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     const summary = await readGitSummary(f.workspace);
     assert.deepEqual(summary.remotes, [{ name: "origin", url: f.a }]);
     const prepared = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-    assert.match(prepared.fields.find(field => field.label === "远端")!.value, /a\.git/);
+    assert.match(prepared.fields.find(field => labelOf(field) === "远端")!.value, /a\.git/);
     const beforeA = (await f.bare(f.a, "count-objects", "-v")).stdout, beforeB = (await f.bare(f.b, "count-objects", "-v")).stdout;
     if (changed === "url") await f.git("remote", "set-url", "origin", f.b);
     if (changed === "pushurl") await f.git("config", "remote.origin.pushurl", f.b);
@@ -204,7 +219,7 @@ test("W2-18-GIT-TARGET-02 displays and pushes all effective targets, retaining t
   const summary = await readGitSummary(f.workspace);
   assert.deepEqual(summary.remotes, [{ name: "origin", url: f.a }, { name: "origin", url: f.b }]);
   const push = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-  const field = push.fields.find(row => row.label === "远端")!.value;
+  const field = push.fields.find(row => labelOf(row) === "远端")!.value;
   assert.ok(field.includes(f.a) && field.includes(f.b));
   assert.match(await push.execute(), /^已推送到 origin/);
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
@@ -354,7 +369,7 @@ test("S-53 reading the repository and preparing a review run no filter, fsmonito
   await writeFile(path.join(f.root, "nested", "b.md"), "reviewed\n"); await f.git("-c", "core.fsmonitor=false", "add", "nested/b.md");
   await rm(ran, { recursive: true }); await mkdir(ran);
   const commit = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Reviewed" });
-  assert.match(commit.fields.find(field => field.label === "执行范围")!.value, /hooks/, "the review says the repository's hooks will run");
+  assert.match(commit.fields.find(field => labelOf(field) === "执行范围")!.value, /hooks/, "the review says the repository's hooks will run");
   assert.deepEqual(await fs.readdir(ran), [], "preparing the commit runs no hook");
   await commit.execute();
   assert.ok((await fs.readdir(ran)).includes("pre-commit"), "the approved commit runs the repository's hooks, as at a terminal");

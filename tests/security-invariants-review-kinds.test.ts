@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability, workspaceReadActions,
-  writerDirectoryCapabilities, writerIntegrationCapabilities as integration } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -36,7 +36,7 @@ const pluginId = (name: string) => `com.example.${name}`;
 function worktreeManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
   return { schema_version: 1, host_api_version: 1, plugin_id: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions, capabilities: { provides: [], consumes: [writerDirectoryCapabilities.prepare.capability_id] },
+    permissions, capabilities: { provides: [], consumes: [gitActions.writersPrepare.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
 }
 
@@ -63,7 +63,7 @@ async function openHost(t: TestContext) {
   return {
     runtime: plugins.runtime,
     reviews: composition.agentHost.reviews,
-    start(name: string, permissions: PluginManifest["permissions"], grants: string[], consumes: readonly string[] = [writerDirectoryCapabilities.prepare.capability_id], provided?: ProvidedActions) {
+    start(name: string, permissions: PluginManifest["permissions"], grants: string[], consumes: readonly string[] = [gitActions.writersPrepare.capability_id], provided?: ProvidedActions) {
       return plugins.start(pluginId(name), permissions, grants, consumes, provided);
     },
     /** The person calling a plugin's own command in the project, as the workbench does. */
@@ -80,7 +80,7 @@ async function openHost(t: TestContext) {
       return composition.agentHost.adapter("prologue").createSession({ ...owner, directory: { canonical_path: repo, realpath_verified: true }, title: "owned session" });
     },
     prepare(name: string, operation_id: string) {
-      return plugins.actions(pluginId(name)).invoke(writerDirectoryCapabilities.prepare, { workspace_id: "main", operation_id });
+      return plugins.actions(pluginId(name)).invoke(gitActions.writersPrepare, { workspace_id: "main", operation_id });
     },
     /** Runs `action` inside the `after`-th read of the project's workspace grants from now. */
     duringRead(after: number, action: () => Promise<unknown>) {
@@ -136,7 +136,7 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
   // it is the plugin and the installation the Host recorded as the session's owner that may integrate it, never a plugin's name.
   const integrate: PluginManifest["permissions"] = [{ permission: "review:git-integration", required: true, reason: "Brings a child's result back once a person approves" },
     { permission: "workspace:read", required: true, reason: "Reads what a child's result would bring back" }];
-  const consumes = [integration.read.capability_id, integration.prepare.capability_id];
+  const consumes = [gitActions.integrationRead.capability_id, gitActions.integrationPrepare.capability_id];
   const host = await openHost(t);
   try {
     const install_id = await host.start("integrator", integrate, ["review:git-integration", "workspace:read"], consumes);
@@ -147,11 +147,11 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
     // Each call is started only when it is awaited, so a refusal is never left waiting for its handler.
     const asks = (caller: Pick<typeof host.noPlugin, "invoke">, session_id: string) => {
       const source = { session_id, run_id: "no-such-run", subagent_id: "no-such-child" };
-      return [() => caller.invoke(integration.read, source), () => caller.invoke(integration.prepare, { ...source, files: [{ path: ["note.txt"], revision: "fixture" }], operation_id: randomUUID() })];
+      return [() => caller.invoke(gitActions.integrationRead, source), () => caller.invoke(gitActions.integrationPrepare, { ...source, files: [{ path: ["note.txt"], revision: "fixture" }], operation_id: randomUUID() })];
     };
-    const notYours = { code: "workspace_git.writer.session_foreign", message: /不属于发起整合的这份插件安装/ };
+    const notYours = { code: "git.writer.session_foreign", message: /不属于发起整合的这份插件安装/ };
     // The control: the installation that owns the session gets past the owner check, so it is the next check (the run) that stops it.
-    for (const ask of asks(host.asPlugin("integrator"), mine.session_id)) await assert.rejects(ask(), { code: "workspace_git.writer.source_missing", message: /此轮执行不属于原会话/ });
+    for (const ask of asks(host.asPlugin("integrator"), mine.session_id)) await assert.rejects(ask(), { code: "git.writer.source_missing", message: /此轮执行不属于原会话/ });
     // (a) Another installation of the same plugin: the session records the installation that opened it.
     for (const ask of asks(host.asPlugin("integrator"), another.session_id)) await assert.rejects(ask(), notYours);
     // (b) Another plugin that was declared and granted review:git-integration too: holding the kind is not owning the session.
@@ -233,8 +233,8 @@ test("S-50 PG-009 a review whose installation stopped, restarted or lost review:
 });
 
 const INDEX = "review:git-index", OPERATION = "review:git-operation", INTEGRATION = "review:git-integration";
-const gitHostActions = [prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability];
-const writerHostActions = [writerDirectoryCapabilities.list, writerDirectoryCapabilities.prepare, integration.read, integration.prepare];
+const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results];
+const writerHostActions = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 
 /**
  * Git's and the parallel writers' Host side as the Git and Coding plugins reach it (PG-035): a Host with Git reviews wired, one
@@ -269,14 +269,14 @@ async function openGitHost(t: TestContext, clean = false) {
     worktrees: () => git("worktree", "list", "--porcelain").split("\n").filter(line => line.startsWith("worktree ")).length,
     async start(name: string, grants: readonly string[], consumes: readonly string[] = []) {
       const plugin = callerPlugin(name, "project", { [INDEX]: false, [OPERATION]: false, [REVIEW]: false, [INTEGRATION]: false, "workspace:read": true },
-        [...[...gitHostActions, ...writerHostActions].map(action => action.capability_id), workspaceReadActions.git.capability_id, ...consumes]);
+        [...[...gitHostActions, ...writerHostActions].map(action => action.capability_id), gitActions.inspect.capability_id, ...consumes]);
       const started = await startPlugin(host, reference, store, plugin, { grants, dependencies: host.client(reference) });
       return { ...started, plugin, actions: plugin.actions("project"), services: plugin.context("project").services! };
     },
     /** What a staging review is prepared against, and what a Git operation is: the changed file's diff, the repository's summary. */
     async revisions(actions: ReturnType<ReturnType<typeof callerPlugin>["actions"]>) {
-      const diff = await actions.invoke(workspaceReadActions.git, { workspace_id: "main", kind: "diff", path: ["README.md"], side: "worktree" });
-      const summary = await actions.invoke(workspaceReadActions.git, { workspace_id: "main", kind: "summary" });
+      const diff = await actions.invoke(gitActions.inspect, { workspace_id: "main", kind: "diff", path: ["README.md"], side: "worktree" });
+      const summary = await actions.invoke(gitActions.inspect, { workspace_id: "main", kind: "summary" });
       assert.ok(diff.outcome === "diff" && summary.outcome === "summary", "the fixture repository reads");
       return { index: diff.revision, operation: summary.revision };
     },
@@ -293,23 +293,23 @@ test("S-50 S-15 PG035-GIT-01 a staging or Git operation review is started only b
   const holder = await h.start("holder", [INDEX, OPERATION]), lacking = await h.start("lacking", []);
   const revision = await h.revisions(holder.actions);
   // Consumed, declared, not granted: the plugin's own client refuses before the Host is asked.
-  await assert.rejects(lacking.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-lacking")), { code: "plugin.grant_denied" });
-  await assert.rejects(lacking.actions.invoke(prepareGitOperationCapability, branch(revision.operation, "operation-lacking")), { code: "plugin.grant_denied" });
+  await assert.rejects(lacking.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-lacking")), { code: "plugin.grant_denied" });
+  await assert.rejects(lacking.actions.invoke(gitActions.prepareOperation, branch(revision.operation, "operation-lacking")), { code: "plugin.grant_denied" });
   // Its issued caller presented at the gateway, with or without claiming the kind: the Host checks what it holds.
   const issued = await issuedCaller(h.probe, lacking.plugin, "project");
   const gateway = h.host.actionClient(h.reference);
   for (const claimed of [[], [INDEX, OPERATION]]) {
-    await assert.rejects(gateway.invoke(callAs(issued, claimed), prepareGitIndexCapability, stage(revision.index, "index-claimed")), { code: "actions.plugin_permission" });
-    await assert.rejects(gateway.invoke(callAs(issued, claimed), prepareGitOperationCapability, branch(revision.operation, "operation-claimed")), { code: "actions.plugin_permission" });
+    await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.prepareIndex, stage(revision.index, "index-claimed")), { code: "actions.plugin_permission" });
+    await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.prepareOperation, branch(revision.operation, "operation-claimed")), { code: "actions.plugin_permission" });
   }
   assert.deepEqual(h.reviews.list("project"), [], "no refused call left a review");
   // The same calls from the installation holding both kinds start the reviews: the refusals above are the check, not the fixture.
   // A workspace has one Git review waiting at a time, so the person rejects the first before the second is asked for.
-  const staged = await holder.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-held"));
+  const staged = await holder.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-held"));
   const stagedReview = h.reviews.get(staged.review_id)!;
   assert.equal(h.reviews.get(staged.review_id)?.plugin_id, holder.plugin.id, "the review names the installation that asked");
   assert.equal((await h.reviews.respond({ review_id: staged.review_id, version: stagedReview.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
-  const branched = await holder.actions.invoke(prepareGitOperationCapability, branch(revision.operation, "operation-held"));
+  const branched = await holder.actions.invoke(gitActions.prepareOperation, branch(revision.operation, "operation-held"));
   assert.equal(h.reviews.get(branched.review_id)?.plugin_id, holder.plugin.id);
   assert.equal(h.reviews.receipt(branched.review_id)?.status, "pending");
   assert.equal(h.git("show", ":README.md"), "fixture\n", "nothing is staged before a person approves");
@@ -325,12 +325,12 @@ test("S-15 PG035-GIT-02 Git's Host actions are offered to plugins only and calle
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience, permissions: [INDEX, OPERATION, "workspace:read"] };
     const seen = await gateway.discover(person);
     for (const action of gitHostActions) assert.ok(!seen.some(row => row.capability_id === action.capability_id), `${audience} does not see ${action.capability_id}`);
-    await assert.rejects(gateway.invoke(person, prepareGitIndexCapability, stage(revision.index, `index-${audience}`)), { code: "actions.forbidden" }, audience);
-    await assert.rejects(gateway.invoke(person, readGitOperationsCapability, { workspace_id: "main" }), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.prepareIndex, stage(revision.index, `index-${audience}`)), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.operations, { workspace_id: "main" }), { code: "actions.forbidden" }, audience);
   }
   // A plugin-audience call without a caller the Host issued.
   const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "plugin" as const, permissions: [INDEX, OPERATION, "workspace:read"] };
-  await assert.rejects(gateway.invoke(unissued, prepareGitIndexCapability, stage(revision.index, "index-unissued")), { code: "host.plugin_caller_invalid" });
+  await assert.rejects(gateway.invoke(unissued, gitActions.prepareIndex, stage(revision.index, "index-unissued")), { code: "host.plugin_caller_invalid" });
   // There is no typed client, which Git used before: an action is called only as an action.
   for (const plugin of [holder, lacking]) assert.equal(Reflect.get(plugin.services, "capabilities"), undefined, plugin.plugin.id);
   assert.deepEqual(h.reviews.list("project"), []);
@@ -340,18 +340,18 @@ test("PG035-GIT-03 the inputs are the actions' schemas: no extra field, no unkno
   const h = await openGitHost(t);
   const holder = await h.start("holder", [INDEX, OPERATION]);
   const revision = await h.revisions(holder.actions);
-  const invalid: Array<[string, typeof prepareGitIndexCapability | typeof prepareGitOperationCapability | typeof readGitResultsCapability, unknown]> = [
-    ["a plugin id in a staging input", prepareGitIndexCapability, { ...stage(revision.index, "index-extra"), plugin_id: "io.molis.work.git" }],
-    ["an index action other than stage or unstage", prepareGitIndexCapability, { ...stage(revision.index, "index-reset"), action: "reset" }],
-    ["a staging input with no operation id", prepareGitIndexCapability, { workspace_id: "main", path: ["README.md"], action: "stage", revision: revision.index }],
-    ["an operation id that is too short", prepareGitOperationCapability, branch(revision.operation, "short")],
-    ["an operation id with a path in it", prepareGitOperationCapability, branch(revision.operation, "../../operation")],
-    ["an operation Git does not offer", prepareGitOperationCapability, { ...branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
-    ["an operation with a field of its own", prepareGitOperationCapability, { ...branch(revision.operation, "operation-extra"), operation: { action: "pull", rebase: true } }],
-    ["a commit message over 5,000 characters", prepareGitOperationCapability, { ...branch(revision.operation, "operation-long"), operation: { action: "commit", message: "字".repeat(5_001) } }],
-    ["a read naming a plugin", readGitResultsCapability, { workspace_id: "main", plugin_id: "io.molis.work.git" }],
+  const invalid: Array<[string, typeof gitActions.prepareIndex | typeof gitActions.prepareOperation | typeof gitActions.results, unknown]> = [
+    ["a plugin id in a staging input", gitActions.prepareIndex, { ...stage(revision.index, "index-extra"), plugin_id: "io.molis.work.git" }],
+    ["an index action other than stage or unstage", gitActions.prepareIndex, { ...stage(revision.index, "index-reset"), action: "reset" }],
+    ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: "main", path: ["README.md"], action: "stage", revision: revision.index }],
+    ["an operation id that is too short", gitActions.prepareOperation, branch(revision.operation, "short")],
+    ["an operation id with a path in it", gitActions.prepareOperation, branch(revision.operation, "../../operation")],
+    ["an operation Git does not offer", gitActions.prepareOperation, { ...branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
+    ["an operation with a field of its own", gitActions.prepareOperation, { ...branch(revision.operation, "operation-extra"), operation: { action: "pull", rebase: true } }],
+    ["a commit message over 5,000 characters", gitActions.prepareOperation, { ...branch(revision.operation, "operation-long"), operation: { action: "commit", message: "字".repeat(5_001) } }],
+    ["a read naming a plugin", gitActions.results, { workspace_id: "main", plugin_id: "io.molis.work.git" }],
   ];
-  for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof prepareGitIndexCapability, input as never), { code: "actions.input_invalid" }, label);
+  for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.prepareIndex, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list("project"), [], "no refused input reached the Host's entry");
 });
 
@@ -360,12 +360,12 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   const holder = await h.start("holder", [INDEX, OPERATION]);
   const revision = await h.revisions(holder.actions);
   // The plugin's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
-  await assert.rejects(holder.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-aborted"), { signal: aborted.signal }), { name: "AbortError" });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-aborted"), { signal: aborted.signal }), { name: "AbortError" });
   // The installation stops while the entry reads the repository: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
-  await assert.rejects(holder.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-stopped")), { code: "actions.forbidden", message: /已停止/u });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-stopped")), { code: "actions.forbidden", message: /已停止/u });
   assert.deepEqual(h.reviews.list("project"), []);
   assert.equal(h.git("show", ":README.md"), "fixture\n");
 });
@@ -383,7 +383,7 @@ test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether a Ho
     assert.equal(plugin.actions.availability(projectSettingsCapabilities.selectRuntime).available, false);
   }
   const revision = await h.revisions(holder.actions);
-  await assert.rejects(lacking.actions.invoke(prepareGitIndexCapability, stage(revision.index, "index-ready-not-held")), { code: "plugin.grant_denied" });
+  await assert.rejects(lacking.actions.invoke(gitActions.prepareIndex, stage(revision.index, "index-ready-not-held")), { code: "plugin.grant_denied" });
   assert.deepEqual(h.reviews.list("project"), []);
 });
 
@@ -395,20 +395,20 @@ test("S-50 S-15 PG035-WRITER-01 a writer's worktree or integration review is sta
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [REVIEW, INTEGRATION]), lacking = await h.start("lacking", []);
   // Consumed, declared, not granted: the plugin's own client refuses before the Host is asked.
-  await assert.rejects(lacking.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-lacking")), notHeld);
-  await assert.rejects(lacking.actions.invoke(integration.prepare, integrate("integration-lacking")), notHeld);
+  await assert.rejects(lacking.actions.invoke(gitActions.writersPrepare, worktree("worktree-lacking")), notHeld);
+  await assert.rejects(lacking.actions.invoke(gitActions.integrationPrepare, integrate("integration-lacking")), notHeld);
   // Its issued caller presented at the gateway, with or without claiming the kind: the Host checks what it holds.
   const issued = await issuedCaller(h.probe, lacking.plugin, "project");
   const gateway = h.host.actionClient(h.reference);
   for (const claimed of [[], [REVIEW, INTEGRATION]]) {
-    await assert.rejects(gateway.invoke(callAs(issued, claimed), writerDirectoryCapabilities.prepare, worktree("worktree-claimed")), { code: "actions.plugin_permission" });
-    await assert.rejects(gateway.invoke(callAs(issued, claimed), integration.prepare, integrate("integration-claimed")), { code: "actions.plugin_permission" });
+    await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.writersPrepare, worktree("worktree-claimed")), { code: "actions.plugin_permission" });
+    await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.integrationPrepare, integrate("integration-claimed")), { code: "actions.plugin_permission" });
   }
   assert.deepEqual(h.reviews.list("project"), [], "no refused call left a review");
   // Listing the writers' directories is a read: holding the workspace read is enough.
-  assert.deepEqual(await lacking.actions.invoke(writerDirectoryCapabilities.list, { workspace_id: "main" }), []);
+  assert.deepEqual(await lacking.actions.invoke(gitActions.writersList, { workspace_id: "main" }), []);
   // The same call from the installation holding the kind starts the review: the refusals above are the check, not the fixture.
-  const prepared = await holder.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-held"));
+  const prepared = await holder.actions.invoke(gitActions.writersPrepare, worktree("worktree-held"));
   assert.equal(h.reviews.get(prepared.review_id)?.plugin_id, holder.plugin.id, "the review names the installation that asked");
   assert.equal(h.reviews.receipt(prepared.review_id)?.status, "pending");
   assert.equal(h.worktrees(), 1, "nothing is created before a person approves");
@@ -422,14 +422,14 @@ test("S-15 PG035-WRITER-02 the writers' Host actions are offered to plugins only
     const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience, permissions: [REVIEW, INTEGRATION, "workspace:read"] };
     const seen = await gateway.discover(person);
     for (const action of writerHostActions) assert.ok(!seen.some(row => row.capability_id === action.capability_id), `${audience} does not see ${action.capability_id}`);
-    await assert.rejects(gateway.invoke(person, writerDirectoryCapabilities.prepare, worktree(`worktree-${audience}`)), { code: "actions.forbidden" }, audience);
-    await assert.rejects(gateway.invoke(person, writerDirectoryCapabilities.list, { workspace_id: "main" }), { code: "actions.forbidden" }, audience);
-    await assert.rejects(gateway.invoke(person, integration.read, childResult), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.writersPrepare, worktree(`worktree-${audience}`)), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.writersList, { workspace_id: "main" }), { code: "actions.forbidden" }, audience);
+    await assert.rejects(gateway.invoke(person, gitActions.integrationRead, childResult), { code: "actions.forbidden" }, audience);
   }
   // A plugin-audience call without a caller the Host issued.
   const unissued = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "plugin" as const, permissions: [REVIEW, INTEGRATION, "workspace:read"] };
-  await assert.rejects(gateway.invoke(unissued, writerDirectoryCapabilities.prepare, worktree("worktree-unissued")), { code: "host.plugin_caller_invalid" });
-  await assert.rejects(gateway.invoke(unissued, writerDirectoryCapabilities.list, { workspace_id: "main" }), { code: "host.plugin_caller_invalid" });
+  await assert.rejects(gateway.invoke(unissued, gitActions.writersPrepare, worktree("worktree-unissued")), { code: "host.plugin_caller_invalid" });
+  await assert.rejects(gateway.invoke(unissued, gitActions.writersList, { workspace_id: "main" }), { code: "host.plugin_caller_invalid" });
   // There is no typed client, which Coding used before: an action is called only as an action.
   for (const plugin of [holder, lacking]) assert.equal(Reflect.get(plugin.services, "capabilities"), undefined, plugin.plugin.id);
   assert.deepEqual(h.reviews.list("project"), []);
@@ -440,16 +440,16 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: no plugin or
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [REVIEW, INTEGRATION]);
   const invalid: Array<[string, (typeof writerHostActions)[number], unknown]> = [
-    ["a plugin id in a child's result", integration.read, { ...childResult, plugin_id: "io.molis.work.coding" }],
-    ["an installation id in an integration", integration.prepare, { ...integrate("integration-install"), install_id: "another-installation" }],
-    ["an integration with no operation id", integration.prepare, { ...childResult, files: [choice] }],
-    ["a merged text over 262,144 characters", integration.prepare, { ...integrate("integration-long"), files: [{ ...choice, resolution: "字".repeat(262_145) }] }],
-    ["a file choice with a field of its own", integration.prepare, { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
-    ["a worktree operation id that is too short", writerDirectoryCapabilities.prepare, worktree("short")],
-    ["a worktree operation id with a path in it", writerDirectoryCapabilities.prepare, worktree("../../operation")],
-    ["a listing naming a plugin", writerDirectoryCapabilities.list, { workspace_id: "main", plugin_id: "io.molis.work.coding" }],
+    ["a plugin id in a child's result", gitActions.integrationRead, { ...childResult, plugin_id: "io.molis.work.coding" }],
+    ["an installation id in an integration", gitActions.integrationPrepare, { ...integrate("integration-install"), install_id: "another-installation" }],
+    ["an integration with no operation id", gitActions.integrationPrepare, { ...childResult, files: [choice] }],
+    ["a merged text over 262,144 characters", gitActions.integrationPrepare, { ...integrate("integration-long"), files: [{ ...choice, resolution: "字".repeat(262_145) }] }],
+    ["a file choice with a field of its own", gitActions.integrationPrepare, { ...integrate("integration-field"), files: [{ ...choice, target: "deleted" }] }],
+    ["a worktree operation id that is too short", gitActions.writersPrepare, worktree("short")],
+    ["a worktree operation id with a path in it", gitActions.writersPrepare, worktree("../../operation")],
+    ["a listing naming a plugin", gitActions.writersList, { workspace_id: "main", plugin_id: "io.molis.work.coding" }],
   ];
-  for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof writerDirectoryCapabilities.prepare, input as never), { code: "actions.input_invalid" }, label);
+  for (const [label, action, input] of invalid) await assert.rejects(holder.actions.invoke(action as typeof gitActions.writersPrepare, input as never), { code: "actions.input_invalid" }, label);
   assert.deepEqual(h.reviews.list("project"), [], "no refused input reached the Host's entry");
   assert.equal(h.worktrees(), 1);
 });
@@ -458,12 +458,12 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [REVIEW, INTEGRATION]);
   // The plugin's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
-  await assert.rejects(holder.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-aborted"), { signal: aborted.signal }), { name: "AbortError" });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, worktree("worktree-aborted"), { signal: aborted.signal }), { name: "AbortError" });
   // The installation stops while the entry reads the project's workspaces: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
-  await assert.rejects(holder.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-stopped")), { code: "actions.forbidden", message: /已停止/u });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, worktree("worktree-stopped")), { code: "actions.forbidden", message: /已停止/u });
   assert.deepEqual(h.reviews.list("project"), []);
   assert.equal(h.worktrees(), 1);
 });

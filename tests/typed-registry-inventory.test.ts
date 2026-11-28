@@ -6,8 +6,8 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-  workspaceReadActions, writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -16,13 +16,13 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 // The project's Runtime pick (BL-372) is registered for every project, whether or not the Host knows folders.
 const runtimeEntries = [projectSettingsCapabilities.runtime, projectSettingsCapabilities.selectRuntime];
 // The Host's reads of a project folder, registered only when the Host knows the folders.
-const workspaceEntries = [workspaceReadActions.git, workspaceReadActions.file];
+const workspaceEntries = [gitActions.inspect, workspaceReadActions.file];
 // The project's inputs and output (specs/shared-sources-and-surfaces §3), answered from the Home catalog for every project;
 // the browsing folder is page state and has no action any more (SSC-05).
 const directoryEntries = Object.values(projectDirectoryActions);
 // Git's and the parallel writers' Host side: eight plugin-only actions (PG-035), no longer typed entries.
-const gitHostActions = [prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-  ...Object.values(writerDirectoryCapabilities), ...Object.values(writerIntegrationCapabilities)];
+const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results,
+  gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 const keys = (entries: readonly HostCapabilityDescriptor[]) => entries.filter(entry => !entry.action)
   .map(({ capability_id, version, operation }) => `${capability_id}@${version}:${operation}`).sort();
 

@@ -4,9 +4,7 @@ import { personalPromptCommands, projectPromptCommands } from "./prompt-commands
 import { ActionError, bindActionHandler, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceGitQuery, type WorkspaceGitResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { readConflictFile, readGitSummary, readPullRequestSupport } from "./workspace-git-operations.js";
-import { readWorkspaceGit } from "./workspace-git.js";
+import { workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import { HOST_PROVIDER_ID, type LocalHost } from "./local-host.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
@@ -54,8 +52,6 @@ export function projectWorkspaceFiles(ports: ProjectCapabilityPorts): ProjectWor
   };
 }
 
-const NOT_MADE_GIT = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" } as const;
-
 export function registerProjectCapabilities(
   host: LocalHost<MolisWorkProjectRuntime>,
   ports: ProjectCapabilityPorts = {},
@@ -64,24 +60,6 @@ export function registerProjectCapabilities(
   const current = async (projectId: string) => ports.workspacesFor ? await ports.workspacesFor(projectId) : [await workspaceFor!(projectId)].filter((item): item is ProjectWorkspaceRef => item !== null);
   /** A default output directory that is not made yet reads as an empty folder; nothing here makes it. */
   const made = async (projectId: string, workspaceId: string) => !ports.prepareDirectory || (await ports.prepareDirectory(projectId, workspaceId, "read")).exists;
-  const readGit = async (runtime: MolisWorkProjectRuntime, query: WorkspaceGitQuery): Promise<WorkspaceGitResult> => {
-    // Where committing, branching, pushing or a PR starts from; reads only.
-    if (query.kind === "summary" || query.kind === "pr-support" || query.kind === "conflict") {
-      const workspace = (await current(runtime.project_id)).find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
-      if (!workspace) return { outcome: "denied", message: "此工作区不属于当前项目或已取消授权" };
-      if (!await made(runtime.project_id, workspace.workspace_id)) return NOT_MADE_GIT;
-      try { return query.kind === "summary" ? await readGitSummary(workspace) : query.kind === "conflict" ? await readConflictFile(workspace, query.path) : await readPullRequestSupport(workspace); }
-      catch (error) { return { outcome: /not a git repository/i.test(String((error as { stderr?: unknown }).stderr ?? (error as Error).message)) ? "not-a-repository" : "error", message: error instanceof Error ? error.message : "读取 Git 失败" }; }
-    }
-    const granted = await current(runtime.project_id);
-    const accepted = granted.find(item => item.workspace_id === query.workspace_id);
-    if (accepted && !await made(runtime.project_id, accepted.workspace_id)) {
-      return query.kind === "status" ? { ...NOT_MADE_GIT, reason: "directory_not_created" } : NOT_MADE_GIT;
-    }
-    const result = await readWorkspaceGit(query, granted);
-    if (!(await current(runtime.project_id)).some(item => item.workspace_id === query.workspace_id && item.realpath_verified && item.canonical_path === accepted?.canonical_path)) return { outcome: "denied", message: "工作区授权已变化，请重新读取" };
-    return result;
-  };
   const readFile = bindActionHandler(workspaceReadActions.file, async (query: WorkspaceFileQuery, caller): Promise<WorkspaceFileResult> => {
     // Only the trusted plugin provenance can read a whole file for preview.
     if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "整份文件只供宿主运行的插件预览，请读取目录或文本");
@@ -113,8 +91,6 @@ export function registerProjectCapabilities(
     return new ProjectRuntimeSettings(runtime.store.db).select(runtime.project_id, runtimeId);
   });
   if (!ports.workspacesFor && !workspaceFor) return [];
-  // Project folders belong to the Catalog. This read can precede opening the project.
-  host.registerAction(workspaceReadActions.git, readGit);
   return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", kind: "system" },
     definitions: [workspaceReadActions.file, projectPromptCommandsCapability], handlers: [readFile, readCommands] }];
 }

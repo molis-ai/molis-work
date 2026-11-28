@@ -33,7 +33,7 @@ interface Reply {
   result: { text: string; outcome: string }; view: { phase: string }; session: { session_id: string }; files: string[]; symbols: Array<{ name: string }>;
 }
 
-const readFile = workspaceReadActions.file, readGit = workspaceReadActions.git;
+const readFile = workspaceReadActions.file, readGit = gitActions.inspect;
 const WORKSPACE_FILE_KIND = materialsFileSource.entries.action.file_source!.kinds[0]!.kind;
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 

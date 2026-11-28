@@ -45,4 +45,15 @@ export { GIT_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { sayUpstream } from "./say.js";
 export { GIT_STYLES } from "./styles.js";
 
-export { gitActions, GIT_ACTIONS } from "./action-definitions.js";
+export { gitActions, GIT_ACTIONS, type GitIndexObservation } from "./action-definitions.js";
+/** Git's own facts and its porcelain parse, moved here from the contracts and the plugin SDK with the workspace Git service (109-2). */
+export { parsePorcelainStatus, type GitStatus, type GitChange, type GitHead, type PorcelainInput } from "./porcelain.js";
+export type { WorkspaceGitQuery, WorkspaceGitResult, WorkspaceGitSummary, GitOperation, GitOperationRecord, GitReviewedResult, WriterWorktree, WriterFileTarget,
+  PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource, WriterIntegrationResult } from "./types.js";
+/** The repository reads and reviewed operations over the platform's executor, for tests that drive them with a stand-in executor. */
+export { runGit, GitRunError, type GitReadContext } from "./vcs.js";
+export { readStatusOrDiff } from "./repository.js";
+export { prepareGitIndex, inspectGitIndex } from "./index-review.js";
+export { readGitSummary, readPullRequestSupport, readConflictFile, prepareGitOperation } from "./operations.js";
+export { createGitWorktreePort, writerId, type GitWorktreePort } from "./worktrees.js";
+export { readWriterIntegration, prepareWriterIntegration } from "./integration.js";

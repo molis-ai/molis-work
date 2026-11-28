@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiContribution, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_CLIENT_FACTORY_SCRIPT, headLabel, projectGit, renderGitChanges, sayUpstream } from "@molis-ai/molis-work-plugin-git";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";

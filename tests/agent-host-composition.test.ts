@@ -314,12 +314,13 @@ test("插件不能拿一个宿主没授权的目录开会话", async () => {
 });
 
 test('Git result projection excludes active, uncertain, undelivered and foreign reviews without turning approval into success', async () => {
-  const { readGitResultsCapability } = await import('@molis-ai/molis-work-contracts/modules/workspace-artifacts');
+  // The results projection is the Git plugin's own action since batch 109-2, read over the platform's review queue.
+  const { gitActions } = await import('@molis-ai/molis-work-plugin-git');
   const item = await fixture({ workspace_id: 'w', canonical_path: '/unused', realpath_verified: true } as ProjectWorkspaceRef);
   const store = new LocalProjectDatabase(join(item.directory, 'plugins.sqlite'));
   try {
     // A plugin-only action (PG-035): read the way Git reads it, by an installation that consumes it and holds workspace:read.
-    const reader = callerPlugin('gitresults', 'project', { 'workspace:read': true }, [readGitResultsCapability.capability_id]);
+    const reader = callerPlugin('gitresults', 'project', { 'workspace:read': true }, [gitActions.results.capability_id]);
     await startPlugin(item.localHost, item.reference, store, reader);
     const actions = reader.actions(item.reference.project_id);
     const queue = item.composition.agentHost.reviews;
@@ -341,12 +342,12 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
     }
     const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
     queue.recordReconciliation('failed', reconciliation);
-    const result = await actions.invoke(readGitResultsCapability, { workspace_id: 'w' });
+    const result = (await actions.invoke(gitActions.results, { workspace_id: 'w' })).results.map(one => one.result);
     assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
     assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
     assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
     assert.equal(result.find(one => one.operation_id === 'failed')?.review.failure_reason, 'refused changed version');
-    await assert.rejects(actions.invoke(readGitResultsCapability, { workspace_id: 'unlinked' }), { code: 'workspace_git.workspace_unavailable' });
+    await assert.rejects(actions.invoke(gitActions.results, { workspace_id: 'unlinked' }), { code: 'git.workspace_unavailable' });
   } finally { await close(item); store.close(); }
 });
 

@@ -22,11 +22,6 @@ export interface PluginFileChangesReviewDocument {
     }>;
 }
 
-export interface PluginFolderBusyNotice {
-    readonly text: OwnedTextRef;
-    readonly plugin_text: OwnedTextRef;
-}
-
 export interface PluginOperationReviewDocument {
     readonly shape: "operation";
     readonly action_text: OwnedTextRef;
@@ -64,18 +59,6 @@ export interface PluginReviewKindDeclaration {
 
 export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
 
-export interface PluginReviewReconcileAnswer {
-    readonly revision: string;
-    readonly matches_before: boolean;
-    readonly matches_after: boolean;
-}
-
-export interface PluginReviewReconcileInput {
-    readonly review_id: string;
-    readonly operation_id: string;
-    readonly workspace_id: string;
-}
-
 export interface PluginReviewRecord {
     readonly review_id: string;
     readonly kind: string;
@@ -88,9 +71,8 @@ export interface PluginReviewRecord {
     readonly decided_at: string | null;
     readonly failure_reason?: string;
     readonly reconciliation?: {
-        readonly actor_id: string;
+        readonly outcome: string;
         readonly at: string;
-        readonly reason: string;
     };
 }
 

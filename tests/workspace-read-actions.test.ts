@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -29,14 +30,15 @@ test("project folders are readable through one action id by the person and by ex
   const client = host.actionClient(reference);
   const directory = await client.discover(user);
   const file = directory.find(row => row.capability_id === workspaceReadActions.file.capability_id)!;
-  const git = directory.find(row => row.capability_id === workspaceReadActions.git.capability_id)!;
+  const git = directory.find(row => row.capability_id === gitActions.inspect.capability_id)!;
   assert.ok(file && git, "both reads are in the project directory");
   assert.ok(file.action.audiences.includes("mcp") && file.action.audiences.includes("agent"));
-  // One id per read: the directory holds each exactly once, and the retired plugin-facing ids are registered nowhere.
+  // One id per read: the directory holds each exactly once, and the retired ids are registered nowhere (the repository read is the Git
+  // plugin's `git.inspect` since batch 109-2).
   assert.equal(directory.filter(row => row.capability_id === file.capability_id).length, 1);
   assert.equal(directory.filter(row => row.capability_id === git.capability_id).length, 1);
   const registered = host.status().capabilities.map(row => row.capability_id);
-  for (const retired of ["projects.workspace.file.read.v1", "projects.workspace.git.read.v1"]) assert.ok(!registered.includes(retired), `${retired} is retired`);
+  for (const retired of ["projects.workspace.file.read.v1", "projects.workspace.git.read.v1", "projects.workspace.git.inspect"]) assert.ok(!registered.includes(retired), `${retired} is retired`);
 
   const listed = await client.invoke(user, file, { workspace_id: workspace.workspace_id, path: ["docs"], kind: "directory" }) as { outcome: string; entries: Array<{ name: string }> };
   assert.equal(listed.outcome, "directory"); assert.deepEqual(listed.entries.map(entry => entry.name), ["plan.md"]);

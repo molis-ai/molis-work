@@ -306,8 +306,6 @@ export { builtinMarketDirectory, homePluginDirectory, mergePluginDirectories, ru
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./review-settlement-events.js";
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
-export { createGitWorktreePort, hostWriterId, type GitWorktreePort } from "./workspace-git-worktrees.js";
-export { readWriterIntegration, prepareWriterIntegration } from "./workspace-git-integration.js";
 export { pluginReviewsFor, pluginSourceRunResolver, type PluginReviewVcsExecution, type PluginReviewsHostPorts, type PluginReviewsServiceOptions } from "./plugin-reviews-service.js";
 export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./folder-busy.js";
 export { draftText } from "./model-draft.js";

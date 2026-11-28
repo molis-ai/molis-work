@@ -45,7 +45,11 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
       if (node !== next) parent.insertBefore(node, next);
       next = node.nextElementSibling;
     }
-    while (next) { const stale = next; next = next.nextElementSibling; stale.remove(); }
+    while (next) {
+      const stale = next;
+      next = next.nextElementSibling;
+      stale.remove();
+    }
   }
   patch(root, template.content.children);
   if (rowKey && doc.activeElement === doc.body) {

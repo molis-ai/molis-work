@@ -643,7 +643,7 @@ test("S-task-grant-subjects S-08 a task's subject is no client of 对外接入 a
   assert.equal((await w.records(subject)).length, 1, "its grant stays the task's");
 });
 
-test("S-task-grant-subjects a task reads a partition plugin's items only in its own project (C2, S-74)", { timeout: 120_000 }, async t => {
+test("S-task-grant-subjects a task reads a partition plugin's items only in its own project (C2)", { timeout: 120_000 }, async t => {
   // Todo is a partition plugin (batch 108): each project keeps its own to-dos, and nothing reads across projects for a task.
   const w = await world(t), a = await w.open("Partition reads"), b = await w.open("Other partition");
   for (const project of [a, b]) {

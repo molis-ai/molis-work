@@ -4,7 +4,6 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { registration as briefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -265,35 +264,6 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
   }
 });
-
-test("RAC-589 S-74 project_reach is declared on Home-scoped actions only, and only together with the projects:reach permission", () => {
-  // No shipped plugin declares it since batch 109-1 (Work Brief's personal brief went with its Home half), so a probe built on Work Brief's
-  // Manifest adds one Home-scoped action that reaches the person's projects, with the permission it needs.
-  const fresh = (): Record<string, unknown> => {
-    const manifest = JSON.parse(JSON.stringify(briefRegistration.manifest)) as Record<string, unknown>;
-    const actions = manifest.actions as Array<{ capability_id: string; action: Record<string, unknown> }>;
-    const project = actions.find(definition => definition.action.scope === "project")!;
-    actions.push({ ...JSON.parse(JSON.stringify(project)), capability_id: "work-brief.probe.reach", action: { ...JSON.parse(JSON.stringify(project.action)), scope: "home", project_reach: "person" } });
-    (manifest.permissions as Array<Record<string, unknown>>).push({ permission: "projects:reach", required: true, reason: "probe" });
-    return manifest;
-  };
-  const actionsOf = (manifest: Record<string, unknown>) => manifest.actions as Array<{ capability_id: string; action: Record<string, unknown> }>;
-  const refused = (mutate: (manifest: Record<string, unknown>) => void, needle: string) => assert.throws(() => { const manifest = fresh(); mutate(manifest); parsePluginManifest(manifest); },
-    (error: unknown) => error instanceof ActionError && error.message.includes(needle), needle);
-  assert.ok(!parsePluginManifest(briefRegistration.manifest).actions!.some(definition => definition.action.project_reach !== undefined), "Work Brief itself reaches no project");
-  const parsed = parsePluginManifest(fresh());
-  const reaching = parsed.actions!.filter(definition => definition.action.project_reach === "person");
-  assert.equal(reaching.length, 1, "the probe's Home-scoped action declares it");
-  assert.ok(reaching.every(definition => definition.action.scope === "home"));
-  // Declared without the permission: the installation's confirmation could not show it, so the Manifest is refused.
-  refused(manifest => { manifest.permissions = (manifest.permissions as Array<{ permission: string }>).filter(item => item.permission !== "projects:reach"); }, "projects:reach");
-  // A project-scoped action already runs in one project; the declaration only has a meaning for a Home-scoped one.
-  refused(manifest => { actionsOf(manifest).find(definition => definition.action.scope === "project")!.action.project_reach = "person"; }, "project_reach");
-  // Nothing but the person's own reach exists.
-  refused(manifest => { actionsOf(manifest).find(definition => definition.action.scope === "home")!.action.project_reach = "everyone"; }, "project_reach");
-  refused(manifest => { actionsOf(manifest).find(definition => definition.action.scope === "home")!.action.project_reach = true; }, "project_reach");
-});
-
 
 test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
   const base = currentManifest();

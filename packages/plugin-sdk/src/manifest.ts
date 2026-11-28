@@ -5,7 +5,7 @@ import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginM
 import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
-import { inspectActionDeclarations, projectReachPermissionProblems } from "./action-declarations.js";
+import { inspectActionDeclarations } from "./action-declarations.js";
 import { inspectAgentDeclaration } from "./agent-declarations.js";
 import { inspectContentPlugin } from "./content-plugin.js";
 import { refuseDeclarations } from "./declaration-problems.js";
@@ -103,7 +103,7 @@ export function parsePluginManifest(input: unknown): PluginManifest {
       throw pluginErrors.permission_invalid("只有 surface:browser 可以列出 origins");
     }
   }
-  const databaseProblems = databaseDeclarationProblems(manifest.databases, permissions, manifest.owner_files);
+  const databaseProblems = databaseDeclarationProblems(manifest.databases, permissions);
   if (databaseProblems.length > 0) invalid(databaseProblems.join("；"));
   const serviceProblems = [...ownerFilesDeclarationProblems(manifest.owner_files, permissions),
     ...imageGenerationDeclarationProblems(manifest.image_generation, permissions), ...localToolsDeclarationProblems(manifest.local_tools, permissions),
@@ -259,7 +259,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
       if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
     }
   }
-  problems.push(...projectReachPermissionProblems(parsed.actions, declaredPermissions));
   problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_id));
   problems.push(...inspectEventDeclarations(parsed.plugin_id, parsed.events, declaredPermissions));
   problems.push(...inspectAgentDeclaration(

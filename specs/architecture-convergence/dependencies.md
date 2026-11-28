@@ -79,3 +79,40 @@
 | [plugins/official-integrations/rss](../../plugins/official-integrations/rss/package.json) | `packages/contracts`、`packages/plugin-sdk` |
 | [server](../../server/package.json) | `packages/contracts`、`packages/plugin-sdk`、`packages/storage` |
 | [tooling/plugin-cli](../../tooling/plugin-cli/package.json) | `packages/contracts`、`packages/plugin-runtime`、`packages/plugin-sdk` |
+
+## 包内源码与原生程序
+
+在仓库根目录运行 `node scripts/inspect-module-graph.mjs` 可查看当前互相依赖的文件组。附加 `--json` 输出所有文件、逐文件有向边和扫描范围外的相对引用。从 Git 索引取文件路径，从工作区读当前内容，按来源与目标对边去重。范围覆盖 apps、horizontal、modules、packages、plugins、server 的 src 和 adapters，按语法排除显式类型引用。只用于 ReturnType 等类型推导的普通导入仍会计入。包名导入查上表，运行时动作分发查调用链。动态 import 与 CommonJS require 尚未计入。
+
+`0587346653` 有 4,429 个源模块、12,265 条静态相对引用、23 个含环的强连通分量。在 AC-06 之前的 `5dcc9ba8e1` 仍有 23 组。到 `ff7273bfaa` 为 4,431 个模块、12,272 条边、22 组。从扫描文件发出的 27 处未解析相对引用中，8 处指向 JSON，19 处指向构建生成的 native-markdown.js。桌面启动器、server/public、Cloudflare 部署入口等范围外文件发出的边另行核查。动作合同一组经独立 ESM 加载验证。其余各组是静态复核入口，需要结合实际调用判断改动价值。
+
+| 分量中的模块数 | 可从这里沿边核对 |
+| ---: | --- |
+| 156 | [apps/local-host/src/acceptance-actions.ts](../../apps/local-host/src/acceptance-actions.ts) |
+| 15 | [plugins/native/coding/src/browser/main/click-round.ts](../../plugins/native/coding/src/browser/main/click-round.ts) |
+| 8 | [horizontal/plugin-studio/src/agent-state.ts](../../horizontal/plugin-studio/src/agent-state.ts) |
+| 7 | [apps/local-host/src/builtin-integrations.ts](../../apps/local-host/src/builtin-integrations.ts) |
+| 6 | [plugins/native/workflows/src/browser/flow.ts](../../plugins/native/workflows/src/browser/flow.ts) |
+| 5 | [apps/local-host/src/cli-home.ts](../../apps/local-host/src/cli-home.ts) |
+| 5 | [plugins/native/coding/src/change-html.ts](../../plugins/native/coding/src/change-html.ts) |
+| 5 | [plugins/native/coding/src/route-activation.ts](../../plugins/native/coding/src/route-activation.ts) |
+| 5 | [plugins/native/git/src/browser/conflicts.ts](../../plugins/native/git/src/browser/conflicts.ts) |
+| 5 | [plugins/native/pages/src/browser/blank.ts](../../plugins/native/pages/src/browser/blank.ts) |
+| 4 | [apps/local-host/src/placement-surface-call.ts](../../apps/local-host/src/placement-surface-call.ts) |
+| 4 | [plugins/native/schedule/src/manifest.ts](../../plugins/native/schedule/src/manifest.ts) |
+| 3 | [apps/local-host/src/plugin-database-entries.ts](../../apps/local-host/src/plugin-database-entries.ts) |
+| 3 | [horizontal/sessions/src/discovery-runner.ts](../../horizontal/sessions/src/discovery-runner.ts) |
+| 3 | [packages/plugin-sdk/src/sync-document-recovery.ts](../../packages/plugin-sdk/src/sync-document-recovery.ts) |
+| 3 | [plugins/native/images/src/copy.ts](../../plugins/native/images/src/copy.ts) |
+| 2 | [apps/workbench/src/browser/project-home.ts](../../apps/workbench/src/browser/project-home.ts) |
+| 2 | [modules/shelf/src/surface/browser/edit.ts](../../modules/shelf/src/surface/browser/edit.ts) |
+| 2 | [modules/shelf/src/surface/index.ts](../../modules/shelf/src/surface/index.ts) |
+| 2 | [packages/kernel/src/action-service.ts](../../packages/kernel/src/action-service.ts) |
+| 2 | [packages/plugin-runtime/src/private-replication-journal.ts](../../packages/plugin-runtime/src/private-replication-journal.ts) |
+| 2 | [packages/plugin-sdk/src/sandbox-actions.ts](../../packages/plugin-sdk/src/sandbox-actions.ts) |
+
+| 原生或跨进程路径 | 权威实现与边界 |
+| --- | --- |
+| 桌面应用 | [Tauri crate](../../apps/desktop/src-tauri/Cargo.toml) 的入口在 [Rust 适配器](../../apps/desktop/adapters/tauri/src/main.rs)，配置声明 WebView、托盘与 macOS 系统桥。 |
+| 远端同步 | [Worker](../../apps/sync-worker/Cargo.toml) 经 Cargo 路径依赖复用[服务端同步库](../../server/Cargo.toml)。Worker 负责部署入口，服务库持有协议与存储处理。Node 的 IM 与接续路径见 [server README](../../server/README.md)。 |
+| 本机能力 | 宿主分别构建[电脑控制助手](../../apps/local-host/native/computer/build.mjs)与[素材转换助手](../../apps/local-host/native/materials/build.mjs)。两者有各自的 Swift 源码、系统框架与产物。两份同体的源码时间检查见重复清单第 6 组。 |

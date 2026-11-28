@@ -202,7 +202,7 @@ readonly upgrades?: readonly { readonly from: number; readonly sql: string; read
 | `installed-plugin-libraries.ts:121`（已装的库） | 自写 | 留下，这是 U4 的版本；错误码改 §9.1 的码，空文件也报 `storage.schema_version_mismatch`（版本 0，不是低版本） |
 | `catalog-schema.ts:47-52`、`project-catalog-contract.ts:41-46` | `catalogSchemaCompatibilityError`、`catalog.reader_too_old` | 用适配读版本，走同一分类。`reader_too_old` 的提示语是 MCP 用的，码改成 `storage.store_too_new`；文字先说升级 Molis Work，已升级的再重启并新开 Session |
 | `project-catalog-replication.ts:12`（读 `inspectCatalogFile`） | #1877 新增，宿主运行中，只读 | 同目录库走同一分类 |
-| `aggregate-copy-store.ts:28`（`openOwnerCopyStore`，#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | U1-d 核过没有调用方，整个文件删掉，所以不用改。`verify-release-versions.mjs` 的豁免与 `openOwnerCopyStore`/`openAggregateCopyOwner` 两个 opener 名单随 #1998 一起删掉了（`UPG1-i-verify-03` 钉住它们不再回来）；同一 PR 里没有清掉的只剩 `tooling/gates/secret-allowlist.txt` 的两条旧金样密文（#1998 删过、#2004 又加回），它是密钥扫描的允许表、不在本条门禁里，处置见 [`BL-b05-gate-residues`](../backlog/BL-b05-gate-residues.md) |
+| `aggregate-copy-store.ts:28`（`openOwnerCopyStore`，#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | U1-d 核过没有调用方，整个文件删掉，所以不用改。`verify-release-versions.mjs` 的豁免与 `openOwnerCopyStore`/`openAggregateCopyOwner` 两个 opener 名单随 #1998 一起删掉了（`UPG1-i-verify-03` 钉住它们不再回来）；同一 PR 里没有清掉的只剩 `tooling/gates/secret-allowlist.txt` 的两条旧金样密文（#1998 删过、#2004 又加回），它是密钥扫描的允许表、不在本条门禁里，处置见 [`BL-b05-gate-residues`](../../docs/backlog-removed.md) |
 | Alchemist `sync/open.ts:27-29`（#1877 新增） | 自写，抛 `SqliteSchemaVersionError` | **不改**（用户 2026-11-08 定）：这组不动 Alchemist，这一处照旧，保持自己的拒绝 |
 | `home-store-snapshot.ts:54` | 快照按现行版本核，核账漏 | 不改语义（§5.3） |
 | `snapshot-sqlite.ts:94-96`、`catalog-schema.ts:63-77` | 恢复侧检查 | 不改语义（§5.3） |

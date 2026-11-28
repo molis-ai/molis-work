@@ -96,7 +96,7 @@ export function signedBackgroundPackage(publisher = newPublisher(), options: { d
 }
 
 export async function backgroundRig(t: TestContext, options: { dependencies?: PluginDefinition[] } = {}) {
-  const h = await fixture(t,{pluginFixtures:options.dependencies ? {home:options.dependencies}:undefined});
+  const h = await fixture(t,{pluginFixtures:options.dependencies ? {project:options.dependencies}:undefined});
   let served = await serveTestHost(null,{home:h.home,host:h.host}); t.after(()=>served.close());
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({actor_id:LOCAL_PERSON_ACTOR_ID,project_id:null,audience:'user',permissions:BACKGROUND_PERMISSIONS,...extra});
   const record = () => h.host.homePlugins!.installation(BACKGROUND_ID)!;

@@ -100,9 +100,10 @@ test("RAC-34 Lingguang HTTP disconnect cancels model preview and saves no partia
   } finally { release.resolve(); abort.abort(); }
 });
 
-for (const scope of ["home", "project"] as const) for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const) {
-  test(`S-03 W5-01-STREAM-04 ${scope} streaming ${invalidation} ends the response and refuses late business writes`, { timeout: 60_000 }, async t => {
-    const probe = streamProbe(scope), entered = deferred(), release = deferred(), finished = deferred(), cancelled = deferred();
+// A plugin runs only in a partition (batch 109-3): the Home variant went with the Home runtime.
+for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const) {
+  test(`S-03 W5-01-STREAM-04 project streaming ${invalidation} ends the response and refuses late business writes`, { timeout: 60_000 }, async t => {
+    const probe = streamProbe("project"), entered = deferred(), release = deferred(), finished = deferred(), cancelled = deferred();
     let refusal: unknown;
     probe.behavior.action = async (caller, context) => {
       caller.signal!.addEventListener("abort", cancelled.resolve, { once: true });
@@ -114,16 +115,14 @@ for (const scope of ["home", "project"] as const) for (const invalidation of ["d
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
     const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, version: "1.1.0",
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } };
-    const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition], installed: new Set([upgraded]) } });
-    const current = scope === "project" ? await project("Cancel a streamed action") : undefined;
-    const path = `${current ? `/projects/${current.project_id}` : ""}/api/plugins/${probe.id}/run`;
+    const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
+    const current = await project("Cancel a streamed action");
+    const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
     const abort = new AbortController();
     try {
       const response = await request(path, { method: "POST", body: {}, signal: abort.signal });
       await entered.promise;
-      const platform = current
-        ? await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id))
-        : await host.homePlugins!.ready();
+      const platform = await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id));
       assert.ok(platform);
       const text = response.text();
       const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
@@ -315,42 +314,41 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   }
 });
 
-for (const scope of ["home", "project"] as const) {
-  test(`S-18 RAC-52 RAC-54 ${scope} revokes accepted work before awaiting stop and refuses a route without its installation grant`, { timeout: 30_000 }, async t => {
-    const probe = backgroundProbe(`background-stop-${scope}`, scope), entered = deferred(), release = deferred();
-    // The business permission is optional here so the real grant API can leave the plugin running without it.
-    probe.definition.manifest.permissions.find(item => item.permission === `background-stop-${scope}:write`)!.required = false;
-    probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
-    const f = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition] } });
-    const project = scope === "project" ? await f.project("Stop a background action") : undefined;
-    // First activate project fixtures, then grant through the lifecycle API while stopped.
-    if (project) await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
-    const platform = project ? await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id)) : await f.host.homePlugins!.ready();
-    assert.ok(platform);
-    const installId = platform.supervisor.state(probe.id)!.install_id!;
-    await platform.runtime.stop(installId);
-    platform.runtime.grant(installId, probe.permissions); await platform.supervisor.restart(probe.id);
-    const path = `${project ? `/projects/${project.project_id}` : ""}/api/plugins/${probe.id}/background`;
-    const heldStop = deferred(), stopEntered = deferred();
-    probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
-    try {
-      assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
-      const rejected = assert.rejects(probe.handles[0]!.result);
-      const stop = platform.runtime.stop(installId); await stopEntered.promise;
-      assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
-      await assert.rejects(probe.controls[0]!.beforeEffect());
-      heldStop.resolve(); await stop;
-      platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
-      await platform.supervisor.restart(probe.id);
-      release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(probe.stored("result.held"), null); assert.equal(probe.stored("failure.held"), null);
-      const before = probe.requests.length;
-      const denied = await f.request(path, { method: "POST", body: { id: "denied", permissions: probe.permissions } });
-      assert.equal(denied.status, 403); assert.equal(probe.requests.length, before, "route grant is checked before plugin code");
-      assert.equal(probe.handles.length, 1);
-    } finally { release.resolve(); heldStop.resolve(); }
-  });
-}
+// A plugin runs only in a partition (batch 109-3): the Home variant went with the Home runtime.
+test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and refuses a route without its installation grant", { timeout: 30_000 }, async t => {
+  const probe = backgroundProbe("background-stop-project", "project"), entered = deferred(), release = deferred();
+  // The business permission is optional here so the real grant API can leave the plugin running without it.
+  probe.definition.manifest.permissions.find(item => item.permission === "background-stop-project:write")!.required = false;
+  probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const project = await f.project("Stop a background action");
+  // First activate project fixtures, then grant through the lifecycle API while stopped.
+  await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
+  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  assert.ok(platform);
+  const installId = platform.supervisor.state(probe.id)!.install_id!;
+  await platform.runtime.stop(installId);
+  platform.runtime.grant(installId, probe.permissions); await platform.supervisor.restart(probe.id);
+  const path = `/projects/${project.project_id}/api/plugins/${probe.id}/background`;
+  const heldStop = deferred(), stopEntered = deferred();
+  probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
+  try {
+    assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
+    const rejected = assert.rejects(probe.handles[0]!.result);
+    const stop = platform.runtime.stop(installId); await stopEntered.promise;
+    assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
+    await assert.rejects(probe.controls[0]!.beforeEffect());
+    heldStop.resolve(); await stop;
+    platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
+    await platform.supervisor.restart(probe.id);
+    release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(probe.stored("result.held"), null); assert.equal(probe.stored("failure.held"), null);
+    const before = probe.requests.length;
+    const denied = await f.request(path, { method: "POST", body: { id: "denied", permissions: probe.permissions } });
+    assert.equal(denied.status, 403); assert.equal(probe.requests.length, before, "route grant is checked before plugin code");
+    assert.equal(probe.handles.length, 1);
+  } finally { release.resolve(); heldStop.resolve(); }
+});
 
 test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running instance's; a stopped one shows the unavailable shell, never the catalog's", { timeout: 60_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);

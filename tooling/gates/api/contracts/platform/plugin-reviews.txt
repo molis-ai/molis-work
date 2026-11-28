@@ -37,10 +37,15 @@ export interface PluginReviewExecution {
     readonly vcs?: PluginVcsWriteClient;
 }
 
-export interface PluginReviewField {
+export type PluginReviewField = {
     readonly label_text: OwnedTextRef;
     readonly value: string;
-}
+    readonly value_text?: never;
+} | {
+    readonly label_text: OwnedTextRef;
+    readonly value_text: OwnedTextRef;
+    readonly value?: never;
+};
 
 export interface PluginReviewHandlers<Result> {
     check(): Promise<void> | void;

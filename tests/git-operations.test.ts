@@ -9,9 +9,19 @@ import path from "node:path";
 import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf } from "@molis-ai/molis-work-plugin-git";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
+import { readFileSync } from "node:fs";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { installTextForTest, parseLocalePack, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-// A field label is still the literal sentence the Host wrote before 109-2.
-const labelOf = (field: { label_text: object }) => "literal" in field.label_text ? field.label_text.literal : undefined;
+// Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
+const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
+const gitPack = parseLocalePack(readFileSync(gitZh, "utf8"), { file: gitZh.pathname });
+assert.ok(gitPack.ok);
+installTextForTest({ locale: "zh", packs: [gitPack.value] });
+const said = (ref: OwnedTextRef) => say.text(ref);
+const labelOf = (field: PluginReviewField) => said(field.label_text);
+const valueOf = (field: PluginReviewField) => field.value_text ? said(field.value_text) : field.value!;
 // The repository operations moved from the Host into the Git plugin (batch 109-2); they run here over a stand-in executor, and an
 // operation executes with the writing client a review's execution gets (the same stand-in unless a test gates it).
 type Workspace = { workspace_id: string; canonical_path: string };
@@ -66,25 +76,25 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "   " }), /请写提交说明/);
     const commit = await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Add a second line\n\n- a.txt" });
     assert.equal(commit.tool, "git-commit");
-    assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { literal: "暂存的文件" }, value: "M a.txt" });
+    assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { owner: "io.molis.work.git", key: "git.review.field.staged" }, value: "M a.txt" });
     await writeFile(path.join(root, "b.txt"), "later\n"); await git("add", "b.txt");
     await assert.rejects(commit.execute(), /审查期间变化了/, "a change after review stops the operation instead of committing something else");
     await git("reset", "-q", "b.txt"); await rm(path.join(root, "b.txt"));
-    assert.match(await commit.execute(), /^已提交 [0-9a-f]+ Add a second line$/);
+    assert.match(said(await commit.execute()), /^已提交 [0-9a-f]+ Add a second line$/);
     assert.equal((await git("log", "-1", "--format=%B")).stdout.trim(), "Add a second line\n\n- a.txt");
 
     // Branch: a bad or existing name is refused; creating switches when asked.
     summary = await readGitSummary(workspace);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "bad name", checkout: true }), /不是有效的分支名/);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "main", checkout: true }), /已经存在/);
-    assert.equal(await (await prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "feature/x", checkout: true })).execute(), "已新建并切换到「feature/x」");
+    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "feature/x", checkout: true })).execute()), "已新建并切换到「feature/x」");
     assert.equal((await readGitSummary(workspace)).branch, "feature/x");
 
     // Push: a new branch gets its upstream; afterwards there is nothing left to push.
     summary = await readGitSummary(workspace);
     const push = await prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-    assert.match(push.fields.find(field => labelOf(field) === "推送的提交")!.value, /远端还没有这个分支/);
-    assert.match(await push.execute(), /^已推送到 origin：/);
+    assert.match(valueOf(push.fields.find(field => labelOf(field) === "推送的提交")!), /远端还没有这个分支/);
+    assert.match(said(await push.execute()), /^已推送到 origin：/);
     summary = await readGitSummary(workspace);
     assert.equal(summary.upstream, "origin/feature/x"); assert.equal(summary.ahead, 0);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false }), /没有需要推送的提交/);
@@ -100,7 +110,7 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     summary = await readGitSummary(workspace);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "feature/x", title: "t", body: "", draft: false }), /目标分支不能是当前分支/);
     const pr = await prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "Add a second line", body: "Why and what", draft: true });
-    assert.equal(await pr.execute(), "已建 PR：https://github.com/acme/demo/pull/7");
+    assert.equal(said(await pr.execute()), "已建 PR：https://github.com/acme/demo/pull/7");
     assert.match(await readFile(calls, "utf8"), /pr create --base main --head feature\/x --title Add a second line --body Why and what --draft/);
   } finally { process.env.PATH = originalPath; await rm(home, { recursive: true, force: true }); }
 });
@@ -123,7 +133,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "nope" }), /没有本地分支/);
     const merge = await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic" });
     assert.equal(merge.tool, "git-merge");
-    assert.match(await merge.execute(), /^有 1 个文件冲突：a\.txt。在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
+    assert.match(said(await merge.execute()), /^有 1 个文件冲突：a\.txt。在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, true); assert.deepEqual(summary.conflicted, ["a.txt"]);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), /未解决的冲突/);
@@ -133,12 +143,12 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), /还有冲突标记/);
     const resolve = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "shared\nmain line\ntopic line\n" });
-    assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.fields.find(field => labelOf(field) === "解决后的内容")!.value, /topic line/);
-    assert.equal(await resolve.execute(), "已解决并暂存 a.txt");
+    assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.document!.files[0]!.after_text!, /topic line/);
+    assert.equal(said(await resolve.execute()), "已解决并暂存 a.txt");
     assert.equal((await git("show", ":a.txt")).stdout, "shared\nmain line\ntopic line\n", "the staged bytes are exactly the approved resolution");
     summary = await readGitSummary(workspace);
     assert.deepEqual(summary.conflicted, []); assert.equal(summary.merging, true);
-    assert.match(await (await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Merge topic" })).execute(), /^已提交 [0-9a-f]+ Merge topic$/);
+    assert.match(said(await (await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Merge topic" })).execute()), /^已提交 [0-9a-f]+ Merge topic$/);
     assert.equal(await readFile(path.join(root, "a.txt"), "utf8"), "shared\nmain line\ntopic line\n");
     assert.equal((await readGitSummary(workspace)).merging, false);
 
@@ -148,7 +158,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge-abort" }), /没有进行中的合并/);
     await (await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic2" })).execute();
     summary = await readGitSummary(workspace);
-    assert.equal(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute(), "已放弃这次合并");
+    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已放弃这次合并");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, false); assert.equal(await readFile(path.join(root, "a.txt"), "utf8"), "shared\nmain line\ntopic line\n");
 
@@ -167,7 +177,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     summary = await readGitSummary(workspace);
     const pull = await prepareGitOperation(workspace, summary.revision, { action: "pull" });
     assert.equal(pull.tool, "git-pull");
-    assert.match(await pull.execute(), /^有 1 个文件冲突：a\.txt/);
+    assert.match(said(await pull.execute()), /^有 1 个文件冲突：a\.txt/);
     assert.deepEqual((await readGitSummary(workspace)).conflicted, ["a.txt"]);
   } finally { await rm(home, { recursive: true, force: true }); }
 });
@@ -198,7 +208,7 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     const summary = await readGitSummary(f.workspace);
     assert.deepEqual(summary.remotes, [{ name: "origin", url: f.a }]);
     const prepared = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-    assert.match(prepared.fields.find(field => labelOf(field) === "远端")!.value, /a\.git/);
+    assert.match(valueOf(prepared.fields.find(field => labelOf(field) === "远端")!), /a\.git/);
     const beforeA = (await f.bare(f.a, "count-objects", "-v")).stdout, beforeB = (await f.bare(f.b, "count-objects", "-v")).stdout;
     if (changed === "url") await f.git("remote", "set-url", "origin", f.b);
     if (changed === "pushurl") await f.git("config", "remote.origin.pushurl", f.b);
@@ -219,9 +229,9 @@ test("W2-18-GIT-TARGET-02 displays and pushes all effective targets, retaining t
   const summary = await readGitSummary(f.workspace);
   assert.deepEqual(summary.remotes, [{ name: "origin", url: f.a }, { name: "origin", url: f.b }]);
   const push = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-  const field = push.fields.find(row => labelOf(row) === "远端")!.value;
+  const field = valueOf(push.fields.find(row => labelOf(row) === "远端")!);
   assert.ok(field.includes(f.a) && field.includes(f.b));
-  assert.match(await push.execute(), /^已推送到 origin/);
+  assert.match(said(await push.execute()), /^已推送到 origin/);
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
   assert.equal((await f.bare(f.b, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
   assert.equal((await f.git("config", "--get-all", "remote.origin.pushurl")).stdout, before);
@@ -369,7 +379,7 @@ test("S-53 reading the repository and preparing a review run no filter, fsmonito
   await writeFile(path.join(f.root, "nested", "b.md"), "reviewed\n"); await f.git("-c", "core.fsmonitor=false", "add", "nested/b.md");
   await rm(ran, { recursive: true }); await mkdir(ran);
   const commit = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Reviewed" });
-  assert.match(commit.fields.find(field => labelOf(field) === "执行范围")!.value, /hooks/, "the review says the repository's hooks will run");
+  assert.match(said(commit.boundary_text!), /hooks/, "the review says the repository's hooks will run");
   assert.deepEqual(await fs.readdir(ran), [], "preparing the commit runs no hook");
   await commit.execute();
   assert.ok((await fs.readdir(ran)).includes("pre-commit"), "the approved commit runs the repository's hooks, as at a terminal");

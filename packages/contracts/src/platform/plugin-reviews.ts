@@ -57,11 +57,13 @@ export interface PluginReviewsDeclaration {
   readonly kinds: readonly PluginReviewKindDeclaration[];
 }
 
-/** A labelled value on a card, in the plugin's words. */
-export interface PluginReviewField {
-  readonly label_text: OwnedTextRef;
-  readonly value: string;
-}
+/**
+ * A labelled value on a card, the label in the plugin's words. `value` is data shown as it is (a path, a branch, a commit message the person
+ * wrote); `value_text` is the plugin's own words with their arguments (a count, yes or no), drawn in the viewer's language.
+ */
+export type PluginReviewField =
+  | { readonly label_text: OwnedTextRef; readonly value: string; readonly value_text?: never }
+  | { readonly label_text: OwnedTextRef; readonly value_text: OwnedTextRef; readonly value?: never };
 
 /** A card listing files as they are and as they would be. */
 export interface PluginFileChangesReviewDocument {

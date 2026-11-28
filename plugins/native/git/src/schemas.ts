@@ -1,5 +1,6 @@
 /** Git's wire shapes, for its own actions; the generic pieces (object, id, path, file mode) are the contracts' shared ones. */
 import { object, id, text, integer, boolean, nullable, fileMode, path } from "@molis-ai/molis-work-contracts/modules/workspace-action-schemas";
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const limited = (max: number) => ({ type: "string", maxLength: max });
 /** The caller's own name for one reviewed operation, which makes asking twice the same review. */
@@ -19,8 +20,8 @@ export const gitOperation = { oneOf: [
   object({ action: { const: "merge-abort" } }),
 ] };
 /** What became of one Git operation (`GitOperationRecord`). */
-export const gitOperationRecord = object({ operation_id: id, review_id: id, tool: text, summary: text, outcome, detail: text, failure_reason: text,
-  requested_at: text, decided_by: nullable(text), decided_at: nullable(text) }, ["operation_id", "review_id", "tool", "summary", "outcome", "requested_at", "decided_by", "decided_at"]);
+export const gitOperationRecord = object({ operation_id: id, review_id: id, tool: text, summary_text: OWNED_TEXT_REF_SCHEMA, outcome, detail_text: OWNED_TEXT_REF_SCHEMA, failure_reason: text,
+  requested_at: text, decided_by: nullable(text), decided_at: nullable(text) }, ["operation_id", "review_id", "tool", "summary_text", "outcome", "requested_at", "decided_by", "decided_at"]);
 /** A settled stage or unstage with its review (`GitReviewedResult`). */
 export const gitReviewedResult = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "expired", "reconcile", "conflict"] }, summary: text,
   review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,

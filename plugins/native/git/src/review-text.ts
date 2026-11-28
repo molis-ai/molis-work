@@ -1,10 +1,13 @@
-import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+import { TEXT_REF_LIMITS, type OwnedTextRef, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-/** Git's own words on a review card: a key in Git's language files, drawn by the platform in the person's language. */
+/**
+ * Git's own words on a review card or in a record: a key in Git's language files with its arguments, drawn in the person's language. A text
+ * argument (a path, a remote's addresses) is data and is cut to what a reference holds.
+ */
 export const GIT_TEXT_OWNER = "io.molis.work.git";
-export const gitText = (key: string, args?: readonly TextArg[]): OwnedTextRef => ({ owner: GIT_TEXT_OWNER, key, ...(args?.length ? { args } : {}) });
-/** Text that is data (a path, a branch, a commit message the person wrote), shown as it is. */
-export const literal = (text: string): OwnedTextRef => ({ literal: cutWithEllipsis(text, 2000) });
-/** A card field whose label is still the pre-109 sentence the Host wrote (Chinese only): carried as it was, a literal. */
-export const field = (label: string, value: string) => ({ label_text: literal(label), value });
+export const gitText = (key: string, args?: TextArgs): OwnedTextRef => {
+  const list = (args ? textArgs(args) : []).map(arg => arg.kind === "text" ? { ...arg, text: cutWithEllipsis(arg.text, TEXT_REF_LIMITS.arg_text) } : arg);
+  return { owner: GIT_TEXT_OWNER, key, ...(list.length ? { args: list } : {}) };
+};

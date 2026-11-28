@@ -4,12 +4,14 @@ import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/wor
 import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { gitErrors } from "./errors.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
 import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { readStatusOrDiff } from "./repository.js";
 import type { GitOperation, GitOperationRecord, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
 import { notRepository, type GitReadContext } from "./vcs.js";
+import { indexResultKey } from "./say.js";
 
 /** A folder that is not made yet, or where the executor does not run: a calm answer (non-Git folders such as `outputs/personal` too). */
 const NOT_MADE = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" } as const;
@@ -17,7 +19,7 @@ const NOT_REPOSITORY = { outcome: "not-a-repository", message: "这个目录不�
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
-interface OperationMeta { tool: string; summary: string; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
+interface OperationMeta { tool: string; action_text?: OwnedTextRef; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
 
 /**
  * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review
@@ -97,10 +99,11 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
   const { client } = await platform.writableOutput(input.workspace_id);
   const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
   await beforeWrite();
-  platform.remember(META, input.operation_id, { tool: prepared.tool, summary: prepared.summary } satisfies OperationMeta);
-  const document = prepared.document ?? { shape: "operation" as const, action_text: { literal: prepared.summary }, fields: prepared.fields };
+  platform.remember(META, input.operation_id, { tool: prepared.tool, action_text: prepared.action_text } satisfies OperationMeta);
+  const document = prepared.document ?? { shape: "operation" as const, action_text: prepared.action_text,
+    ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields };
   return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.fields]) }, {
+    proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
     async check() { await platform.writableOutput(input.workspace_id); await prepared.check(); },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
@@ -116,14 +119,14 @@ const isResolve = (record: PluginReviewRecord) => record.document.action_text &&
 
 /** What became of each Git operation in a folder, from the platform's review queue and Git's own words for each. */
 export async function readOperations(platform: GitPlatform, workspaceId: string): Promise<GitOperationRecord[]> {
-  const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<string>(DETAILS);
+  const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<OwnedTextRef>(DETAILS);
   const records = [...await reviews.list({ kind: "git-operation", workspace_id: workspaceId }), ...(await reviews.list({ kind: "git-index", workspace_id: workspaceId })).filter(isResolve)]
     .sort((left, right) => right.requested_at.localeCompare(left.requested_at));
   return records.map(record => {
     const own = meta[record.operation_id], detail = details[record.operation_id];
-    const summary = own?.summary ?? ("literal" in record.document.action_text ? record.document.action_text.literal : record.operation_id);
-    return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"), summary, outcome: record.outcome,
-      ...(record.outcome === "succeeded" && detail ? { detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),
+    return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"),
+      summary_text: own?.action_text ?? record.document.action_text, outcome: record.outcome,
+      ...(record.outcome === "succeeded" && detail ? { detail_text: detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),
       requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at };
   });
 }
@@ -136,9 +139,8 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
     const key = "key" in record.document.action_text ? record.document.action_text.key : "";
     const action = key === "git.review.unstage.action" ? "unstage" : "stage";
     const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : record.outcome === "expired" ? "expired" : "failed";
-    const summary = outcome === "succeeded" ? (action === "stage" ? "已将审查版本放入暂存区；磁盘文件未改写。" : "已取消所选版本的暂存；磁盘文件未改写。")
-      : outcome === "denied" ? "用户拒绝，原操作未执行。" : outcome === "cancelled" ? "原等待已撤回，没有重新执行。"
-      : outcome === "expired" ? "原等待已过期，没有重新执行。" : record.reconciliation ? "已核对原操作未发生；不会自动重试。" : "原操作未完成；具体说明保留在审查记录中。";
+    // The key of Git's sentence for how it ended, which the page draws in the viewer's language (`indexResultKey`), never the sentence.
+    const summary = indexResultKey(outcome, action, Boolean(record.reconciliation));
     results.push({ workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,
       review: { review_id: record.review_id, action, paths: record.document.files.map(file => file.path), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
         ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } });

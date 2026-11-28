@@ -81,7 +81,8 @@ export function isPluginOperationReview(request: { run: unknown; operation?: unk
     || operation.source_run !== undefined && !(record(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id)
       && (operation.source_run.subagent_id === undefined || filled(operation.source_run.subagent_id)))) return false;
   if (!ownedText(document.title_text) || !ownedText(document.action_text) || document.boundary_text !== undefined && !ownedText(document.boundary_text)) return false;
-  const fields = (value: unknown) => Array.isArray(value) && value.every(field => record(field) && ownedText(field.label_text) && typeof field.value === "string");
+  const fields = (value: unknown) => Array.isArray(value) && value.every(field => record(field) && ownedText(field.label_text)
+    && (typeof field.value === "string" ? field.value_text === undefined : field.value === undefined && ownedText(field.value_text)));
   if (document.kind === "operation") return fields(document.fields);
   if (document.kind !== "file-changes") return false;
   return (document.fields === undefined || fields(document.fields))

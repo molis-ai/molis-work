@@ -127,6 +127,10 @@ export interface PluginHostServices {
   readonly ownerFiles?: import("./plugin-owner-files.js").PluginOwnerFilesClient;
   /** Present when the Manifest declares terminal:run and the Host runs the plugin itself (S-103). */
   readonly terminal?: PluginTerminalClient;
+  /** Present when the Manifest declares `vcs` and `vcs:run` and the Host runs the plugin itself (S-git-plugin-command-scope); reading only. */
+  readonly vcs?: import("./plugin-vcs.js").PluginVcsClient;
+  /** Present when the Manifest declares `reviews.kinds` and the Host runs the plugin itself: person-reviewed operations of its own kinds. */
+  readonly reviews?: import("./plugin-reviews.js").PluginReviewsClient;
   /**
    * The Host's text model, for a plugin the Host runs itself that declares `model:read` (the list and availability only) or
    * `model:invoke`; requests only from its own concurrent actions that declare `model:invoke`.

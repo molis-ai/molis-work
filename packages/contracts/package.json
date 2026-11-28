@@ -338,6 +338,14 @@
       "types": "./dist/platform/plugin-source-pull.d.ts",
       "import": "./dist/platform/plugin-source-pull.js"
     },
+    "./platform/plugin-reviews": {
+      "types": "./dist/platform/plugin-reviews.d.ts",
+      "import": "./dist/platform/plugin-reviews.js"
+    },
+    "./platform/plugin-vcs": {
+      "types": "./dist/platform/plugin-vcs.d.ts",
+      "import": "./dist/platform/plugin-vcs.js"
+    },
     "./platform/plugin-connections": {
       "types": "./dist/platform/plugin-connections.d.ts",
       "import": "./dist/platform/plugin-connections.js"

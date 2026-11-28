@@ -278,6 +278,10 @@ export interface PluginManifest {
   market?: import("./plugin-partition.js").PluginMarketDeclaration;
   /** Other plugins this one relies on in the same partition; `enable_with` turns one on with it (V9). */
   dependencies?: readonly import("./plugin-partition.js").PluginDependencyDeclaration[];
+  /** The programs of the platform's restricted version-control executor this plugin runs (`services.vcs`, with `vcs:run`; batch 109-2). */
+  vcs?: import("./plugin-vcs.js").PluginVcsDeclaration;
+  /** The person-reviewed operations this plugin starts, each with its permission `review:<kind>` (`services.reviews`; batch 109-2). */
+  reviews?: import("./plugin-reviews.js").PluginReviewsDeclaration;
   /** Settings that follow the person, not a partition (`services.personSettings`); only a `preference` may be `portable`. */
   person_settings?: import("./plugin-partition.js").PluginPersonSettingsDeclaration;
   /** Bounded state metadata. Transitions are defined in implementation code. */

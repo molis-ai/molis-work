@@ -200,6 +200,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    */
   readonly calling_plugin_id?: string;
   /**
+   * The installation that made this call, beside `calling_plugin_id` and under the same rule (S-15): set by the Host on every call of the plugin
+   * audience, fresh on each call, never one a caller carried in. Lets a plugin, and the platform for it, keep each installation's records apart
+   * (batch 109-2, as S-50 records `install_id`). Never business input.
+   */
+  readonly calling_install_id?: string;
+  /**
    * The object a call speaks for, when the Host itself acts for it (contract-design §10.3): set only where the Host issues a delegated
    * Assistant work its own authority, naming that work, and never one a caller carried in (a plugin's, an MCP client's and a workflow's
    * callers are built fresh by the Host). The platform's requirements and acceptance read it as the object's own side

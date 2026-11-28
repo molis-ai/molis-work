@@ -62,7 +62,7 @@
     "secrets:check": "node scripts/check-secrets.mjs",
     "boundary:test": "node scripts/machine-slot.mjs run test --label boundary-tests -- pnpm run boundary:test:run",
     "boundary:test:run": "pnpm --filter @molis-ai/molis-work-test-kit... run build && pnpm boundary:test:built",
-    "boundary:test:built": "pnpm --filter @molis-ai/molis-work-test-kit test:built && node --test tests/workbench-registration-boundaries.test.mjs tests/package-owners.test.mjs tests/project-sqlite-driver-boundary.test.mjs",
+    "boundary:test:built": "pnpm --filter @molis-ai/molis-work-test-kit test:built && node --test tests/workbench-registration-boundaries.test.mjs tests/package-owners.test.mjs tests/project-sqlite-driver-boundary.test.mjs tests/plugin-builtin-imports-boundary.test.mjs",
     "build:clean": "MOLIS_WORK_BUILD_CLEAN=1 pnpm build",
     "build:all": "pnpm build && pnpm boundary:check && pnpm workspace:build",
     "build:pty-client": "esbuild apps/workbench/src/terminal-client.ts --bundle --format=iife --platform=browser --minify-whitespace --outfile=dist/web/pty-client.js --loader:.css=text",

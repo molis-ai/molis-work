@@ -8,6 +8,7 @@ import { checkGoalsManagementWiring } from "./gates/goals-management-wiring.mjs"
 import { checkStandaloneReviewPort } from "./gates/management-review-ports.mjs";
 import { checkArtifactsPlatformUi } from "./gates/artifacts-platform-ui.mjs";
 import { checkPlatformNoPluginPackageImports } from "./gates/platform-plugin-imports.mjs";
+import { checkPluginBuiltinImports } from "./gates/plugin-builtin-imports.mjs";
 
 import {
   evaluateImportBoundary,
@@ -1753,6 +1754,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...inventory.errors.map((message) => `[workspace-inventory] ${message}`),
     ...sourceImports.errors,
     ...checkPlatformNoPluginPackageImports(repositoryRoot, packages).map((message) => `[peq-03-platform-plugin-import] ${message}`),
+    ...checkPluginBuiltinImports(repositoryRoot).map((message) => `[plugin-builtin-import] ${message}`),
     ...dependencyGraph.errors,
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),

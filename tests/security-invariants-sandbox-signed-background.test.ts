@@ -238,7 +238,7 @@ for(const {mode,method,requests} of [{mode:'https-catch',method:'GET',requests:3
 test(`RAC2875 a true background request whose controlled HTTPS acknowledgement is lost retains trusted unknown and the already committed DB/files (${method})`,mac,async t=>{
   const tls=await signedResourceHttps(t),r=await backgroundRig(t),observed=observeBackground(t);await r.install(signedBackgroundPackage());await r.approve();
   const connection=withConnectorConnections(r.h.home,store=>store.createToken({serviceId:'github',displayName:'Lost HTTPS reply',token:'dummy-t397-resource-credential'}));
-  await r.client().invoke({...person(null),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
+  await r.client().invoke({...person(r.main.project_id),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
     install_id:(await r.installation()).install_id,plugin_id:BACKGROUND_ID,slot_id:'github',service_id:'github',connection_id:connection.connection_id});
   tls.server.prependListener('request',(_request,response)=>{
     t.mock.method(response,'end',function(){this.write('{"login":"partial');const socket=this.socket;setImmediate(()=>socket?.destroy());return this});
@@ -256,7 +256,8 @@ test(`RAC2875 a true background request whose controlled HTTPS acknowledgement i
 
 test('RAC2872 RAC2874 repeated enable keeps Runtime grant admission, and regrant restores the same signed package without duplicate registrations',mac,async t=>{
   const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.approve();await r.set('owner-files:write',false);
-  await r.control('enable');await r.control('enable');await assert.rejects(r.launch('grant-denied'));
+  // A project's enable applies to a stopped installation only: a second one is refused and leaves the running one as it was.
+  await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'));await assert.rejects(r.launch('grant-denied'));
   assert.deepEqual(r.read('SELECT * FROM jobs'),[],'target grant refusal precedes pending even after repeated expose');
   await r.set('owner-files:write',true);await r.launch('regranted');await r.until(async()=> (await r.status('regranted')).state==='done');
 });
@@ -385,7 +386,7 @@ test('RAC2877 the signed five-service composition reaches controlled TLS and mat
   const tls=await signedResourceHttps(t),r=await backgroundRig(t);const pkg=signedBackgroundPackage();
   const installed=await r.install(pkg);assert.equal(installed.preview.runtime_scope,'project');await r.approve();
   const connection=withConnectorConnections(r.h.home,store=>store.createToken({serviceId:'github',displayName:'Background TLS',token:'dummy-t397-resource-credential'}));
-  await r.client().invoke({...person(null),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
+  await r.client().invoke({...person(r.main.project_id),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
     install_id:(await r.installation()).install_id,plugin_id:BACKGROUND_ID,slot_id:'github',service_id:'github',connection_id:connection.connection_id});
   await r.launch('tls','https');await r.until(async()=> (await r.status('tls')).state==='done');assert.equal(tls.seen.length,1);assert.equal(tls.seen[0]!.authorized,true);
   await r.launch('material','materials');await r.until(async()=> (await r.status('material')).state==='done');

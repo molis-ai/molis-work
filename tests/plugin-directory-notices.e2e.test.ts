@@ -7,7 +7,8 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantNotice } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PluginDirectoryReadRequest, PluginDirectoryReadResult } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
-import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionStop } from "./fixtures/partition-stop.js";
 import { NOTICES_KEY, NOTICES_OPEN, PRESS_NOTICES } from "./fixtures/attention-ways.js";
 
 test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switch in place as text", { timeout: 120_000 }, async t => {
@@ -19,10 +20,15 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
   ] };
   let request: PluginDirectoryReadRequest = { grant_id: "missing" }, vault = "";
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read(request));
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } }, { chooseDirectory: async () => ({ status: "picked", path: vault }) });
-  await grantHomeProbe(f.host, probe);
+  // It runs in a partition (batch 109-3): its stop hook expects the partition executor's refusal.
+  partitionStop(probe, probe.behavior.stop);
+  // The probe runs in a project's partition (batch 109-3), granted everything it declares; the folder is granted to it there.
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }, { chooseDirectory: async () => ({ status: "picked", path: vault }) });
+  const project = await f.project("Saved notices"), path = `/projects/${project.project_id}/`;
+  await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
+  await (await partitionInstallation(f.host, project, probe.id)).regrant(probe.permissions);
   vault = join(f.home, folder); await mkdir(vault); await writeFile(join(vault, "inside.md"), "private file content");
-  const selected = await f.request("/api/host/directory-grants", { method: "POST", body: { plugin_id: probe.id } });
+  const selected = await f.request(path + "api/host/directory-grants", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(selected.status, 200);
   const grant = await selected.json();
   const saved = async () => {
@@ -41,7 +47,7 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
   ];
   for (const scenario of scenarios) {
     request = { grant_id: grant.grant_id, path: scenario.path, kind: "text" };
-    const result = JSON.parse(await f.host.homeActionClient().invoke<string>(person(probe.permissions), probe.ask, {})) as PluginDirectoryReadResult;
+    const result = JSON.parse(await f.host.actionClient(project.reference).invoke<string>(person(probe.permissions, project.project_id), probe.ask, {})) as PluginDirectoryReadResult;
     assert.equal(result.outcome, scenario.outcome);
     const notices = await saved(), fresh = notices.filter(notice => !expected.has(notice.notice_id));
     assert.equal(fresh.length, 1, "each real call produces exactly one new notice");
@@ -53,7 +59,6 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
   const persisted = await saved();
   assert.equal((await directoryForHome(f.home).list())[0]!.read_count, 3);
   assert.doesNotMatch(JSON.stringify(persisted), /inside\.md|absent\.md|private file content/, "no file names or contents enter notices");
-  const project = await f.project("Saved notices"), path = `/projects/${project.project_id}/`;
   const projectNotices = await (await f.request(path.slice(0, -1) + "/api/assistant/notices")).json();
   assert.deepEqual(projectNotices.notices, persisted, "the actual project API carries the same saved Home notices");
   const directory = await mkdtemp(join(tmpdir(), "pg049-notice-browser-"));

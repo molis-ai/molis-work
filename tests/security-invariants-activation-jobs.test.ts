@@ -1,29 +1,53 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HomePluginHost, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { MolisWorkLocalHost, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
-import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionStop } from "./fixtures/partition-stop.js";
+import { deferred, partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 // S-52 (PG-038): the jobs an activation keeps (`services.background.keep`) belong to the installation, not to the call that kept them.
+// A plugin runs in each partition (batch 109-3): these jobs are kept by the probe's instance in the project its call names.
 
-/** The Home plugin host over the Kernel alone, as the Host composes it, with the probe running. */
-async function homeJobs(t: TestContext, probe: ReturnType<typeof jobProbe>) {
-  const home = mkdtempSync(join(tmpdir(), "activation-jobs-")), actions = new ActionService();
-  const host = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [], fixtures: [probe.definition] });
-  t.after(async () => { try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
-  const platform = await host.ready();
-  return { home, host, actions, platform, install_id: host.installation(probe.id)!.install_id };
+/**
+ * The probe in projects of an isolated Home behind the actual Host, started in each. `actions` calls the way that project's page does:
+ * the caller's project names which one. `stored` reads a project's instance storage; `platform` and `install_id` are the first project's.
+ */
+async function partitionJobs(t: TestContext, probe: ReturnType<typeof jobProbe>, names: readonly string[] = ["p1"]) {
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [partitionStop(probe).definition] } });
+  const spaces = new Map<string, Awaited<ReturnType<typeof f.project>>>();
+  for (const name of names) {
+    const space = await f.project(name);
+    spaces.set(name, space);
+    await f.host.inspectActions(person(probe.permissions, space.project_id), space.reference);
+  }
+  const space = (name = names[0]!) => spaces.get(name)!;
+  const byId = (projectId: string | null) => [...spaces.values()].find(item => item.project_id === projectId)!;
+  const { platform, install } = await partitionInstallation(f.host, space(), probe.id);
+  const actions = { invoke: (caller: ActionCallContext, action: ActionReference, input: unknown) => f.host.actionClient(byId(caller.project_id).reference).invoke(caller, action, input) };
+  const caller = (name?: string) => person(probe.permissions, space(name).project_id);
+  const stored = (key: string, name?: string) => probe.contexts.findLast(context => context.project_id === space(name).project_id)!.services!.storage!.get(key);
+  /** Deletes the project the way its settings do; resolves once the deletion returned. */
+  const remove = async (name: string) => {
+    const response = await f.request(`/api/settings/projects/${space(name).project_id}/delete`, { method: "POST", body: { delete_confirmed: true, idempotency_key: `activation-jobs-${name}` } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return true;
+  };
+  /** A closed project's storage, read by the instance that opening it again starts. */
+  const reopenedStored = async (key: string, name?: string) => {
+    await f.host.inspectActions(person(probe.permissions, space(name).project_id), space(name).reference);
+    return stored(key, name);
+  };
+  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningProjectPlatform(runtime.store, space(name).project_id)))!;
+  return { f, home: f.home, host: f.host, actions, caller, space, stored, reopenedStored, remove, platform, platformOf, install_id: install.install_id };
 }
 
 /** Changes the installation's record over a connection of its own, as another process would. */
@@ -43,32 +67,32 @@ function held(probe: ReturnType<typeof jobProbe>, onEnter = () => {}) {
 }
 
 test("S-52 PG-038 a call that has not passed its last authority check keeps no job: before its check, after a refused one, or as a query", async t => {
-  const probe = jobProbe(), { actions } = await homeJobs(t, probe);
+  const probe = jobProbe("jobprobe", "project"), { actions, caller } = await partitionJobs(t, probe);
   probe.behavior.order = "unchecked";
-  await assert.rejects(actions.invoke(person(probe.permissions), probe.keep, { id: "unchecked" }), { code: "plugin.background_job_unchecked" });
+  await assert.rejects(actions.invoke(caller(), probe.keep, { id: "unchecked" }), { code: "plugin.background_job_unchecked" });
   probe.behavior.order = "despite";
   for (const mode of ["cancelled", "revoked"] as const) {
     const controller = new AbortController();
     let permitted = true;
     probe.behavior.beforeCheck = async () => { if (mode === "cancelled") controller.abort(); else permitted = false; };
-    await assert.rejects(actions.invoke({ ...person(probe.permissions), signal: controller.signal,
+    await assert.rejects(actions.invoke({ ...caller(), signal: controller.signal,
       assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }),
     { code: "plugin.background_job_unchecked" });
   }
   assert.equal(probe.refused.length, 2, "both calls were refused at their own check");
   probe.behavior.beforeCheck = async () => {}; probe.behavior.order = "checked";
-  await assert.rejects(actions.invoke(person(probe.permissions), probe.peek, { id: "query" }), { code: "plugin.background_job_origin" });
+  await assert.rejects(actions.invoke(caller(), probe.peek, { id: "query" }), { code: "plugin.background_job_origin" });
   assert.equal(probe.kept.length, 0, "nothing was kept");
   for (const id of ["unchecked", "cancelled", "revoked", "query"]) assert.equal(probe.stored(`result.${id}`), null);
 });
 
 for (const mode of ["cancelled", "revoked"] as const) {
   test(`S-52 PG-038 a call ${mode} after it passed its last authority check keeps no job: keep() asks the call again`, async t => {
-    const probe = jobProbe(), controller = new AbortController();
+    const probe = jobProbe("jobprobe", "project"), controller = new AbortController();
     let permitted = true;
     probe.behavior.beforeKeep = async () => { if (mode === "cancelled") controller.abort(new ActionError("actions.cancelled", "caller cancelled")); else permitted = false; };
-    const { actions } = await homeJobs(t, probe);
-    await assert.rejects(actions.invoke({ ...person(probe.permissions), signal: controller.signal,
+    const { actions, caller } = await partitionJobs(t, probe);
+    await assert.rejects(actions.invoke({ ...caller(), signal: controller.signal,
       assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }),
     { code: mode === "cancelled" ? "actions.cancelled" : "actions.forbidden" });
     assert.equal(probe.kept.length, 0, "the call had passed its check once, and still kept nothing");
@@ -85,41 +109,48 @@ test("S-52 PG-038 a job stopped with its deleted project keeps no successor ther
       successor = context.services!.background!.keep("resume", async control => { context.services!.storage!.set(`result.${id}-next`, control.job); });
     } catch (error) { refusal = error; } finally { tried.resolve(); }
   };
-  const { home, actions } = await homeJobs(t, probe);
-  await actions.invoke(person(probe.permissions, "p1"), probe.keep, { id: "p1" }); await entered.promise;
-  const clearing = projectDeletedHooksFor(home).clear(`plugin-background:${probe.id}`, "p1");
+  const { actions, caller, remove } = await partitionJobs(t, probe);
+  await actions.invoke(caller("p1"), probe.keep, { id: "p1" }); await entered.promise;
+  const clearing = remove("p1");
   await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
   release.resolve(); await tried.promise; await successor?.done.catch(() => undefined);
   assert.equal(await clearing, true);
   assert.equal(successor, undefined, "the stopped job kept nothing");
   assert.equal((refusal as { code?: string } | undefined)?.code, "actions.cancelled");
-  assert.equal(probe.stored("result.p1-next"), null);
+  assert.equal(probe.kept.length, 1, "the deleted project's instance kept no successor, so nothing wrote `result.p1-next`");
 });
 
-test("S-52 PG-038 a call under way when its project is deleted keeps no job there, and a call begun after keeps its own", async t => {
+test("S-52 PG-038 a call under way when its project is deleted keeps no job there, and a call begun after in another project keeps its own", async t => {
   const probe = jobProbe("jobdeleting", "project"), waiting = deferred(), go = deferred();
-  probe.behavior.beforeKeep = async () => { waiting.resolve(); await go.promise; };
-  const { home, actions } = await homeJobs(t, probe);
-  const underway = actions.invoke(person(probe.permissions, "p1"), probe.keep, { id: "underway" });
+  // A queued call holds its project's line, and closing the project waits for it; a concurrent one (a call that waits on something outside)
+  // is what closing cancels as it starts (`local-host-project-line`), so the call under way is one.
+  (probe.keep.action as { scheduling?: string }).scheduling = "concurrent";
+  let signal: AbortSignal | undefined;
+  probe.behavior.beforeKeep = async caller => { signal = caller.signal; waiting.resolve(); await go.promise; };
+  const { actions, caller, remove, stored } = await partitionJobs(t, probe, ["p1", "p2"]);
+  const underway = actions.invoke(caller("p1"), probe.keep, { id: "underway" });
   await waiting.promise;
-  assert.equal(await projectDeletedHooksFor(home).clear(`plugin-background:${probe.id}`, "p1"), true);
+  // The call goes on only once the deletion has given it up (its signal aborted): it then tries to keep its job.
+  const deleting = remove("p1");
+  await new Promise<void>(resolve => { if (signal!.aborted) resolve(); else signal!.addEventListener("abort", () => resolve(), { once: true }); });
   go.resolve();
   await assert.rejects(underway, { code: "actions.cancelled" });
+  assert.equal(await deleting, true);
   assert.equal(probe.kept.length, 0, "the call had passed its check before the project went, and still kept nothing there");
   probe.behavior.beforeKeep = async () => {};
-  assert.equal(await actions.invoke(person(probe.permissions, "p1"), probe.keep, { id: "after" }), "kept");
+  assert.equal(await actions.invoke(caller("p2"), probe.keep, { id: "after" }), "kept");
   await probe.kept[0]!.done;
-  assert.equal(probe.stored("result.underway"), null); assert.equal(probe.stored("result.after"), "follow");
+  assert.equal(stored("result.underway", "p2"), null); assert.equal(stored("result.after", "p2"), "follow");
 });
 
 test("S-52 PG-038 outside every action and job a job is kept only while start() runs, not after it returned nor from a timer it set", async t => {
-  const probe = jobProbe(), later = deferred(), tried = deferred();
+  const probe = jobProbe("jobprobe", "project"), later = deferred(), tried = deferred();
   let late: unknown;
   probe.behavior.onStart = (_context, keep) => {
     keep("resume", "resumed");
     void later.promise.then(() => { try { keep("follow", "late"); } catch (error) { late = error; } tried.resolve(); });
   };
-  await homeJobs(t, probe);
+  await partitionJobs(t, probe);
   await probe.kept[0]!.done;
   assert.equal(probe.stored("result.resumed"), "resume");
   later.resolve(); await tried.promise;
@@ -129,8 +160,8 @@ test("S-52 PG-038 outside every action and job a job is kept only while start() 
 });
 
 test("S-52 PG-038 only a job the Manifest declares is kept, and a declaration may only name permissions the Manifest declares", async t => {
-  const probe = jobProbe(), { actions } = await homeJobs(t, probe);
-  await assert.rejects(actions.invoke(person(probe.permissions), probe.keep, { id: "other", job: "undeclared" }), { code: "plugin.background_undeclared" });
+  const probe = jobProbe("jobprobe", "project"), { actions, caller } = await partitionJobs(t, probe);
+  await assert.rejects(actions.invoke(caller(), probe.keep, { id: "other", job: "undeclared" }), { code: "plugin.background_undeclared" });
   assert.equal(probe.kept.length, 0);
   const manifest = probe.definition.manifest, job = { job_id: "follow", reason: "跟到底", permissions: ["storage:private"] };
   assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), /未声明权限/u);
@@ -139,14 +170,14 @@ test("S-52 PG-038 only a job the Manifest declares is kept, and a declaration ma
 });
 
 test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a write after that even when the job never asks", async t => {
-  const probe = jobProbe(), entered = deferred(), release = deferred(), wrote = deferred();
+  const probe = jobProbe("jobprobe", "project"), entered = deferred(), release = deferred(), wrote = deferred();
   let refusal: unknown;
   probe.behavior.work = async (context, _control, id) => {
     entered.resolve(); await release.promise;
     try { context.services!.storage!.set(`result.${id}`, "late"); } catch (error) { refusal = error; } finally { wrote.resolve(); }
   };
-  const { actions, platform, install_id } = await homeJobs(t, probe);
-  assert.equal(await actions.invoke(person(probe.permissions), probe.keep, { id: "stopped" }), "kept");
+  const { actions, caller, platform, install_id } = await partitionJobs(t, probe);
+  assert.equal(await actions.invoke(caller(), probe.keep, { id: "stopped" }), "kept");
   await entered.promise;
   const stopped = assert.rejects(probe.kept[0]!.done);
   await platform.runtime.stop(install_id); await stopped;
@@ -159,9 +190,9 @@ test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a
 });
 
 test("S-52 PG-038 a record that no longer grants the job's permissions stops it on the shared check, and its beforeEffect refuses", async t => {
-  const probe = jobProbe(), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
-  const { home, actions, install_id } = await homeJobs(t, probe);
-  await actions.invoke(person(probe.permissions), probe.keep, { id: "revoked" }); await entered.promise;
+  const probe = jobProbe("jobprobe", "project"), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
+  const { home, actions, caller, install_id } = await partitionJobs(t, probe);
+  await actions.invoke(caller(), probe.keep, { id: "revoked" }); await entered.promise;
   const stopped = assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" }), since = Date.now();
   changeRecord(home, install_id, record => ({ ...record, grants: record.grants.filter(item => item !== "storage:private") }));
   await stopped;
@@ -173,17 +204,17 @@ test("S-52 PG-038 a record that no longer grants the job's permissions stops it 
 });
 
 test("S-52 PG-038 a job of another installation generation or an earlier activation writes nothing, and the next start() keeps its own", async t => {
-  const probe = jobProbe(), entered = deferred();
+  const probe = jobProbe("jobprobe", "project"), entered = deferred();
   let starts = 0;
   probe.behavior.onStart = (_context, keep) => { if (starts++) keep("resume", `resumed-${starts}`); };
   const { release, finished } = held(probe, () => entered.resolve());
-  const { home, actions, platform, install_id } = await homeJobs(t, probe);
-  await actions.invoke(person(probe.permissions), probe.keep, { id: "replaced" }); await entered.promise;
+  const { home, actions, caller, platform, install_id } = await partitionJobs(t, probe);
+  await actions.invoke(caller(), probe.keep, { id: "replaced" }); await entered.promise;
   const generation = platform.runtime.get(install_id)!.installation_generation;
   changeRecord(home, install_id, record => ({ ...record, installation_generation: `${generation}-other` }));
   await assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" });
   changeRecord(home, install_id, record => ({ ...record, installation_generation: generation }));
-  await actions.invoke(person(probe.permissions), probe.keep, { id: "earlier" });
+  await actions.invoke(caller(), probe.keep, { id: "earlier" });
   await platform.supervisor.restart(probe.id);
   await assert.rejects(probe.kept[1]!.done);
   await assert.rejects(probe.controls[0]!.beforeEffect()); await assert.rejects(probe.controls[1]!.beforeEffect());
@@ -194,7 +225,7 @@ test("S-52 PG-038 a job of another installation generation or an earlier activat
   assert.equal(probe.stored("result.replaced"), null); assert.equal(probe.stored("result.earlier"), null);
 });
 
-test("S-52 PG-038 closing a project stops the jobs a Home plugin kept there, and its jobs in another project run on", { timeout: 60_000 }, async t => {
+test("S-52 PG-038 closing a project stops the jobs a plugin kept there, and its jobs in another project run on", { timeout: 60_000 }, async t => {
   const probe = jobProbe("jobprojects", "project"), entered = deferred();
   let waiting = 0;
   const releases = new Map<string, ReturnType<typeof deferred>>();
@@ -204,11 +235,10 @@ test("S-52 PG-038 closing a project stops the jobs a Home plugin kept there, and
     await release.promise; await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job);
   };
   t.after(() => { for (const release of releases.values()) release.resolve(); });
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await f.host.homePlugins!.ready();
-  const closed = await f.project("Closed project"), open = await f.project("Open project");
-  for (const project of [closed, open]) {
-    assert.equal(await f.host.actionClient(project.reference).invoke(person(probe.permissions, project.project_id), probe.keep, { id: project.project_id }), "kept");
+  const { f, actions, caller, space, stored, reopenedStored } = await partitionJobs(t, probe, ["Closed project", "Open project"]);
+  const closed = space("Closed project"), open = space("Open project");
+  for (const name of ["Closed project", "Open project"]) {
+    assert.equal(await actions.invoke(caller(name), probe.keep, { id: space(name).project_id }), "kept");
   }
   await entered.promise;
   const control = (projectId: string) => probe.controls.find(item => item.project_id === projectId)!;
@@ -220,48 +250,49 @@ test("S-52 PG-038 closing a project stops the jobs a Home plugin kept there, and
   assert.equal(await Promise.race([closing, setTimeout(2_000, "blocked-by-other-project")]), true);
   assert.equal(control(open.project_id).signal.aborted, false);
   releases.get(open.project_id)!.resolve(); await probe.kept[1]!.done;
-  assert.equal(probe.stored(`result.${closed.project_id}`), null); assert.equal(probe.stored(`result.${open.project_id}`), "follow");
+  assert.equal(await reopenedStored(`result.${closed.project_id}`, "Closed project"), null);
+  assert.equal(stored(`result.${open.project_id}`, "Open project"), "follow");
 });
 
 test("D0039-01 S-52 closing a project waits for the real job cleanup after its cancelled done settles", { timeout: 60_000 }, async t => {
   const probe = jobProbe("jobclosewait", "project"), entered = deferred();
   const { release, finished } = held(probe, () => entered.resolve());
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const project = await f.project("Await cleanup");
-  await f.host.actionClient(project.reference).invoke(person(probe.permissions, project.project_id), probe.keep, { id: "close" });
+  const { f, actions, caller, space, reopenedStored } = await partitionJobs(t, probe);
+  await actions.invoke(caller(), probe.keep, { id: "close" });
   await entered.promise;
-  const closing = f.host.closeProject(project.reference);
+  const closing = f.host.closeProject(space().reference);
   try {
     await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
     assert.equal(await Promise.race([closing.then(() => "closed"), setTimeout(200, "waiting")]), "waiting", "cancelled done is not proof that work exited");
   } finally { release.resolve(); }
   await finished.promise;
   assert.equal(await closing, true);
-  assert.equal(probe.stored("result.close"), null, "the late work still cannot write");
+  assert.equal(await reopenedStored("result.close"), null, "the late work still cannot write");
 });
 
 test("D0039-02 S-52 deleting project data waits for actual job cleanup before returning", { timeout: 60_000 }, async t => {
-  const probe = jobProbe("jobdeletewait", "project"), entered = deferred();
-  const { release, finished } = held(probe, () => entered.resolve());
-  const { home, actions } = await homeJobs(t, probe);
-  await actions.invoke(person(probe.permissions, "p1"), probe.keep, { id: "delete" });
+  const probe = jobProbe("jobdeletewait", "project"), entered = deferred(), release = deferred(), finished = deferred();
+  let refusal: unknown;
+  probe.behavior.work = async (context, control, id) => {
+    entered.resolve();
+    try { await release.promise; await control.beforeEffect(); context.services!.storage!.set(`result.${id}`, control.job); }
+    catch (error) { refusal = error; } finally { finished.resolve(); }
+  };
+  const { actions, caller, remove } = await partitionJobs(t, probe);
+  await actions.invoke(caller(), probe.keep, { id: "delete" });
   await entered.promise;
-  const clearing = projectDeletedHooksFor(home).clear(`plugin-background:${probe.id}`, "p1");
+  const clearing = remove("p1");
   try {
     await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
     assert.equal(await Promise.race([clearing.then(() => "cleared"), setTimeout(200, "waiting")]), "waiting", "deletion waits beyond the handle's cancellation");
   } finally { release.resolve(); }
   await finished.promise;
   assert.equal(await clearing, true);
-  assert.equal(probe.stored("result.delete"), null);
+  assert.ok(refusal instanceof Error, "the late work's own check refused, so it wrote nothing");
 });
 
 test("D0039-04 S-52 project plugin activation jobs also finish before the project store closes", { timeout: 60_000 }, async t => {
-  const probe = jobProbe("projectjobcleanup", "project"), entered = deferred();
-  // This probe normally runs as a Home instance; the project executor reports its own grant refusal after revoke.
-  probe.definition.stop = context => {
-    assert.throws(() => context.services!.storage!.set("after-stop", "refused"), { code: "plugin.grant_denied" });
-  };
+  const probe = partitionStop(jobProbe("projectjobcleanup", "project")), entered = deferred();
   const { release, finished } = held(probe, () => entered.resolve());
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const project = await f.project("Project activation cleanup");
@@ -280,40 +311,47 @@ test("S-52 PG-038 deleting a project stops the jobs kept there, and only those",
   const probe = jobProbe("jobdeletion", "project"), entered = deferred();
   let waiting = 0;
   const { release } = held(probe, () => { if (++waiting === 2) entered.resolve(); });
-  const { home, actions } = await homeJobs(t, probe);
-  for (const project of ["p1", "p2"]) await actions.invoke(person(probe.permissions, project), probe.keep, { id: project });
+  const { actions, caller, space, stored, remove } = await partitionJobs(t, probe, ["p1", "p2"]);
+  for (const project of ["p1", "p2"]) await actions.invoke(caller(project), probe.keep, { id: project });
   await entered.promise;
-  const clearing = projectDeletedHooksFor(home).clear(`plugin-background:${probe.id}`, "p1");
+  const clearing = remove("p1");
   await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
-  const control = (projectId: string) => probe.controls.find(item => item.project_id === projectId)!;
+  const control = (name: string) => probe.controls.find(item => item.project_id === space(name).project_id)!;
   assert.equal(control("p1").signal.aborted, true); assert.equal(control("p2").signal.aborted, false);
   release.resolve(); await Promise.allSettled(probe.kept.map(job => job.done));
   assert.equal(await clearing, true);
-  assert.equal(probe.stored("result.p1"), null); assert.equal(probe.stored("result.p2"), "follow");
+  await assert.rejects(control("p1").beforeEffect(), "the deleted project's job may write nothing");
+  assert.equal(stored("result.p2", "p2"), "follow");
 });
 
 test("S-52 PG-038 closing the Home stops every job, and none writes after", async t => {
-  const probe = jobProbe(), entered = deferred();
+  const probe = jobProbe("jobprobe", "project"), entered = deferred();
   let waiting = 0;
   const { release } = held(probe, () => { if (++waiting === 2) entered.resolve(); });
-  const { home, host, actions } = await homeJobs(t, probe);
-  for (const id of ["one", "two"]) await actions.invoke(person(probe.permissions), probe.keep, { id });
+  const { home, host, actions, caller, space } = await partitionJobs(t, probe);
+  for (const id of ["one", "two"]) await actions.invoke(caller(), probe.keep, { id });
   await entered.promise;
-  await host.close();
-  assert.deepEqual(probe.controls.map(control => control.signal.aborted), [true, true]);
-  release.resolve(); await Promise.allSettled(probe.kept.map(job => job.done));
-  const reopened = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: new ActionService(), client: new ActionService(), entries: [], fixtures: [probe.definition] });
-  try { await reopened.ready(); assert.equal(probe.stored("result.one"), null); assert.equal(probe.stored("result.two"), null); }
-  finally { await reopened.close(); }
+  // Closing stops both jobs first, then waits for their work to exit (D0039-01): the work is let go once both were stopped.
+  const closing = host.close();
+  try {
+    for (const job of probe.kept) await assert.rejects(job.done, { code: "actions.cancelled" });
+    assert.deepEqual(probe.controls.map(control => control.signal.aborted), [true, true]);
+  } finally { release.resolve(); }
+  await closing; await Promise.allSettled(probe.kept.map(job => job.done));
+  const reopened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [probe.definition] } });
+  try {
+    await reopened.inspectActions(caller(), space().reference);
+    assert.equal(probe.stored("result.one"), null); assert.equal(probe.stored("result.two"), null);
+  } finally { await reopened.close(); }
 });
 
 for (const mode of ["cancelled", "revoked"] as const) {
   test(`S-52 PG-038 R-CODING-RECEIPT-02 a call ${mode} after its last authority check leaves its job to follow what it accepted to the end`, async t => {
-    const probe = jobProbe(), controller = new AbortController(), { release, finished } = held(probe);
+    const probe = jobProbe("jobprobe", "project"), controller = new AbortController(), { release, finished } = held(probe);
     let permitted = true;
     probe.behavior.afterKeep = async () => { if (mode === "cancelled") controller.abort(); else permitted = false; };
-    const { actions } = await homeJobs(t, probe);
-    await actions.invoke({ ...person(probe.permissions), signal: controller.signal,
+    const { actions, caller } = await partitionJobs(t, probe);
+    await actions.invoke({ ...caller(), signal: controller.signal,
       assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }).catch(() => undefined);
     assert.equal(probe.controls[0]!.signal.aborted, false, "the call's end is not the job's");
     release.resolve(); await finished.promise; await probe.kept[0]!.done;
@@ -322,7 +360,7 @@ for (const mode of ["cancelled", "revoked"] as const) {
 }
 
 test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, as the installation: no MCP-only action, no record of the client", { timeout: 30_000 }, async t => {
-  const probe = jobProbe("jobmcp"), entered = deferred(), release = deferred(), finished = deferred();
+  const probe = partitionStop(jobProbe("jobmcp", "project")), entered = deferred(), release = deferred(), finished = deferred();
   const outcomes: { note?: unknown; mcp?: unknown } = {};
   probe.behavior.work = async (context, control, id) => {
     entered.resolve(); await release.promise;
@@ -332,14 +370,15 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
       outcomes.mcp = await context.services!.actions!.invoke(probe.mcpOnly, { id }).catch((error: unknown) => error);
     } finally { finished.resolve(); }
   };
-  const f = await openTestHome(t, { host: { pluginFixtures: { home: [probe.definition] } } });
-  await f.host.homePlugins!.ready();
+  const f = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await f.createProject("Jobs through MCP");
+  await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
   const actor = "runtime:job-client";
-  await f.grant(actor, null, [probe.keep]);
-  const { client, caller } = await f.mcp(actor, null);
+  await f.grant(actor, project.project_id, [probe.keep]);
+  const { client, caller } = await f.mcp(actor, project.project_id);
   assert.equal(await client.invoke(caller, probe.keep, { id: "mcp" }), "kept");
   await entered.promise;
-  await f.revoke(actor, null, [probe.keep]);
+  await f.revoke(actor, project.project_id, [probe.keep]);
   release.resolve(); await finished.promise; await probe.kept[0]!.done;
   assert.equal(probe.stored("result.mcp"), "follow", "the job still records what it followed");
   assert.equal(outcomes.note, "noted");
@@ -353,16 +392,17 @@ test("S-52 PG-038 a job kept through MCP follows on after the grant is revoked, 
   }
 });
 
-// B103-01: a project with a job a command kept in it is not put to sleep; the Home plugin host says so per project, and no longer once it
+// B103-01: a project with a job a command kept in it is not put to sleep; its plugin platform says so per project, and no longer once it
 // ends. A job the activation's start() keeps (a standing loop every opening keeps again) does not hold the project open.
 test("B103-01 a job a command kept counts as work running in its project, and only there, until it ends", async t => {
   const probe = jobProbe("jobliveness", "project"), { release, finished } = held(probe);
-  const { host, actions } = await homeJobs(t, probe);
-  assert.equal(host.hasProjectWork("p1"), false);
-  await actions.invoke(person(probe.permissions, "p1"), probe.keep, { id: "p1" });
-  assert.equal(host.hasProjectWork("p1"), true, "the job runs in p1");
-  assert.equal(host.hasProjectWork("p2"), false, "and not in another project");
+  const { actions, caller, space, platformOf } = await partitionJobs(t, probe, ["p1", "p2"]);
+  const working = async (name: string) => (await platformOf(name)).hasProjectWork(space(name).project_id);
+  assert.equal(await working("p1"), false);
+  await actions.invoke(caller("p1"), probe.keep, { id: "p1" });
+  assert.equal(await working("p1"), true, "the job runs in p1");
+  assert.equal(await working("p2"), false, "and not in another project");
   release.resolve(); await finished.promise; await probe.kept[0]!.done.catch(() => undefined);
   await setTimeout(0);
-  assert.equal(host.hasProjectWork("p1"), false, "nothing runs once it ended");
+  assert.equal(await working("p1"), false, "nothing runs once it ended");
 });

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
-import { mkdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
+import { resolve } from "node:path";
 import type { Issue } from "@molis-ai/molis-work-plugin-issues";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { ISSUES_PAGE, issueView, type IssueBrowser } from "./fixtures/issue-browser.js";
@@ -195,27 +192,6 @@ test("W2-18-HOME-LOCALE-01 B27-FF06 HOME-SET-02: the standalone Home page opens 
     assert.match(message, /Your input is preserved/);
     assert.match(message, /Can’t reach the Molis Work service\. Try again in a moment\./);
   }
-});
-
-// A Home plugin ledger this version cannot read: Work Brief's standalone page offers the Home startup retry (Issues and Jelly run in the partitions since batch 108).
-// Skipped until 109-3 (user 2026-11-27, as SCS-16): the build ships no Home plugin page since batch 109-1, and 109-3 removes the Home runtime;
-// the retry page's language stays checked in tests/home-plugin-locale.test.ts.
-test("W2-18-HOME-LOCALE-01: rejected Home startup renders the requested language through the real HTTP error route",
-  { timeout: 60_000, skip: "no built-in Home plugin page in the build since batch 109-1; the Home runtime goes in 109-3" }, async t => {
-  const b = await openGoalBrowser(t, "empty", async path => {
-    await seedDemoGoals(path); const directory = join(dirname(path), "plugin-runtime"); mkdirSync(directory);
-    const db = new DatabaseSync(join(directory, "plugin-runtime.db")); db.exec("PRAGMA user_version=9"); db.close();
-  }, null);
-  if (!b) return;
-  const v = await homePageView(t, b);
-  await v.go("/locale?lang=en&next=%2Fplugins%2Fwork-brief");
-  await b.waitFor("document.querySelector('[data-home-lifecycle=retry]')");
-  assert.equal(await b.evaluate("document.documentElement.lang"), "en");
-  assert.equal(await b.evaluate("document.querySelector('[data-home-lifecycle=retry]').textContent"), "Retry startup");
-  assert.match(await b.evaluate<string>("document.querySelector('[role=alert]').textContent"), /Work Brief Unavailable/);
-  await v.go("/locale?lang=zh&next=%2Fplugins%2Fwork-brief");
-  assert.equal(await b.evaluate("document.documentElement.lang"), "zh-CN");
-  assert.equal(await b.evaluate("document.querySelector('[data-home-lifecycle=retry]').textContent"), "重试启动");
 });
 
 test("RAC-138 English Home translates the server refusal for a missing Issue", { timeout: 60_000 }, async t => {

@@ -203,7 +203,7 @@ async function partitionRig(t: TestContext) {
   /** The installation as the project's 插件 list shows it. */
   const installation = async (id = ID, index = 0) => {
     const { client, who } = at(index);
-    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string }> };
+    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; state: string }> };
     return plugins.find(plugin => plugin.plugin_id === id)!;
   };
   /** The person's switch for one optional permission on the project's 插件 page. */
@@ -445,10 +445,12 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   const approve = async (id = ID) => { for (const permission of SERVICE_GRANTS) await r.grant(permission, true, id); };
   await r.install(bundle(publisher, { services: true, projectFiles: true })); await approve();
   const installId = (await r.installation()).install_id;
+  // The person picks the account in the project the package is installed in; the binding itself is the installation's.
+  const manage = { ...person(r.projects[0]!.project_id), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, managing = r.h.host.actionClient(r.projects[0]!.reference);
   const connection = withConnectorConnections(r.h.home, store => store.createToken({ serviceId: "github", displayName: "Isolated GitHub", token: "dummy-t397-resource-credential" }));
-  await r.h.homeClient().invoke({ ...person(null), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, ref(connectorPluginSlotActions.bind), {
+  await managing.invoke(manage, ref(connectorPluginSlotActions.bind), {
     install_id: installId, plugin_id: ID, slot_id: "github", service_id: "github", connection_id: connection.connection_id });
-  await assert.rejects(r.h.homeClient().invoke({ ...person(null), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, ref(connectorPluginSlotActions.bind), {
+  await assert.rejects(managing.invoke(manage, ref(connectorPluginSlotActions.bind), {
     install_id: installId, plugin_id: ID, slot_id: "github", service_id: "gmail", connection_id: connection.connection_id }), { code: "connector.plugin_slots.slot_undeclared" });
   const result = await r.query({ op: "connection" });
   assert.equal(result.authenticated, true); assert.equal(JSON.parse(result.body).login, "resource-user");
@@ -521,7 +523,7 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   await assert.rejects(r.control("uninstall", false), { code: "plugin.declaration_invalid" });
   // The retired row stays listed with the clean-up still to do (BL-915); it is not an ordinary package or an enable target.
   const removed = (await r.pending())!; assert.equal(removed?.install_id, installId);
-  assert.equal(await r.installation() as unknown, undefined, "the project lists no running installation of it");
+  assert.equal((await r.installation()).state, "uninstalled", "the project lists it only as retired, not as a running installation");
   await assert.rejects(r.control("enable"), { code: "plugin.state_invalid" });
   assert.equal(readFileSync(sentinel, "utf8"), "untouched");
   unlinkSync(parent); renameSync(moved, parent); await r.reopen();

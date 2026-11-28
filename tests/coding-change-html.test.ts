@@ -7,14 +7,14 @@ import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, type WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareRunChangeSet, DIFF_LABELS } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff, unifiedPatch } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { fakeIntegrationResults, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 // specs/archive/repository-anti-corruption PG-062 (C7, plugin half), slice 3: Coding draws its change reader and a child's integration
@@ -151,16 +151,11 @@ test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modif
   const store = new LocalProjectDatabase(path), sessions = codingSessions(store);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "app", title: "app", runtime_id: "prologue", at: "2026-11-22T00:00:00Z" });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "app", "sdk", "2026-11-22T00:00:00Z");
-  const ref = { session_id: "sdk", run_id: "r" }, owner = { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: CODING, install_id: "install" };
-  const ok = (id: string) => ({ review_id: id, status: "approved", effect_settled: true, effect_error: null });
-  const integrate = (id: string, subagent_id: string, files: Array<{ path: string; before_text: string | null; after_text: string | null }>) => ({
-    request: { reference: { owner, id, version: "proposal-1" }, review_id: id, project_id: DEMO_PROJECT_ID, plugin_id: CODING, run: null,
-      operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration" }, kind: "git-integration",
-      document: { kind: "git-integration", target_directory: "/work", source: { ...ref, subagent_id, branch: "writer/x", base_commit: "abc", directory: "/work-x" },
-        files: files.map(file => ({ ...file, before_mode: file.before_text === null ? null : "100644", after_mode: file.after_text === null ? null : "100644" })) } },
-    receipt: ok(id),
-  });
-  const rows = [
+  const ref = { session_id: "sdk", run_id: "r" };
+  // Each subtask's confirmed integration, as Git's `git.writers.integration.results@1` reports it (batch 109-2: not among the round's reviews).
+  const integrate = (id: string, subagent_id: string, files: Array<{ path: string; before_text: string | null; after_text: string | null }>): WriterIntegrationResult => ({
+    operation_id: `op-${id}`, review_id: id, source: { ...ref, subagent_id }, outcome: "succeeded", files, requested_at: "2026-11-22T00:00:00Z", decided_by: "web-user", decided_at: null });
+  const integrations = [
     // 0: deleted then 1: recreated -> net is modified (never marked deleted or +++ /dev/null).
     integrate("del-1", "w1", [{ path: "reborn.ts", before_text: "old\n", after_text: null }]),
     integrate("add-1", "w2", [{ path: "reborn.ts", before_text: null, after_text: "new\n" }]),
@@ -171,12 +166,13 @@ test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modif
     integrate("mod-3", "w5", [{ path: "gone.ts", before_text: "v0\n", after_text: "v1\n" }]),
     integrate("del-3", "w6", [{ path: "gone.ts", before_text: "v1\n", after_text: null }]),
   ];
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", escapeHtml: String, translate: (value: string) => value,
+  const actions = fakeIntegrationResults(pluginActions(store, DEMO_PROJECT_ID), () => integrations);
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user", escapeHtml: String, translate: (value: string) => value,
     agentHost: { async invoke<O>(definition: { capability_id: string }): Promise<O> {
       const id = definition.capability_id;
       if (id === agent.readSession.capability_id) return { runs: [ref] } as O;
       if (id === agent.readRun.capability_id) return { ref, phase: "completed" } as O;
-      if (id === agent.readRunReviews.capability_id) return structuredClone(rows) as O;
+      if (id === agent.readRunReviews.capability_id) return [] as O;
       throw new Error(`Unexpected capability ${id}`);
     } } });
   const server = createServer((request, response) => {

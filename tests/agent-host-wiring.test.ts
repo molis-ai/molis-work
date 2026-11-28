@@ -62,9 +62,10 @@ test("Run review reads refresh original receipts and isolate project, session, r
   unavailable = true; await assert.rejects(read(context, [session, run]), /original ledger unavailable/);
 });
 
-// specs/post-anticorruption-roadmap/reference/batches/99.md#acceptance DEL-07: a round's reviews also carry the reviewed integrations that name that round as
-// their source (they have no run of their own); another round's, another session's, another plugin's, another installation's, another project's or a non-integration review does not come along.
-test("DEL-07: run reviews carry the integrations sourced from that round, and only those", async () => {
+// specs/post-anticorruption-roadmap/reference/batches/99.md#acceptance DEL-07, as batch 109-2 changed it (git-plugin-contract-design §2(c), S-50): a round's
+// reviews are that round's own. A reviewed integration that names the round as its source is the Git plugin's operation (`services.reviews`, run
+// null): Coding reads it through Git's `git.writers.integration.results@1`, and the round's reviews never carry it, whoever's installation it is.
+test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugin operation that names the round as its source", async () => {
   const host = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
   adapter.readSession = async () => ({ ...await original(session), runs: [run] }); host.register(adapter);
@@ -73,26 +74,24 @@ test("DEL-07: run reviews carry the integrations sourced from that round, and on
     { agentHost: () => host, projectId: (context: { project_id: string }) => context.project_id, authority: () => ({ manifest: AGENT, authorizedDirectories: [] }) });
   const read = (invocation = ownerInvocation()) => handlers.get(agentHostCapabilities.readRunReviews.capability_id)!({ project_id: "project-a" }, [session, run], invocation);
   const owner = { kind: "agent-review" as const, project_id: "project-a", plugin_id: "io.molis.work.coding", install_id: "install-1" };
-  const integration = (id: string, source: { session_id: string; run_id: string }, plugin_id = "io.molis.work.coding", install_id = "install-1", project_id = "project-a") => ({
-    reference: { owner: { ...owner, project_id, plugin_id, install_id }, id, version: "proposal-1" }, review_id: id, project_id, plugin_id, run: null,
-    operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration" as const }, kind: "git-integration" as const,
-    document: { kind: "git-integration" as const, target_directory: "/work", source: { ...source, subagent_id: "child", branch: "writer/child", base_commit: "abc", directory: "/work-child" },
+  /** A plugin's reviewed integration of a child of `source`, as the platform records one Git asked for (`services.reviews`). */
+  const integration = (id: string, source: { session_id: string; run_id: string }, plugin_id = "io.molis.work.git", install_id = "git-install") => ({
+    reference: { owner: { ...owner, plugin_id, install_id }, id, version: "proposal-1" }, review_id: id, project_id: "project-a", plugin_id, run: null,
+    operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration", writes_workspace: true, directory: "/work",
+      plugin_text: { owner: plugin_id, key: "git.name" }, source_run: { ...source, subagent_id: "child" } },
+    kind: "file-changes" as const,
+    document: { kind: "file-changes" as const, title_text: { owner: plugin_id, key: "git.review.integrate.title" }, action_text: { owner: plugin_id, key: "git.review.integrate.action" },
       files: [{ path: "gone.ts", before_text: "was\n", after_text: null, before_mode: "100644" as const, after_mode: null }] },
     requested_at: "2026-11-21T00:00:00Z", expires_at: null });
   host.reviews.request({ reference: { owner, id: "edit", version: "proposal-1" }, review_id: "edit", project_id: "project-a", plugin_id: "io.molis.work.coding", run,
     kind: "text-edit", document: { kind: "text-edit", target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-11-21T00:00:00Z", expires_at: null });
-  for (const request of [integration("ours", run), integration("other-run", { ...run, run_id: "earlier" }), integration("other-session", { ...run, session_id: "elsewhere" }),
-    integration("other-plugin", run, "foreign"), integration("other-install", run, "io.molis.work.coding", "install-2"),
-    integration("other-project", run, "io.molis.work.coding", "install-1", "project-b")])
-    host.reviews.request(request, { plugin_id: request.plugin_id, install_id: request.reference.owner.install_id, holds: () => true });
-  host.reviews.request({ reference: { owner, id: "worktree-create", version: "proposal-1" }, review_id: "worktree-create", project_id: "project-a", plugin_id: "io.molis.work.coding", run: null,
-    operation: { operation_id: "op-wt", workspace_id: "work", kind: "git-worktree" as const }, kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "git-worktree-create", summary: "create", fields: [] }, requested_at: "2026-11-21T00:00:00Z", expires_at: null },
-    { plugin_id: "io.molis.work.coding", install_id: "install-1", holds: () => true });
+  // Git's integration of this very round, another round's, and one recorded for the round's own plugin and installation: none is the round's.
+  for (const request of [integration("ours", run), integration("other-run", { ...run, run_id: "earlier" }), integration("as-coding", run, "io.molis.work.coding", "install-1")])
+    host.reviews.request(request, { plugin_id: request.plugin_id, install_id: request.reference.owner.install_id, kind: "git-integration", holds: () => true });
   const rows = await read();
-  assert.deepEqual(rows.map((row: { request: { review_id: string } }) => row.request.review_id), ["edit", "ours"]);
-  assert.equal(rows[1].request.run, null); assert.equal(rows[1].receipt.status, "pending");
-  // Revoked or cancelled caller is refused before returning any integration review.
+  assert.deepEqual(rows.map((row: { request: { review_id: string } }) => row.request.review_id), ["edit"]);
+  assert.equal(rows[0].receipt.status, "pending");
+  // Revoked or cancelled caller is refused before returning any review.
   let active = true;
   host.reviews.registerRefresh(async () => { active = false; });
   await assert.rejects(read({ ...ownerInvocation(), assertAuthorityCurrent() { if (!active) throw new Error("revoked"); } }), /revoked/);

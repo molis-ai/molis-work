@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService, type CallSettled } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, type WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories, type ProjectDirectory, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -75,6 +75,20 @@ export function fakeWriterActions(actions: ReturnType<typeof pluginActions>, ans
   return actions;
 }
 const writers = new WeakSet<object>();
+
+/**
+ * Git's `git.writers.integration.results@1` as a Coding test's own list answers it (batch 109-2: a reviewed integration is Git's
+ * operation, and Coding reads what became of it here, never in a round's reviews). The real action is tested in
+ * tests/writer-integration-host.test.ts; `answer` gives the results, which must fit the action's output schema.
+ */
+export function fakeIntegrationResults(actions: ReturnType<typeof pluginActions>, answer: () => readonly WriterIntegrationResult[] | Promise<readonly WriterIntegrationResult[]>) {
+  if (integrationResults.has(actions.registry)) return actions;
+  integrationResults.add(actions.registry);
+  actions.registry.registerProvider({ provider: { provider_id: "integration-results-fixture", title: "成果整合", kind: "system" }, definitions: [gitActions.integrationResults],
+    handlers: [{ ...gitActions.integrationResults, handle: async () => structuredClone(await answer()) }] });
+  return actions;
+}
+const integrationResults = new WeakSet<object>();
 
 /**
  * The agent Host's plugin-only actions answered by a Coding test's own fake of the agent Host, so one table answers every one of

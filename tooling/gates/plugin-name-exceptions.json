@@ -166,14 +166,14 @@
     "apps/local-host/src/plugin-vcs-arguments.ts": {
       "count": 6,
       "kind": "same-word",
-      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
-      "decided": "2026-11-25"
+      "reason": "`git` 是受限执行服务运行的程序名（与 `gh` 并列），不是 Git 插件；用户 2026-11-28 定记为同名例外，G1 规则不改（specs/post-anticorruption-roadmap/reference/batches/109.md「109-3」）",
+      "decided": "2026-11-28"
     },
     "apps/local-host/src/plugin-vcs-service.ts": {
       "count": 7,
       "kind": "same-word",
-      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
-      "decided": "2026-11-25"
+      "reason": "`git` 是受限执行服务运行的程序名（与 `gh` 并列），不是 Git 插件；用户 2026-11-28 定记为同名例外，G1 规则不改（specs/post-anticorruption-roadmap/reference/batches/109.md「109-3」）",
+      "decided": "2026-11-28"
     },
     "apps/local-host/src/source-pull-intent.ts": {
       "count": 1,
@@ -682,8 +682,8 @@
     "packages/contracts/src/platform/plugin-vcs.ts": {
       "count": 1,
       "kind": "same-word",
-      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
-      "decided": "2026-11-25"
+      "reason": "`git` 是受限执行服务运行的程序名（与 `gh` 并列），不是 Git 插件；用户 2026-11-28 定记为同名例外，G1 规则不改（specs/post-anticorruption-roadmap/reference/batches/109.md「109-3」）",
+      "decided": "2026-11-28"
     },
     "packages/contracts/src/platform/setting-entry.ts": {
       "count": 1,

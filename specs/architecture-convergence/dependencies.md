@@ -129,6 +129,18 @@
 | --- | --- |
 | 桌面应用 | [Tauri crate](../../apps/desktop/src-tauri/Cargo.toml) 的入口在 [Rust 适配器](../../apps/desktop/adapters/tauri/src/main.rs)，配置声明 WebView、托盘与 macOS 系统桥。 |
 | 远端同步 | [Worker](../../apps/sync-worker/Cargo.toml) 经 Cargo 路径依赖复用[服务端同步库](../../server/Cargo.toml)。Worker 负责部署入口，服务库持有协议与存储处理。Node 的 IM 与接续路径见 [server README](../../server/README.md)。 |
-| 本机能力 | 宿主分别构建[电脑控制助手](../../apps/local-host/native/computer/build.mjs)与[素材转换助手](../../apps/local-host/native/materials/build.mjs)。两者有各自的 Swift 源码、系统框架与产物。两份同体的源码时间检查见重复清单第 6 组。 |
+| 本机能力 | 宿主分别构建[电脑控制助手](../../apps/local-host/native/computer/build.mjs)与[素材转换助手](../../apps/local-host/native/materials/build.mjs)。两者有各自的 Swift 源码、系统框架与产物。AC-15 后共用 [build-if-stale.mjs](../../apps/local-host/native/build-if-stale.mjs) 的源码时间判断；各自保留不同的平台与产物处理。 |
 
 AC-14 移除外部会话协调器、发现执行与运行视图之间的三文件环。在同一口径下测得 4,433 个模块、12,271 条边、15 个含环分量。
+
+
+### AC-19 后的图
+
+在 `49217351ed` 的 4,432 个源码模块中复量到 12,263 条相对边、13 个含环分量。AC-18 消除了首页读取、放置及操作提议的四文件环；AC-19 消除了图片复制、复制器和文件准备的三文件环。原始基线为 23 个分量。下列为仍存在的分量和复核入口，完整逐文件边可用上方命令输出。
+
+| 文件数 | 仍互相依赖的职责 |
+| ---: | --- |
+| 156、3 | 本机宿主装配与项目库声明/文件边界。分区装配另有在途的第 109 批。 |
+| 15、6、5、5 | Coding 任务界面、工作流编辑、Git 草稿与冲突、Pages 文档编辑。这些浏览器模块共同管理选择、编辑、重绘与焦点。 |
+| 7、5、4 | 宿主集成与账号授权、Coding 轮次接手与路由、创作台同步记录与域形状校验。 |
+| 2、2、2、2 | 项目首页与位置框、置物架预览与编辑、置物架公开出口与宿主登记、SDK 沙箱动作与清单权限。 |

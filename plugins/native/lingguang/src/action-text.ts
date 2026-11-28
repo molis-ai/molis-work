@@ -1,16 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const PERMISSION_REASONS: Readonly<Record<string, { readonly reason: string; readonly key: string }>> = {
-  "lingguang:read": { reason: "读取当前项目的灵光内容、关联信息与对话历史", key: "lingguang.permission.lingguang-read.reason" },
-  "lingguang:write": { reason: "新增、修改、移动、复制或丢弃当前项目的灵光，并保存对话记录", key: "lingguang.permission.lingguang-write.reason" },
-  "model:invoke": { reason: "调用已配置的文字模型，围绕所选灵光生成对话回复", key: "lingguang.permission.model-invoke.reason" },
-  "materials:read": { reason: "从你上传的文件或图片中提取文字内容", key: "lingguang.permission.materials-read.reason" },
-  "materials:fetch": { reason: "读取你提供的公开网页或视频字幕中的文字", key: "lingguang.permission.materials-fetch.reason" },
-  "storage:private": { reason: "在本地保存你的灵光记录与对话历史", key: "lingguang.permission.storage-private.reason" },
-};
-
-const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
+export const ACTION_TEXT = {
   "lingguang.list": ["lingguang.cap.list.title", "lingguang.cap.list.description"],
   "lingguang.get": ["lingguang.cap.get.title", "lingguang.cap.get.description"],
   "lingguang.create": ["lingguang.cap.create.title", "lingguang.cap.create.description"],
@@ -32,28 +20,13 @@ const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
   "lingguang.content.read": ["lingguang.cap.content-read.title", "lingguang.cap.content-read.description"],
   "lingguang.content.receive": ["lingguang.cap.content-receive.title", "lingguang.cap.content-receive.description"],
   "lingguang.content.create": ["lingguang.cap.content-create.title", "lingguang.cap.content-create.description"],
-};
+} as const;
 
-export function localizePermission(item: PluginPermissionDeclaration): PluginPermissionDeclaration {
-  const entry = PERMISSION_REASONS[item.permission];
-  if (!entry) return item;
-  return {
-    ...item,
-    reason: entry.reason,
-    reason_text: { key: entry.key },
-  };
-}
-
-export function localizeAction(definition: ActionDefinition): ActionDefinition {
-  const pair = ACTION_TEXT[definition.capability_id];
-  if (!pair) return definition;
-  return {
-    ...definition,
-    action: {
-      ...definition.action,
-      title_text: { key: pair[0] },
-      description_text: { key: pair[1] },
-    },
-  };
-}
-
+export const PERMISSION_REASONS = {
+  "lingguang:read": { reason: "读取当前项目的灵光内容、关联信息与对话历史", key: "lingguang.permission.lingguang-read.reason" },
+  "lingguang:write": { reason: "新增、修改、移动、复制或丢弃当前项目的灵光，并保存对话记录", key: "lingguang.permission.lingguang-write.reason" },
+  "model:invoke": { reason: "调用已配置的文字模型，围绕所选灵光生成对话回复", key: "lingguang.permission.model-invoke.reason" },
+  "materials:read": { reason: "从你上传的文件或图片中提取文字内容", key: "lingguang.permission.materials-read.reason" },
+  "materials:fetch": { reason: "读取你提供的公开网页或视频字幕中的文字", key: "lingguang.permission.materials-fetch.reason" },
+  "storage:private": { reason: "在本地保存你的灵光记录与对话历史", key: "lingguang.permission.storage-private.reason" },
+} as const;

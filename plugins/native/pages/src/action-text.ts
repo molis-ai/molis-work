@@ -1,18 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const PERMISSION_REASONS: Readonly<Record<string, { readonly reason: string; readonly key: string }>> = {
-  "pages:read": { reason: "读取当前项目的文档与文件夹", key: "pages.permission.pages-read.reason" },
-  "pages:write": { reason: "在当前项目中新建、编辑、整理或删除文档与文件夹", key: "pages.permission.pages-write.reason" },
-  "materials:read": { reason: "读取导入的文件与材料内容，用于预览、导入或基于固定版本新建文档", key: "pages.permission.materials-read.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 写作或整理材料时调用已配置的文字模型", key: "pages.permission.model-invoke.reason" },
-  "storage:private": { reason: "在这台电脑上保存当前项目的文档、文件夹与编辑记录", key: "pages.permission.storage-private.reason" },
-  "artifact:write": { reason: "把文档保存为成果库里的固定版本", key: "pages.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的文档版本，用于版本编号、恢复或对比改动", key: "pages.permission.artifact-read.reason" },
-  "goals:read": { reason: "项目启用 Goals 时，读取目标列表以选择文档所属的目标", key: "pages.permission.goals-read.reason" },
-};
-
-const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
+export const ACTION_TEXT = {
   "pages.comments.list": ["pages.cap.comments-list.title", "pages.cap.comments-list.description"],
   "pages.comments.append": ["pages.cap.comments-append.title", "pages.cap.comments-append.description"],
   "pages.comments.context": ["pages.cap.comments-context.title", "pages.cap.comments-context.description"],
@@ -62,28 +48,15 @@ const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
   "pages.content.read": ["pages.cap.content-read.title", "pages.cap.content-read.description"],
   "pages.content.receive": ["pages.cap.content-receive.title", "pages.cap.content-receive.description"],
   "pages.content.create": ["pages.cap.content-create.title", "pages.cap.content-create.description"],
-};
+} as const;
 
-export function localizePermission(item: PluginPermissionDeclaration): PluginPermissionDeclaration {
-  const entry = PERMISSION_REASONS[item.permission];
-  if (!entry) return item;
-  return {
-    ...item,
-    reason: entry.reason,
-    reason_text: { key: entry.key },
-  };
-}
-
-export function localizeAction(definition: ActionDefinition): ActionDefinition {
-  const pair = ACTION_TEXT[definition.capability_id];
-  if (!pair) return definition;
-  return {
-    ...definition,
-    action: {
-      ...definition.action,
-      title_text: { key: pair[0] },
-      description_text: { key: pair[1] },
-    },
-  };
-}
-
+export const PERMISSION_REASONS = {
+  "pages:read": { reason: "读取当前项目的文档与文件夹", key: "pages.permission.pages-read.reason" },
+  "pages:write": { reason: "在当前项目中新建、编辑、整理或删除文档与文件夹", key: "pages.permission.pages-write.reason" },
+  "materials:read": { reason: "读取导入的文件与材料内容，用于预览、导入或基于固定版本新建文档", key: "pages.permission.materials-read.reason" },
+  "model:invoke": { reason: "在你明确触发 AI 写作或整理材料时调用已配置的文字模型", key: "pages.permission.model-invoke.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前项目的文档、文件夹与编辑记录", key: "pages.permission.storage-private.reason" },
+  "artifact:write": { reason: "把文档保存为成果库里的固定版本", key: "pages.permission.artifact-write.reason" },
+  "artifact:read": { reason: "读取已固定的文档版本，用于版本编号、恢复或对比改动", key: "pages.permission.artifact-read.reason" },
+  "goals:read": { reason: "项目启用 Goals 时，读取目标列表以选择文档所属的目标", key: "pages.permission.goals-read.reason" },
+} as const;

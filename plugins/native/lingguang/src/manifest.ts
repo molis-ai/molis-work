@@ -1,5 +1,6 @@
 import { LINGGUANG_ACTIONS, LINGGUANG_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeAction, localizePermission } from "./action-text.js";
+import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { lingguangContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LINGGUANG_PLUGIN_ID, LINGGUANG_PROJECT_PLUGIN_ID } from "./contract.js";
@@ -24,12 +25,12 @@ export const lingguangManifest: PluginManifest = {
   kind: "native",
   publisher: { publisher_id: "molis", signature: "official-lingguang-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-  permissions: [
+  permissions: localizeManifestPermissions([
     ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, required: false, reason: "读写交接内容" })),
     { permission: "storage:private", required: true, reason: "本机灵光库" },
-  ].map(localizePermission),
+  ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
-  actions: [...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)].map(localizeAction),
+  actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
     { route_id: "lingguang.list", method: "GET", path: "/sparks" },

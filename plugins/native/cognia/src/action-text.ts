@@ -1,15 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const PERMISSION_REASONS: Readonly<Record<string, { readonly reason: string; readonly key: string }>> = {
-  "cognia:read": { reason: "读取和搜索你已导入的 Cognia 知识库资料、固定版本与审阅草稿", key: "cognia.permission.cognia-read.reason" },
-  "cognia:write": { reason: "导入、新建、修改或删除 Cognia 知识库中的领域、来源、资料和草稿", key: "cognia.permission.cognia-write.reason" },
-  "directory:read": { reason: "只读扫描你明确授权的本地文件夹，用于预览和导入知识资料", key: "cognia.permission.directory-read.reason" },
-  "model:invoke": { reason: "调用已配置的文字模型，根据选定资料整理知识或回答问题", key: "cognia.permission.model-invoke.reason" },
-  "storage:private": { reason: "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿", key: "cognia.permission.storage-private.reason" },
-};
-
-const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
+export const ACTION_TEXT = {
   "cognia.workspace.get": ["cognia.cap.workspace-get.title", "cognia.cap.workspace-get.description"],
   "cognia.material.search": ["cognia.cap.material-search.title", "cognia.cap.material-search.description"],
   "cognia.material.get": ["cognia.cap.material-get.title", "cognia.cap.material-get.description"],
@@ -35,28 +24,12 @@ const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
   "cognia.search.entries": ["cognia.cap.search-entries.title", "cognia.cap.search-entries.description"],
   "cognia.subject.read": ["cognia.cap.subject-read.title", "cognia.cap.subject-read.description"],
   "cognia.files.entries": ["cognia.cap.files-entries.title", "cognia.cap.files-entries.description"],
-};
+} as const;
 
-export function localizePermission(item: PluginPermissionDeclaration): PluginPermissionDeclaration {
-  const entry = PERMISSION_REASONS[item.permission];
-  if (!entry) return item;
-  return {
-    ...item,
-    reason: entry.reason,
-    reason_text: { key: entry.key },
-  };
-}
-
-export function localizeAction(definition: ActionDefinition): ActionDefinition {
-  const pair = ACTION_TEXT[definition.capability_id];
-  if (!pair) return definition;
-  return {
-    ...definition,
-    action: {
-      ...definition.action,
-      title_text: { key: pair[0] },
-      description_text: { key: pair[1] },
-    },
-  };
-}
-
+export const PERMISSION_REASONS = {
+  "cognia:read": { reason: "读取和搜索你已导入的 Cognia 知识库资料、固定版本与审阅草稿", key: "cognia.permission.cognia-read.reason" },
+  "cognia:write": { reason: "导入、新建、修改或删除 Cognia 知识库中的领域、来源、资料和草稿", key: "cognia.permission.cognia-write.reason" },
+  "directory:read": { reason: "只读扫描你明确授权的本地文件夹，用于预览和导入知识资料", key: "cognia.permission.directory-read.reason" },
+  "model:invoke": { reason: "调用已配置的文字模型，根据选定资料整理知识或回答问题", key: "cognia.permission.model-invoke.reason" },
+  "storage:private": { reason: "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿", key: "cognia.permission.storage-private.reason" },
+} as const;

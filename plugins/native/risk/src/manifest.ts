@@ -2,7 +2,8 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { RISK_READ, riskActions } from "./actions.js";
 import { RISK_PROJECT_DATABASE } from "./database.js";
 import { RISK_PLUGIN_ID } from "./identity.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
 import { riskSync } from "./replication.js";
@@ -34,7 +35,7 @@ export const riskManifest: PluginManifest = {
     { permission: "actions:delegate", required: true, reason: "按你的权限核对要关联的对象，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   presentation: riskPresentation,
-  actions: localizeManifestActions(RISK_ACTIONS),
+  actions: localizeManifestActions(RISK_ACTIONS, ACTION_TEXT),
   methods: riskMethods.map(({ body: _body, body_by_locale: _localized, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },

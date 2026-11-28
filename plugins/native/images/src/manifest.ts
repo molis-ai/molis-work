@@ -1,5 +1,6 @@
 import { imagesActions, IMAGES_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeAction, localizePermission } from "./action-text.js";
+import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { IMAGES_FILES_WRITE, IMAGES_OWNER_FILES } from "./owner-files.js";
 import type { PluginManifest, PluginRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMAGES_PLUGIN_ID } from "./contract.js";
@@ -33,7 +34,7 @@ export const imagesManifest: PluginManifest = {
   kind: "native",
   publisher: { publisher_id: "molis", signature: "official-images-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-  actions: Object.values(imagesActions).map(localizeAction),
+  actions: localizeManifestActions(Object.values(imagesActions), ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
@@ -42,13 +43,13 @@ export const imagesManifest: PluginManifest = {
   owner_files: IMAGES_OWNER_FILES,
   image_generation: IMAGES_IMAGE_GENERATION,
   routes: routes.map(route => route.method === "POST" ? { ...route, max_body_bytes: 160_000 } : route),
-  permissions: [
+  permissions: localizeManifestPermissions([
     // Without it a job cannot save its images, so it is not one the person can leave out.
     ...IMAGES_ACTION_PERMISSIONS.map(permission => permission === IMAGES_FILES_WRITE
       ? { permission, required: true, reason: "保存和删除本机生成的图片文件" } : { permission, required: false, reason: "图片动作" }),
     { permission: "storage:private", required: true, reason: "保存生图配置、项目生成记录和本机图片" },
     { permission: "actions:delegate", required: false, reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
-  ].map(localizePermission),
+  ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },

@@ -241,6 +241,8 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 
 `defineAction` 收到 schema 还是字面量的定义时，处理函数的 `input` 从 schema 推，不用写 `Input`。`createActionDefinition` 的结果里 schema 已经是 `ActionSchema`，这时 `input` 是它声明的 `Input`。注意两边的参数顺序：`bindActionHandler` 的处理函数是 `(input, caller)`，`defineAction` 的是 `(context, input)`。
 
+插件在 Manifest 中给动作与权限声明语言键时，可使用 `localizeManifestActions(definitions, keys)` 和 `localizeManifestPermissions(permissions, reasons)`。动作表以能力 ID 对应标题键和说明键；权限表以权限名对应默认说明和语言键。两个函数保留声明顺序、缺少对应项的原声明及每项权限的必需标志。完整语言键留在插件源码里，便于翻译工具查找引用。
+
 ## 开发要求
 
 统一输入的 `ComposerOutcome.failed.feedback: "page"` 仅用于调用页面已展示完整失败和恢复操作的场景；输入框继续保留草稿/材料并标记 unreadable，不重复错误及通用重试。普通失败、未知结果和成功受理不变。实际消费者及框桥/直接输入回归见 `tests/coding-composer-materials.e2e.test.ts`、`tests/composer.e2e.test.ts` 与 `tests/plugin-frame-input-receipt.e2e.test.ts`（QEA-65/66）。

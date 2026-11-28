@@ -1,3 +1,4 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, MODEL_DATA_MAX_CHARS, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
@@ -177,7 +178,7 @@ export function organizeJson(raw: string): { candidates?: unknown; reference_onl
   throw new Error("整理结果不是有效 JSON");
 }
 
-const text = (value: unknown, max: number): string => typeof value === "string" ? [...value.replace(/\s+/gu, " ").trim()].slice(0, max).join("") : "";
+const text = (value: unknown, max: number): string => typeof value === "string" ? cutCharacters(value.replace(/\s+/gu, " ").trim(), max) : "";
 
 /**
  * Keep only what the materials support: a passage that is really there, a due date only when its phrase is in the

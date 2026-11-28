@@ -1,3 +1,4 @@
+import { cutCharacters, exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import type { TodoBatch, TodoBatchMaterial, TodoCandidate, TodoItem, TodoSource } from "./contract.js";
@@ -42,7 +43,7 @@ export function materialSourceKey(material: Pick<TodoOrganizeMaterial, "subject"
   return material.subject ? `s:${material.subject.kind}:${material.subject.id}` : `t:${hash(normalizeForMatch(material.text).slice(0, 4000))}`;
 }
 
-const fingerprint = (title: string) => [...normalizeForMatch(title)].slice(0, 120).join("");
+const fingerprint = (title: string) => cutCharacters(normalizeForMatch(title), 120);
 
 /**
  * Organizing results beside the todos: each batch holds candidates until the person decides, and a small memory of
@@ -129,7 +130,7 @@ export class TodoOrganizer {
     }
     const at = this.store.clock().toISOString();
     const materials: StoredMaterial[] = input.materials.map((material, index) => ({
-      index: index + 1, title: [...material.title].slice(0, 200).join("") || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
+      index: index + 1, title: cutCharacters(material.title, 200) || `材料 ${index + 1}`, subject: material.subject ?? null, open: material.open ?? null,
       received_at: material.received_at ?? null,
       read: material.read === "failed" ? "failed" : material.read === "truncated" || materialReadText(material.text) !== material.text ? "truncated" : "read",
       note: material.note ?? (materialReadText(material.text) !== material.text ? `只读了前 ${TODO_ORGANIZE_MATERIAL_CHARS} 字` : ""),
@@ -169,7 +170,7 @@ export class TodoOrganizer {
       ...(input.unverified ? [`${input.unverified} 条在原文里找不到依据，已略去`] : []),
       ...materials.filter(material => material.read !== "read").map(material => `「${material.title}」${material.read === "failed" ? "没读成" : "没读完"}${material.note ? "：" + material.note : ""}`),
     ];
-    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: [...input.title].slice(0, 120).join("") || `整理 ${materials.length} 份材料`, origin: input.origin,
+    const batch: TodoBatch = { batch_id: crypto.randomUUID(), title: cutCharacters(input.title, 120) || `整理 ${materials.length} 份材料`, origin: input.origin,
       method: input.method, materials: materials.map(strip), candidates, reference_only: input.reference_only, notes, status: candidates.length ? "open" : "done",
       created_at: at, updated_at: at, revision: 1 };
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
@@ -276,7 +277,7 @@ export class TodoOrganizer {
           }
           outcome = decision.action === "merge" ? "merged" : "updated";
         }
-        const reason = [...decision.ignore_reason ?? ""].slice(0, 100).join("");
+        const reason = cutCharacters(decision.ignore_reason ?? "", 100);
         for (const key of keys) {
           this.db.run(`INSERT INTO todo_source_memory (source_key, fingerprint, decision, item_id, reason, at) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT (source_key, fingerprint) DO UPDATE SET decision = excluded.decision, item_id = excluded.item_id, reason = excluded.reason, at = excluded.at`, [key, fingerprint(candidate.title), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);
@@ -321,7 +322,7 @@ export class TodoOrganizer {
   }
 
   private sourceFor(material: StoredMaterial, excerpt: string, candidate: TodoCandidate, origin: TodoBatch["origin"]): Omit<TodoSource, "source_id" | "added_at"> {
-    return { kind: origin === "onboarding" ? "onboarding" : "material", title: material.title, excerpt, reason: [...candidate.why].slice(0, 500).join(""),
+    return { kind: origin === "onboarding" ? "onboarding" : "material", title: material.title, excerpt, reason: cutCharacters(candidate.why, 500),
       subject: material.subject, open: material.open };
   }
 }
@@ -384,7 +385,7 @@ function carriedBatch(record: PlacementRecord): BatchRow {
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) throw invalid();
   const row = { batch_id: "carried", ...record } as BatchRow;
   if (!["assistant", "onboarding", "manual"].includes(row.origin) || typeof row.method !== "string" || row.method.length > 200 || typeof row.title !== "string"
-    || [...row.title].length > 120 || !["open", "done"].includes(row.status) || typeof row.created_at !== "string" || typeof row.updated_at !== "string"
+    || exceedsCharacters(row.title, 120) || !["open", "done"].includes(row.status) || typeof row.created_at !== "string" || typeof row.updated_at !== "string"
     || !Number.isSafeInteger(row.revision) || row.revision < 1 || (row.request_id !== null && typeof row.request_id !== "string") || typeof row.body_json !== "string") throw invalid();
   let body: BatchBody;
   try { body = JSON.parse(row.body_json) as BatchBody; } catch { throw invalid(); }

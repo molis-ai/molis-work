@@ -1,3 +1,4 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { OVERVIEW_ROW_LIMIT, OVERVIEW_TABLE, type OverviewTaskRow, type PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { TODO_PROJECT_PLUGIN_ID, type TodoItem } from "./contract.js";
@@ -57,5 +58,5 @@ export function todoDue(entryKey: string, dueAt: string, find: (id: string) => T
   const item = find(entryKey.slice("task:".length));
   const row = item ? todoOverviewRow(item) : null;
   if (!item || !row?.remind_at || Date.parse(row.remind_at) !== Date.parse(dueAt)) return { reminder: null };
-  return { reminder: { title: [...item.title].slice(0, 300).join(""), open: { surface: TODO_PROJECT_PLUGIN_ID, id: item.id } } };
+  return { reminder: { title: cutCharacters(item.title, 300), open: { surface: TODO_PROJECT_PLUGIN_ID, id: item.id } } };
 }

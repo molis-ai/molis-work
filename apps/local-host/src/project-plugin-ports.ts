@@ -18,6 +18,7 @@ import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
+import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
@@ -43,11 +44,26 @@ export interface ProjectPluginHost {
 /** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
 const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
 
-function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<readonly string[] | null>) | undefined {
+function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembers | null>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
-  return () => runner({ homeDirectory: home }, catalog => catalogProject(catalog, projectId) ? catalog.projectPluginMembership(projectId).plugins : null);
+  return () => runner({ homeDirectory: home }, catalog => catalogProject(catalog, projectId)
+    ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null);
+}
+
+/**
+ * Records (`off`) or clears the person's 「停用」 of a member of this partition in the project catalog (`partition_plugins`, user decision
+ * 2026-11-28): it is what keeps the installation off here after a Host restart, and in no other partition. A stop the system makes is not.
+ */
+function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginId: string, off: boolean) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return async (pluginId, off) => {
+    await runner({ homeDirectory: home }, catalog => {
+      if (catalogProject(catalog, projectId)) catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
+    });
+  };
 }
 
 /**
@@ -60,7 +76,8 @@ function enableInPartition(source: ProjectPluginHost, projectId: string): ((plug
   return pluginId => runner({ homeDirectory: home }, catalog => {
     if (!catalogProject(catalog, projectId)) return;
     const current = catalog.projectPluginMembershipWithRevision(projectId);
-    if (current.plugins.includes(pluginId)) return;
+    // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
+    if (current.plugins.includes(pluginId)) { catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false); return; }
     catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
   });
 }
@@ -151,6 +168,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
   return await source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime), { plugin_id: pluginId, action } = input;
     const read = () => installed.records().find(item => item.plugin_id === pluginId);
+    const remember = rememberSwitch(source, projectId);
     if (action === "enable") {
       const { caller, expected_installation: expected } = input;
       const current = () => {
@@ -170,17 +188,29 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
       await caller.beforeEffect();
       if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      // Running again here: the person's 「停用」 no longer holds it off after a restart.
+      await remember?.(pluginId, false);
+      installed.noteSwitchedOff(pluginId, false);
       return controlOutcome("running");
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.
     if (action === "uninstall") {
       const retained = await installed.uninstall(pluginId, { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, ...input.assertCurrent ? { assertCurrent: input.assertCurrent } : {} });
+      // The installation is gone: a 「停用」 of it here goes with it.
+      await remember?.(pluginId, false);
+      installed.noteSwitchedOff(pluginId, false);
       await installed.refreshPublicActions();
       return controlOutcome(read()?.state ?? "uninstalled", retained);
     }
     const release = installed.packageOf(pluginId);
     if (!release) throw pluginErrors.state_invalid("这个项目里没有从签名的包装进来的这个插件");
+    input.assertCurrent?.();
     await installed.lifecycle(action, release, {});
+    // The person's 「停用」 is kept in this partition's member row (user decision 2026-11-28): it stays off here after a Host restart until
+    // they enable it again, and the same installation keeps running in the other partitions. The Home's install row is not touched.
+    input.assertCurrent?.();
+    await remember?.(pluginId, true);
+    installed.noteSwitchedOff(pluginId, true);
     await installed.refreshPublicActions();
     return controlOutcome(read()?.state ?? "uninstalled");
   });

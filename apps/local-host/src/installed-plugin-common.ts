@@ -134,6 +134,11 @@ export function installedPackageRecovery(ctx: {
   unapproved: string;
   admit?(release: InstalledRelease): void;
   blocked?(record: PluginInstanceRecord): Error | undefined;
+  /**
+   * Whether the person switched this installation off where it is restored (「停用」 in a partition, kept in `partition_plugins`, user decision
+   * 2026-11-28). The instance's own running state is in memory and starts empty after a restart; such an installation is restored off.
+   */
+  heldOffHere?(record: PluginInstanceRecord): boolean;
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
     assertCurrent?.();
@@ -150,14 +155,20 @@ export function installedPackageRecovery(ctx: {
     if (!approved) throw pluginErrors.grant_denied(ctx.unapproved);
     ctx.admit?.(release);
     const blocked = ctx.blocked?.(record);
-    ctx.registerPrompts(release, blocked || heldOff(record) || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
+    const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
+    ctx.registerPrompts(release, blocked || heldOff(record) || switchedOffHere || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
     const trust = release.packaged ? { trust: release.packaged.trust } : {};
     const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged?.manifest) : ctx.platform;
-    if (heldOff(record)) {
+    if (heldOff(record) || switchedOffHere) {
       const restored = ctx.definition(release, approved);
       platform.runtime.register(restored);
       await platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });
+      // This instance records the person's switch-off as theirs did (the Runtime keeps a never-started installation's stop as disabled), in
+      // its own memory: the Home's install row stays as it is, and the installation runs on in the partitions that did not switch it off.
+      if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
+        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+      });
       return;
     }
     // A packaged release starts under the pin it was installed with, read back from its verified package, as its install did (S-75).

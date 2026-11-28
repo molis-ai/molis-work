@@ -333,6 +333,11 @@ export interface ProjectsQueryApi {
   /** The membership observation `partitions.plugins.set@1` writes from; the partition may be the personal space. */
   partitionPluginMembership(partitionId: string): VersionedPartitionPluginMembership;
   listProjectPlugins(projectId: string): ProjectPluginId[];
+  /**
+   * The members of this partition the person switched off here (「停用」, user decision 2026-11-28): still members, kept off across Host
+   * restarts until the person enables them again, in this partition only. A stop the system made (an error, idle) is not among them.
+   */
+  disabledPartitionPlugins(partitionId: string): ProjectPluginId[];
   /** The person's projects, without the personal space (C2): what a project list, a count or a project picker shows. */
   listProjects(): ProjectRecord[];
   /** Every live partition, the personal space first: what a platform loop walks. A loop over partitions never uses `listProjects()` (G3). */
@@ -366,6 +371,11 @@ export interface ProjectsCommandApi {
   setProjectPlugin(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership;
   /** Every change in one transaction, from the revision the caller read; the personal space is a partition like any project here. */
   setPartitionPlugins(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership;
+  /**
+   * Records (`disabled: true`) or clears the person's 「停用」 of one member of this partition; the actor is supplied by the trusted entry.
+   * Membership and its revision are unchanged. Answers false when the plugin is not a member here or already was so.
+   */
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean;
   /** expectedDisplayName is the name observed by the editor, not a fresh server read. */
   renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord;
   addWorkspaceProject(input: AddWorkspaceProjectInput): ProjectWorkspaceDirectoryRecord;

@@ -64,6 +64,22 @@ export class ProjectRecordsRepository {
     return portableChanged || activeChanged;
   }
 
+  /** The members the person switched off here (「停用」), still members of the partition; `ORDER BY plugin_id`. */
+  listDisabledPartitionPlugins(partitionId: string): ProjectPluginId[] {
+    return (this.db.prepare("SELECT plugin_id FROM partition_plugins WHERE partition_id = ? AND disabled_at IS NOT NULL ORDER BY plugin_id")
+      .all(partitionId) as { plugin_id: ProjectPluginId }[]).map(row => row.plugin_id);
+  }
+
+  /** Records or clears the person's 「停用」 of one member here; false when it is not a member or already so. */
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, disabled: { at: string; by: string } | null): boolean {
+    const changes = disabled
+      ? this.db.prepare("UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL")
+        .run(disabled.at, disabled.by, partitionId, pluginId).changes
+      : this.db.prepare("UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NOT NULL")
+        .run(partitionId, pluginId).changes;
+    return Number(changes) > 0;
+  }
+
   removeProjectPlugin(projectId: string, pluginId: ProjectPluginId): boolean {
     const portableChanged = Number(this.db.prepare('DELETE FROM project_portable_plugins WHERE project_id=? AND plugin_id=?').run(projectId,pluginId).changes)>0;
     const activeChanged = Number(this.db.prepare("DELETE FROM partition_plugins WHERE partition_id = ? AND plugin_id = ?")

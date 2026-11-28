@@ -243,8 +243,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
   // keeps its durable installation records, install directory and signed release packages there, while keeping its own per-partition
   // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
-  // skips A's cleanup. A platform given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or
-  // without a Home at all (a test's standalone library) with one beside its data (`homelessInstallDatabase`).
+  // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
+  // given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or without a Home at all (a test's
+  // standalone library) with one beside its data (`homelessInstallDatabase`).
   const partitionHome = options.installDatabase ? undefined : partitionHomeOf(options.db);
   const ownedInstalls = partitionHome === undefined ? undefined : openHomePluginStore(partitionHome).db;
   const homeInstalls = options.installDatabase ?? ownedInstalls;
@@ -415,6 +416,10 @@ function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlat
  * Durable installation changes (install, upgrade, grants, uninstall) persist to Home; per-partition start/stop/crash stays local to
  * this platform instance so another partition stopping or crashing never invalidates this instance's running state or skips cleanup.
  * Durable Home `disabled` / `uninstalled` and generation/edition changes still take immediate effect on reads.
+ *
+ * Only the stops the system makes (an error, idle) are this memory alone. A person's 「停用」 in a partition is also kept in that partition's
+ * member row (`partition_plugins.disabled_at`, user decision 2026-11-28), never in the Home row: after a restart the partition's installed
+ * plugins restore it off from there (`installedPackageRecovery`'s `heldOffHere`), recorded here as `disabled` again, until the person enables it.
  */
 function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
   const base = pluginInstallRecords(db);

@@ -99,6 +99,11 @@ export function createProjectsSchema(db: ProjectsSqliteDatabase): void {
       plugin_id TEXT NOT NULL,
       enabled_at TEXT NOT NULL,
       enabled_by TEXT NOT NULL,
+      -- The person's 「停用」 here (user decision 2026-11-28): kept until they enable it again, in this partition only; a stop the
+      -- system makes (an error, idle) is not recorded. Removing the plugin from the partition deletes the row and these with it.
+      disabled_at TEXT,
+      disabled_by TEXT,
+      CHECK ((disabled_at IS NULL) = (disabled_by IS NULL)),
       PRIMARY KEY (partition_id, plugin_id)
     );
     CREATE TABLE IF NOT EXISTS project_portable_plugins (

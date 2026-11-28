@@ -101,6 +101,17 @@ export class ProjectService {
     return this.repository.projects.listProjectPlugins(this.get(projectId).project_id);
   }
 
+  /** The members the person switched off in this partition (「停用」), kept until they enable them again. */
+  disabledPlugins(partitionId: string): ProjectPluginId[] {
+    return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
+  }
+
+  /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
+  setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
+    const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
+    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, disabled ? { at: this.now(), by: actor } : null);
+  }
+
   pluginMembership(projectId: string): ProjectPluginMembership {
     return { plugins: this.listPlugins(projectId) };
   }

@@ -11,6 +11,10 @@ export const gitErrors = defineErrorCodes("git", {
   not_a_repository: "invalid",
   /** The repository (or a file in it) moved after it was read or reviewed: the person reads it again. */
   changed: "conflict",
+  /** The program answered with a non-zero exit; what it printed stays with the plugin (`runFailure` in vcs.ts), never in the error's details. */
+  run_failed: "upstream",
+  /** A repository read that cannot be shown as asked (binary, too large, changed while read); its read answers `details.outcome`. */
+  read_failed: "invalid",
 });
 
 /**
@@ -38,4 +42,24 @@ export const gitWriterErrors = defineErrorCodes("git.writer", {
   workspace_unavailable: "invalid",
   /** The repository or its authorization changed after the preview a person is reviewing. */
   changed: "conflict",
+  /** The source session is another project's, or another plugin's or installation's than the one asking. */
+  session_foreign: "forbidden",
+  /** The source has nothing to bring back: its run is not in the session, or did not run in a worktree of its own. */
+  source_missing: "not_found",
+  /** The source has not settled: the run (or the parent of a child), a later run or a child still runs or awaits reconciling. */
+  unsettled: "conflict",
 });
+
+/**
+ * The platform's `source_run` refusals (`vcs.source_*`, the same checks for reading a source's place and for a review that names one) in
+ * Git's words as `git.writer.*`; anything else is passed on as it is.
+ */
+export function writerSourceRefusal(error: unknown, source: { readonly subagent_id?: string }): unknown {
+  const failure = (error && typeof error === "object" ? error : {}) as { code?: unknown; details?: { reason?: unknown } };
+  const code = failure.code, reason = failure.details?.reason;
+  if (code === "vcs.source_foreign") return gitRefusal(reason === "project" ? "git.error.writer.foreign-project" : "git.error.writer.foreign-installation", undefined, gitWriterErrors.session_foreign);
+  if (code === "vcs.source_missing") return gitRefusal(reason === "run" ? "git.error.writer.run-missing" : "git.error.writer.not-worktree", undefined, gitWriterErrors.source_missing);
+  if (code === "vcs.source_unsettled") return gitRefusal(reason === "recovery" ? "git.error.writer.recovery" : source.subagent_id === undefined ? "git.error.writer.running" : "git.error.writer.child-running",
+    undefined, gitWriterErrors.unsettled);
+  return error;
+}

@@ -493,6 +493,13 @@
     "git.error.uncertain-worktree": "独立した作業ツリーは作成されましたが、作成元の記録が完了していません。フォルダー {directory} とブランチ {branch} を確認し、もう一度作成しないでください：{detail}",
     "git.error.not-made": "このフォルダーはまだ作成されていないため、Git リポジトリではありません",
     "git.error.workspace-revoked": "このフォルダーはもうプロジェクトに含まれていません",
-    "git.error.not-repository": "このフォルダーは Git リポジトリではありません"
+    "git.error.not-repository": "このフォルダーは Git リポジトリではありません",
+    "git.error.writer.foreign-project": "この実行は別のプロジェクトのセッションのものなので、ここには取り込めません",
+    "git.error.writer.foreign-installation": "この実行は、取り込みを始めたプラグインのインストールとは別のセッションのものです",
+    "git.error.writer.run-missing": "この実行は元のセッションに含まれていません",
+    "git.error.writer.not-worktree": "この実行は独立した作業ツリーで行われていないため、取り込める成果がありません",
+    "git.error.writer.recovery": "以前の結果がまだ確認待ちです。確認後に取り込んでください",
+    "git.error.writer.running": "この実行、またはセッションの後の実行がまだ続いているか確認待ちです。終わってから取り込んでください",
+    "git.error.writer.child-running": "親タスクまたは子タスクがまだ続いているか確認待ちです。終わってから取り込んでください"
   }
 }

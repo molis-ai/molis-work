@@ -42,6 +42,15 @@ export const vcsErrors = defineErrorCodes("vcs", {
   cancelled: "cancelled",
   /** A write may have happened: the caller reconciles before trying again. */
   uncertain: "internal",
+  /**
+   * A `source_run` whose session is not the calling installation's: another project's (`details.reason: "project"`), or another plugin's or
+   * installation's (`"installation"`). Shared with the reviews service's `source_run` checks (`plugin-reviews-service.ts`).
+   */
+  source_foreign: "forbidden",
+  /** A `source_run` with nothing to take: the run is not in the session (`"run"`), or did not run in a worktree of its own (`"worktree"`). */
+  source_missing: "not_found",
+  /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
+  source_unsettled: "conflict",
 });
 
 export type VcsErrorCode = `vcs.${keyof typeof vcsErrors & string}`;

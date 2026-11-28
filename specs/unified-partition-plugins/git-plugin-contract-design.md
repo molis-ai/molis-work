@@ -101,7 +101,7 @@
 | git `for-each-ref` | 读 | `--format`（1，`=`，含 `%(signature` 原子或 `%G` 的拒）；`refs/heads` |
 | git `config` | 读 | `--get` `--get-all` `--bool` `--null` `--name-only`（0）加键名单：`core.filemode`、`core.autocrlf`、`remote.<n>.(url\|pushurl\|fetch)`、`branch.<b>.(remote\|merge\|molisWorkOrigin)`；`--get-regexp` 只认平台固定的两条锚定式：`^filter\..*\.(clean\|process\|required)$`、`^filter\..*\.(clean\|smudge\|process)$` |
 | git `config --local` | 写 | 键与值都校验：`branch.<b>.remote` = 已配置的远端名；`branch.<b>.merge` = `refs/heads/<合法 refname>`；`branch.<b>.molisWorkOrigin` = `{version:1, owner:<输出目录真实路径>, base:<hex>}` |
-| git `check-attr` | 读 | `-z`（0）加属性名 `filter` `text` `eol` `working-tree-encoding`；`--` 路径；`--stdin`、`--source` 拒 |
+| git `check-attr` | 读 | `-z` `--cached`（0；`--cached` 实施时补上，只从索引读属性，搬家后的内容过滤检查要用）加属性名 `filter` `text` `eol` `working-tree-encoding`；`--` 路径；`--stdin`、`--source` 拒 |
 | git `symbolic-ref` | 读 | `-q`（0）加 `HEAD` |
 | git `name-rev` | 读 | `--name-only` `--no-undefined`（0）；`--end-of-options` ref |
 | git `check-ref-format` | 读 | `--branch`（0）加名字 |

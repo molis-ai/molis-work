@@ -296,7 +296,8 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
       return plan("config", "read");
     }
     case "check-attr": {
-      const p = parse(rest, 1, { "-z": SWITCH }, { words: true, paths: true });
+      // `--cached` reads attributes from the index only (no stdin, no tree-ish source), as the content-filter check needs.
+      const p = parse(rest, 1, { "-z": SWITCH, "--cached": SWITCH }, { words: true, paths: true });
       if (!p.words.length || !p.words.every(word => ATTRIBUTES.includes(word)) || !p.paths?.length) throw vcsErrors.value_invalid("check-attr 只查 filter、text、eol、working-tree-encoding，路径写在 -- 后");
       return plan("check-attr", "read");
     }

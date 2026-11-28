@@ -25,7 +25,7 @@ export function publicationPorts(home: string, root: string): AgentBuilderPorts 
 }
 
 /** A previously checked fixed source, for publication boundary tests; real checking/browser coverage is separate. */
-export function readyPublication(home: string, project: string, scope: 'project' | 'home' = 'home', designFor?: (design: AgentDesign) => AgentDesign) {
+export function readyPublication(home: string, project: string, scope: 'project' | 'home' = 'project', designFor?: (design: AgentDesign) => AgentDesign) {
   const root = join(home, 'plugin-builder', project); mkdirSync(root, { recursive: true });
   const statePath = join(root, 'fixture-state.json'); writeFileSync(statePath, '{}');
   const storage = publicationStorage(statePath), ports = publicationPorts(home, root), workflow = new AgentBuilderWorkflow(storage, ports), initial = workflow.store.create('Fixed notes publication');

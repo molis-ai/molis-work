@@ -88,7 +88,10 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
   return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
     proposal_fingerprint: JSON.stringify([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
     quiet_directories: [prepared.view.target_path, prepared.view.source_path], source_run: source }, {
-    async check() { await platform.writableOutput(output.workspace_id); await prepared.check(); },
+    async check() {
+      await platform.writableOutput(output.workspace_id);
+      await prepared.check();
+    },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
       await platform.writableOutput(output.workspace_id);

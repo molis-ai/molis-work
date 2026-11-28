@@ -60,7 +60,9 @@ async function sourceSide(vcs: PluginVcsClient, source: PluginVcsDirectory, segm
  */
 async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current: string, base: string, other: string): Promise<{ text: string; clean: boolean; conflicts: number }> {
   const scratch = await vcs.scratch();
-  await scratch.write("current", current); await scratch.write("base", base); await scratch.write("other", other);
+  await scratch.write("current", current);
+  await scratch.write("base", base);
+  await scratch.write("other", other);
   try {
     const out = await runGit(vcs, folder(workspaceId), ["merge-file", "-p", "--diff3", "-L", "主工作区", "-L", "原基线", "-L", "子任务",
       scratchArgument(scratch, "current"), scratchArgument(scratch, "base"), scratchArgument(scratch, "other")]);
@@ -89,9 +91,14 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
     try {
       const segments = parseFilePath(change.path), name = segments.join("/");
       if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("git.error.integration-git-metadata");
-      await rawTextAllowed(vcs, parent, name); await rawTextAllowed(vcs, source, name);
+      await rawTextAllowed(vcs, parent, name);
+      await rawTextAllowed(vcs, source, name);
       const base = await treeSide(vcs, source, tree.base_commit, name), before = await outputSide(context, parentId, segments), after = await sourceSide(vcs, source, segments, change.target === "deleted");
-      file.before_text = before.text; file.after_text = after.text; file.before_mode = before.mode; file.after_mode = after.mode; file.before_fingerprint = before.fingerprint ?? null;
+      file.before_text = before.text;
+      file.after_text = after.text;
+      file.before_mode = before.mode;
+      file.after_mode = after.mode;
+      file.before_fingerprint = before.fingerprint ?? null;
       // The index must also still match the original base; a staged edit is user work.
       const index = await runGit(vcs, parent, ["ls-files", "--stage", "-z", "--", name]);
       const baseEntry = (await runGit(vcs, parent, ["ls-tree", "-z", "--end-of-options", tree.base_commit, "--", name])).replace(/ blob ([a-f0-9]+)\t/, " $1 0\t");

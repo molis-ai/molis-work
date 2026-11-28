@@ -50,7 +50,10 @@ export async function runGit(vcs: PluginVcsClient, directory: PluginVcsDirectory
 /** A run's output, or null when the program answered "no" (a missing config key, an unborn HEAD) with this exit code. */
 export async function optionalGit(vcs: PluginVcsClient, directory: PluginVcsDirectory, args: readonly string[], noCode: number, options: GitRunOptions = {}): Promise<string | null> {
   try { return await runGit(vcs, directory, args, options); }
-  catch (error) { if (runFailure(error)?.exit_code === noCode) return null; throw error; }
+  catch (error) {
+    if (runFailure(error)?.exit_code === noCode) return null;
+    throw error;
+  }
 }
 
 /** Whether a failure says the folder is no repository (or the executor does not run here): the calm "not a repository" answer. */

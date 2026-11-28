@@ -143,25 +143,34 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
     const token = args[i]!, at = offset + i;
     if (state === "paths") {
       if (!validRepoPath(token)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git", { position: at });
-      parsed.paths!.push(token); parsed.pathIndex.push(at); continue;
+      parsed.paths!.push(token);
+      parsed.pathIndex.push(at);
+      continue;
     }
     if (token === "--") {
       if (!allow.paths) refuseOption(token, false);
-      state = "paths"; parsed.paths = [];
+      state = "paths";
+      parsed.paths = [];
       continue;
     }
     if (state === "refs") {
       if (token.startsWith("-")) throw vcsErrors.ref_invalid("ref 不能以 - 开头", { position: at });
-      parsed.refs!.push(token); parsed.refIndex.push(at); continue;
+      parsed.refs!.push(token);
+      parsed.refIndex.push(at);
+      continue;
     }
     if (token === "--end-of-options") {
       if (!allow.refs) refuseOption(token, false);
-      state = "refs"; parsed.refs = []; continue;
+      state = "refs";
+      parsed.refs = [];
+      continue;
     }
     if (!token.startsWith("-") || token === "-") {
       if (!allow.words || token === "-") throw vcsErrors.value_invalid("这里不收位置参数；ref 写在 --end-of-options 后，路径写在 -- 后", { position: at });
       if (token.startsWith("/")) throw vcsErrors.path_invalid("不收绝对路径", { position: at });
-      parsed.words.push(token); parsed.wordIndex.push(at); continue;
+      parsed.words.push(token);
+      parsed.wordIndex.push(at);
+      continue;
     }
     const split = token.indexOf("=");
     const name = token.startsWith("--") && split > 0 ? token.slice(0, split) : token;
@@ -170,7 +179,8 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
     if (option!.arity === 0) {
       if (name !== token) refuseOption(token, false);
       if (parsed.switches.has(name)) refuseOption(token, false);
-      parsed.switches.add(name); continue;
+      parsed.switches.add(name);
+      continue;
     }
     let value: string;
     if (option!.form === "=") {
@@ -185,7 +195,8 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
     }
     const list = parsed.values.get(name) ?? [];
     if (list.length >= (option!.repeat ?? 1)) refuseOption(token, false);
-    list.push(value); parsed.values.set(name, list);
+    list.push(value);
+    parsed.values.set(name, list);
   }
   return parsed;
 }

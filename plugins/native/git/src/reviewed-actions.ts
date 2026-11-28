@@ -51,7 +51,10 @@ export function gitPlatform(context: PluginStartContext) {
     return { row, client };
   };
   const storage = () => services.storage!;
-  const readJson = <T>(key: string): Record<string, T> => { const saved = services.storage?.get(key); return typeof saved === "string" ? JSON.parse(saved) as Record<string, T> : {}; };
+  const readJson = <T>(key: string): Record<string, T> => {
+    const saved = services.storage?.get(key);
+    return typeof saved === "string" ? JSON.parse(saved) as Record<string, T> : {};
+  };
   const remember = (key: string, id: string, value: unknown) => storage().set(key, JSON.stringify({ ...readJson(key), [id]: value }));
   return { services, directories, folderOf, vcs, readContext, reviews, writableOutput, readJson, remember };
 }
@@ -84,7 +87,10 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
   const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
   return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: JSON.stringify([input, prepared.index, prepared.files]) }, {
-    async check() { await platform.writableOutput(input.workspace_id); await prepared.check(); },
+    async check() {
+      await platform.writableOutput(input.workspace_id);
+      await prepared.check();
+    },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
       await platform.writableOutput(input.workspace_id);
@@ -108,7 +114,10 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields };
   return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
-    async check() { await platform.writableOutput(input.workspace_id); await prepared.check(); },
+    async check() {
+      await platform.writableOutput(input.workspace_id);
+      await prepared.check();
+    },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
       await platform.writableOutput(input.workspace_id);

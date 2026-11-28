@@ -47,7 +47,10 @@ const uncertainResolve = (error: unknown) => uncertainGitResult("git.error.uncer
 
 const text = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => (await runGit(vcs, folder(workspaceId), args)).trimEnd();
 const optional = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => {
-  try { return (await runGit(vcs, folder(workspaceId), args)).trim(); } catch (error) { if (runFailure(error)) return null; throw error; }
+  try { return (await runGit(vcs, folder(workspaceId), args)).trim(); } catch (error) {
+    if (runFailure(error)) return null;
+    throw error;
+  }
 };
 const configured = async (vcs: PluginVcsClient, workspaceId: string, key: string) => (await optionalGit(vcs, folder(workspaceId), ["config", "--get-all", key], 1))?.trimEnd() ?? "";
 
@@ -96,7 +99,8 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const staged = status.staged.map(change => ({ path: change.path.join("/"), status: change.code[0] ?? "M" }));
   const index = await text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]);
   const conflicts = await Promise.all(status.conflicted.map(async change => {
-    const name = change.path.join("/"); return [name, await conflictFingerprint(context, workspaceId, name)];
+    const name = change.path.join("/");
+    return [name, await conflictFingerprint(context, workspaceId, name)];
   }));
   const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
   return { outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
@@ -115,7 +119,10 @@ export async function readPullRequestSupport(context: GitReadContext, workspaceI
   if (!/github/i.test(host)) return { outcome: "pr-support", tool: "unsupported", host, message: gitSays("git.error.pr-support.other-host", { host }) };
   const installed = await vcs.available("gh") && await runGit(vcs, folder(workspaceId), ["--version"], { program: "gh" }).then(() => true, () => false);
   if (!installed) return { outcome: "pr-support", tool: "missing", host, message: gitSays("git.error.pr-support.missing") };
-  try { await runGit(vcs, folder(workspaceId), ["auth", "status", `--hostname=${host}`], { program: "gh" }); return { outcome: "pr-support", tool: "ready", host, message: gitSays("git.error.pr-support.ready", { host }) }; }
+  try {
+    await runGit(vcs, folder(workspaceId), ["auth", "status", `--hostname=${host}`], { program: "gh" });
+    return { outcome: "pr-support", tool: "ready", host, message: gitSays("git.error.pr-support.ready", { host }) };
+  }
   catch { return { outcome: "pr-support", tool: "unauthenticated", host, message: gitSays("git.error.pr-support.unauthenticated", { host }) }; }
 }
 
@@ -155,7 +162,10 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
 
 /** A merge or pull that stopped on conflicts did its part: it says which files wait for the person, not that it failed. */
 async function mergeOutcome(context: GitReadContext, workspaceId: string, run: () => Promise<unknown>, done: OwnedTextRef, uncertainKey: string): Promise<OwnedTextRef> {
-  try { await run(); return done; }
+  try {
+    await run();
+    return done;
+  }
   catch (error) {
     if (wasNotDispatched(error)) throw error;
     const after = await readGitSummary(context, workspaceId).catch(() => null);
@@ -289,7 +299,10 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const target = summary.branch;
       return { tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check: () => check(),
         fields: [...where2, field("git.review.field.merged-branch", branch)],
-        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge"); } };
+        async execute(writer) {
+          await check(writer);
+          return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["merge", "--no-edit", "--end-of-options", branch]), gitText("git.host.done-merge", { branch, into: target }), "git.error.uncertain-merge");
+        } };
     }
     case "pull": {
       if (!summary.branch || !summary.upstream) throw gitRefusal("git.error.pull-no-upstream");
@@ -297,7 +310,10 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const upstream = summary.upstream;
       return { tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check: () => check(),
         fields: [...where2, field("git.review.field.upstream", upstream)],
-        async execute(writer) { await check(writer); return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull"); } };
+        async execute(writer) {
+          await check(writer);
+          return mergeOutcome({ ...context, vcs: writer }, workspaceId, () => runGit(writer, where, ["pull", "--no-rebase", "--no-edit"]), gitText("git.host.done-pull", { upstream }), "git.error.uncertain-pull");
+        } };
     }
     case "resolve": {
       const file = operation.path.trim(), content = operation.content.replace(/\r\n/g, "\n");
@@ -319,7 +335,10 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
           before_label_text: gitText("git.review.conflict-before"), after_label_text: gitText("git.review.resolved-after"),
           fields: [{ label_text: gitText("git.review.repository"), value: root }],
           files: [{ path: file, before_text: reviewed.text, after_text: content, before_mode: reviewed.mode, after_mode: reviewed.mode }] },
-        async execute(writer) { await resolveConflict(writer, workspaceId, reviewed, content, index, () => checkResolve(writer)); return gitText("git.host.done-resolve", { file }); } };
+        async execute(writer) {
+          await resolveConflict(writer, workspaceId, reviewed, content, index, () => checkResolve(writer));
+          return gitText("git.host.done-resolve", { file });
+        } };
     }
     case "merge-abort": {
       if (!summary.merging) throw gitRefusal("git.error.no-merge");

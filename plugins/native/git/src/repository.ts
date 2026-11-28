@@ -88,11 +88,18 @@ export async function readStatusOrDiff(context: GitReadContext, query: Extract<W
     let after = "", afterExists = false, fingerprint: string | undefined, diskMode: GitFileMode | undefined;
     let afterMode: GitFileMode | null = null;
     const trackMode = query.side === "worktree" ? await tracksFileMode(vcs, id) : true;
-    if (query.side === "index") { after = await blobText(vcs, folder(id), index.entry); afterExists = index.entry !== null; afterMode = index.entry?.mode as GitFileMode ?? null; }
+    if (query.side === "index") {
+      after = await blobText(vcs, folder(id), index.entry);
+      afterExists = index.entry !== null;
+      afterMode = index.entry?.mode as GitFileMode ?? null;
+    }
     else {
       const read = await context.files({ workspace_id: id, path: segments, kind: "text" });
       if (read.outcome === "text") {
-        after = read.text; afterExists = true; fingerprint = read.fingerprint; diskMode = read.mode;
+        after = read.text;
+        afterExists = true;
+        fingerprint = read.fingerprint;
+        diskMode = read.mode;
         if (!diskMode) failure("unsupported", "文件权限尚未读取，不能显示完整 Git 差异");
         afterMode = trackMode ? diskMode : (index.entry?.mode as GitFileMode ?? "100644");
       }

@@ -112,22 +112,35 @@ export interface VcsInstallOptions {
 /** `child_process.spawn` without a shell: output capped at 8 MiB, SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
 export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
   let settled = false;
-  const settle = (done: () => void) => { if (!settled) { settled = true; clearTimeout(deadline); clearTimeout(kill); request.signal?.removeEventListener("abort", onAbort); done(); } };
+  const settle = (done: () => void) => { if (!settled) {
+    settled = true;
+    clearTimeout(deadline);
+    clearTimeout(kill);
+    request.signal?.removeEventListener("abort", onAbort);
+    done();
+  } };
   let stopped: "timeout" | "size" | "cancelled" | undefined, kill: NodeJS.Timeout | undefined;
   const child = spawn(request.program, [...request.argv], { cwd: request.cwd, env: { ...request.env }, shell: false, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
   const stop = (why: NonNullable<typeof stopped>) => {
     if (stopped) return;
-    stopped = why; child.kill("SIGTERM");
-    kill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS); kill.unref();
+    stopped = why;
+    child.kill("SIGTERM");
+    kill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
+    kill.unref();
   };
-  const deadline = setTimeout(() => stop("timeout"), request.timeout_ms); deadline.unref();
+  const deadline = setTimeout(() => stop("timeout"), request.timeout_ms);
+  deadline.unref();
   const onAbort = () => stop("cancelled");
   request.signal?.addEventListener("abort", onAbort, { once: true });
   if (request.signal?.aborted) onAbort();
   const out: Buffer[] = [], err: Buffer[] = [];
   let size = 0;
-  const collect = (into: Buffer[]) => (chunk: Buffer) => { size += chunk.length; if (size > VCS_OUTPUT_LIMIT) stop("size"); else into.push(chunk); };
-  child.stdout.on("data", collect(out)); child.stderr.on("data", collect(err));
+  const collect = (into: Buffer[]) => (chunk: Buffer) => {
+    size += chunk.length;
+    if (size > VCS_OUTPUT_LIMIT) stop("size"); else into.push(chunk);
+  };
+  child.stdout.on("data", collect(out));
+  child.stderr.on("data", collect(err));
   child.stdin.on("error", () => undefined);
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
@@ -159,7 +172,10 @@ export function vcsEnvironment(base: NodeJS.ProcessEnv, input: { readonly ceilin
   if (input.indexFile) env.GIT_INDEX_FILE = input.indexFile;
   if (input.configuration.length) {
     env.GIT_CONFIG_COUNT = String(input.configuration.length);
-    input.configuration.forEach(([key, value], index) => { env[`GIT_CONFIG_KEY_${index}`] = key; env[`GIT_CONFIG_VALUE_${index}`] = value; });
+    input.configuration.forEach(([key, value], index) => {
+      env[`GIT_CONFIG_KEY_${index}`] = key;
+      env[`GIT_CONFIG_VALUE_${index}`] = value;
+    });
   }
   return env;
 }
@@ -542,7 +558,10 @@ class VcsExecutor {
     if (this.sweeper || !this.scratches.size) return;
     this.sweeper = setInterval(() => {
       for (const area of [...this.scratches.values()]) if (!area.call.open() || area.call.signal?.aborted) void this.dropScratch(area.id);
-      if (!this.scratches.size) { clearInterval(this.sweeper); this.sweeper = undefined; }
+      if (!this.scratches.size) {
+        clearInterval(this.sweeper);
+        this.sweeper = undefined;
+      }
     }, 250);
     this.sweeper.unref();
   }
@@ -560,7 +579,10 @@ class VcsExecutor {
 
   async dispose() {
     this.disposed = true;
-    if (this.sweeper) { clearInterval(this.sweeper); this.sweeper = undefined; }
+    if (this.sweeper) {
+      clearInterval(this.sweeper);
+      this.sweeper = undefined;
+    }
     await Promise.all([...this.scratches.keys()].map(id => this.dropScratch(id)));
   }
 
@@ -609,7 +631,10 @@ class VcsExecutor {
       if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", { path: file.slice(0, 256) });
       if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
     }
-    await replaceIndex(live, next, input.expected, async () => { await this.gate(call); await this.recheck(place); });
+    await replaceIndex(live, next, input.expected, async () => {
+      await this.gate(call);
+      await this.recheck(place);
+    });
   }
 
   private async entries(call: VcsCall, place: VcsPlace, indexFile: string, exists: boolean): Promise<Map<string, string[]>> {
@@ -656,7 +681,10 @@ class VcsExecutor {
       const file: PluginVcsReviewedFile = { path: name, before_fingerprint: before, after_text: text, after_mode: afterMode };
       return file;
     });
-    await writeFiles(place.root, files, async () => { await this.gate(call); await this.recheck(place); });
+    await writeFiles(place.root, files, async () => {
+      await this.gate(call);
+      await this.recheck(place);
+    });
   }
 
   async allocate(call: VcsCall, input: unknown): Promise<PluginVcsDirectory> {
@@ -775,7 +803,10 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
   const call: VcsCall = Object.freeze({
     mode: "write" as const, signal: input.signal, project_id: input.install.project_id,
     origin: input.origin ?? { kind: "background" as const, entry: "background" as const, actor_id: `plugin:${input.install.plugin_id}`, project_id: input.install.project_id, install_id: input.install.install_id },
-    check: () => { input.signal.throwIfAborted(); input.check?.(); },
+    check: () => {
+      input.signal.throwIfAborted();
+      input.check?.();
+    },
     beforeEffect: () => input.beforeEffect(),
     open: () => !closed && !input.signal.aborted,
     review: Object.freeze({ ...review, reviewed }),
@@ -790,7 +821,10 @@ export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWrite
     publishIndex: (publish: Parameters<PluginVcsWriteClient["publishIndex"]>[0]) => executor.publishIndex(call, publish),
     writeReviewedFiles: (write: Parameters<PluginVcsWriteClient["writeReviewedFiles"]>[0]) => executor.writeReviewedFiles(call, write),
     allocate: (allocate: Parameters<PluginVcsWriteClient["allocate"]>[0]) => executor.allocate(call, allocate),
-    async close() { closed = true; await executor.dropScratches(call); },
+    async close() {
+      closed = true;
+      await executor.dropScratches(call);
+    },
   });
 }
 
@@ -839,7 +873,10 @@ export function pluginVcsFor(options: {
   }
   if (!holds || !manifest.vcs) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_id} 的 vcs 与 ${PLUGIN_VCS_PERMISSION} 要一起声明`);
   const assertInstall = () => {
-    try { options.assertActive(); context.requireGrant(PLUGIN_VCS_PERMISSION); }
+    try {
+      options.assertActive();
+      context.requireGrant(PLUGIN_VCS_PERMISSION);
+    }
     catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("这个插件实例已停止或不再持有 vcs:run"); }
   };
   const sourceRuns = options.sourceRuns;
@@ -864,10 +901,16 @@ export function pluginVcsFor(options: {
   const client = createVcsReadClient(install, () => {
     const scope = currentPluginInvocation() as object | undefined;
     const known = scope ? bound.get(scope) : undefined;
-    if (known) { if (!known.open()) throw vcsErrors.call_unbound("这次调用已经结束"); return known; }
+    if (known) {
+      if (!known.open()) throw vcsErrors.call_unbound("这次调用已经结束");
+      return known;
+    }
     const read = bind();
     bound.set(scope!, read);
     return read;
   });
-  return { client, install, async dispose() { activations.delete(context); await install.dispose(); } };
+  return { client, install, async dispose() {
+    activations.delete(context);
+    await install.dispose();
+  } };
 }

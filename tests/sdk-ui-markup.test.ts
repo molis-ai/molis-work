@@ -52,6 +52,19 @@ import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-l
 const TONES: readonly MwTone[] = ["neutral", "info", "success", "warning", "danger"];
 const VARIANTS: readonly MwButtonVariant[] = ["primary", "secondary", "ghost", "danger", "danger-outline", "link"];
 
+test("AC-17 directory dates use the local year and the active surface language", t => {
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 6, 1).getTime() });
+  const current = new Date(2026, 0, 2, 12);
+  const previous = new Date(2025, 11, 31, 12);
+  for (const locale of ["zh", "en", "ja"] as const) {
+    runWithLocale(locale, () => {
+      assert.equal(sdkUi.formatDirectoryDate(current.toISOString(), sdkUi.t), new Intl.DateTimeFormat(locale, { month: "long", day: "numeric" }).format(current));
+      assert.equal(sdkUi.formatDirectoryDate(previous.toISOString(), sdkUi.t), new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(previous));
+      for (const missing of [null, undefined, "", "invalid"]) assert.equal(sdkUi.formatDirectoryDate(missing, sdkUi.t), "");
+    });
+  }
+});
+
 /** One sample of every part a plugin is likely to draw with, over the options that change its classes. */
 function samples(): readonly string[] {
   return [

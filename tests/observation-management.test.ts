@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -35,7 +35,7 @@ function memorySecrets() {
 
 function createFixture(
   t: test.TestContext,
-  options: { now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]> } = {},
+  options: { flushDelayMs?: number; now?: () => Date; platformVersion?: string; demoProjects?: readonly string[]; readableProjects?: () => Promise<string[]> } = {},
 ) {
   const home = mkdtempSync(join(tmpdir(), "observation-mgmt-"));
   const secrets = memorySecrets();
@@ -53,7 +53,7 @@ function createFixture(
   let layer: ObservationLayer | undefined;
   let service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
   const mount = () => {
-    layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5 });
+    layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: options.flushDelayMs ?? 5 });
     const bound = layer.actions(() => {});
     service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
     service.registerProvider({
@@ -130,6 +130,32 @@ const exitDone = (startedAt: number, endedAt: number, input: unknown, result: un
   outcome: { ok: true },
   aborted: false,
   ...extra,
+});
+
+test("AC-09 record queries include queued work while preference reads leave the queue alone", async t => {
+  const f = createFixture(t, { flushDelayMs: 60_000 });
+  const clock = Date.parse("2026-11-14T12:00:00.000Z");
+  const callId = "queued-for-query";
+  f.layer.observed(agent({ call_id: callId }), writeAction, exitDone(clock - 5, clock, {}, {}));
+
+  await f.service.invoke(person(), retentionActions.read, { keys: [RETENTION_KEY] });
+  const stored = () => f.db().prepare("SELECT COUNT(*) AS n FROM records WHERE call_id = ?").get(callId)?.n;
+  assert.equal(stored(), 0);
+
+  const result = await f.service.invoke(person(), observationActions.recordsQuery, { call_id: callId });
+  assert.equal(result.records.length, 1);
+  assert.equal(stored(), 1);
+});
+
+test("AC-09 record, management and hold actions report an unavailable observation store", async t => {
+  const f = createFixture(t);
+  writeFileSync(join(f.home, "observation"), "a file blocks the store directory");
+  const unavailable = { code: "observation.store_unavailable", kind: "unavailable" };
+  await assert.rejects(f.service.invoke(person(), observationActions.recordsQuery, {}), unavailable);
+  await assert.rejects(f.service.invoke(person(), observationActions.settingsGet, {}), unavailable);
+  await assert.rejects(f.service.invoke(person(), observationActions.holdsList, {}), unavailable);
+  await assert.rejects(f.service.invoke(person(), retentionActions.read, { keys: [RETENTION_KEY] }), unavailable);
+  assert.equal(f.layer.sweepRetention(), null);
 });
 
 test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together, and undo preserves the actual remaining records", async t => {

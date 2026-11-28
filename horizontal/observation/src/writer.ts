@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_LIMITS, type ObservationCoverageState } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationErrors } from "./errors.js";
 import { collectUnreferenced, resolveEvidence } from "./evidence.js";
 import type { ObservationKeys } from "./keys.js";
 import { clearProjectRows, purgePluginRows, type PluginPurge } from "./lifecycle.js";
@@ -247,6 +248,14 @@ export class ObservationWriter {
   database(): { db: DatabaseSync; keys: ObservationKeys } | undefined {
     const db = this.tryOpen();
     return db ? { db, keys: this.keys! } : undefined;
+  }
+
+  /** Actions read their queued records too, except for a preference snapshot which only needs stored settings. */
+  databaseForAction({ flushPending = true }: { flushPending?: boolean } = {}) {
+    if (flushPending) this.flush();
+    const opened = this.database();
+    if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
+    return opened;
   }
 
   /**

@@ -255,7 +255,7 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
  * The Host's review queue, including a confirm for the round that holds the computer while another project is open.
  * Deciding sits under /api/, so the local control guard already required same-origin, the token and a one-time key.
  */
-export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, localHost, hostReference, options, agentHost, agentReady, serverOptions }) => {
+export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, store, localHost, hostReference, options, agentHost, agentReady, serverOptions }) => {
   if (url.pathname !== "/api/agent/reviews" && !url.pathname.startsWith("/api/agent/reviews/")) return false;
   await agentReady();
   const projectId = options.projectId;
@@ -266,6 +266,7 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
     actorId: LOCAL_PERSON_ACTOR_ID,
     assertAccountCurrent: serverOptions.assertAccountCurrent,
     computerHolder: () => computerHolderFor(localHost)?.() ?? null,
+    pluginWords: runningPluginTextIn({ store, localHost, projectId: hostReference.project_id }),
     // An uncertain plugin operation is checked by the kind's own reconcile action, as the person, and only the asking installation's
     // (batch 109-2): the platform reads no plugin's place itself. Its answer is evidence to look at, never proof of who changed it.
     observe: async review => {

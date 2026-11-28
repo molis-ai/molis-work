@@ -20,6 +20,9 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { reviewPresentation, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
+import { runWithRegisteredText } from "./web-locale.js";
 
 /**
  * The Host's review queue over HTTP.
@@ -43,6 +46,25 @@ export interface AgentReviewHttpPorts {
   assertAccountCurrent?: () => void;
   /** Clock for the self-approval quiet period. Defaults to the wall clock. */
   now?: () => number;
+  /** The running release behind a plugin's card, whose language files word it (`runningPluginTextIn`); absent, a plugin's words cannot be shown. */
+  pluginWords?: (release: RunningRelease) => Promise<RunningPluginText | null>;
+}
+
+type RowWords = (row: AgentReviewRow, draw: () => string) => string;
+
+/** Each asking installation's language files, read once for the rows drawn now: only the very installation that asked words its cards. */
+async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords | undefined> {
+  if (!words) return undefined;
+  const readers = new Map<string, PluginTextReader | null>();
+  for (const { request: { reference: { owner } } } of rows) {
+    if (owner.kind !== "agent-review" || readers.has(owner.install_id)) continue;
+    readers.set(owner.install_id, (await words({ plugin_id: owner.plugin_id, install_id: owner.install_id }))?.reader ?? null);
+  }
+  return (row, draw) => {
+    const owner = row.request.reference.owner;
+    const reader = owner.kind === "agent-review" ? readers.get(owner.install_id) : null;
+    return reader ? runWithRegisteredText(reader, draw) : draw();
+  };
 }
 
 /** What the route knows about one request: its ports, and the plugin page's fence when a plugin page asked. */
@@ -314,9 +336,10 @@ export async function handleAgentReviewHttp(
         ? { ...projectedRow, work_permission_available: true as const }
         : projectedRow;
     });
+    const rowWords = await reviewRowWords(rows, ports.pluginWords);
     const html = renderAgentReviewSurface({ rows, primitives: {
       escape: value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!),
-      icon, formatDate: value => format.date(value, "datetime-with-seconds"),
+      icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
     } });
     sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
     return true;
@@ -373,5 +396,6 @@ export async function handleUnscopedAgentReviews(
     computerHolder: ports.computerHolder,
     assertAccountCurrent: ports.assertAccountCurrent,
     now: ports.now,
+    pluginWords: runningHomePluginText(ports.host),
   });
 }

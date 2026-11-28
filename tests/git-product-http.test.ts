@@ -89,7 +89,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     refused(await saveResult(staleReview), "git.invalid", "pending is not a fixed execution result");
     assert.equal((await request(api("git", "/results"))).body.results.length, 0);
     const pendingRows = await request(reviews("?workspace_id=" + ws));
-    assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /操作后的暂存内容/);
+    assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /批准后的暂存内容/);
     assert.equal((await request(reviews("/decide", projects[1]), "POST", { review_id: staleReview, version: versions.get(staleReview)!, decision: "approve" })).status, 404);
     assert.equal((await request(reviews("?session_id=unrelated"))).body.reviews.length, 0);
     await writeFile(path.join(directory, "note"), "changed after review\n");

@@ -182,6 +182,11 @@ export async function indexBytes(file: string): Promise<Buffer | null> {
   return readFile(file);
 }
 
+/** Whether another Git writer holds the index's lock now (any entry at `index.lock`, a link included). */
+export async function indexLocked(file: string): Promise<boolean> {
+  return lstat(file + ".lock").then(() => true, error => { if (code(error) === "ENOENT") return false; throw error; });
+}
+
 /** One file of an approved review, as the platform will write it (`writeReviewedFiles`). */
 export interface VcsReviewedWrite {
   readonly path: string;

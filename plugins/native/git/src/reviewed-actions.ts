@@ -12,10 +12,14 @@ import { readStatusOrDiff } from "./repository.js";
 import type { GitOperation, GitOperationRecord, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
 import { notRepository, type GitReadContext } from "./vcs.js";
 import { indexResultKey } from "./say.js";
+import { gitSays } from "./review-text.js";
 
-/** A folder that is not made yet, or where the executor does not run: a calm answer (non-Git folders such as `outputs/personal` too). */
-const NOT_MADE = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" } as const;
-const NOT_REPOSITORY = { outcome: "not-a-repository", message: "这个目录不是 Git 仓库" } as const;
+/**
+ * A folder that is not made yet, or where the executor does not run: a calm answer (non-Git folders such as `outputs/personal` too), in Git's
+ * words in the current language.
+ */
+const notMade = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-made") } as const);
+const answerNotRepository = () => ({ outcome: "not-a-repository", message: gitSays("git.error.not-repository") } as const);
 
 /** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
 const DETAILS = "git-operation-details", META = "git-operation-meta";
@@ -38,12 +42,12 @@ export function gitPlatform(context: PluginStartContext) {
   /** Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). */
   const writableOutput = async (workspaceId: string) => {
     const row = await folderOf(workspaceId);
-    if (!row) throw gitErrors.workspace_unavailable("工作区已取消授权");
+    if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
     if (!row.roles.includes("output")) throw directoryInputOnly(workspaceId);
     // A default output directory not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
-    if (row.state !== "ok") throw gitErrors.not_a_repository("这个文件夹还没有建立，不是 Git 仓库");
+    if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), { text: "git.error.not-made" });
     const client = vcs();
-    if (!client || !await client.available("git")) throw gitErrors.not_a_repository("这个目录不是 Git 仓库");
+    if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
     return { row, client };
   };
   const storage = () => services.storage!;
@@ -56,10 +60,10 @@ export type GitPlatform = ReturnType<typeof gitPlatform>;
 /** The repository read (`git.inspect@1`), for every caller: a folder that is not a repository answers so, never an error. */
 export async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery): Promise<WorkspaceGitResult> {
   const row = await platform.folderOf(query.workspace_id);
-  if (!row) return { outcome: "denied", message: "此工作区不属于当前项目或已取消授权" };
-  if (row.state !== "ok") return query.kind === "status" ? { ...NOT_MADE, reason: "directory_not_created" } : NOT_MADE;
+  if (!row) return { outcome: "denied", message: gitSays("git.error.workspace-revoked") };
+  if (row.state !== "ok") return query.kind === "status" ? { ...notMade(), reason: "directory_not_created" } : notMade();
   const client = platform.vcs();
-  if (!client || !await client.available("git")) return NOT_REPOSITORY;
+  if (!client || !await client.available("git")) return answerNotRepository();
   const context = platform.readContext(client);
   if (query.kind === "status" || query.kind === "diff") return readStatusOrDiff(context, query);
   // Where committing, branching, pushing or a PR starts from; reads only.
@@ -67,7 +71,7 @@ export async function inspectRepository(platform: GitPlatform, query: WorkspaceG
     return query.kind === "summary" ? await readGitSummary(context, query.workspace_id) : query.kind === "conflict" ? await readConflictFile(context, query.workspace_id, query.path)
       : await readPullRequestSupport(context, query.workspace_id);
   } catch (error) {
-    if (notRepository(error)) return NOT_REPOSITORY;
+    if (notRepository(error)) return answerNotRepository();
     return { outcome: "error", message: error instanceof Error ? error.message : "读取 Git 失败" };
   }
 }
@@ -153,7 +157,7 @@ export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
   const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
   if (!record || record.document.shape !== "file-changes") throw gitErrors.invalid("这次审查不是本插件的暂存审查");
   const client = platform.vcs();
-  if (!client) throw gitErrors.not_a_repository("这个目录不是 Git 仓库");
+  if (!client) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
   return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
 }
 

@@ -22,7 +22,7 @@ import {
 } from "./plugin-vcs-arguments.js";
 import { vcsErrors } from "./plugin-vcs-errors.js";
 import {
-  allocateDerived, derivedDirectory, derivedNamespace, indexBytes, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
+  allocateDerived, derivedDirectory, derivedNamespace, indexBytes, indexLocked, readPlaceFile, replaceIndex, repositoryOf, sameRealDirectory, vcsFingerprint,
   writeReviewedFiles as writeFiles, type VcsPlace,
 } from "./plugin-vcs-files.js";
 
@@ -576,13 +576,13 @@ class VcsExecutor {
     return Object.freeze(await readPlaceFile(place.root, input.path as string));
   }
 
-  async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null }> {
+  async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["directory"])) throw vcsErrors.value_invalid("indexState 要写 {directory}");
     const place = await this.place(call, input.directory, false);
     await this.gate(call);
     const bytes = await indexBytes(path.join(place.gitdir, "index"));
-    return Object.freeze({ checksum: bytes === null ? null : vcsFingerprint(bytes) });
+    return Object.freeze({ checksum: bytes === null ? null : vcsFingerprint(bytes), locked: await indexLocked(path.join(place.gitdir, "index")) });
   }
 
   /**

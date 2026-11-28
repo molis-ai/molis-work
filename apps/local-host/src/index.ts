@@ -306,8 +306,6 @@ export { builtinMarketDirectory, homePluginDirectory, mergePluginDirectories, ru
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./review-settlement-events.js";
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
-export { createGitWorktreePort, hostWriterId, type GitWorktreePort } from "./workspace-git-worktrees.js";
-export { readWriterIntegration, prepareWriterIntegration } from "./workspace-git-integration.js";
 export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
@@ -346,7 +344,7 @@ export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant
 export { roundStartInput } from "./assistant/assistant-round-start.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { assistantSurroundings, repositoryName } from "./assistant/assistant-surroundings.js";
+export { assistantSurroundings } from "./assistant/assistant-surroundings.js";
 export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-next-steps.js";

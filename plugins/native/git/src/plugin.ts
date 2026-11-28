@@ -15,10 +15,11 @@ import { gitRoutes } from "./routes.js";
 /**
  * Git as Plugin Runtime starts it.
  *
- * The Plugin never runs `git`. It parses what the Host ran, decides what the
- * surface says, and asks the Host to perform operations — which the Host does
- * under its own approval. That is what keeps a surface that merely *shows* a
- * change set from being a place where work can be committed.
+ * The Plugin never starts a process: it runs `git` and `gh` only through the
+ * platform's restricted executor (`services.vcs`), and writes only inside the
+ * execution of a review a person approved (`services.reviews`). That is what
+ * keeps a surface that merely *shows* a change set from being a place where
+ * work can be committed.
  */
 export interface GitPluginPorts {
   onStop?(context: PluginStartContext): void | Promise<void>;

@@ -104,17 +104,13 @@ export const ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT = String.raw`({ readText
     if (env.dataset.signature === signature) return;
     env.dataset.signature = signature;
     if (!work || !read) { paintBlock(env, "", "", null); paintBlock(tools, "", "", null); return; }
-    const { environment, connections, tools: can } = read, carried = environment.executor, git = carried && carried.git;
+    const { environment, connections, tools: can } = read, carried = environment.executor;
     keepFocus(env, () => {
       const rows = [card({ icon: environment.scope.kind === "project" ? "folder" : "user", title: environment.scope.kind === "project" ? environment.scope.title || globalThis.t.text("workbench.assistant-side-context.project") : globalThis.t.text("workbench.assistant-side-context.personal"),
         sub: environment.scope.kind === "project" ? globalThis.t.text("workbench.assistant-side-context.project-scope-only-project-s-capabilities-files") : globalThis.t.text("workbench.assistant-side-context.personal-scope-not-part-any-project") })];
       if (carried && carried.workspace) rows.push(card({ icon: "folder", title: carried.workspace.name, sub: globalThis.t.text("workbench.assistant-side-context.directory") + " · " + carried.workspace.path, detail: carried.workspace.path }));
-      if (git) rows.push(card({ icon: "git-branch", tone: git.conflicted ? "blocked" : "", title: (git.repository ? git.repository + " · " : "") + (git.branch || globalThis.t.text("workbench.assistant-side-context.detached-head")),
-        sub: [git.ahead ? count("workbench.assistant-side-context.n-ahead", git.ahead) : "", git.behind ? count("workbench.assistant-side-context.n-behind", git.behind) : "",
-          git.changed ? count("workbench.assistant-side-context.n-uncommitted", git.changed) : globalThis.t.text("workbench.assistant-side-context.nothing-uncommitted"), git.conflicted ? count("workbench.assistant-side-context.n-conflict", git.conflicted) : ""].filter(Boolean).join(" · "),
-        subTone: git.conflicted ? "blocked" : "" }));
-      else if (carried) rows.push(card({ icon: "folder", tone: carried.problem ? "attention" : "", title: carried.workspace ? globalThis.t.text("workbench.assistant-side-context.not-git-repository") : globalThis.t.text("workbench.assistant-side-context.no-working-directory-yet"), sub: carried.problem || "", subTone: carried.problem ? "attention" : "" }));
-      paintBlock(env, globalThis.t.text("workbench.assistant-side-context.where-runs"), "folder", stack(rows), git && git.conflicted ? count("workbench.assistant-side-context.n-conflict", git.conflicted) : git ? git.branch || globalThis.t.text("workbench.assistant-side-context.detached-head") : "", Boolean(git && git.conflicted));
+      else if (carried) rows.push(card({ icon: "folder", tone: carried.problem ? "attention" : "", title: globalThis.t.text("workbench.assistant-side-context.no-working-directory-yet"), sub: carried.problem || "", subTone: carried.problem ? "attention" : "" }));
+      paintBlock(env, globalThis.t.text("workbench.assistant-side-context.where-runs"), "folder", stack(rows), "", false);
     });
     keepFocus(tools, () => {
       const box = el("div", "assistant-group-list");

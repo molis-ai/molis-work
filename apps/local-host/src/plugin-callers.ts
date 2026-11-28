@@ -1,7 +1,6 @@
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, actionReachesAudience, type ActionCallContext, type ActionMetadata, type ExactActionReference, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_REVIEW_PERMISSION_PREFIX, type PluginReviewKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostErrors } from "./host-errors.js";
 
 /**
@@ -56,24 +55,6 @@ export function routedPluginCaller(caller: HostPluginCaller, projectId: string |
   const route: HostPluginCaller = Object.freeze({ ...caller, project_id: projectId });
   entry.routes.set(projectId, route); issued.set(route, { held: entry.held, current: entry.current, routes: new Map() });
   return route;
-}
-
-/**
- * The installation starting a person-reviewed Host operation (PG-009): the plugin whose issued caller made this call. It holds
- * the operation while its caller is still issued and active and holds `review:<kind>`, asked when the review is created, when a
- * person approves and right before the operation runs. Revoking, disabling, stopping or upgrading the installation withdraws
- * the caller, so an operation it asked for is refused from then on, never run. A call no plugin made cannot start one.
- */
-export function reviewAuthority(caller: HostPluginCaller | undefined, kind: PluginReviewKind) {
-  if (!caller) throw hostErrors.plugin_caller_invalid("需要人审查的宿主操作只能由插件发起");
-  const permission = PLUGIN_REVIEW_PERMISSION_PREFIX + kind;
-  // Unknown effects may still need a later settlement notification. Keeping that origin must not retain its old caller.
-  const original = new WeakRef(caller);
-  return { plugin_id: caller.plugin_id, install_id: caller.install_id, holds(): boolean {
-    const active = original.deref();
-    if (!active || !issued.get(active)?.held.has(permission)) return false;
-    try { active.assertActive(); return true; } catch { return false; }
-  } };
 }
 
 /**

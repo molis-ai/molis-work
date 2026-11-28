@@ -105,7 +105,27 @@ export interface PluginReviewTicket {
   readonly review_id: string;
 }
 
+/** Where one review stands: waiting for the person, running, or how it ended; `unknown` is an execution whose outcome needs checking. */
+export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+
+/** One review this installation asked for, as the platform's queue records it. */
+export interface PluginReviewRecord {
+  readonly review_id: string;
+  readonly kind: string;
+  readonly operation_id: string;
+  readonly workspace_id: string;
+  readonly document: PluginReviewDocument;
+  readonly outcome: PluginReviewOutcome;
+  readonly requested_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly failure_reason?: string;
+  readonly reconciliation?: { readonly outcome: string; readonly at: string };
+}
+
 /** `services.reviews`: present when the Manifest declares `reviews.kinds`, for a plugin the Host runs itself. */
 export interface PluginReviewsClient {
   prepare<Result>(request: PluginReviewRequest, handlers: PluginReviewHandlers<Result>): Promise<PluginReviewTicket>;
+  /** The caller's own installation's reviews only, newest first. */
+  list(input?: { readonly kind?: string; readonly workspace_id?: string }): Promise<readonly PluginReviewRecord[]>;
 }

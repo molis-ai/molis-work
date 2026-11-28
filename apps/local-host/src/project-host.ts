@@ -104,6 +104,8 @@ import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } 
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capturePluginSceneAuthority, localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
 import { homePackageProjectActions, homeProjectReach, projectReachDetails } from "./project-reach.js";
@@ -698,6 +700,13 @@ export class MolisWorkLocalHost {
       count += projectPluginsActiveWorkCount(runtime.store, runtime.project_id);
     }
     return count;
+  }
+
+  /** The plugin installations of an open project as recorded now; none for a project that is not open (its derived directories are no place to run). */
+  projectPluginInstalls(projectId: string): readonly PluginInstanceRecord[] {
+    const runtime = this.host.openRuntimes().find(item => item.project_id === projectId);
+    if (!runtime || !runtime.store.db.open) return [];
+    return pluginInstallRecords(runtime.store.db).list();
   }
 
   /** Does this project reach the plugin behind a provider? The one judgement actions use (`projectPluginJudge`), by the injected catalog. */

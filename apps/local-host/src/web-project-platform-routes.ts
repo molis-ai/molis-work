@@ -29,7 +29,6 @@ import { pickLocalDirectory } from "./directory-picker.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleAgentReviewHttp } from "./agent-review-http.js";
 import { computerHolderFor } from "./computer/computer-surfaces.js";
-import { inspectGitIndex } from "./workspace-git-index.js";
 import { isPluginEventManagementPath } from "./plugin-event-http.js";
 import { handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
@@ -256,7 +255,7 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
  * The Host's review queue, including a confirm for the round that holds the computer while another project is open.
  * Deciding sits under /api/, so the local control guard already required same-origin, the token and a one-time key.
  */
-export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, composition, serverOptions }) => {
+export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {
   if (url.pathname !== "/api/agent/reviews" && !url.pathname.startsWith("/api/agent/reviews/")) return false;
   await agentReady();
   const projectId = options.projectId;
@@ -267,11 +266,6 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
     actorId: LOCAL_PERSON_ACTOR_ID,
     assertAccountCurrent: serverOptions.assertAccountCurrent,
     computerHolder: () => computerHolderFor(localHost)?.() ?? null,
-    observeGitIndex: review => {
-      if (review.project_id !== projectId || review.operation?.kind !== "git-index" || review.document.kind !== "git-index" || !options.project) throw new Error("原操作没有可核对的项目工作区");
-      return inspectGitIndex(review.operation.workspace_id, review.document, async () => composition.withCatalog(
-        { homeDirectory: serverOptions.homeDirectory }, catalog => catalog.listWorkspaceDirectory(options.project!.project_id)));
-    },
   });
 } };
 

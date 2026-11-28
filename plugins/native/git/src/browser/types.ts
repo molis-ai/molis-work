@@ -1,5 +1,5 @@
 import type { UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { WorkspaceGitResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { WorkspaceGitResult } from "../types.js";
 
 export type Translate = UiClientTranslate;
 

@@ -1,8 +1,8 @@
 /**
- * Git working-tree status, and how to read it off porcelain v1, shared by the platform and by authors.
+ * Git working-tree status, and how to read it off porcelain v1: the Git plugin's own parse (moved from the plugin SDK, batch 109-2).
  *
- * The Host runs `git`; this module turns its bytes into facts. The Host's workspace Git service and the Git plugin read the same
- * output, so they read it with this one parse. Keeping it apart from the process that runs `git` is what makes the awkward cases —
+ * The platform's executor runs `git`; this module turns its output into facts. Keeping it apart from the run is what makes the
+ * awkward cases —
  * renames, every conflict combination, paths with spaces or quotes — testable without a repository, and they are exactly the cases a
  * hand-rolled split gets wrong.
  *

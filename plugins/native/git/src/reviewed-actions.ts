@@ -1,155 +1,159 @@
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import path from "node:path";
-import type { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability, type GitOperationRecord, type GitReviewedResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { prepareGitOperation } from "./workspace-git-operations.js";
-import { prepareGitIndex } from "./workspace-git-index.js";
-import { reviewAuthority } from "./plugin-callers.js";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { directoryInputOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { PluginVcsClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginReviewRecord, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { gitErrors } from "./errors.js";
+import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
+import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
+import { readStatusOrDiff } from "./repository.js";
+import type { GitOperation, GitOperationRecord, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitResult } from "./types.js";
+import { notRepository, type GitReadContext } from "./vcs.js";
 
-const workspaceGitErrors = defineErrorCodes("workspace_git", {
-  /** The workspace the call names is no longer authorized for this project (or its folder no longer matches). */
-  workspace_unavailable: "unavailable",
-  /** The project's default output directory is not made yet, so there is no repository to stage or commit in. */
-  not_a_repository: "invalid",
-});
+/** A folder that is not made yet, or where the executor does not run: a calm answer (non-Git folders such as `outputs/personal` too). */
+const NOT_MADE = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" } as const;
+const NOT_REPOSITORY = { outcome: "not-a-repository", message: "这个目录不是 Git 仓库" } as const;
 
-type GitReviewPort = NonNullable<Awaited<ReturnType<typeof createPrologueNodeAdapter>>["gitReviews"]>;
-export interface WorkspaceGitActionPorts {
-  readonly localHost: MolisWorkLocalHost;
-  /** Where the description of what each operation produced is kept (`git-operation-details.json`). */
-  readonly homeDirectory: string;
-  /** Starts the Agent runtime on first use; its Git reviews, once wired. */
-  gitReviews(): Promise<GitReviewPort | undefined>;
-  /** The Host review queue, once the Agent runtime has started. */
-  reviews(): Promise<AgentReviewQueue>;
-  /** The project's authorized workspaces. */
-  workspaces(projectId: string): Promise<readonly ProjectWorkspaceRef[]>;
-  /** The project's output directory, the only folder Git writes in (SSC-15). */
-  output(projectId: string): Promise<ProjectWorkspaceRef | null>;
-  /** Whether the folder is on disk: a default output directory is made the first time something writes or runs there. Absent, it always is. */
-  made?(projectId: string, workspaceId: string): Promise<boolean>;
-}
-
-const notWired = () => new ActionError("actions.connection_required", "Git 宿主审查执行方尚未接通");
+/** The private storage keys Git keeps its operations' own words under (moved out of the Home's `git-operation-details.json`, 109-2). */
+const DETAILS = "git-operation-details", META = "git-operation-meta";
+interface OperationMeta { tool: string; summary: string; caller_install_id?: string; source?: { session_id: string; run_id: string; subagent_id?: string } }
 
 /**
- * The platform's workspace Git service as four plugin-only actions (PG-035): staging and the other Git operations start a Host review a person
- * approves, under the calling installation's `review:<kind>` (PG-009, S-50); the two reads list what became of them.
+ * What every Git action reaches the platform through: the project's folders, the restricted executor, the folder reads and the review
+ * queue, all as this installation. Git keeps no path of its own: a folder is named by its id and the platform resolves it.
  */
-export function registerWorkspaceGitActions(ports: WorkspaceGitActionPorts): () => void {
-  const verifiedWorkspace = async (projectId: string, workspaceId: string, refusal: string) => {
-    const workspace = (await ports.workspaces(projectId)).find(item => item.workspace_id === workspaceId && item.realpath_verified);
-    if (!workspace) throw workspaceGitErrors.workspace_unavailable(refusal);
-    return workspace;
+export function gitPlatform(context: PluginStartContext) {
+  const services = context.services!;
+  const directories = () => services.actions!.invoke(projectDirectoryActions.get, {});
+  const folderOf = async (workspaceId: string): Promise<ProjectDirectory | undefined> => (await directories()).directories.find(item => item.workspace_id === workspaceId);
+  const vcs = (): PluginVcsClient | undefined => services.vcs;
+  const readContext = (client: PluginVcsClient): GitReadContext => ({ vcs: client, files: query => services.actions!.invoke(workspaceReadActions.file, query) });
+  const reviews = (): PluginReviewsClient => {
+    if (!services.reviews) throw new ActionError("actions.connection_required", "操作审查服务尚未接通");
+    return services.reviews;
   };
-  // Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). It is checked
-  // when the review is prepared and again right before an approved one runs, so a folder made input-only in between is refused then.
-  const writable = async (projectId: string, workspaceId: string) => {
-    if ((await ports.output(projectId))?.workspace_id !== workspaceId) throw directoryInputOnly(workspaceId);
+  /** Git writes only in the output: an input-only folder is read, never staged, committed, branched or pushed in (SSC-15). */
+  const writableOutput = async (workspaceId: string) => {
+    const row = await folderOf(workspaceId);
+    if (!row) throw gitErrors.workspace_unavailable("工作区已取消授权");
+    if (!row.roles.includes("output")) throw directoryInputOnly(workspaceId);
     // A default output directory not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
-    if (ports.made && !await ports.made(projectId, workspaceId)) throw workspaceGitErrors.not_a_repository("这个文件夹还没有建立，不是 Git 仓库");
+    if (row.state !== "ok") throw gitErrors.not_a_repository("这个文件夹还没有建立，不是 Git 仓库");
+    const client = vcs();
+    if (!client || !await client.available("git")) throw gitErrors.not_a_repository("这个目录不是 Git 仓库");
+    return { row, client };
   };
-  const writing = (projectId: string, workspaceId: string, prepared: { check(): Promise<void>; execute(assertCurrent: () => void): Promise<unknown> }) => ({
-    async check() { await writable(projectId, workspaceId); await prepared.check(); },
-    async execute(assertCurrent: () => void) { await writable(projectId, workspaceId); assertCurrent(); await prepared.execute(assertCurrent); },
-  });
-
-  const unregisterIndex = ports.localHost.registerAction(prepareGitIndexCapability, async (project, input, invocation) => {
-    const reviews = await ports.gitReviews();
-    if (!reviews) throw notWired();
-    const workspace = await verifiedWorkspace(project.project_id, input.workspace_id, "工作区已取消授权");
-    await writable(project.project_id, input.workspace_id);
-    const prepared = await prepareGitIndex(input, () => ports.workspaces(project.project_id));
-    await invocation.beforeEffect();
-    const request = await reviews.prepare({ project_id: project.project_id, workspace_id: input.workspace_id, operation_id: input.operation_id,
-      proposal_fingerprint: reviewProposalVersion({ input, root: workspace.canonical_path, files: prepared.files }),
-      document: { kind: "git-index", action: input.action, workspace_name: workspace.display_name ?? "当前仓库", files: prepared.files } },
-      { ...writing(project.project_id, input.workspace_id, prepared), authority: reviewAuthority(invocation.plugin, "git-index") });
-    return { review_id: request.review_id };
-  });
-
-  // Commit, branch, push and PR: prepared against the repository as the person saw it, run only as the review shows.
-  // What each produced is kept beside the review, since a receipt only says whether it happened.
-  const detailsFile = path.join(ports.homeDirectory, "git-operation-details.json");
-  const readDetails = async (): Promise<Record<string, string>> => { try { return JSON.parse(await readFile(detailsFile, "utf8")); } catch { return {}; } };
-  // Operations approved together finish together: saves run one after another, so each reads what the one before it wrote and
-  // none renames the temporary file from under another.
-  let saving: Promise<void> = Promise.resolve();
-  const saveDetail = (key: string, detail: string, assertCurrent: () => void) => {
-    const save = saving.then(async () => {
-      const next = { ...await readDetails(), [key]: detail }, temporary = detailsFile + "." + process.pid + ".tmp";
-      try { assertCurrent(); await writeFile(temporary, JSON.stringify(next)); assertCurrent(); await rename(temporary, detailsFile); }
-      finally { await rm(temporary, { force: true }); }
-    });
-    saving = save.catch(() => undefined);
-    return save;
-  };
-  const unregisterOperation = ports.localHost.registerAction(prepareGitOperationCapability, async (project, input, invocation) => {
-    const reviews = await ports.gitReviews();
-    if (!reviews) throw notWired();
-    // The action's schema refuses it first; kept here for whoever reaches this handler another way.
-    if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "Git 操作标识无效");
-    const workspace = await verifiedWorkspace(project.project_id, input.workspace_id, "工作区已取消授权");
-    await writable(project.project_id, input.workspace_id);
-    const prepared = await prepareGitOperation(workspace, input.revision, input.operation);
-    // The caller's authority is checked again right before the review is created, as for staging.
-    await invocation.beforeEffect();
-    const request = await reviews.prepare({ project_id: project.project_id, workspace_id: input.workspace_id, operation_id: input.operation_id,
-      proposal_fingerprint: reviewProposalVersion({ input, root: workspace.canonical_path }),
-      operation_kind: "git-operation", document: { kind: "tool-operation", tool: prepared.tool, summary: prepared.summary, fields: prepared.fields } },
-      { authority: reviewAuthority(invocation.plugin, "git-operation"), ...writing(project.project_id, input.workspace_id, { check: prepared.check, async execute(assertCurrent) {
-        const detail = await prepared.execute(assertCurrent);
-        try { await saveDetail(`${project.project_id}:${input.operation_id}`, detail, assertCurrent); } catch { /* the operation happened; only its description is missing */ }
-      } }) });
-    return { review_id: request.review_id };
-  });
-
-  const unregisterOperations = ports.localHost.registerAction(readGitOperationsCapability, async (project, input) => {
-    const queue = await ports.reviews();
-    await verifiedWorkspace(project.project_id, input.workspace_id, "工作区已取消授权，不能读取操作结果");
-    await queue.refresh(project.project_id);
-    const details = await readDetails(), records: GitOperationRecord[] = [];
-    for (const request of queue.list(project.project_id)) {
-      if (request.operation?.kind !== "git-operation" || request.operation.workspace_id !== input.workspace_id || request.document.kind !== "tool-operation") continue;
-      const receipt = queue.receipt(request.review_id);
-      const outcome: GitOperationRecord["outcome"] = !receipt ? "unknown" : receipt.effect_uncertain ? "unknown" : receipt.status === "pending" ? "pending"
-        : receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled" : receipt.status === "expired" ? "expired"
-        : receipt.effect_settled ? "succeeded" : receipt.effect_error ? "failed" : "running";
-      const detail = details[`${project.project_id}:${request.operation.operation_id}`];
-      records.push({ operation_id: request.operation.operation_id, review_id: request.review_id, tool: request.document.tool, summary: request.document.summary, outcome,
-        ...(outcome === "succeeded" && detail ? { detail } : {}), ...(receipt?.effect_error ? { failure_reason: receipt.effect_error } : {}),
-        requested_at: request.requested_at, decided_by: receipt?.decided_by ?? null, decided_at: receipt?.decided_at ?? null });
-    }
-    return records.reverse();
-  });
-
-  const unregisterResults = ports.localHost.registerAction(readGitResultsCapability, async (project, input) => {
-    const queue = await ports.reviews();
-    await verifiedWorkspace(project.project_id, input.workspace_id, "工作区已取消授权，不能读取操作结果");
-    await queue.refresh(project.project_id);
-    const results: GitReviewedResult[] = [];
-    for (const request of queue.list(project.project_id)) {
-      if (request.operation?.kind !== "git-index" || request.operation.workspace_id !== input.workspace_id || request.document.kind !== "git-index") continue;
-      const receipt = queue.receipt(request.review_id);
-      if (!receipt || receipt.effect_uncertain || receipt.delivery_error || receipt.status === "pending") continue;
-      if (receipt.status === "approved" && !receipt.effect_settled && !receipt.effect_error) continue;
-      const outcome = receipt.status === "rejected" ? "denied" : receipt.status === "cancelled" ? "cancelled"
-        : receipt.status === "expired" ? "expired" : receipt.effect_settled ? "succeeded" : "failed";
-      const summary = outcome === "succeeded" ? (request.document.action === "stage" ? "已将审查版本放入暂存区；磁盘文件未改写。" : "已取消所选版本的暂存；磁盘文件未改写。")
-        : outcome === "denied" ? "用户拒绝，原操作未执行。" : outcome === "cancelled" ? "原等待已撤回，没有重新执行。"
-        : outcome === "expired" ? "原等待已过期，没有重新执行。" : receipt.reconciliation ? "已核对原操作未发生；不会自动重试。" : "原操作未完成；具体说明保留在宿主审查记录中。";
-      results.push({ workspace_id: input.workspace_id, operation_id: request.operation.operation_id, outcome, summary,
-        review: { review_id: request.review_id, action: request.document.action, paths: request.document.files.map(file => file.path),
-          requested_at: request.requested_at, decided_by: receipt.decided_by, decided_at: receipt.decided_at,
-          ...(receipt.effect_error ? { failure_reason: receipt.effect_error } : {}),
-          ...(receipt.reconciliation ? { reconciliation: receipt.reconciliation } : {}) } });
-    }
-    return results.reverse();
-  });
-
-  return () => { unregisterIndex(); unregisterOperation(); unregisterOperations(); unregisterResults(); };
+  const storage = () => services.storage!;
+  const readJson = <T>(key: string): Record<string, T> => { const saved = services.storage?.get(key); return typeof saved === "string" ? JSON.parse(saved) as Record<string, T> : {}; };
+  const remember = (key: string, id: string, value: unknown) => storage().set(key, JSON.stringify({ ...readJson(key), [id]: value }));
+  return { services, directories, folderOf, vcs, readContext, reviews, writableOutput, readJson, remember };
 }
+export type GitPlatform = ReturnType<typeof gitPlatform>;
+
+/** The repository read (`git.inspect@1`), for every caller: a folder that is not a repository answers so, never an error. */
+export async function inspectRepository(platform: GitPlatform, query: WorkspaceGitQuery): Promise<WorkspaceGitResult> {
+  const row = await platform.folderOf(query.workspace_id);
+  if (!row) return { outcome: "denied", message: "此工作区不属于当前项目或已取消授权" };
+  if (row.state !== "ok") return query.kind === "status" ? { ...NOT_MADE, reason: "directory_not_created" } : NOT_MADE;
+  const client = platform.vcs();
+  if (!client || !await client.available("git")) return NOT_REPOSITORY;
+  const context = platform.readContext(client);
+  if (query.kind === "status" || query.kind === "diff") return readStatusOrDiff(context, query);
+  // Where committing, branching, pushing or a PR starts from; reads only.
+  try {
+    return query.kind === "summary" ? await readGitSummary(context, query.workspace_id) : query.kind === "conflict" ? await readConflictFile(context, query.workspace_id, query.path)
+      : await readPullRequestSupport(context, query.workspace_id);
+  } catch (error) {
+    if (notRepository(error)) return NOT_REPOSITORY;
+    return { outcome: "error", message: error instanceof Error ? error.message : "读取 Git 失败" };
+  }
+}
+
+/** Staging: a review a person approves, of kind `git-index`; the write happens only in its execution, through the platform. */
+export async function prepareIndexReview(platform: GitPlatform, input: { workspace_id: string; path: readonly string[]; action: "stage" | "unstage"; revision: string; operation_id: string }, beforeWrite: () => Promise<void>) {
+  const { row, client } = await platform.writableOutput(input.workspace_id);
+  const prepared = await prepareGitIndex(platform.readContext(client), input);
+  await beforeWrite();
+  const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
+  return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+    proposal_fingerprint: JSON.stringify([input, prepared.index, prepared.files]) }, {
+    async check() { await platform.writableOutput(input.workspace_id); await prepared.check(); },
+    async execute({ vcs }) {
+      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      await platform.writableOutput(input.workspace_id);
+      await prepared.execute(vcs);
+    },
+  });
+}
+
+/**
+ * Commit, branch, push, PR, merge, pull and abort: prepared against the repository as the person saw it, run only as the review shows.
+ * What each produced is kept in Git's private storage beside the review, since a receipt only says whether it happened. A conflict
+ * resolution writes a file, so its card is a file-changes card of kind `git-index` (listed with the operations by its words).
+ */
+export async function prepareOperationReview(platform: GitPlatform, input: { workspace_id: string; revision: string; operation_id: string; operation: GitOperation }, beforeWrite: () => Promise<void>) {
+  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "Git 操作标识无效");
+  const { client } = await platform.writableOutput(input.workspace_id);
+  const prepared = await prepareGitOperation(platform.readContext(client), input.workspace_id, input.revision, input.operation);
+  await beforeWrite();
+  platform.remember(META, input.operation_id, { tool: prepared.tool, summary: prepared.summary } satisfies OperationMeta);
+  const document = prepared.document ?? { shape: "operation" as const, action_text: { literal: prepared.summary }, fields: prepared.fields };
+  return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
+    proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.fields]) }, {
+    async check() { await platform.writableOutput(input.workspace_id); await prepared.check(); },
+    async execute({ vcs }) {
+      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      await platform.writableOutput(input.workspace_id);
+      const detail = await prepared.execute(vcs);
+      try { platform.remember(DETAILS, input.operation_id, detail); } catch { /* the operation happened; only its description is missing */ }
+    },
+  });
+}
+
+const RESOLVE_KEY = "git.review.resolve.action";
+const isResolve = (record: PluginReviewRecord) => record.document.action_text && "key" in record.document.action_text && record.document.action_text.key === RESOLVE_KEY;
+
+/** What became of each Git operation in a folder, from the platform's review queue and Git's own words for each. */
+export async function readOperations(platform: GitPlatform, workspaceId: string): Promise<GitOperationRecord[]> {
+  const reviews = platform.reviews(), meta = platform.readJson<OperationMeta>(META), details = platform.readJson<string>(DETAILS);
+  const records = [...await reviews.list({ kind: "git-operation", workspace_id: workspaceId }), ...(await reviews.list({ kind: "git-index", workspace_id: workspaceId })).filter(isResolve)]
+    .sort((left, right) => right.requested_at.localeCompare(left.requested_at));
+  return records.map(record => {
+    const own = meta[record.operation_id], detail = details[record.operation_id];
+    const summary = own?.summary ?? ("literal" in record.document.action_text ? record.document.action_text.literal : record.operation_id);
+    return { operation_id: record.operation_id, review_id: record.review_id, tool: own?.tool ?? (isResolve(record) ? "git-resolve" : "git-operation"), summary, outcome: record.outcome,
+      ...(record.outcome === "succeeded" && detail ? { detail } : {}), ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}),
+      requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at };
+  });
+}
+
+/** Settled stage and unstage reviews of a folder; waiting, running or unknown ones are not listed. */
+export async function readIndexResults(platform: GitPlatform, workspaceId: string): Promise<GitReviewedResult[]> {
+  const results: GitReviewedResult[] = [];
+  for (const record of await platform.reviews().list({ kind: "git-index", workspace_id: workspaceId })) {
+    if (isResolve(record) || record.document.shape !== "file-changes" || ["pending", "running", "unknown"].includes(record.outcome)) continue;
+    const key = "key" in record.document.action_text ? record.document.action_text.key : "";
+    const action = key === "git.review.unstage.action" ? "unstage" : "stage";
+    const outcome = record.outcome === "succeeded" ? "succeeded" : record.outcome === "denied" ? "denied" : record.outcome === "cancelled" ? "cancelled" : record.outcome === "expired" ? "expired" : "failed";
+    const summary = outcome === "succeeded" ? (action === "stage" ? "已将审查版本放入暂存区；磁盘文件未改写。" : "已取消所选版本的暂存；磁盘文件未改写。")
+      : outcome === "denied" ? "用户拒绝，原操作未执行。" : outcome === "cancelled" ? "原等待已撤回，没有重新执行。"
+      : outcome === "expired" ? "原等待已过期，没有重新执行。" : record.reconciliation ? "已核对原操作未发生；不会自动重试。" : "原操作未完成；具体说明保留在审查记录中。";
+    results.push({ workspace_id: workspaceId, operation_id: record.operation_id, outcome, summary,
+      review: { review_id: record.review_id, action, paths: record.document.files.map(file => file.path), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at,
+        ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), ...(record.reconciliation ? { reconciliation: { ...record.reconciliation } } : {}) } });
+  }
+  return results;
+}
+
+/** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
+export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
+  const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
+  if (!record || record.document.shape !== "file-changes") throw gitErrors.invalid("这次审查不是本插件的暂存审查");
+  const client = platform.vcs();
+  if (!client) throw gitErrors.not_a_repository("这个目录不是 Git 仓库");
+  return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
+}
+
+export { META as GIT_OPERATION_META_KEY };
+export type { OperationMeta };

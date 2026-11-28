@@ -7,6 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
+import { installGitWordsZh } from "./fixtures/git-words.js";
+
+// Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
+installGitWordsZh();
 const exec = promisify(execFile);
 
 test("a file changed on both sides is never overwritten as-is: a clean three-way merge or a person's resolution is what gets written", { timeout: 30_000 }, async () => {
@@ -18,7 +22,7 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
   // The child's round ran in Git's derived directory `child`; the platform answers its frozen place for `{ source_run }` (batch 109-2).
   const run = { session_id: "session", run_id: "run", subagent_id: "child" };
   const vcs = testVcs({ folders: { main: root }, source_runs: { [sourceRunKey(run)]: { workspace_id: "main", derived: "child" } } }), context = testReadContext(vcs, { main: root });
-  const tree = await createGitWorktreePort(vcs, "main").create(vcs, "child"), childRoot = tree.directory;
+  const tree = await createGitWorktreePort(vcs, "main").create(vcs.writer({ workspace_id: "main" }), "child"), childRoot = tree.directory;
   const selection = { workspace_id: "main", source_run: run };
   try {
     // The child edits the last line of one file and the first line of another; the main workspace edits too.
@@ -46,7 +50,7 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
       { path: clean.path, revision: clean.revision!, resolution: clean.conflict!.merged_text },
       { path: clash.path, revision: clash.revision!, resolution: resolvedClash }] });
     assert.deepEqual(prepared.files.map(file => file.after_text), ["one (main)\ntwo\nthree (child)\n", resolvedClash], "the review shows exactly the text that will be written");
-    await prepared.execute(vcs);
+    await prepared.execute(vcs.writer({ workspace_id: "main", document: prepared.document }));
     assert.equal(await readFile(path.join(root, "clean.txt"), "utf8"), "one (main)\ntwo\nthree (child)\n");
     assert.equal(await readFile(path.join(root, "clash.txt"), "utf8"), resolvedClash);
 

@@ -7,13 +7,13 @@ import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services
 
 const request = (id: string, expires_at: string | null = null): AgentReviewRequest => ({
   review_id: id, reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "review-plugin", install_id: "install" }, id, version: "proposal-1" }, project_id: "project", plugin_id: "review-plugin", run: null,
-  operation: { kind: "git-worktree", operation_id: id, workspace_id: "workspace" }, kind: "tool-operation",
-  document: { kind: "tool-operation", tool: "git-worktree-create", summary: "Create a worktree", fields: [] },
+  operation: { kind: "example-write", operation_id: id, workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
+  document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
   requested_at: new Date().toISOString(), expires_at,
 });
 
 function ask(queue: AgentReviewQueue, id: string, expires: string | null = null, holds = () => true) {
-  queue.request(request(id, expires), { plugin_id: "review-plugin", install_id: "install", holds });
+  queue.request(request(id, expires), { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds });
   let calls = 0;
   queue.registerDecisionHandler(id, async (input, commit) => { calls++; return await commit(); });
   return () => calls;
@@ -102,7 +102,7 @@ test("BL-359 S-50: observers see the original authority and cannot leave one att
         responding = queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
       }
     });
-    const authority = { plugin_id: "review-plugin", install_id: "install", holds: () => true };
+    const authority = { plugin_id: "review-plugin", install_id: "install", kind: "example-write", holds: () => true };
     queue.request(request("approved-in-observer"), authority);
     await responding;
     assert.equal(queue.receipt("approved-in-observer")?.status, "approved");

@@ -114,19 +114,20 @@ test("S-50 PG-009 a review: permission without its declared kind, a declared kin
   }
 });
 
-test("S-50 PG-009 Git declares exactly review:git-index and review:git-operation, Coding exactly review:git-worktree and review:git-integration, all required", () => {
-  // W5-01-CODING-47: the built-in plugins are declared like any other; the Host no longer knows them by name. Together the two
-  // declare every kind on the platform's list, and each is a required permission so an existing installation is brought up to it.
+test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, review:git-worktree and review:git-integration, Coding none, all required", () => {
+  // W5-01-CODING-47: the built-in plugins are declared like any other; the Host no longer knows them by name. Batch 109-2: a review is
+  // asked for by the plugin that writes (services.reviews), so Git declares all four kinds, including the worktree and integration
+  // reviews Coding asks Git for through Git's actions; Coding declares none. Each is a required permission so an existing installation
+  // is brought up to it.
   const reviews = (manifest: PluginManifest) => manifest.permissions.filter(declared => declared.permission.startsWith("review:"));
   const git = reviews(gitManifest), coding = reviews(codingManifest);
-  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-operation"]);
-  assert.deepEqual(coding.map(declared => declared.permission).sort(), ["review:git-integration", "review:git-worktree"]);
+  assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree"]);
+  assert.deepEqual(coding.map(declared => declared.permission).sort(), []);
   assert.ok([...git, ...coding].every(declared => declared.required && declared.reason.trim() !== ""), "required, each with a reason");
   // Each declares exactly the kinds its permissions name (batch 109-2), with a title from its own language files.
-  for (const manifest of [gitManifest, codingManifest]) {
-    assert.deepEqual(manifest.reviews?.kinds.map(declared => declared.kind).sort(), reviews(manifest).map(declared => declared.permission.slice("review:".length)).sort());
-    assert.ok(manifest.reviews!.kinds.every(declared => declared.title_text.key.startsWith(manifest.plugin_id === gitManifest.plugin_id ? "git." : "coding.")));
-  }
+  assert.deepEqual(gitManifest.reviews?.kinds.map(declared => declared.kind).sort(), reviews(gitManifest).map(declared => declared.permission.slice("review:".length)).sort());
+  assert.ok(gitManifest.reviews!.kinds.every(declared => declared.title_text.key.startsWith("git.")));
+  assert.equal(codingManifest.reviews, undefined, "Coding asks for no review of its own");
   parsePluginManifest(gitManifest);
   parsePluginManifest(codingManifest);
 });

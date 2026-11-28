@@ -437,7 +437,9 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
   }
   if (args[0] === "pr" && args[1] === "create") {
     if (mode !== "write") throw vcsErrors.call_unbound("gh pr create 只在审查执行里可用");
-    parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eq(plainValue(1024)), "--body": eq(plainValue(64 * 1024)),
+    parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eq(plainValue(1024)),
+      // A pull request may have no description: `--body=` is how gh is told so without prompting (GH_PROMPT_DISABLED).
+      "--body": eq(value => value === "" || plainValue(64 * 1024)(value)),
       "--draft": SWITCH }, {});
     return plan("pr create", "write");
   }

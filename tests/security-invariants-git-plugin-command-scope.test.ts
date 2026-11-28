@@ -376,7 +376,9 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   const staged = await scratchIndex("staged");
   await gitWithIndex(f.out, await scratchPath("staged"), `100644 ${blobB}\ta.txt\0`, "update-index", "-z", "--index-info");
   await refused(f, () => w.publishIndex({ directory: dir, scratch_index: staged, expected: "0".repeat(64) }), "vcs.index_changed", "expected does not match");
+  assert.equal((await w.indexState({ directory: dir })).locked, false);
   await writeFile(liveIndex + ".lock", "someone else's");
+  assert.deepEqual(await w.indexState({ directory: dir }), { checksum, locked: true }, "indexState says another writer holds the lock");
   await refused(f, () => w.publishIndex({ directory: dir, scratch_index: staged, expected: checksum }), "vcs.index_locked", "index.lock exists");
   assert.equal(await readFile(liveIndex + ".lock", "utf8"), "someone else's", "another process's lock is left alone");
   await rm(liveIndex + ".lock");

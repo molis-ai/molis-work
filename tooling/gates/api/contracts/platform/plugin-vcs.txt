@@ -18,6 +18,7 @@ export interface PluginVcsClient {
         readonly directory: PluginVcsDirectory;
     }): Promise<{
         readonly checksum: string | null;
+        readonly locked: boolean;
     }>;
 }
 

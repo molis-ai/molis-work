@@ -163,6 +163,18 @@
       "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
       "decided": "2026-11-25"
     },
+    "apps/local-host/src/plugin-vcs-arguments.ts": {
+      "count": 6,
+      "kind": "same-word",
+      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
+      "decided": "2026-11-25"
+    },
+    "apps/local-host/src/plugin-vcs-service.ts": {
+      "count": 7,
+      "kind": "same-word",
+      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
+      "decided": "2026-11-25"
+    },
     "apps/local-host/src/source-pull-intent.ts": {
       "count": 1,
       "kind": "same-word",
@@ -665,6 +677,12 @@
       "count": 1,
       "kind": "same-word",
       "reason": "`issues:write` 是注释里举的「插件自定义权限」例子，说明平台不认它；不是点名 Issues 插件",
+      "decided": "2026-11-25"
+    },
+    "packages/contracts/src/platform/plugin-vcs.ts": {
+      "count": 1,
+      "kind": "same-word",
+      "reason": "`git` 是受限执行的 git 程序本身；不是同名插件",
       "decided": "2026-11-25"
     },
     "packages/contracts/src/platform/setting-entry.ts": {

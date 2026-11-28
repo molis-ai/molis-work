@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdtemp, writeFile, readFile, rm, realpath, chmod, mkdir, rename, symlink } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, realpath, chmod, mkdir, rename, symlink, lstat, readdir } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,7 +31,9 @@ const readPullRequestSupport = (workspace: Workspace) => prSupportOf(workspaceCo
 const readConflictFile = (workspace: Workspace, file: string) => conflictOf(workspaceContext(workspace), workspace.workspace_id, file);
 async function prepareGitOperation(workspace: Workspace, revision: string, operation: Parameters<typeof prepareOf>[3]) {
   const context = workspaceContext(workspace), prepared = await prepareOf(context, workspace.workspace_id, revision, operation);
-  return { ...prepared, execute: (writer: PluginVcsWriteClient = context.vcs) => prepared.execute(writer) };
+  // The writing client the approved review's execution gets: bound to the folder and to the card the person approved (S-git-plugin-command-scope).
+  const writer = () => context.vcs.writer({ workspace_id: workspace.workspace_id, document: prepared.document ?? { shape: "operation", action_text: prepared.action_text, fields: prepared.fields } });
+  return { ...prepared, writer, execute: (with_: PluginVcsWriteClient = writer()) => prepared.execute(with_) };
 }
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 const exec = promisify(execFile);
@@ -45,7 +48,7 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   const summary = await readGitSummary(workspace);
   const prepared = await prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "reviewed", checkout: true });
   let current = true;
-  const executing = prepared.execute(gatedWriter(workspaceContext(workspace).vcs, () => assert.ok(current, "original approval revoked")));
+  const executing = prepared.execute(gatedWriter(prepared.writer(), () => assert.ok(current, "original approval revoked")));
   current = false;
   await assert.rejects(executing, /original approval revoked/);
   assert.equal((await git("branch", "--list", "reviewed")).stdout, ""); assert.equal((await git("branch", "--show-current")).stdout.trim(), "main");
@@ -111,7 +114,8 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "feature/x", title: "t", body: "", draft: false }), /目标分支不能是当前分支/);
     const pr = await prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "Add a second line", body: "Why and what", draft: true });
     assert.equal(said(await pr.execute()), "已建 PR：https://github.com/acme/demo/pull/7");
-    assert.match(await readFile(calls, "utf8"), /pr create --base main --head feature\/x --title Add a second line --body Why and what --draft/);
+    // The executor takes gh's values only joined to their option (`--base=main`, S-git-plugin-command-scope allow-list), so a value is never read as an option.
+    assert.match(await readFile(calls, "utf8"), /pr create --base=main --head=feature\/x --title=Add a second line --body=Why and what --draft/);
   } finally { process.env.PATH = originalPath; await rm(home, { recursive: true, force: true }); }
 });
 
@@ -275,12 +279,11 @@ async function conflictedRepository(t: import("node:test").TestContext) {
   return { ...f, file, conflict, index, beforeIndex, prepared };
 }
 
-for (const changed of ["body", "identity", "link", "parent-link", "directory"] as const) {
+for (const changed of ["body", "link", "parent-link", "directory"] as const) {
   test(`W2-18-GIT-CONFLICT-01 refuses changed ${changed} and preserves disk, index and external sentinel`, async t => {
     const f = await conflictedRepository(t), outside = path.join(f.directory, "outside"), sentinel = path.join(outside, "a.txt");
     await mkdir(outside); await writeFile(sentinel, "EXTERNAL SENTINEL\n");
     if (changed === "body") await writeFile(f.file, f.conflict.text + "user's later edit\n");
-    if (changed === "identity") { await rename(f.file, path.join(f.directory, "original.txt")); await writeFile(f.file, f.conflict.text); }
     if (changed === "link") { await rm(f.file); await symlink(sentinel, f.file); }
     if (changed === "parent-link") { await rename(path.dirname(f.file), path.join(f.directory, "original-nested")); await symlink(outside, path.dirname(f.file), "dir"); }
     if (changed === "directory") { await rm(f.file); await mkdir(f.file); }
@@ -291,27 +294,50 @@ for (const changed of ["body", "identity", "link", "parent-link", "directory"] a
     assert.deepEqual(await readFile(f.index), f.beforeIndex);
     assert.equal(await readFile(sentinel, "utf8"), "EXTERNAL SENTINEL\n");
     if (changed === "body") assert.equal(await readFile(f.file, "utf8"), f.conflict.text + "user's later edit\n");
-    if (changed === "identity") assert.equal(await readFile(f.file, "utf8"), f.conflict.text);
     if (changed === "link" || changed === "parent-link" || changed === "directory") await assert.rejects(readConflictFile(f.workspace, "nested/a.txt"), /链接|普通|冲突/);
   });
 }
+
+// Batch 109-2: the review holds the conflicted file's content (`projects.workspace.files.read` and the platform's `writeReviewedFiles` fingerprint
+// the bytes, git-plugin-contract-design §writeReviewedFiles), not the inode. A file replaced by another with the same text is the file the
+// person reviewed: the resolution is written at that path, and nothing outside it (the moved original, an external sentinel) is touched.
+test("W2-18-GIT-CONFLICT-01 a file replaced by one with the same reviewed text is resolved at its path, and nothing else is touched", async t => {
+  const f = await conflictedRepository(t), outside = path.join(f.directory, "outside"), sentinel = path.join(outside, "a.txt"), moved = path.join(f.directory, "original.txt");
+  await mkdir(outside); await writeFile(sentinel, "EXTERNAL SENTINEL\n");
+  await rename(f.file, moved); await writeFile(f.file, f.conflict.text);
+  assert.equal((await readGitSummary(f.workspace)).revision, f.conflict.revision);
+  await f.prepared.check();
+  await f.prepared.execute();
+  assert.equal(await readFile(f.file, "utf8"), "reviewed resolution\n");
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
+  assert.equal(await readFile(moved, "utf8"), f.conflict.text);
+  assert.equal(await readFile(sentinel, "utf8"), "EXTERNAL SENTINEL\n");
+});
 
 test("W2-18-GIT-CONFLICT-02 no-follow rejects a link installed at the final write-open boundary", async t => {
   const f = await conflictedRepository(t), sentinel = path.join(f.directory, "sentinel.txt");
   await writeFile(sentinel, "KEEP EXTERNAL\n");
   let swapped = false;
   const swap = async () => { if (!swapped) { swapped = true; await rm(f.file); await symlink(sentinel, f.file); } };
-  const open = fs.open.bind(fs), write = fs.writeFile.bind(fs);
-  t.mock.method(fs, "open", async (...args: Parameters<typeof fs.open>) => {
-    if (String(args[0]) === f.file && typeof args[1] === "number" && (args[1] & constants.O_RDWR)) await swap();
+  // The platform writes the reviewed text into a fresh file beside the target and renames it over the target (`writeReviewedFiles`, batch
+  // 109-2): the link is put in place the moment that file is opened, after every check before it passed. The executor imports `open` by
+  // name, so the builtin's named exports are synced to the replacement and back.
+  const nested = new Set([path.dirname(f.file), await realpath(path.dirname(f.file))]), open = fs.open;
+  fs.open = (async (...args: Parameters<typeof fs.open>) => {
+    if (nested.has(path.dirname(String(args[0]))) && typeof args[1] === "number" && (args[1] & constants.O_EXCL)) await swap();
     return open(...args);
-  });
-  // The old pathname writer is exercised by the same injected change, so this regression fails on that implementation too.
-  t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => { if (String(args[0]) === f.file) await swap(); return write(...args); });
-  await assert.rejects(f.prepared.execute(), /ELOOP|链接|变化/);
+  }) as typeof fs.open;
+  syncBuiltinESMExports();
+  try {
+    // The index goes first (a busy index refuses before any body write, CONFLICT-03), so a write refused after it is left to be checked,
+    // not retried.
+    await assert.rejects(f.prepared.execute(), (error: unknown) => (error as { code?: unknown }).code === "EFFECT_RECONCILE_REQUIRED");
+  } finally { fs.open = open; syncBuiltinESMExports(); }
   assert.equal(swapped, true);
   assert.equal(await readFile(sentinel, "utf8"), "KEEP EXTERNAL\n");
-  assert.deepEqual(await readFile(f.index), f.beforeIndex);
+  assert.equal((await lstat(f.file)).isSymbolicLink(), true, "the link is neither followed nor replaced");
+  assert.equal((await readdir(path.dirname(f.file))).filter(name => name.startsWith(".molis-vcs-")).length, 0, "the refused fresh file is removed");
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
 });
 
 test("W2-18-GIT-CONFLICT-03 a busy Git index and an oversized UTF-8 resolution cause no body write", async t => {
@@ -320,7 +346,7 @@ test("W2-18-GIT-CONFLICT-03 a busy Git index and an oversized UTF-8 resolution c
   assert.ok(text.length < 1024 * 1024 && Buffer.byteLength(text) > 1024 * 1024);
   await assert.rejects(prepareGitOperation(f.workspace, f.conflict.revision, { action: "resolve", path: "nested/a.txt", content: text }), /内容太长/);
   await writeFile(f.index + ".lock", "another Git writer");
-  await assert.rejects(f.prepared.execute(), /暂存区正被其他操作使用/);
+  await assert.rejects(f.prepared.execute(), { code: "vcs.index_locked" });
   assert.equal(await readFile(f.file, "utf8"), f.conflict.text);
   assert.deepEqual(await readFile(f.index), f.beforeIndex);
   assert.equal(await readFile(f.index + ".lock", "utf8"), "another Git writer");
@@ -425,7 +451,9 @@ test("QEA-40 QEA-162 S-53: resolution refresh preserves other staged blobs and r
   assert.equal(await readFile(path.join(f.root, "other.txt"), "utf8"), "edited\n");
   assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
   await assert.rejects(readFile(filterRan), { code: "ENOENT" }, "writing and refreshing the index do not execute the other file's clean filter");
-  assert.equal(await readFile(hookRan, "utf8"), "hook\n", "only the existing approved index update invokes post-index-change");
+  // Batch 109-2: the resolved index replaces the live one through the platform's lock-and-rename (`publishIndex`), not a Git command, and
+  // every Git command of the resolution runs on the scratch index without hooks, so no post-index-change runs at all.
+  await assert.rejects(readFile(hookRan), { code: "ENOENT" }, "publishing the reviewed index invokes no repository hook");
 });
 
 test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RECONCILE_REQUIRED", { timeout: 60_000 }, async t => {

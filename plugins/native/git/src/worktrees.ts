@@ -157,12 +157,14 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       // The platform makes the directory in this installation's own namespace, with its lstat and real-path checks.
       const place = await writer.allocate({ workspace_id: workspaceId, name: slotId });
       await git(writer, output, ["worktree", "add", "-b", branch, derivedArgument(slotId), ctx.head]);
-      const directory = (await git(writer, place, ["rev-parse", "--show-toplevel"])).trimEnd();
-      // A metadata failure leaves the real worktree intact for reconciliation, never force-deletes it.
+      // Once Git made the worktree, whatever stops the rest (a failure, or the review's authority ending) leaves it intact for
+      // reconciliation, never force-deletes it. Its real path is known only once read, so the record names it by its id until then.
+      let directory = slotId;
       try {
+        directory = (await git(writer, place, ["rev-parse", "--show-toplevel"])).trimEnd();
         await git(writer, output, ["config", "--local", metadataKey(branch), JSON.stringify({ version: /* @version format.git.writer-worktree */ 1, owner: ctx.root, base: ctx.head })]);
       } catch (error) {
-        throw uncertainGitResult(`独立工作树已建立，但来源登记未完成；请核对目录 ${directory} 和分支 ${branch}，不要重复创建：${error instanceof Error ? error.message : String(error)}`, error);
+        throw uncertainGitResult("git.error.uncertain-worktree", { directory, branch, detail: error instanceof Error ? error.message : String(error) }, error);
       }
       return { worktree_id: slotId, branch, base_commit: ctx.head, directory };
     },

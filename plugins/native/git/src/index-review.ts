@@ -74,7 +74,13 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   const { vcs } = context;
   const state = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
   if (state.outcome !== "status") throw new Error("message" in state ? state.message : "仓库状态不可读");
-  const original = (await vcs.indexState({ directory: folder(workspaceId) })).checksum, originalBranch = await currentBranch(vcs, workspaceId);
+  // An index another Git writer is writing is no evidence of what it holds: the person waits and checks again.
+  const index = async () => {
+    const live = await vcs.indexState({ directory: folder(workspaceId) });
+    if (live.locked) throw new Error("Git 暂存区正被其他操作使用，请等它结束后重新核对");
+    return live.checksum;
+  };
+  const original = await index(), originalBranch = await currentBranch(vcs, workspaceId);
   const files: Array<{ path: string; text: string | null; mode: GitFileMode | null }> = [];
   for (const file of document.files) {
     const name = parseFilePath(file.path.split("/")).join("/");
@@ -82,7 +88,7 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   }
   const after = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
   if (after.outcome !== "status" || after.head_commit !== state.head_commit || await currentBranch(vcs, workspaceId) !== originalBranch
-    || (await vcs.indexState({ directory: folder(workspaceId) })).checksum !== original) throw new Error("核对期间仓库已改变，请重新读取");
+    || await index() !== original) throw new Error("核对期间仓库已改变，请重新读取");
   const matches = (side: "before" | "after") => files.every((file, i) => file.text === document.files[i]![`${side}_text`] && file.mode === document.files[i]![`${side}_mode`]);
   return { revision: createHash("sha256").update(JSON.stringify([workspaceId, original, originalBranch, state.head_commit, files])).digest("hex"),
     observed_at: new Date().toISOString(), files, matches_before: matches("before"), matches_after: matches("after") };

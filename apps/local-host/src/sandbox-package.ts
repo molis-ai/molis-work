@@ -417,7 +417,7 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
   const expected = sandboxIntegrationManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, contract, textDeclarations: manifest,
     upgradesFrom: manifest.upgrade_compatibility?.compatible_from_versions, stateMachines: manifest.state_machines, connection_services: services, integrations, source_presentations: manifest.source_presentations });
   if (!isDeepStrictEqual(JSON.parse(JSON.stringify(manifest)), JSON.parse(JSON.stringify(expected)))) {
-    refuseManifestShape(manifest.permissions, '清单不是沙箱集成的形状：入口、权限要是平台的，运行范围是 Home，不能有路由或界面');
+    refuseManifestShape(manifest.permissions, '清单不是沙箱集成的形状：入口、权限要是平台的，不写运行范围，不能有路由或界面');
   }
 
   if (contract.pages.length || contract.entities.length) refuse('集成包的合同没有页面和实体');

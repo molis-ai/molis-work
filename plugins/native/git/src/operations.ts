@@ -38,7 +38,10 @@ const wasUncertainRun = (error: unknown) => {
 };
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 /** The key of Git's own refusal, the same in every language. */
-const textKey = (error: unknown) => { const text = (error as { details?: { text?: unknown } } | null)?.details?.text; return typeof text === "string" ? text : null; };
+const textKey = (error: unknown) => {
+  const text = (error as { details?: { text?: unknown } } | null)?.details?.text;
+  return typeof text === "string" ? text : null;
+};
 /** Resolving a conflict replaced the index: whatever stopped it afterwards leaves the file and the index to be checked, not retried. */
 const uncertainResolve = (error: unknown) => uncertainGitResult("git.error.uncertain-resolve", { detail: errorText(error) }, error);
 
@@ -395,8 +398,11 @@ async function resolveConflict(writer: PluginVcsWriteClient, workspaceId: string
   await check();
   // The index first: an index another Git writer holds (or one changed since the review) is refused before any file is written. Once the
   // index is replaced the body must follow, so from here on a failure is not proof that nothing changed.
-  try { await writer.publishIndex({ directory: where, scratch_index: index, expected }); }
-  catch (error) { if (wasUncertainRun(error)) throw uncertainResolve(error); throw error; }
+  try {
+    await writer.publishIndex({ directory: where, scratch_index: index, expected });
+  } catch (error) {
+    throw wasUncertainRun(error) ? uncertainResolve(error) : error;
+  }
   try { await writer.writeReviewedFiles({ directory: where, files: [{ path: reviewed.name, before_fingerprint: reviewed.fingerprint, after_text: content, after_mode: reviewed.mode }] }); }
   catch (error) { throw uncertainResolve(error); }
   // The file is now newer than the index's record of it: refresh that record (stat data only, the same entries) so the next reviewed Git
@@ -406,5 +412,7 @@ async function resolveConflict(writer: PluginVcsWriteClient, workspaceId: string
     const refreshed = await (await writer.scratch()).index({ directory: where, from: "live", name: "index" });
     await runGit(writer, where, ["update-index", "-q", "--unmerged", "--ignore-missing", "--ignore-submodules", "--refresh"], { scratch_index: refreshed, presets: ["no-hooks", "no-content-filters"] });
     await writer.publishIndex({ directory: where, scratch_index: refreshed, expected: (await writer.indexState({ directory: where })).checksum });
-  } catch (error) { if (wasUncertainRun(error)) throw uncertainResolve(error); }
+  } catch (error) {
+    if (wasUncertainRun(error)) throw uncertainResolve(error);
+  }
 }

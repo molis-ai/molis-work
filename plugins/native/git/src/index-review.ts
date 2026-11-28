@@ -75,7 +75,11 @@ export async function inspectGitIndex(context: GitReadContext, workspaceId: stri
   const state = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
   if (state.outcome !== "status") throw new Error("message" in state ? state.message : "仓库状态不可读");
   // An index another Git writer is writing is no evidence of what it holds: the person waits and checks again.
-  const index = async () => { const live = await vcs.indexState({ directory: folder(workspaceId) }); if (live.locked) throw new Error("Git 暂存区正被其他操作使用，请等它结束后重新核对"); return live.checksum; };
+  const index = async () => {
+    const live = await vcs.indexState({ directory: folder(workspaceId) });
+    if (live.locked) throw new Error("Git 暂存区正被其他操作使用，请等它结束后重新核对");
+    return live.checksum;
+  };
   const original = await index(), originalBranch = await currentBranch(vcs, workspaceId);
   const files: Array<{ path: string; text: string | null; mode: GitFileMode | null }> = [];
   for (const file of document.files) {

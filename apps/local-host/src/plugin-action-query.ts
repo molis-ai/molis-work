@@ -43,6 +43,7 @@ const HOP_SCOPED_CALLER_FIELDS = [
   "subject_state_capture",
   "readable_project_ids",
   "calling_plugin_id",
+  "calling_install_id",
   "direct_person_entry",
   "assistant_reply",
   "home_page",

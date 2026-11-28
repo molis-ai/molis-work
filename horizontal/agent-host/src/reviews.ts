@@ -14,13 +14,13 @@ import type {
   AgentReviewRow,
   AgentReviewStatus,
   AgentSessionOwner,
-  AgentGitIndexObservation,
+  AgentPluginOperation,
+  AgentReviewObservation,
   AgentReviewRecoveryInput,
   AgentReviewRecoveryView,
   ReviewDecisionSource,
   ReviewDecisionRecord,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PLUGIN_REVIEW_KINDS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { clonePresentedReview } from "./review-presentation.js";
 import { ReviewDeadlines } from "./review-deadlines.js";
 import type { ReviewDecisionControl, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
@@ -49,6 +49,8 @@ interface DecisionBoundary {
 export interface ReviewAuthority {
   readonly plugin_id: string;
   readonly install_id: string;
+  /** The declared kind this authority was built for, from the installation's own Manifest (`reviews.kinds`). */
+  readonly kind: string;
   holds(): boolean;
 }
 
@@ -58,17 +60,60 @@ export interface ReviewAuthority {
  */
 export type ReviewSettlementListener = (request: AgentReviewRequest, receipt: AgentReviewReceipt, origin?: ReviewAuthority) => void;
 
-const pluginOperation = (request: AgentReviewRequest): string | null =>
-  request.operation && (PLUGIN_REVIEW_KINDS as readonly string[]).includes(request.operation.kind) ? request.operation.kind : null;
+const record = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
+const filled = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+/** A declared kind's name, as the Manifest reader takes it: lowercase words joined by hyphens. */
+const DECLARED_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const ownedText = (value: unknown) => record(value) && (filled(value.owner) && filled(value.key) || typeof value.literal === "string");
+const fileMode = (value: unknown) => value === null || value === "100644" || value === "100755";
+
+/**
+ * A plugin's declared operation (`services.reviews`, batch 109-2): one of the asking plugin's declared kinds, the folder the platform resolved
+ * for it, and a document in one of the two platform shapes with the kind's title. The platform reads no kind by name; it reads only this shape.
+ */
+export function isPluginOperationReview(request: { run: unknown; operation?: unknown; kind: unknown; document: unknown }): boolean {
+  const { operation, document } = request;
+  if (request.run !== null || !record(operation) || !record(document) || request.kind !== document.kind) return false;
+  if (!filled(operation.operation_id) || !filled(operation.workspace_id) || typeof operation.kind !== "string" || !DECLARED_KIND.test(operation.kind) || operation.kind === "checkpoint-rewind"
+    || operation.session_id !== undefined || typeof operation.writes_workspace !== "boolean" || !filled(operation.directory) || !ownedText(operation.plugin_text)
+    || operation.quiet_directories !== undefined && !(Array.isArray(operation.quiet_directories) && operation.quiet_directories.every(filled))
+    || operation.reconcile_action !== undefined && !(record(operation.reconcile_action) && filled(operation.reconcile_action.capability_id) && Number.isSafeInteger(operation.reconcile_action.version))
+    || operation.source_run !== undefined && !(record(operation.source_run) && filled(operation.source_run.session_id) && filled(operation.source_run.run_id)
+      && (operation.source_run.subagent_id === undefined || filled(operation.source_run.subagent_id)))) return false;
+  if (!ownedText(document.title_text) || !ownedText(document.action_text) || document.boundary_text !== undefined && !ownedText(document.boundary_text)) return false;
+  const fields = (value: unknown) => Array.isArray(value) && value.every(field => record(field) && ownedText(field.label_text) && typeof field.value === "string");
+  if (document.kind === "operation") return fields(document.fields);
+  if (document.kind !== "file-changes") return false;
+  return (document.fields === undefined || fields(document.fields))
+    && [document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
+    && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => record(file) && filled(file.path)
+      && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode) && file.before_mode !== null)
+      && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode) && file.after_mode !== null));
+}
+
+/** The plugin operation a review is, or null for a round's review or a checkpoint rewind. */
+export function pluginOperationOf(request: Pick<AgentReviewRequest, "operation">): AgentPluginOperation | null {
+  const operation = request.operation;
+  return operation && operation.kind !== "checkpoint-rewind" && operation.session_id === undefined && filled(operation.workspace_id) ? operation as AgentPluginOperation : null;
+}
+
+const pluginOperation = (request: AgentReviewRequest): string | null => pluginOperationOf(request)?.kind ?? null;
+
+/**
+ * S-50: the asking installation must still declare and hold `review:<kind>` for this very kind: refused with `agent.review_not_permitted`
+ * when it is asked, before it is published, when a person approves and before it runs.
+ */
+export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string): void {
+  if (authority.kind !== kind || !authority.holds()) {
+    throw agentErrors.review_not_permitted(`插件 ${authority.plugin_id} 没有声明、没有获得或已不再持有 review:${kind}，这项操作不能发起，也不会执行`);
+  }
+}
 
 /** A review belongs to a real round, or to one named Host operation whose document is of that operation's kind. */
 function assertOwned(request: AgentReviewRequest): void {
   const operation = request.operation;
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
-    || operation.kind === "git-index" && operation.workspace_id && request.kind === "git-index" && request.document.kind === "git-index"
-    || operation.kind === "git-integration" && operation.workspace_id && request.kind === "git-integration" && request.document.kind === "git-integration"
-    || operation.kind === "git-worktree" && operation.workspace_id && request.kind === "tool-operation" && request.document.kind === "tool-operation" && request.document.tool === "git-worktree-create"
-    || operation.kind === "git-operation" && operation.workspace_id && request.kind === "tool-operation" && request.document.kind === "tool-operation" && /^git-(commit|branch-create|branch-switch|push|pr-create|merge|pull|resolve|merge-abort)$/.test(request.document.tool));
+    || isPluginOperationReview(request));
   if ((request.run === null) !== Boolean(operation) || operation && !manual) {
     throw agentErrors.review_unknown("审查必须属于实际轮次或明确的宿主操作");
   }
@@ -103,10 +148,11 @@ interface DecisionClaim {
   refreshing?: Promise<void>;
 }
 
-type RecoveryObserver = (request: AgentReviewRequest) => Promise<AgentGitIndexObservation>;
+/** Asks the kind's reconcile action about the place an uncertain plugin operation was to change (`PluginReviewReconcileAnswer`). */
+export type RecoveryObserver = (request: AgentReviewRequest) => Promise<AgentReviewObservation>;
 interface RecoveryHandler {
-  inspect(observe: () => Promise<AgentGitIndexObservation>): Promise<AgentReviewRecoveryView>;
-  resolve(input: AgentReviewRecoveryInput, observe: () => Promise<AgentGitIndexObservation>, control: ReviewDecisionControl): Promise<AgentReviewRecoveryView>;
+  inspect(observe: () => Promise<AgentReviewObservation>): Promise<AgentReviewRecoveryView>;
+  resolve(input: AgentReviewRecoveryInput, observe: () => Promise<AgentReviewObservation>, control: ReviewDecisionControl): Promise<AgentReviewRecoveryView>;
 }
 
 function deciderRow(row: ReviewRow | undefined, hasDecider: boolean): ReviewRow {
@@ -294,7 +340,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
    */
   request(request: AgentReviewRequest, authority?: ReviewAuthority): AgentReviewRequest {
     const kind = pluginOperation(request);
-    if (kind && (!authority || authority.plugin_id !== request.plugin_id || !authority.holds())) {
+    if (kind && (!authority || authority.plugin_id !== request.plugin_id || authority.kind !== kind || !authority.holds())) {
       throw agentErrors.review_not_permitted(`插件 ${request.plugin_id} 没有声明或没有获得 review:${kind}，不能发起这项需要人审查的操作`);
     }
     return this.#admit(request, kind ? authority : undefined);

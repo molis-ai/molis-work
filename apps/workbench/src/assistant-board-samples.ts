@@ -120,7 +120,7 @@ function codingWork(at: Iso): { views: AssistantWorkView[]; surroundings: Assist
   ];
   const surroundings: AssistantWorkSurroundings = {
     environment: { scope: { kind: "project", project_id: BOARD_PROJECT.id, title: BOARD_PROJECT.title },
-      executor: { workspace: { name: "molis-auth", path: "~/code/molis-auth" }, git: { repository: "molis-ai/molis-auth", branch: "feature/session-cookie", ahead: 2, behind: 0, changed: 3, conflicted: 1 } } },
+      executor: { workspace: { name: "molis-auth", path: "~/code/molis-auth" } } },
     connections: [
       { connection_id: "github", title: "GitHub", account: "yijunw0212", state: "connected", tools: "callable" },
       { connection_id: "linear", title: "Linear", account: null, state: "needs-authorization", tools: "blocked" },

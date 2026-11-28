@@ -41,7 +41,8 @@ import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-s
 import { withArtifactJoin } from "./plugin-artifact-join.js";
 import { artifactRootStore } from "./plugin-artifact-row-library.js";
 import { withArtifactRootStore } from "./plugin-artifact-row-transaction.js";
-import { pluginCatalogFor } from "./home-side.js";
+import { pluginAgentRuntime, pluginCatalogFor } from "./home-side.js";
+import { pluginReviewsFor } from "./plugin-reviews-service.js";
 import { pluginScenesFor } from "./plugin-scene-service.js";
 import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
@@ -158,6 +159,10 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // The sandbox is refused `evidence:collect` at start (`refuseUngivenSandboxServices`), so only a plugin the Host runs itself has it.
       evidence: definition.execution === "sandbox" ? undefined : pluginEvidenceFor(manifest, context, options.project_id, options.home?.directory, assertActive),
       background: background?.client, directory: directory?.client, terminal: terminal?.client,
+      // Person-reviewed operations of the plugin's own declared kinds, only for a plugin the Host runs itself (batch 109-2, S-50).
+      // 109-2 wiring: plugin-vcs-service — add `vcsWriteClientFor: execution => createVcsWriteClient({ install: pluginVcsInstall(context)!, ... })` here.
+      reviews: definition.execution === "sandbox" || !options.home ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
+        home: options.home.directory, assertActive, ports: () => { const home = options.home; return home ? pluginAgentRuntime(home)?.pluginReviews : undefined; } })?.client,
       projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
     const submit = installedComponentSubmit(definition, options.actions, readRecord);
     const record = submit && readRecord();
@@ -343,6 +348,8 @@ interface SessionParts {
   readonly terminal: import("@molis-ai/molis-work-contracts/platform/plugin").PluginTerminalClient | undefined;
   /** Whether project ids the plugin holds still exist, only when the Manifest declares `projects:exist` (`pluginProjectsFor`, S-96). */
   readonly projects: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectsClient | undefined;
+  /** Person-reviewed operations of its own kinds, only when the Manifest declares `reviews.kinds` and the Host runs it itself (`pluginReviewsFor`, S-50). */
+  readonly reviews: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient | undefined;
 }
 
 function artifactDatabaseServices(options: PluginHostExecutorOptions, context: PluginStartContext, parts: SessionParts) {
@@ -417,6 +424,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.directory === undefined ? {} : { directory: parts.directory }),
       ...(parts.terminal === undefined ? {} : { terminal: parts.terminal }),
       ...(parts.projects === undefined ? {} : { projects: parts.projects }),
+      ...(parts.reviews === undefined ? {} : { reviews: parts.reviews }),
       ...partitionServices(options, manifest, context, parts.assertActive),
       ...coordinationServices(options, manifest, context, parts),
     }) });

@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -9,6 +10,8 @@ import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host
 import { readWriterIntegration, prepareWriterIntegration } from "./workspace-git-integration.js";
 import { createGitWorktreePort, hostWriterId } from "./workspace-git-worktrees.js";
 import { reviewAuthority } from "./plugin-callers.js";
+import { askerTitle, hostOperation } from "./workspace-git-actions.js";
+import { holdingWhile } from "./folder-busy.js";
 import { hostErrors } from "./host-errors.js";
 
 const writerErrors = defineErrorCodes("workspace_git.writer", {
@@ -26,7 +29,7 @@ const writerErrors = defineErrorCodes("workspace_git.writer", {
 
 type PrologueAdapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
 /** What preparing and integrating need from the Agent runtime. */
-export type WriterRuntimePort = Pick<PrologueAdapter, "gitReviews" | "subagents" | "readSession" | "read" | "assertDirectoriesIdle">;
+export type WriterRuntimePort = Pick<PrologueAdapter, "pluginOperations" | "subagents" | "readSession" | "read" | "assertDirectoriesIdle">;
 export interface WriterHostActionPorts {
   readonly localHost: MolisWorkLocalHost;
   /** Starts the Agent runtime on first use; the runtime, once wired. */
@@ -37,6 +40,8 @@ export interface WriterHostActionPorts {
   output(projectId: string): Promise<ProjectWorkspaceRef | null>;
   /** Whether the folder is on disk: a default output directory is made the first time something writes or runs there. Absent, it always is. */
   made?(projectId: string, workspaceId: string): Promise<boolean>;
+  /** The Home whose writers are told an integration is changing its folders (batch 109-2 B4). Absent, nothing is marked busy. */
+  homeDirectory?: string;
 }
 
 const ENDED = ["completed", "failed", "cancelled", "stopped"];
@@ -77,7 +82,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
   });
 
   const unregisterPrepare = ports.localHost.registerAction(writerDirectoryCapabilities.prepare, async (project, input, invocation) => {
-    const reviews = (await ports.runtime())?.gitReviews;
+    const reviews = (await ports.runtime())?.pluginOperations;
     if (!reviews) throw new ActionError("actions.connection_required", "独立工作树的宿主审查尚未装配");
     // The action's schema refuses it first; kept here for whoever reaches this handler another way.
     if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "工作树操作标识无效");
@@ -90,12 +95,14 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
     };
     // The caller's authority is checked again right before the review is created, as for Git's own reviews.
     await invocation.beforeEffect();
-    const request = await reviews.prepare({ project_id: project.project_id, workspace_id: input.workspace_id, operation_id: input.operation_id,
+    const authority = reviewAuthority(invocation.plugin, "git-worktree"), caller = invocation.plugin!;
+    // Interim literal texts until these entries move into the Git plugin with its own `review.` keys (batch 109-2, design §2(c)).
+    const request = await reviews.prepare({ project_id: project.project_id, operation: hostOperation(caller, "git-worktree", input.operation_id, parent),
       proposal_fingerprint: reviewProposalVersion({ input, root: parent.canonical_path, target, preview }),
-      operation_kind: "git-worktree", document: { kind: "tool-operation", tool: "git-worktree-create", summary: "创建独立工作树，供本项目的轮次在其中写入",
-        fields: [{ label: "输出目录", value: parent.canonical_path }, { label: "新目录", value: target }, { label: "新分支", value: preview.branch },
-          { label: "起点提交", value: preview.base_commit }, { label: "执行范围", value: "仅创建独立目录和本地分支，不加进项目的目录；不发送模型任务、不修改输出目录、不推送远端。禁用 Git hooks。" }] } },
-      { authority: reviewAuthority(invocation.plugin, "git-worktree"), check, async execute(assertCurrent) {
+      document: { kind: "operation", title_text: askerTitle(caller, "git-worktree"), action_text: literal("创建独立工作树，供本项目的轮次在其中写入"),
+        fields: [{ label_text: literal("输出目录"), value: parent.canonical_path }, { label_text: literal("新目录"), value: target }, { label_text: literal("新分支"), value: preview.branch },
+          { label_text: literal("起点提交"), value: preview.base_commit }, { label_text: literal("执行范围"), value: "仅创建独立目录和本地分支，不加进项目的目录；不发送模型任务、不修改输出目录、不推送远端。禁用 Git hooks。" }] } },
+      { authority, check, async execute(assertCurrent) {
         await check();
         assertCurrent(); await port.create(id, preview.base_commit, assertCurrent);
       } });
@@ -118,7 +125,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
     const tree = (await port.inspect()).owned.find(item => item.worktree_id === place.worktree_id && path.resolve(parent.canonical_path, item.directory) === directory.canonical_path);
     if (!tree) throw writerErrors.workspace_unavailable("这一轮的独立工作树已不是宿主为这个项目建的");
     await runtime.assertDirectoriesIdle([parent.canonical_path, directory.canonical_path]);
-    return { workspace_id: parent.workspace_id, worktree_id: tree.worktree_id, grants, reviews: runtime.gitReviews! };
+    return { workspace_id: parent.workspace_id, worktree_id: tree.worktree_id, grants, parent, reviews: runtime.pluginOperations! };
   };
 
   /**
@@ -128,7 +135,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
   const integrationSource = async (project: MolisWorkProjectRuntime, source: WriterIntegrationSource, caller: HostPluginCaller | undefined) => {
     const runtime = await ports.runtime();
     // A child is found through the Runtime's sub-agents; a round in a worktree needs only the reviews.
-    if (!runtime?.gitReviews || source.subagent_id !== undefined && !runtime.subagents) throw new ActionError("actions.connection_required", "子任务成果整合执行方尚未接通");
+    if (!runtime?.pluginOperations || source.subagent_id !== undefined && !runtime.subagents) throw new ActionError("actions.connection_required", "子任务成果整合执行方尚未接通");
     const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id });
     assertIntegrableSession(session, project.project_id, caller);
     const ref = session.runs.find(run => run.run_id === source.run_id);
@@ -151,7 +158,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
     const tree = frozen && (await port.inspect()).owned.find(item => item.worktree_id === frozen.worktree_id && path.resolve(parent.canonical_path, item.directory) === child.workspace_path);
     if (!frozen || !tree) throw writerErrors.workspace_unavailable("原子任务目录已不是宿主为本轮建的独立工作树");
     await runtime.assertDirectoriesIdle([parent.canonical_path, path.resolve(parent.canonical_path, tree.directory)]);
-    return { workspace_id: parent.workspace_id, worktree_id: tree.worktree_id, grants, reviews: runtime.gitReviews };
+    return { workspace_id: parent.workspace_id, worktree_id: tree.worktree_id, grants, parent, reviews: runtime.pluginOperations };
   };
 
   const unregisterReadIntegration = ports.localHost.registerAction(writerIntegrationCapabilities.read, async (project, input, invocation) => {
@@ -160,16 +167,23 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
   });
 
   const unregisterPrepareIntegration = ports.localHost.registerAction(writerIntegrationCapabilities.prepare, async (project, input, invocation) => {
-    const { workspace_id, worktree_id, reviews } = await integrationSource(project, input, invocation.plugin);
+    const { workspace_id, worktree_id, parent, reviews } = await integrationSource(project, input, invocation.plugin);
+    const authority = reviewAuthority(invocation.plugin, "git-integration"), caller = invocation.plugin!;
     const prepared = await prepareWriterIntegration({ workspace_id, worktree_id, files: input.files }, async () => (await integrationSource(project, input, invocation.plugin)).grants);
     // The caller's authority is checked again right before the review is created.
     await invocation.beforeEffect();
-    const request = await reviews.prepare({ project_id: project.project_id, workspace_id, operation_id: input.operation_id,
+    const source_run = { session_id: input.session_id, run_id: input.run_id, ...(input.subagent_id === undefined ? {} : { subagent_id: input.subagent_id }) };
+    // Interim literal texts until these entries move into the Git plugin with its own `review.` keys (batch 109-2, design §2(c)).
+    const operation = hostOperation(caller, "git-integration", input.operation_id, parent, { source_run, quiet: [prepared.view.source_path] });
+    const request = await reviews.prepare({ project_id: project.project_id, operation,
       proposal_fingerprint: reviewProposalVersion({ input, workspace_id, worktree_id, target: prepared.view.target_path, source: prepared.view.source_path, branch: prepared.view.branch, base: prepared.view.base_commit, files: prepared.files }),
-      operation_kind: "git-integration", document: { kind: "git-integration", target_directory: prepared.view.target_path,
-        source: { session_id: input.session_id, run_id: input.run_id, ...(input.subagent_id === undefined ? {} : { subagent_id: input.subagent_id }), branch: prepared.view.branch, base_commit: prepared.view.base_commit, directory: prepared.view.source_path },
+      document: { kind: "file-changes", title_text: askerTitle(caller, "git-integration"), action_text: literal("将选定成果整合到项目输出目录"),
+        boundary_text: literal("仅修改以下文件；不暂存、不提交、不推送，保留子工作树。批准后重新核对来源与目标，变化或冲突时拒绝执行。"),
+        before_label_text: literal("主目录修改前"), after_label_text: literal("整合后的内容"),
+        fields: [{ label_text: literal("目标目录"), value: prepared.view.target_path }, { label_text: literal("来源目录"), value: prepared.view.source_path },
+          { label_text: literal("来源分支与基线"), value: `${prepared.view.branch} @ ${prepared.view.base_commit.slice(0, 12)}` }],
         files: prepared.files.map(file => ({ path: file.path.join("/"), before_text: file.before_text!, after_text: file.after_text!, before_mode: file.before_mode!, after_mode: file.after_mode! })) } },
-      { ...prepared, authority: reviewAuthority(invocation.plugin, "git-integration") });
+      { ...prepared, ...(ports.homeDirectory ? { execute: holdingWhile(ports.homeDirectory, operation, prepared.execute) } : {}), authority });
     return { review_id: request.review_id };
   });
 
@@ -181,6 +195,8 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
  * the Host issued that plugin its caller (plugin and installation together, never read from input), whichever plugin it is (PG-009).
  * The project is checked first, then that there is a caller at all, then whose session it is, then that its result is settled.
  */
+const literal = (text: string): OwnedTextRef => ({ literal: text });
+
 function assertIntegrableSession(session: { owner: { project_id: string; plugin_id: string; install_id: string }; recovery?: unknown }, projectId: string, caller: HostPluginCaller | undefined): void {
   if (session.owner.project_id !== projectId) throw writerErrors.session_foreign("执行不属于本项目的会话");
   if (!caller) throw hostErrors.plugin_caller_invalid("整合子任务成果只能由插件发起");

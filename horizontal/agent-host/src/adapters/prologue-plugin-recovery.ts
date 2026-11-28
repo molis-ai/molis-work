@@ -1,10 +1,10 @@
 import type { Effect, Runtime } from "@prologue/sdk";
-import type { AgentGitIndexObservation, AgentReviewReceipt, AgentReviewRecoveryView, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentReviewQueue } from "../reviews.js";
+import type { AgentReviewObservation, AgentReviewReceipt, AgentReviewRecoveryView, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { pluginOperationOf, type AgentReviewQueue } from "../reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 
-/** What recovering one Git index review needs from the reviews that own it: their live and recovering sets, and how a result is settled. */
-export interface GitRecoveryState {
+/** What recovering one plugin operation needs from the reviews that own it: their live and recovering sets, and how a result is settled. */
+export interface PluginRecoveryState {
   runtime: Runtime;
   queue: AgentReviewQueue;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, control: ReviewDecisionControl): Promise<void>;
@@ -16,24 +16,23 @@ export interface GitRecoveryState {
 }
 
 /**
- * Let the person check a Git index operation whose result is unknown, against the index as it is now: refresh from the
- * execution record, or confirm it did not happen with a reason. What the index shows is evidence for the person, never
- * proof by itself.
+ * Let the person check a plugin operation whose result is unknown, against what the declared kind's reconcile action reads now: refresh
+ * from the execution record, or confirm it did not happen with a reason. What the plugin's read shows is evidence for the person, never
+ * proof by itself. A kind that declares no reconcile action has no such check; its uncertain outcome stays for the person to look into.
  */
-export function bindGitRecovery({ runtime, queue, saveReconciliation, live, recovering, track, closed, settle }: GitRecoveryState, effect: Effect, request: AgentReviewRequest) {
-  // Index content reconciliation cannot establish whether a worktree was created.
-  if (request.operation?.kind !== "git-index") return;
-  const inspect = async (observe: () => Promise<AgentGitIndexObservation>): Promise<AgentReviewRecoveryView> => {
+export function bindPluginRecovery({ runtime, queue, saveReconciliation, live, recovering, track, closed, settle }: PluginRecoveryState, effect: Effect, request: AgentReviewRequest) {
+  if (!pluginOperationOf(request)?.reconcile_action) return;
+  const inspect = async (observe: () => Promise<AgentReviewObservation>): Promise<AgentReviewRecoveryView> => {
     const current = runtime.effects.get(effect.ref), dispatch = await runtime.effects.inspectDispatch(effect.ref);
-    let observation: AgentGitIndexObservation | null = null;
+    let observation: AgentReviewObservation | null = null;
     let message: AgentReviewRecoveryView["message"] = { owner: "workbench", key: "workbench.agent-review.recovery-manual-evidence" };
-    try { observation = await observe(); } catch (error) { message = error instanceof Error ? error.message : { owner: "workbench", key: "workbench.agent-review.recovery-index-unreadable" }; }
+    try { observation = await observe(); } catch (error) { message = error instanceof Error ? error.message : { owner: "workbench", key: "workbench.agent-review.recovery-unreadable" }; }
     const idle = !live.has(effect.ref.id) && !closed();
     const uncertain = current?.state === "reconcile-required" && dispatch.state === "unknown";
     if (!idle) message = { owner: "workbench", key: "workbench.agent-review.recovery-still-busy" };
     else if (!uncertain) message = { owner: "workbench", key: "workbench.agent-review.recovery-settled" };
     else if (observation?.matches_after) message = { owner: "workbench", key: "workbench.agent-review.recovery-matches-after" };
-    else if (observation && !observation.matches_before) message = { owner: "workbench", key: "workbench.agent-review.recovery-different-index" };
+    else if (observation && !observation.matches_before) message = { owner: "workbench", key: "workbench.agent-review.recovery-different" };
     else if (observation) message = { owner: "workbench", key: "workbench.agent-review.recovery-matches-before" };
     const receipt = queue.receipt(request.review_id)!;
     return { review_id: request.review_id, receipt, observation,
@@ -66,7 +65,7 @@ export function bindGitRecovery({ runtime, queue, saveReconciliation, live, reco
         // The actual provenance commit checks the original caller. Only a saved finding can settle its original dispatch.
         await saveReconciliation(effect.proposal.inputFingerprint, value, control);
         const latest = await observe();
-        if (latest.revision !== input.revision || !latest.matches_before || latest.matches_after) throw new Error("保存核对依据期间暂存区已改变，原操作仍未收口");
+        if (latest.revision !== input.revision || !latest.matches_before || latest.matches_after) throw new Error("保存核对依据期间核对内容已改变，原操作仍未收口");
         await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: JSON.stringify({ ...value, revision: latest.revision }) });
       }
       await settle(effect, request);

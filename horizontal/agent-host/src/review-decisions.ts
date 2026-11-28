@@ -69,7 +69,8 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
     && value.project_id === record.reference.owner.project_id && value.plugin_id === record.reference.owner.plugin_id
     && date(value.requested_at) && (value.expires_at === null || date(value.expires_at))
     && object(value.document) && value.document.kind === value.kind
-    && ["text-edit", "command", "tool-operation", "mcp", "rewind", "git-index", "git-integration"].includes(String(value.kind))
+    // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
+    && ["text-edit", "command", "tool-operation", "mcp", "rewind", "file-changes", "operation"].includes(String(value.kind))
     && (value.run === null ? object(value.operation) && text(value.operation.operation_id)
       : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }

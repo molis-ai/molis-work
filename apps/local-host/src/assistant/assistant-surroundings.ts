@@ -1,7 +1,6 @@
 import type { ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantWorkConnection, AssistantWorkGit, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
-import { workspaceReadActions, type WorkspaceGitResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { AssistantWorkConnection, AssistantWorkSurroundings } from "@molis-ai/molis-work-contracts/services/assistant";
 import { connectorManagementActions, type ManagedConnectorView } from "../connector-management-actions.js";
 import { WorkExecutor } from "./assistant-executor.js";
 import { agentActions } from "./assistant-directory.js";
@@ -23,8 +22,8 @@ export interface SurroundingsPorts extends Pick<AssistantServicePorts, "personAc
 /**
  * Where a work runs and what it can reach and call (specs/visual-ui-experience VUX-08/09; the user's 2026-10-20 decision ②):
  * each part is read from its owner's own public read, as the person, when the panel asks, and kept nowhere.
- * - 工作环境: the work's scope; for a work a plugin carries, the session's directory (the executor's `state` and `session.read`) and
- *   that directory's repository (`projects.workspace.git.inspect`, a summary). A remote's address is shown as owner/name only.
+ * - 工作环境: the work's scope; for a work a plugin carries, the session's directory (the executor's `state` and `session.read`).
+ *   The Assistant reads a repository through Git's own `git.inspect` when it needs to (batch 109-2, the user's decision).
  * - 连接: the person's connections (`connectors.connections.read`), each by its own status.
  * - 工具: what the work's executor can call now, the same discovery its rounds use, split as a round's directory splits it;
  *   for an executor plugin, the MCP tools chosen for its session (`session.read`), each live only while its server is on, connected
@@ -66,27 +65,13 @@ async function environmentOf(work: StoredWork, ports: SurroundingsPorts, setup: 
     ? { kind: "project", project_id: work.scope.project_id, title: work.scope_title ?? await ports.projectTitle?.(work.scope.project_id).catch(() => null) ?? null } : { kind: "personal" };
   if (!setup) return { scope };
   try {
-    const { workspace, actions } = await setup;
-    return { scope, executor: { workspace: workspace && { name: workspace.name, path: workspace.path }, git: workspace ? await gitOf(actions, workspace.workspace_id) : null } };
-  } catch (error) { return { scope, executor: { workspace: null, git: null, problem: why(error) } }; }
+    const { workspace } = await setup;
+    return { scope, executor: { workspace: workspace && { name: workspace.name, path: workspace.path } } };
+  } catch (error) { return { scope, executor: { workspace: null, problem: why(error) } }; }
 }
 
 const available = (views: readonly ActionView[], reference: { capability_id: string; version: number }, provider?: string) =>
   views.find(view => view.capability_id === reference.capability_id && view.version === reference.version && (!provider || view.provider.provider_id === provider) && view.availability.available);
-
-/** owner/name of a remote's address, never its credentials or a query after it: https://user:token@host/owner/name.git and git@host:owner/name both read owner/name. */
-export const repositoryName = (url: string) => url.replace(/[?#].*$/, "").replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*\/?/i, "").replace(/^[^@/]+@[^:/]+:/, "").replace(/\.git\/?$/, "").split("/").filter(Boolean).slice(-2).join("/") || null;
-
-async function gitOf(actions: BoundActionClient, workspaceId: string): Promise<AssistantWorkGit | null> {
-  const view = available(await actions.discover(), workspaceReadActions.git);
-  if (!view) return null;
-  const result = await actions.invoke({ capability_id: view.capability_id, version: view.version, operation: view.operation, action: view.action, provider_id: view.provider.provider_id },
-    { workspace_id: workspaceId, kind: "summary" }) as WorkspaceGitResult;
-  if (result.outcome !== "summary") return null;
-  const remote = result.remotes.find(one => one.name === "origin") ?? result.remotes[0];
-  return { repository: remote ? repositoryName(remote.url) : null, branch: result.branch, ahead: result.ahead, behind: result.behind,
-    changed: result.staged.length + result.unstaged, conflicted: result.conflicted.length };
-}
 
 const connectionState = (connection: ManagedConnectorView): AssistantWorkConnection["state"] => {
   const { configuration, connectivity, authorization } = connection.status;

@@ -1,5 +1,6 @@
 import type { WORK_TERMINAL_PATH as WorkTerminalPath } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { createTerminalConnection, type PtyServerMessage } from "./connection.js";
 import { createPanelSpawner } from "./panel-spawn.js";
 import type { PanelProgram, PanelRecord, SpawnMode, TerminalPanelState, TerminalRequest, TerminalScreens, TerminalStatusSetter, WorkTerminalSubjectRef } from "./types.js";
@@ -25,7 +26,11 @@ export interface TerminalPanelsOptions {
 }
 
 type ListedPanel = { key: string; panel_id: string; title: string; runtime: string; program: PanelProgram; running: boolean };
-type Opened = { panel_id: string; key: string; started: boolean };
+type Opened = { panel_id: string; key: string; started: boolean; folder_busy?: PluginFolderBusyNotice };
+
+/** The platform's sentence that a plugin's approved operation is changing this folder, with that plugin's own name in it (batch 109-2 B4). */
+const folderBusyWords = (notice: PluginFolderBusyNotice) => "literal" in notice.text ? notice.text.literal
+  : say.text({ ...notice.text, args: [{ name: "plugin", kind: "text", text: say.text(notice.plugin_text) }] });
 
 interface PanelContext {
   readonly options: TerminalPanelsOptions;
@@ -178,10 +183,11 @@ async function openPanel(ctx: PanelContext, body: Record<string, unknown>) {
     return;
   }
   ctx.opening = true;
-  let record: PanelRecord | undefined;
+  let record: PanelRecord | undefined, busy: PluginFolderBusyNotice | undefined;
   try {
     try {
       const opened = await openTerminal(options, ref, body);
+      busy = opened?.folder_busy;
       // The title and program are the platform's record of it: read back once, by the key it was opened under.
       record = opened ? (await listPanels(options, ref)).find(row => row.key === opened.key) : undefined;
     } catch (error) {
@@ -201,6 +207,7 @@ async function openPanel(ctx: PanelContext, body: Record<string, unknown>) {
     try {
       await ctx.spawner.spawnPanel(record);
       if (sameSubject(ref, options.subject())) options.showTerminal(state.activeId);
+      if (busy && sameSubject(ref, options.subject())) options.setStatus(folderBusyWords(busy));
     } catch (error) {
       options.setStatus(options.errorText(error), "error");
       if (sameSubject(ref, options.subject())) options.showTerminal(state.activeId);

@@ -26,8 +26,30 @@ export interface PluginReviewKindDeclaration {
   readonly title_text: { readonly key: string };
   /** Whether an approved execution writes into a project directory: the platform then tells other writers the folder is busy while it runs. */
   readonly writes_workspace: boolean;
-  /** The plugin's own query that answers what happened when an execution's outcome is uncertain; the platform offers it on the recovery view. */
+  /**
+   * The plugin's own query that answers what happened when an execution's outcome is uncertain; the platform offers it on the recovery view,
+   * calls it as the person with `PluginReviewReconcileInput` and reads `PluginReviewReconcileAnswer` back.
+   */
   readonly reconcile_action?: ActionReference;
+}
+
+/** What the platform hands a kind's `reconcile_action`: the review whose outcome is uncertain, nothing the plugin did not record itself. */
+export interface PluginReviewReconcileInput {
+  readonly review_id: string;
+  readonly operation_id: string;
+  readonly workspace_id: string;
+}
+
+/**
+ * What a `reconcile_action` answers about the place the operation was to change, as it is now. `revision` names this reading, so the person's
+ * "it did not happen" is refused when the place moved since; the answer is evidence for the person, never proof by itself.
+ */
+export interface PluginReviewReconcileAnswer {
+  readonly revision: string;
+  /** The place still reads as the review saw it before the operation. */
+  readonly matches_before: boolean;
+  /** The place already reads as the approved operation would leave it. */
+  readonly matches_after: boolean;
 }
 
 /** Manifest `reviews`. */
@@ -105,7 +127,40 @@ export interface PluginReviewTicket {
   readonly review_id: string;
 }
 
+/**
+ * The platform's notice that a plugin's approved operation is changing a folder (design §2(b) B4), shown to a person whose own writer (a work
+ * terminal, a Characters run) starts in it: the platform's sentence, its `{plugin}` filled from the owner plugin's own `name_text` when shown.
+ */
+export interface PluginFolderBusyNotice {
+  readonly text: OwnedTextRef;
+  readonly plugin_text: OwnedTextRef;
+}
+
+/** Where one of this installation's reviews stands, as the platform's queue records it. */
+export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+
+/** One review this installation asked for, read back from the platform's queue (`PluginReviewsClient.list`). */
+export interface PluginReviewRecord {
+  readonly review_id: string;
+  readonly kind: string;
+  readonly operation_id: string;
+  readonly workspace_id: string;
+  readonly document: PluginReviewDocument;
+  readonly outcome: PluginReviewOutcome;
+  readonly requested_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly failure_reason?: string;
+  /** Set when a person settled an uncertain outcome, with the evidence they gave (after the kind's reconcile action answered). */
+  readonly reconciliation?: { readonly actor_id: string; readonly at: string; readonly reason: string };
+}
+
 /** `services.reviews`: present when the Manifest declares `reviews.kinds`, for a plugin the Host runs itself. */
 export interface PluginReviewsClient {
   prepare<Result>(request: PluginReviewRequest, handlers: PluginReviewHandlers<Result>): Promise<PluginReviewTicket>;
+  /**
+   * This installation's own reviews in the project the call runs in, newest first: only those the platform recorded for this very plugin and
+   * installation (from the running call, never from input), of kinds its own Manifest declares, narrowed by `kind` and `workspace_id`.
+   */
+  list(input?: { readonly kind?: string; readonly workspace_id?: string }): Promise<readonly PluginReviewRecord[]>;
 }

@@ -56,22 +56,24 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
   const seen = new Set<string>();
   const files = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
     const document = request.document;
-    if (document.kind !== "text-edit" && document.kind !== "git-integration") return [];
+    // An integration is a plugin's reviewed `file-changes` operation whose source is a finished run (batch 109-2): the platform names no kind.
+    const source = document.kind === "file-changes" && request.run === null && request.operation && "source_run" in request.operation ? request.operation.source_run : undefined;
+    if (document.kind !== "text-edit" && !source) return [];
     // One review is one entry, whatever the list it came from: the change set does not rely on the reader never repeating one.
     if (seen.has(request.review_id)) return [];
     seen.add(request.review_id);
     const ofRound = document.kind === "text-edit"
       ? request.run?.run_id === run.ref.run_id && request.run.session_id === run.ref.session_id
-      : request.run === null && document.source.run_id === run.ref.run_id && document.source.session_id === run.ref.session_id;
+      : source?.run_id === run.ref.run_id && source.session_id === run.ref.session_id;
     if (!ofRound) throw codingLocalFailure("coding.server.change-review-elsewhere", "审查不属于这一轮");
     if (!receipt || receipt.review_id !== request.review_id) throw codingLocalFailure("coding.server.change-receipt-unreadable", "读取不到这次运行的记录，暂不能固定变更");
     const execution = executionOf(receipt);
-    if (document.kind === "git-integration") {
+    if (document.kind === "file-changes") {
       // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by
       // file, once the person approved and the Host confirmed the integration. Only a child's: the Host made its worktree for
       // this round. A worktree the session ran in may hold several rounds, and its integration brings all of them back, so it
       // names no single round (and that round's own writes are already its reviews).
-      if (!document.source.subagent_id || receipt.status !== "approved" || execution !== "applied") return [];
+      if (!source?.subagent_id || receipt.status !== "approved" || execution !== "applied") return [];
       return document.files.filter(file => file.before_text !== null || file.after_text !== null).map(file => {
         parseFilePath(file.path.split("/"));
         const kind = file.before_text === null ? "added" as const : file.after_text === null ? "deleted" as const : "modified" as const;
@@ -79,6 +81,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
           diff: "", review: { review_id: request.review_id, before_text: file.before_text, after_text: file.after_text ?? "", decision: receipt.status, execution } };
       });
     }
+    if (document.kind !== "text-edit") return [];
     parseFilePath(document.target_path.split("/"));
     if (document.exists !== (document.before_text !== null)) throw codingLocalFailure("coding.server.change-file-state-mismatch", "原审查文件状态不一致");
     return [{ path: document.target_path, kind: document.exists ? "modified" as const : "added" as const,

@@ -1,7 +1,7 @@
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./isolated-host.js";
 import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
-import { PluginHostExecutor, homeAgentDefinitions, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homeAgentDefinitions, homelessInstallDatabase, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectClient, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -103,11 +103,14 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     ...(options.dependencies ? { dependencyCheck: (dependency: ActionReference) => options.dependencies!.availability(dependency, { consumer: "plugin" }) } : {}) });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  // A project library keeps no install table since batch 109-3; a platform without a Home keeps one beside its own library, as the product's
+  // standalone platform does (`homelessInstallDatabase`).
+  const installs = homelessInstallDatabase(store.db);
+  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const required = plugin.definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
   const { install } = runtime.install({ trust: { level: "unsigned" }, definition: plugin.definition, deployment: "local", grants: [...required, ...(options.grants ?? [])] });
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
-  new SqlitePluginRuntimeReleaseArtifactRepository(store.db).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
+  new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
   await runtime.start(install.install_id);
   // Mirror product PluginHostExecutor: when the Host has a Home, register the started plugin's Agent declarations with that Home's registry.
   // `overviewHome` names the Home once its catalog is bound; a Host given a Home without a catalog passes it (batch 108 took out the

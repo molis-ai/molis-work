@@ -50,15 +50,6 @@ const lateOnly = async (actions: PluginActionClient, runtimeId: string, letter: 
   await actions.invoke(agent.actOnPeopleMessage, [runtimeId, letter.message_id, "record", { event, ...(note ? { note } : {}) }]);
   throw Object.assign(codingFailure("coding.server.delegation-ended", { state: { key: DELEGATION_STATE_KEY[state] } }), { code: "coding.cooperation_ended" });
 };
-/** A session made for a delegation starts on it with its first round: that is its acceptance. */
-export const startDelegation = async (record: CodingSessionRecord, actions: PluginActionClient, runtimeSession: string) => {
-  const letters = await actions.invoke(agent.readMessages, [record.runtime_id, runtimeSession]);
-  const incoming = letters.filter(letter => isDelegation(letter) && letter.to_session === runtimeSession).at(-1);
-  if (!incoming || !["delivered", "accepted"].includes(incoming.state) || (incoming.history ?? []).some(entry => entry.event === "started")) return;
-  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: "发送第一轮即视为接受" }]);
-  await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "record", { event: "started" }]);
-};
-
 type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBinding[];
 
 const ROUTES: RouteMaker[] = [

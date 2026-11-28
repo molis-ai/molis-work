@@ -1,4 +1,5 @@
-import { roundImages } from "./routes-images.js";
+import { recordDigestUsage } from "./session-window.js";
+import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingMemorySources } from "./memory-learning.js";
 import { parseExactActionReferences, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,12 +29,12 @@ import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { requireLocalPlanningRun } from "./plan-execution.js";
 import { limitsCharacters } from "./runtime-choice.js";
 import { CODING_HISTORY_SUMMARY } from "./prompts.js";
-import { type Capabilities, type CodingActivation, savedDigestUsage, sessionState } from "./route-activation.js";
+import type { Capabilities, CodingActivation } from "./route-activation.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
-import { startDelegation } from "./routes-delegations.js";
-import { chosenEffort, text } from "./run-inputs.js";
+import { startDelegation } from "./delegation-dispatch.js";
+import { roundImages, chosenEffort, text } from "./run-inputs.js";
 import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
@@ -300,11 +301,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   let digest: HistoryDigest | undefined;
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
     material => codingDraft(context, { purpose: "整理前面的对话", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
-    usage => {
-      const spent = savedDigestUsage(a, record.session_id) ?? { calls: 0, tokens: { input: 0, output: 0 } };
-      context.services!.storage!.set(`digest-usage:${record.session_id}`, JSON.stringify({ calls: spent.calls + 1,
-        tokens: { input: spent.tokens.input + usage.input, output: spent.tokens.output + usage.output } }));
-    });
+    usage => recordDigestUsage(context, record.session_id, usage));
   const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),

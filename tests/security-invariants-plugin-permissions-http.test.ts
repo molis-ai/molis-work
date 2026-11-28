@@ -1,4 +1,3 @@
-import { projectInstallation } from "./fixtures/signed-package-host.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -170,42 +169,22 @@ test("RAC-959 the 插件 page has a section for the Home's own plugins, reads it
   assert.match(script, /const installed = \(plugin, send = \(payload\) => api\("\/permissions\/set", payload\), revoked = null, act, managed\)/, "a project's rows keep their own route; trusted dual rows separately have a read-only Home location");
 });
 
-test("RAC-2604 S-94 the Host settings door's disable, enable and uninstall are guarded like its switch, and reach only a package installed in the Home: a plugin of the Host's build keeps running, and the project's door cannot reach the Home's", { timeout }, async t => {
-  const probe = homeProbe("lifecycleprobe");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await f.host.homePlugins!.ready();
-  const project = await f.project("个人空间停用"), prefix = `/projects/${project.project_id}`;
-  const state = () => f.host.homePlugins!.installation(probe.id)?.state;
-  assert.equal(state(), "running");
-  for (const step of ["disable", "enable", "uninstall"] as const) {
-    // An uninstall names the installation it takes off (BL-915); the probe has no such row, so the target matches nothing.
-    const target = { install_id: probe.id, installation_generation: "none", version: "0.0.0", manifest_digest: "none" };
-    const path = `/api/settings/plugin-permissions/${step}`, body = { plugin_id: probe.id, ...(step === "uninstall" ? { keep_data: true, target } : {}) };
-    const call = (input: unknown, init: { authorized?: boolean; headers?: Record<string, string> } = {}) => f.request(path, { method: "POST", body: input, ...init });
-    assert.equal((await call(body, { authorized: false })).status, 403, `${step}: no control token`);
-    assert.equal((await call(body, { headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, `${step}: another origin`);
-    assert.equal((await f.request(path)).status >= 400, true, `${step}: a read of it`);
-    for (const extra of [{ project_id: project.project_id }, { user_action: { source: "web", conversation_ref: "a", message_ref: "b" } }, { actor_id: "someone" }]) {
-      const refused = await call({ ...body, ...extra });
-      assert.equal(refused.status, 400, `${step}: ${JSON.stringify(extra)}`); assert.equal((await refused.json()).code, "actions.input_invalid");
-    }
-    // A plugin's own page is not the person.
-    const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
-    assert.equal(opened.status, 200, await opened.clone().text());
-    const page = { "x-molis-plugin-page": (await opened.json()).page_id as string };
-    assert.equal((await call(body, { headers: page })).status, 403, `${step}: the plugin's page`);
-    // The probe is a plugin of the Host's build, not a signed package installed in the Home: the door does not reach it.
-    const reached = await call(body);
-    assert.equal((await reached.json()).code, "plugin.state_invalid", `${step}: a plugin that is not an installed package`);
-    // The project's door does not reach the Home's package either.
-    const projectBody = step === "enable" ? { ...body, expected_installation: projectInstallation(f.host.homePlugins!.installation(probe.id)!) } : body;
-    const viaProject = await f.request(`${prefix}/api/plugin-trust/installed/${step}`, { method: "POST", body: projectBody });
-    assert.equal((await viaProject.json()).code, step === "enable" ? "actions.provider_replaced" : "plugin.state_invalid", `${step}: the project's door`);
-    assert.equal(state(), "running", `${step}: it is still running`);
+test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninstall or repair: a signed package is installed in a partition and only that partition's door reaches it (batch 109-3)", { timeout }, async t => {
+  const f = await serveHomeRuntime(t);
+  for (const step of ["disable", "enable", "uninstall", "repair"] as const) {
+    const target = { install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" };
+    const answer = await f.request(`/api/settings/plugin-permissions/${step}`, { method: "POST", body: { plugin_id: "com.example.any", keep_data: true, target } });
+    // No Host route answers it: the request falls through to the answer for a request with no project, and no action ran.
+    const body = await answer.json() as { error?: string; code?: string };
+    assert.equal(answer.status, 400, `${step}: the Host settings door does not have it: ${JSON.stringify(body)}`);
+    assert.equal(body.code, undefined, `${step}: no action answered it`);
   }
+  // The list and the switch stay: the Home's own plugins are still listed and switched there.
+  const listed = await f.request("/api/settings/plugin-permissions/list", { method: "POST", body: {} });
+  assert.equal(listed.status, 200, await listed.clone().text());
 });
 
-test("RAC-2606 the 插件 page sends a Home row's switch-off, switch-on and uninstall to the Host settings door, a project row's to the project's route, and draws the recovery error and the revoked publisher with textContent, a revoked publisher's row with its one sentence", { timeout }, async t => {
+test("RAC-2606 the 插件 page gives a Home row no switch-off, switch-on or uninstall and sends a project row's to the project's route, and draws the recovery error and the revoked publisher with textContent, a revoked publisher's row with its one sentence", { timeout }, async t => {
   const f = await setup(t);
   const html = await (await f.request(f.prefix + "/settings/plugins")).text();
   const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(found => found[1]!).find(body => body.includes("molisWorkBindPluginTrustSettings"))!;
@@ -213,6 +192,7 @@ test("RAC-2606 the 插件 page sends a Home row's switch-off, switch-on and unin
   assert.match(script, /^const homeApi = \(name, payload = \{\}\) => molisWorkRequest\("\/api\/settings\/plugin-permissions\/" \+ name, \{ body: payload \}\);$/m, "its act goes to the absolute Host settings door with its payload");
   assert.match(script, /act = \(name, payload\) => api\("\/installed\/" \+ name, payload\)/, "a project row's act defaults to the project's route");
   assert.match(script, /body\.append\(controls\(plugin, revoked, act\)\)/, "the row hands its act to the buttons");
+  assert.match(script, /if \(plugin\.trust === "pinned" && revoked && act !== homeApi\) body\.append\(controls\(plugin, revoked, act\)\)/, "a Home row draws no lifecycle buttons (batch 109-3)");
   // Revocation comes from the Host's trusted publisher pins, independently of the installation's recovery code.
   assert.match(script, /^const revoked = new Set\(data\.publishers\.filter\(\(pin\) => pin\.revoked_at\)\.map\(\(pin\) => pin\.key_id\)\);$/m);
   const revoked = 'if (revoked && revoked.has(plugin.publisher_signature)) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs")));';

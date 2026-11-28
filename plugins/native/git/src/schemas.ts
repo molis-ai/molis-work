@@ -48,5 +48,6 @@ export const writerIntegrationView = object({ workspace_id: id, worktree_id: id,
 export const writerIntegrationChoice = object({ path, revision: id, resolution: limited(262_144) }, ["path", "revision"]);
 /** What became of one integration (`WriterIntegrationResult`). */
 export const writerIntegrationResult = object({ operation_id: id, review_id: id, source: nullable(object(writerSource, [...writerSourceRequired])), outcome,
-  paths: { type: "array", items: text }, failure_reason: text, requested_at: text, decided_by: nullable(text), decided_at: nullable(text) },
-  ["operation_id", "review_id", "source", "outcome", "paths", "requested_at", "decided_by", "decided_at"]);
+  files: { type: "array", items: object({ path: text, before_text: nullable({ type: "string" }), after_text: nullable({ type: "string" }) }, ["path", "before_text", "after_text"]) },
+  failure_reason: text, requested_at: text, decided_by: nullable(text), decided_at: nullable(text) },
+  ["operation_id", "review_id", "source", "outcome", "files", "requested_at", "decided_by", "decided_at"]);

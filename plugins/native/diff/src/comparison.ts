@@ -152,7 +152,7 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
     content_version: input.content_version,
   };
   const view = compareChange(group, {
-    before: change.git?.previous_path ? { ...side, path: pathLabel(change.git.previous_path) } : side,
+    before: change.file_meta?.previous_path ? { ...side, path: pathLabel(change.file_meta.previous_path) } : side,
     after: { ...side },
   }, { before: change.before, after: change.after, created: !change.before_exists, removed: !change.after_exists });
   const metadata: DiffWord[] = [];
@@ -160,8 +160,8 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
     const from = view.before.path, to = view.after.path;
     metadata.push([`重命名：${from} → ${to}`, "diff.msg.renamed", { from, to }]);
   }
-  if (change.git?.before_mode && change.git.after_mode && change.git.before_mode !== change.git.after_mode) {
-    metadata.push(change.git.after_mode === "100755" ? ["文件权限：新增执行权限（100644 → 100755）", "diff.msg.mode-executable"]
+  if (change.file_meta?.before_mode && change.file_meta.after_mode && change.file_meta.before_mode !== change.file_meta.after_mode) {
+    metadata.push(change.file_meta.after_mode === "100755" ? ["文件权限：新增执行权限（100644 → 100755）", "diff.msg.mode-executable"]
       : ["文件权限：移除执行权限（100755 → 100644）", "diff.msg.mode-not-executable"]);
   }
   if (metadata.length) {

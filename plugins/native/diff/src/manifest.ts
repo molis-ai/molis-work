@@ -44,6 +44,9 @@ export const diffManifest: PluginManifest = {
   kind: "app",
   publisher: { publisher_id: "molis", signature: "official-diff-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
+  dependencies: [{ plugin_id: "io.molis.work.git", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
+    reason_text: { key: "diff.dependency.git.reason" } }],
   permissions: [
     { permission: "artifact:read", required: true, reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
   ],

@@ -9,7 +9,7 @@
  * which step and why.
  */
 
-import type { WriterFileTarget, WriterWorktree } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { WriterFileTarget, WriterWorktree } from "./git-actions.js";
 import { codingLocalFailure } from "./words.js";
 
 /** How far a slot got toward having somewhere to work. */

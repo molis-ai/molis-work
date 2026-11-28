@@ -56,6 +56,7 @@
     "diff.cap.compare.title": "Compare two texts",
     "diff.cap.state.description": "Read explicitly specified pinned versions or the currently selected comparison inputs while preserving version numbers, provenance, and staleness status. Read-only — never reads current files from disk.",
     "diff.cap.state.title": "Read pinned diff",
-    "diff.permission.artifact-read.reason": "Read pinned file versions and change sets for side-by-side comparison"
+    "diff.permission.artifact-read.reason": "Read pinned file versions and change sets for side-by-side comparison",
+    "diff.dependency.git.reason": "Git's working-tree changes are compared here item by item; without Git, fixed versions can still be compared"
   }
 }

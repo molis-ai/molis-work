@@ -174,7 +174,8 @@ export interface WriterIntegrationResult {
   review_id: string;
   source: WriterIntegrationSource | null;
   outcome: GitOperationRecord["outcome"];
-  paths: readonly string[];
+  /** Each file as the person approved it: its text in the main workspace before, and the text written (null: absent / deleted). */
+  files: readonly { path: string; before_text: string | null; after_text: string | null }[];
   failure_reason?: string;
   requested_at: string;
   decided_by: string | null;

@@ -2,13 +2,14 @@ import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/m
 import { ACCEPTANCE_READ_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { searchActions, SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
-import { workspaceReadActions, writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities, agentOfferActions } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { GOALS_ACTIONS } from "./goals-actions.js";
+import { GIT_ACTIONS, GIT_PLUGIN_ID } from "./git-actions.js";
 import { KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { SKILLS_READ_PERMISSION, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -65,6 +66,10 @@ export const codingManifest: PluginManifest = {
   memory_scene: "coding",
   publisher: { publisher_id: "molis", signature: CODING_PUBLISHER_BINDING },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  // Parallel writers' worktrees and their integration are Git's (batch 109-2): enabling Coding enables Git with it, and without Git a
+  // round writes in the main workspace one step after another.
+  dependencies: [{ plugin_id: GIT_PLUGIN_ID, enable_with: true, optional: true, reason: "子任务的独立工作树与成果整合由 Git 提供；没有 Git 时各轮在主工作区依次写入",
+    reason_text: { key: "coding.dependency.git.reason" } }],
   permissions: [
     { permission: SEARCH_READ_PERMISSION, required: true, reason: "在引用面板中查找你当前有权查看的引用对象", reason_text: { key: "coding.permission.search-read.reason" } },
     { permission: "goals:read", required: false, reason: "可选：读取已关联目标的当前约定、状态和固定来源", reason_text: { key: "coding.permission.goals-read.reason" } },
@@ -87,15 +92,7 @@ export const codingManifest: PluginManifest = {
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two explicit drafts (`agent.draft-text`):
     // the commit message and the digest of earlier rounds. Turned off, only those two stop (PG-035).
     { permission: "model:invoke", required: false, reason: "可选：起草提交说明与历史摘要（仅在你显式触发时调用）", reason_text: { key: "coding.permission.model-invoke.reason" } },
-    // Starting a review only: the directory is made and the child's files are brought back only once a person approves (PG-009).
-    { permission: "review:git-worktree", required: true, reason: "发起创建独立工作树的审查，经你批准后才创建目录并授权", reason_text: { key: "coding.permission.review-git-worktree.reason" } },
-    { permission: "review:git-integration", required: true, reason: "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "coding.permission.review-git-integration.reason" } },
   ],
-  // Until batch 109-2 moves these two to Git, Coding declares the kinds its permissions above start.
-  reviews: { kinds: [
-    { kind: "git-worktree", document: "operation", title_text: { key: "coding.review.git-worktree.title" }, writes_workspace: false },
-    { kind: "git-integration", document: "file-changes", title_text: { key: "coding.review.git-integration.title" }, writes_workspace: true },
-  ] },
   capabilities: {
     provides: [],
     consumes: [
@@ -124,10 +121,9 @@ export const codingManifest: PluginManifest = {
       personalPromptCommandsCapability.capability_id,
       projectPromptCommandsCapability.capability_id,
       workspaceReadActions.file.capability_id,
-      workspaceReadActions.git.capability_id,
       projectSettingsCapabilities.runtime.capability_id,
-      ...Object.values(writerDirectoryCapabilities).map(entry => entry.capability_id),
-      ...Object.values(writerIntegrationCapabilities).map(entry => entry.capability_id),
+      // Git's repository read and its parallel writers (batch 109-2): each call first asks whether Git answers (`git-actions.ts`).
+      ...Object.values(GIT_ACTIONS).map(entry => entry.capability_id),
     ],
   },
   // The run report is the version people keep; plans, goal context, change sets and diagrams are exchange data.

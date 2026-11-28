@@ -97,6 +97,6 @@ export async function readIntegrationResults(platform: GitPlatform, workspaceId:
   const records = await platform.reviews().list({ kind: "git-integration", ...(workspaceId ? { workspace_id: workspaceId } : {}) });
   return records.filter(record => meta[record.operation_id]?.caller_install_id === caller.calling_install_id).map(record => ({
     operation_id: record.operation_id, review_id: record.review_id, source: meta[record.operation_id]?.source ?? null, outcome: record.outcome,
-    paths: record.document.shape === "file-changes" ? record.document.files.map(file => file.path) : [],
+    files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
     ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at }));
 }

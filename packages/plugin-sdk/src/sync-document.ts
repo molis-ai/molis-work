@@ -1,10 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { platformErrorKind } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncError } from './sync-errors.js';
-import { canonicalDocumentValue, documentKey, newDocumentState, parseDocumentState, type DocumentState } from './sync-document-state.js';
+import { documentKey, newDocumentState, parseDocumentState, type DocumentState } from './sync-document-state.js';
 import { documentReplica } from './sync-document-replica.js';
-import { authorizeDocumentKey } from './sync-document-authority.js';
+import { documentRead } from './sync-document-authority.js';
 
 /** One conditional replacement must include business content and its journal, never get + unconditional set. */
 export type {SyncDocumentStorage} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -101,19 +100,4 @@ function observed(values: ReadonlyMap<string, string>): Map<string, string> {
     result.set(key, value);
   }
   return result;
-}
-export function documentRead<T>(access: DocumentAccess<T>, state: DocumentState<T>, key: string): unknown | null {
-  try { authorizeDocumentKey(access,state,key);const value = access.owner.read(state.data, key); canonicalDocumentValue(value);authorizeDocumentKey(access,state,key,value);return structuredClone(value); }
-  catch (error) {
-    access.owner.authorize();
-    const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
-    if(kind==='unavailable')throw syncError('unavailable','完整同步内容暂时不可用，原内容已保留',{sync_key:key});
-    if(kind==='forbidden')throw syncError('scope','当前无权读取此同步内容，原内容已保留',{sync_key:key});
-    throw syncError('invalid', error instanceof SyntaxError ? '同步内容格式无效，原内容已保留' : '无法读取完整同步内容，原内容已保留', { sync_key: key });
-  }
-}
-export function documentHead<T>(state: DocumentState<T>, key: string): number { return state.heads.find(row => row.key === key)?.revision ?? 0; }
-export function documentSetHead<T>(state: DocumentState<T>, key: string, revision: number): void {
-  const head = state.heads.find(row => row.key === key);
-  if (head) head.revision = Math.max(head.revision, revision); else state.heads.push({ key, revision });
 }

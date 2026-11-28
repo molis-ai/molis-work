@@ -107,3 +107,13 @@ function unique(input: Record<string, unknown>[], key: (row: Record<string, unkn
   const seen = new Set<string>();
   for (const row of input) { const id = key(row); if (seen.has(id)) throw syncError('invalid', '同步目录包含重复记录'); seen.add(id); }
 }
+
+export function documentHead<T>(state: DocumentState<T>, key: string): number {
+  return state.heads.find(row => row.key === key)?.revision ?? 0;
+}
+
+export function documentSetHead<T>(state: DocumentState<T>, key: string, revision: number): void {
+  const head = state.heads.find(row => row.key === key);
+  if (head) head.revision = Math.max(head.revision, revision);
+  else state.heads.push({ key, revision });
+}

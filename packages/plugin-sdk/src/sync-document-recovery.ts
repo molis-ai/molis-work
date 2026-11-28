@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { syncError } from './sync-errors.js';
-import { documentHead, documentRead, documentSetHead, type DocumentAccess } from './sync-document.js';
-import type { DocumentState } from './sync-document-state.js';
+import type { DocumentAccess } from './sync-document.js';
+import { documentHead, documentSetHead, type DocumentState } from './sync-document-state.js';
 import { createSyncConflictState } from './sync-conflict.js';
-import { authorizeDocumentKey,documentKeyVisible } from './sync-document-authority.js';
+import { authorizeDocumentKey, documentKeyVisible, documentRead } from './sync-document-authority.js';
 
 export function documentRecovery<T>(access: DocumentAccess<T>): Pick<SyncReplicaAdapter, 'resolve' | 'inspectConflict' | 'recoveries' | 'inspectRecovery' | 'restoreRecovery'> {
   const { inspect, transaction, owner } = access;

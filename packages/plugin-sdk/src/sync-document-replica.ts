@@ -1,11 +1,9 @@
 import type { SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { DocumentAccess } from './sync-document.js';
-import type { DocumentState } from './sync-document-state.js';
-import { canonicalDocumentValue, documentEvent } from './sync-document-state.js';
-import { documentHead, documentRead, documentSetHead } from './sync-document.js';
+import { canonicalDocumentValue, documentEvent, documentHead, documentSetHead, type DocumentState } from './sync-document-state.js';
 import { documentRecovery } from './sync-document-recovery.js';
 import { syncError } from './sync-errors.js';
-import { authorizeDocumentKey,documentKeyVisible } from './sync-document-authority.js';
+import { authorizeDocumentKey, documentKeyVisible, documentRead } from './sync-document-authority.js';
 
 export function documentReplica<T>(access: DocumentAccess<T>): SyncReplicaAdapter {
   const { owner, transaction, inspect } = access;

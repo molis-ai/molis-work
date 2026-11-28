@@ -53,14 +53,25 @@ const TONES: readonly MwTone[] = ["neutral", "info", "success", "warning", "dang
 const VARIANTS: readonly MwButtonVariant[] = ["primary", "secondary", "ghost", "danger", "danger-outline", "link"];
 
 test("AC-17 directory dates use the local year and the active surface language", t => {
-  t.mock.timers.enable({ apis: ["Date"], now: new Date(2026, 6, 1).getTime() });
-  const current = new Date(2026, 0, 2, 12);
-  const previous = new Date(2025, 11, 31, 12);
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = "America/Los_Angeles";
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-07-01T12:00:00Z").getTime() });
+  const current = new Date("2026-01-02T12:00:00Z");
+  const previous = new Date("2026-01-01T02:00:00Z"); // Still December 31 in Los Angeles.
   for (const locale of ["zh", "en", "ja"] as const) {
     runWithLocale(locale, () => {
-      assert.equal(sdkUi.formatDirectoryDate(current.toISOString(), sdkUi.t), new Intl.DateTimeFormat(locale, { month: "long", day: "numeric" }).format(current));
-      assert.equal(sdkUi.formatDirectoryDate(previous.toISOString(), sdkUi.t), new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(previous));
-      for (const missing of [null, undefined, "", "invalid"]) assert.equal(sdkUi.formatDirectoryDate(missing, sdkUi.t), "");
+      const surface = { text: t.mock.fn(sdkUi.t.text) };
+      assert.equal(sdkUi.formatDirectoryDate(current.toISOString(), surface), new Intl.DateTimeFormat(locale, { month: "long", day: "numeric" }).format(current));
+      assert.equal(sdkUi.formatDirectoryDate(previous.toISOString(), surface), new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(previous));
+      for (const missing of [null, undefined, "", "invalid"]) assert.equal(sdkUi.formatDirectoryDate(missing, surface), "");
+      assert.deepEqual(surface.text.mock.calls.map(call => call.arguments), [
+        ["common.generated.formatted", { value: { kind: "date", at: current.toISOString(), style: "month-day" } }],
+        ["common.generated.formatted", { value: { kind: "date", at: previous.toISOString(), style: "date" } }],
+      ]);
     });
   }
 });

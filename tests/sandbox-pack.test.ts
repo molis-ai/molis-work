@@ -33,6 +33,22 @@ test('SDK-1 fixed effects and Manifest fields are shared by external sandbox aut
   }
 });
 
+test('SDK-2 UPP-B3 a package keeps its own tables in a library in each partition (databases.partition, sdk.database) or in the partition main database, never both and never in the Home', () => {
+  const contract = packageContract();
+  contract.operations[0]!.effects = { database: ['read'] }; contract.operations[1]!.effects = { database: ['read', 'write'] };
+  const base = { pluginId: contract.pluginId, name: 'Authored notes', version: '3.0.0', publisher: { publisher_id: 'author', signature: 'fixed-key' }, presentation: false,
+    effects: effectsFromContract(contract), partitionDatabase: { version: 1, schema: 'CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);' } };
+  const manifest = sandboxPluginManifest(base);
+  assert.equal(manifest.databases?.home, undefined); assert.equal(manifest.databases?.project, undefined);
+  assert.match(manifest.databases!.partition!.store_name, /^sbxdb-[0-9a-f]{32}$/u);
+  assert.deepEqual([manifest.databases!.partition!.read_permission, manifest.databases!.partition!.write_permission], ['storage:private', 'storage:private']);
+  assert.equal(manifest.permissions.some(row => row.permission.startsWith('home-database:')), false, 'no Home library rows remain');
+  assert.throws(() => sandboxPluginManifest({ ...base, projectDatabase: { version: 1, schema: 'CREATE TABLE other (id TEXT PRIMARY KEY);' } }), refused('plugin.declaration_invalid'));
+  assert.throws(() => sandboxPluginManifest({ ...base, runtime: { scope: 'home' } }), refused('plugin.declaration_invalid'));
+  const { partitionDatabase: _library, ...undeclared } = base;
+  assert.throws(() => sandboxPluginManifest(undeclared), refused('plugin.declaration_invalid'), 'effects.database without the library is refused');
+});
+
 test('PACK-1 real pack-sandbox, sign, verify and Host reader preserve declared text bytes and exclude unrelated files', () => {
   const directory = mkdtempSync(join(tmpdir(), 't149-pack-'));
   try {
@@ -54,12 +70,12 @@ test('PACK-1 real pack-sandbox, sign, verify and Host reader preserve declared t
     const unsigned = join(directory, 'unsigned.json'), signed = join(directory, 'signed.json');
     const invoke = (...args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8' });
     const args = ['--name', 'Authored notes', '--version', '2.0.0', '--publisher-id', 'author', '--publisher-key-id', publisher.identity,
-      '--scope', 'home', '--icon', 'package', '--compatible-from', '1.0.0', '--agent', JSON.stringify([{ name: '审核', purpose: '检查证据', body: 'agent/review.md' }]), '--methods', JSON.stringify([method])];
+      '--icon', 'package', '--compatible-from', '1.0.0', '--agent', JSON.stringify([{ name: '审核', purpose: '检查证据', body: 'agent/review.md' }]), '--methods', JSON.stringify([method])];
     const packed = invoke('pack-sandbox', root, unsigned, ...args); assert.equal(packed.status, 0, packed.stderr);
     assert.equal(invoke('sign', unsigned, privateFile, signed).status, 0);
     assert.equal(invoke('verify', signed, publicFile).status, 0);
     const bundle = verifyPluginPackageSignature(JSON.parse(readFileSync(signed, 'utf8'))).bundle, kept = readSandboxPackage(bundle.payload);
-    assert.equal(kept.manifest.runtime?.scope, 'home'); assert.equal(kept.manifest.version, '2.0.0');
+    assert.equal(kept.manifest.runtime, undefined, 'a packed app runs per partition: there is no Home scope to choose (batch 109-3)'); assert.equal(kept.manifest.version, '2.0.0');
     assert.deepEqual(kept.permissions, { storage: ['read', 'write'] });
     assert.deepEqual(bundle.payload.files.map(file => file.path).sort(), ['agent/review.md', 'contract.json', 'interface.json', 'manifest.json', 'plugin.mjs', 'prompts.json', 'skills/proofread/SKILL.md']);
     assert.deepEqual(kept.manifest.methods, [method], 'the method is carried as declared, its id and version its own');
@@ -105,7 +121,7 @@ test('PACK-1 pack-sandbox rejects missing, unsafe and oversized inputs without c
     const { applies_to: _appliesTo, ...unassigned } = packageMethod('plain', 'x', 'x'); reject(['--methods', JSON.stringify([unassigned])]);
     writeFileSync(join(root, 'agent', 'large.md'), Buffer.alloc(32_001, 32));
     reject(['--agent', JSON.stringify([{ name: 'x', purpose: 'x', body: 'agent/large.md' }])]);
-    reject(['--agent', 'null']); reject(['--scope', 'unknown']); reject(['--permission', 'all']);
+    reject(['--agent', 'null']); reject(['--scope', 'home']); reject(['--home-database', '{}']); reject(['--permission', 'all']);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

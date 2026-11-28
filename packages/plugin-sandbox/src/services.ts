@@ -77,7 +77,8 @@ export function sandboxServicesFor(host: SandboxHostServices | undefined, extras
   return {
     storage: storageTransactions(storage),
     ...(host.project_statements ? { projectDatabase: sandboxDatabase(host.project_statements) } : {}),
-    ...(host.database_statements ? { homeDatabase: sandboxDatabase(host.database_statements) } : {}),
+    // The plugin's own library in the partition it runs in (`databases.partition`), the same file a built-in gets as `services.database`.
+    ...(host.database_statements ? { database: sandboxDatabase(host.database_statements) } : {}),
     ...(extras.capability ? { capability: extras.capability } : {}),
     ...(extras.network ? { network: extras.network } : {}),
     // The activation's drawing of questions, cards and next steps, reached through the broker like every other service.

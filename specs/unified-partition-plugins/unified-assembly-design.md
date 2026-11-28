@@ -123,10 +123,11 @@
 本工作树（`batch-109-signed`，签名包进统一装配）做到的：
 
 - 裁定 (b)：声明 `databases.partition` 的签名包按（包，分区）各起一个自己的实例。`PartitionPluginHost.signedInstance` 在分区打开时给它一个裸平台（`startPartitionPluginInstance` 收空条目时只建平台、带 `partitionScope`），安装宿主在其上安装、恢复、升级与卸载（生命周期每个动作先经 `onPlatformOf` 取这个包的平台）；分区关闭、宿主关闭时停。分区主库组只剩内置主库插件与 Git、Diff。没有分区独立库的签名包仍在分区平台上。
-- 裁定 (a)：确认换版且分区独立库版本变化时，`upgradeSandboxPartitionLibraries` 先对磁盘上每个有这份库的分区在副本上跑声明的升级步骤并核对，全部通过才原地升级（语句进程里跑，S-59），失败一个就拒绝换版并按副本恢复已升级的；换版后续没完成时同样恢复。成功后别的分区里打开着的安装宿主重启这个包的新版本。分区打开时不再惰性升级（`initialize-partition-library` 只有带 `upgrade` 才升级，否则旧版库被拒）。
+- 裁定 (a)（未完成，见下）：确认换版且分区独立库版本变化时，`upgradeSandboxPartitionLibraries` 先对磁盘上每个有这份库的分区在副本上跑声明的升级步骤并核对，全部通过才原地升级（语句进程里跑，S-59），失败一个就拒绝换版并按副本恢复已升级的；换版后续没完成时同样恢复。成功后别的分区里打开着的安装宿主重启这个包的新版本。分区打开时不再惰性升级（`initialize-partition-library` 只有带 `upgrade` 才升级，否则旧版库被拒）。
 - 第 1 项：「装在这里」按分区成员表。装进哪个分区就经项目目录（`ProjectPluginHost.catalog`，由 `project-host` 接上）在那个分区的 `partition_plugins` 启用它；目录登记 `homeProjectPlugins` 认 Home 安装表里的签名包。安装宿主只列出、启动、控制本分区启用的签名包；从成员表拿掉后下次刷新时停下。在另一个分区再装同一版本只是在那里启用并按这次确认记下批准，较新版本走换版。
 - 第 4 项：签名包的 `dependencies[].enable_with` 经目录登记的 `companions` 在同一次成员变更里启用（内置按目录键，已装签名包按 ID）；SDK `sandboxPluginManifest` 新增 `dependencies` 输入，读包时据包里的 Manifest 重建核对。
-- 测试：`security-invariants-sandbox-signed-resources` 新增「109-3 ruling (b) item 1」「109-3 item 4」「UPG-02 UPG-03 109-3 ruling (a)」。
+- 测试：`security-invariants-sandbox-signed-resources` 新增「109-3 ruling (b) item 1」（通过）、「109-3 item 4」（红：成员表里依赖已启用，但它在本分区的动作还没被列出）、「UPG-02 UPG-03 109-3 ruling (a)」（红）；原有 RAC2866/B27-UN-02/RAC2867 照旧通过。
+- 未做完（交下一轮）：①裁定 (a) 的提交点。Runtime 对分区独立库的换版要求包声明 `migratable_from_versions` 和升级校验，然后在自己的锁里调用执行器的 `commitDatabaseUpgrade`，而执行器的分区分支至今直接拒绝（`plugin-executor.ts`）。要把 `upgradeSandboxPartitionLibraries` 挪进这个分支，在校验之后执行，再把 `change.next` 与批准写进 Home 安装表；测试包补上可迁移声明和校验。另外，换版没做完时用 `backupSnapshotSqlite` 往还开着的库写回会失败，恢复要换成别的做法。②第 4 项里依赖在本分区的启动与列出（`startNewlyHere`）。③第 5 项的转换：`signed-resources` 剩下的 Home 用例（离线检查、RAC2865、RAC2868、RAC2869、RAC2865 RAC2870 读包），`signed-background` 及其夹具，`security-invariants-installed-database-upgrade` 的 Home 用例，`plugin-uninstall-retained.e2e`。
 
 待用户确认：
 

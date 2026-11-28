@@ -14,7 +14,7 @@ import {
   parseGitResult,
   projectGit,
 } from "@molis-ai/molis-work-plugin-git";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { withPageText } from "./fixtures/page-text.js";
 
 const NUL = String.fromCharCode(0);

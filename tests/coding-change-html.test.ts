@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { writerIntegrationCapabilities, type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareRunChangeSet, DIFF_LABELS } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff, unifiedPatch } from "@molis-ai/molis-work-plugin-sdk/diff-view";
@@ -60,7 +61,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
     { path: ["gone.ts"], target: "deleted", selectable: true, revision: "3", before_text: "was\n", after_text: null },
     { path: ["image.png"], target: "modified", selectable: false, reason: "binary" }];
   const actions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
-    if (definition.capability_id !== writerIntegrationCapabilities.read.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
+    if (definition.capability_id !== gitActions.integrationRead.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
     return { workspace_id: "work", worktree_id: "child", source_path: `${root}-child`, target_path: root, branch: "writer/child", base_commit: "abc123", files: structuredClone(files) };
   });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user", escapeHtml: String, translate: (value: string) => value,

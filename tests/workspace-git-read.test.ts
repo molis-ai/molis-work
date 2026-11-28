@@ -5,9 +5,17 @@ import { promisify } from "node:util";
 import { mkdtemp, mkdir, writeFile, readFile, rm, symlink, stat, realpath, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readWorkspaceGit } from "../apps/local-host/src/workspace-git.js";
+import { readStatusOrDiff, type WorkspaceGitQuery } from "@molis-ai/molis-work-plugin-git";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { testReadContext, testVcs } from "./fixtures/test-vcs.js";
 const exec = promisify(execFile);
+
+// The repository read moved from the Host into the Git plugin (batch 109-2); each read here runs over a stand-in executor whose
+// project folders are the ones the call names, as the platform answers a project's folders.
+async function readWorkspaceGit(query: Extract<WorkspaceGitQuery, { kind: "status" | "diff" }>, workspaces: readonly ProjectWorkspaceRef[]) {
+  const folders = Object.fromEntries(workspaces.map(workspace => [workspace.workspace_id, workspace.canonical_path])), vcs = testVcs({ folders });
+  try { return await readStatusOrDiff(testReadContext(vcs, folders), query); } finally { vcs.close(); }
+}
 
 test("Git diffs freeze executable mode even when file text is unchanged, and respect core.filemode", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-read-mode-")));

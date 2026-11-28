@@ -5,7 +5,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, chmod, stat, symlink, realpath
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-app-local-host";
+import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
+import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
 const run = promisify(execFile);
 
 async function fixture() {
@@ -14,16 +15,21 @@ async function fixture() {
   await git(["init", "-q"]); await git(["config", "user.name", "Fixture"]); await git(["config", "user.email", "fixture@example.invalid"]);
   for (const [name, text] of Object.entries({ "modify.txt": "original\n", "remove.txt": "remove\n", "no-lf.txt": "old without LF", "mode.sh": "echo ok\n" })) await writeFile(path.join(root, name), text);
   await git(["add", "."]); await git(["commit", "-qm", "base"]);
-  const tree = await createGitWorktreePort(root).create("child"), child = path.resolve(root, tree.directory);
-  // The child is the Host's worktree, named by its id, never a folder of the project (plan A): the project has only its output.
-  let grants = [{ workspace_id: "parent", canonical_path: root, realpath_verified: true, display_name: "Parent" }];
-  const selection = { workspace_id: "parent", worktree_id: tree.worktree_id }, current = async () => grants;
-  const read = () => readWriterIntegration(selection, current);
+  // The child is Git's worktree in its derived directory, never a folder of the project (plan A): the project has only its output. The
+  // child's round ran there; the platform answers its frozen place for `{ source_run }` (batch 109-2). A forged run names the output.
+  const childRun = { session_id: "session", run_id: "run", subagent_id: "child" }, folders: Record<string, string> = { parent: root };
+  const vcs = testVcs({ folders, source_runs: { [sourceRunKey(childRun)]: { workspace_id: "parent", derived: "child" },
+    [sourceRunKey({ session_id: "session", run_id: "forged" })]: { workspace_id: "parent" } } });
+  const context = testReadContext(vcs, folders);
+  const tree = await createGitWorktreePort(vcs, "parent").create(vcs, "child"), child = tree.directory;
+  const selection = { workspace_id: "parent", source_run: childRun };
+  const read = () => readWriterIntegration(context, selection);
   const prepare = async (names: string[]) => {
     const view = await read();
-    return prepareWriterIntegration({ ...selection, files: names.map(name => { const f = view.files.find(f => f.path.join("/") === name)!; return { path: f.path, revision: f.revision! }; }) }, current);
+    return prepareWriterIntegration(context, { ...selection, files: names.map(name => { const f = view.files.find(f => f.path.join("/") === name)!; return { path: f.path, revision: f.revision! }; }) });
   };
-  return { home, root, child, tree, git, selection, current, read, prepare, revoke: () => { grants = []; }, close: () => rm(home, { recursive: true, force: true }) };
+  return { home, root, child, tree, git, selection, context, vcs, read, prepare, revoke: () => { delete folders.parent; },
+    close: async () => { vcs.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("APR-08: writer integration rechecks the original review after asynchronous patch validation", async t => {
@@ -31,7 +37,8 @@ test("APR-08: writer integration rechecks the original review after asynchronous
   await writeFile(path.join(f.child, "modify.txt"), "proposed\n");
   const prepared = await f.prepare(["modify.txt"]), index = await readFile(path.join(f.root, ".git/index"));
   let current = true;
-  const executing = prepared.execute(() => assert.ok(current, "original approval revoked")); current = false;
+  // The platform checks the review again before the execution writes; here the reviewed write asks.
+  const executing = prepared.execute({ ...f.vcs, writeReviewedFiles: async input => { assert.ok(current, "original approval revoked"); return f.vcs.writeReviewedFiles(input); } }); current = false;
   await assert.rejects(executing, /original approval revoked/);
   assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), "original\n");
   assert.equal(await readFile(path.join(f.child, "modify.txt"), "utf8"), "proposed\n");
@@ -50,15 +57,15 @@ test("selected child changes integrate exact text, modes and deletions while pre
     const names=["modify.txt","remove.txt","no-lf.txt","mode.sh",'中文 空格 "引号".txt',"empty.txt"];
     const prepared=await f.prepare(names);
     assert.equal(await readFile(path.join(f.root,"modify.txt"),"utf8"),"original\n","preparing must not write");
-    await prepared.execute();
+    await prepared.execute(f.vcs);
     for(const name of names.filter(n=>n!=="remove.txt")) assert.deepEqual(await readFile(path.join(f.root,name)),await readFile(path.join(f.child,name)));
     assert.equal((await stat(path.join(f.root,"mode.sh"))).mode & 0o111,0o111);
     await assert.rejects(readFile(path.join(f.root,"remove.txt")),{code:"ENOENT"});
     await assert.rejects(readFile(path.join(f.root,"unselected.txt")),{code:"ENOENT"});
     assert.equal(await readFile(path.join(f.child,"unselected.txt"),"utf8"),"leave here\n");
     assert.deepEqual(await readFile(path.join(f.root,".git/index")),index);
-    await assert.rejects(prepared.execute(),/相同内容|改变|冲突/);
-    assert.equal((await createGitWorktreePort(f.root).list()).length,1);
+    await assert.rejects(prepared.execute(f.vcs),/相同内容|改变|冲突/);
+    assert.equal((await createGitWorktreePort(f.vcs, "parent").list()).length,1);
   } finally { await f.close(); }
 });
 
@@ -69,7 +76,7 @@ for(const change of ["source","target","grant","branch"] as const) test(`a ${cha
     if(change==="target")await writeFile(path.join(f.root,"modify.txt"),"user edit\n");
     if(change==="grant")f.revoke();
     if(change==="branch")await f.git(["checkout","-b","other"]);
-    await assert.rejects(prepared.execute());
+    await assert.rejects(prepared.execute(f.vcs));
     assert.equal(await readFile(path.join(f.root,"modify.txt"),"utf8"),change==="target"?"user edit\n":"original\n");
   }finally{await f.close();}
 });
@@ -81,7 +88,7 @@ test("conflicted, staged, binary and symlink entries remain visible but cannot b
   const view=await f.read();assert.equal(view.files.length,3);assert.ok(view.files.every(file=>!file.selectable&&file.reason));
   assert.match(view.files.find(file=>file.path[0]==="modify.txt")!.reason!,/暂存区/);
   await assert.rejects(f.prepare(["modify.txt"]),/冲突/);
-  await assert.rejects(prepareWriterIntegration({...f.selection,files:[{path:["..","outside"],revision:"fake"}]},f.current));
+  await assert.rejects(prepareWriterIntegration(f.context,{...f.selection,files:[{path:["..","outside"],revision:"fake"}]}));
  }finally{await f.close();}
 });
 
@@ -94,6 +101,6 @@ test("content conversion is refused before filters can run, and other worktree p
   await writeFile(path.join(f.child,"modify.txt"),"child\n");
   const view=await f.read();assert.equal(view.files[0]!.selectable,false);assert.match(view.files[0]!.reason!,/转换/);
   await assert.rejects(readFile(marker),{code:"ENOENT"});
-  await assert.rejects(readWriterIntegration({workspace_id:"parent",worktree_id:"forged"},f.current),/不属于/);
+  await assert.rejects(readWriterIntegration(f.context,{workspace_id:"parent",source_run:{session_id:"session",run_id:"forged"}}),/不属于/);
  }finally{await f.close();}
 });

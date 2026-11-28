@@ -7,8 +7,9 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
-import { createGitWorktreePort, createHomeSnapshot, restoreHomeSnapshot, MolisWorkLocalHost, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot, restoreHomeSnapshot, MolisWorkLocalHost, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { inspectMolisWorkProjectCatalogSnapshot } from "@molis-ai/molis-work-app-desktop";
+import { gatedWriter, testWorktreePort } from "./fixtures/test-vcs.js";
 
 test("APR-07/12: Home backup and restore retain the exact encrypted decision source with the original SDK key", async t => {
   const area = await mkdtemp(join(tmpdir(), "review-source-backup-")), home = join(area, "home"), storageRoot = join(home, "agent-runtime"), snapshot = join(area, "snapshot");
@@ -46,15 +47,16 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   const run = promisify(execFile), git = (args: string[]) => run("git", args, { cwd: repo });
   await git(["init", "-q"]); await git(["config", "user.name", "Test"]); await git(["config", "user.email", "test@example.invalid"]);
   await writeFile(join(repo, "note"), "original"); await git(["add", "note"]); await git(["commit", "-qm", "original"]);
-  const worktrees = createGitWorktreePort(repo), proposed = await worktrees.preview("reviewed"), directory = join(repo, proposed.directory);
+  // The worktree is Git's, made in its derived directory through the platform's executor (batch 109-2); here a stand-in over real git.
+  const worktrees = testWorktreePort(repo), proposed = await worktrees.preview("reviewed"), directory = worktrees.vcs.derivedPath("out", "reviewed");
   const app = { appId: "molis.review.partial-worktree", appVersion: "1.0.0" };
   let queue = new AgentReviewQueue(), adapter = await createPrologueNodeAdapter({ app, storageRoot: join(root, "sdk"), reviewQueue: queue });
-  t.after(async () => { await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); });
+  t.after(async () => { await adapter.close(); queue.close(); worktrees.vcs.close(); await rm(root, { recursive: true, force: true }); });
   let executions = 0;
   const review = await adapter.gitReviews!.prepare({ project_id: "project", workspace_id: "workspace", operation_id: "partial-worktree", operation_kind: "git-worktree",
     proposal_fingerprint: reviewProposalVersion({ repo, proposed }), document: { kind: "tool-operation", tool: "git-worktree-create", summary: "Create the reviewed worktree", fields: [{ label: "directory", value: directory }] },
   }, { authority: { plugin_id: "plugin", install_id: "original", holds: () => !existsSync(join(directory, ".git")) }, check: async () => {},
-    execute: async assertCurrent => { executions++; await worktrees.create("reviewed", proposed.base_commit, assertCurrent); } });
+    execute: async assertCurrent => { executions++; await worktrees.create("reviewed", proposed.base_commit, gatedWriter(worktrees.vcs, assertCurrent)); } });
   const receipt = await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "person", decision: "approve" });
   assert.ok(receipt.effect_uncertain); assert.equal(receipt.effect_settled, false); assert.equal(receipt.effect_error, null);
   assert.match(receipt.effect_uncertain, /工作树已建立.*来源登记未完成/);

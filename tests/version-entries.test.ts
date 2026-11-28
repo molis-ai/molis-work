@@ -4,8 +4,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE,
-  FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE, WORKSPACE_REF_SCHEMA_VERSION, WORKSPACE_REF_TYPE,
+  FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_REF_SCHEMA_VERSION, WORKSPACE_REF_TYPE,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "@molis-ai/molis-work-plugin-git";
 import { computeVersions, readVersionInputs } from "../scripts/generate-versions.mjs";
 import { versionSource } from "../scripts/version-source.mjs";
 
@@ -58,18 +59,20 @@ test("a Coding plan is one entry: its type, the number it is written at and the 
 
 test("a shared workspace type is one entry: its id and its schema version cannot part", () => {
   assert.deepEqual(entries.filter(key => key.startsWith("format.contracts.")), []);
-  const types: ReadonlyArray<readonly [string, string, number]> = [
-    ["type.workspace.ref", WORKSPACE_REF_TYPE, WORKSPACE_REF_SCHEMA_VERSION],
-    ["type.files.snapshot", FILE_SNAPSHOT_TYPE, FILE_SNAPSHOT_SCHEMA_VERSION],
-    ["type.files.text-selection", FILE_TEXT_SELECTION_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION],
-    ["type.files.collection", FILES_COLLECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION],
-    ["type.diff.changeset", DIFF_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION],
-    ["type.git.result", GIT_RESULT_TYPE, GIT_RESULT_SCHEMA_VERSION],
+  // The Git result type is the Git plugin's own since batch 109-2; the rest are shared workspace types in the contracts.
+  const shared = "packages/contracts/src/modules/workspace-artifacts.ts";
+  const types: ReadonlyArray<readonly [string, string, number, string]> = [
+    ["type.workspace.ref", WORKSPACE_REF_TYPE, WORKSPACE_REF_SCHEMA_VERSION, shared],
+    ["type.files.snapshot", FILE_SNAPSHOT_TYPE, FILE_SNAPSHOT_SCHEMA_VERSION, shared],
+    ["type.files.text-selection", FILE_TEXT_SELECTION_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, shared],
+    ["type.files.collection", FILES_COLLECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, shared],
+    ["type.diff.changeset", DIFF_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, shared],
+    ["type.git.result", GIT_RESULT_TYPE, GIT_RESULT_SCHEMA_VERSION, "plugins/native/git/src/result.ts"],
   ];
-  for (const [key, id, version] of types) {
+  for (const [key, id, version, home] of types) {
     assert.ok(id.endsWith(`.v${version}`), `${id} says ${version}`);
-    assert.deepEqual(moved(key, 2), ["packages/contracts/src/modules/workspace-artifacts.ts"], `${key} has one home; readers take the exported constant`);
-    const output = move(key, 2).get("packages/contracts/src/modules/workspace-artifacts.ts")!;
+    assert.deepEqual(moved(key, 2), [home], `${key} has one home; readers take the exported constant`);
+    const output = move(key, 2).get(home)!;
     assert.ok(output.includes(`"${id.replace(/\.v\d+$/, ".v2")}"`), `${key} moves the id`);
     assert.ok(output.includes(`/* @version ${key} */ 2`), `${key} moves the schema version`);
   }

@@ -4,13 +4,14 @@ import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareGitIndexCapability, prepareGitOperationCapability, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, createGitWorktreePort, hostWriterId, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { callerPlugin, registerProbe, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
+import { testWorktreePort } from "./fixtures/test-vcs.js";
 
 // S-directory-output-only (specs/shared-sources-and-surfaces §3, SSC-15, user 2026-11-08): a folder that is only an input of its project is
 // read and never written, by anyone. Git stages, commits, branches and pushes only in the project's output: a review is not even prepared
@@ -48,7 +49,7 @@ async function openHost(t: TestContext) {
   registerProbe(host.actionRegistry(reference), "project");
   t.after(async () => { await composition.dispose(); await host.close(); store.close(); await rm(root, { recursive: true, force: true }); });
   const plugin = callerPlugin("git-writer", "project", { [INDEX]: false, [OPERATION]: false, "workspace:read": true },
-    [prepareGitIndexCapability.capability_id, prepareGitOperationCapability.capability_id, workspaceReadActions.git.capability_id]);
+    [gitActions.prepareIndex.capability_id, gitActions.prepareOperation.capability_id, gitActions.inspect.capability_id]);
   await startPlugin(host, reference, store, plugin, { grants: [INDEX, OPERATION], dependencies: host.client(reference) });
   const actions = plugin.actions("project");
   return {
@@ -56,13 +57,13 @@ async function openHost(t: TestContext) {
     git: (name: string, ...args: string[]) => gitIn(repos[name]!, ...args),
     /** What staging in `name` is prepared against: its changed file's diff, read in an input-only folder too. */
     async diff(name: string) {
-      const diff = await actions.invoke(workspaceReadActions.git, { workspace_id: name, kind: "diff", path: ["README.md"], side: "worktree" });
+      const diff = await actions.invoke(gitActions.inspect, { workspace_id: name, kind: "diff", path: ["README.md"], side: "worktree" });
       assert.ok(diff.outcome === "diff", "the fixture repository reads, an input-only one too");
       return diff.revision;
     },
     /** What a Git operation in `name` is prepared against: its summary. */
     async summary(name: string) {
-      const summary = await actions.invoke(workspaceReadActions.git, { workspace_id: name, kind: "summary" });
+      const summary = await actions.invoke(gitActions.inspect, { workspace_id: name, kind: "summary" });
       assert.ok(summary.outcome === "summary", "the fixture repository reads, an input-only one too");
       return summary.revision;
     },
@@ -74,11 +75,11 @@ const commit = (workspace_id: string, revision: string, operation_id: string) =>
 
 test("S-directory-output-only SSC-15 Git does not stage in a folder that is only an input: no review, nothing staged", { timeout: 60_000 }, async t => {
   const h = await openHost(t);
-  await assert.rejects(h.actions.invoke(prepareGitIndexCapability, stage("input", await h.diff("input"), "stage-input")), INPUT_ONLY);
+  await assert.rejects(h.actions.invoke(gitActions.prepareIndex, stage("input", await h.diff("input"), "stage-input")), INPUT_ONLY);
   assert.deepEqual(h.reviews.list("project"), [], "no review was prepared");
   assert.equal(h.git("input", "show", ":README.md"), "fixture\n", "nothing is staged");
   // The same call in the output prepares its review: the refusal is the folder's role, not the fixture.
-  const staged = await h.actions.invoke(prepareGitIndexCapability, stage("output", await h.diff("output"), "stage-output"));
+  const staged = await h.actions.invoke(gitActions.prepareIndex, stage("output", await h.diff("output"), "stage-output"));
   assert.equal(h.reviews.receipt(staged.review_id)?.status, "pending");
 });
 
@@ -86,17 +87,17 @@ test("S-directory-output-only SSC-15 Git does not commit in a folder that is onl
   const h = await openHost(t);
   h.git("input", "add", "README.md");
   const head = h.git("input", "rev-parse", "HEAD");
-  await assert.rejects(h.actions.invoke(prepareGitOperationCapability, commit("input", await h.summary("input"), "commit-input-1")), INPUT_ONLY);
+  await assert.rejects(h.actions.invoke(gitActions.prepareOperation, commit("input", await h.summary("input"), "commit-input-1")), INPUT_ONLY);
   assert.deepEqual(h.reviews.list("project"), [], "no review was prepared");
   assert.equal(h.git("input", "rev-parse", "HEAD"), head, "nothing is committed");
   h.git("output", "add", "README.md");
-  const prepared = await h.actions.invoke(prepareGitOperationCapability, commit("output", await h.summary("output"), "commit-output-1"));
+  const prepared = await h.actions.invoke(gitActions.prepareOperation, commit("output", await h.summary("output"), "commit-output-1"));
   assert.equal(h.reviews.receipt(prepared.review_id)?.status, "pending");
 });
 
 test("S-directory-output-only SSC-15 a review prepared in the output is refused when it runs if the folder became only an input", { timeout: 60_000 }, async t => {
   const h = await openHost(t);
-  const staged = await h.actions.invoke(prepareGitIndexCapability, stage("output", await h.diff("output"), "stage-then-input"));
+  const staged = await h.actions.invoke(gitActions.prepareIndex, stage("output", await h.diff("output"), "stage-then-input"));
   const reviewed = h.reviews.get(staged.review_id)!;
   // The person makes the other folder the output; this one stays in the project as an input only. Then they approve.
   h.state.output = "input";
@@ -194,8 +195,10 @@ test("S-directory-output-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Ag
   execFileSync("git", ["init", "-q", h.output.canonical_path]);
   gitIn(h.output.canonical_path, "add", "README.md");
   gitIn(h.output.canonical_path, "commit", "-q", "-m", "fixture");
-  const made = await createGitWorktreePort(h.output.canonical_path).create(hostWriterId("worktree-use"));
-  const tree = { canonical_path: join(h.output.canonical_path, made.directory), realpath_verified: true as const };
+  // Git makes the worktree in its derived directory beside the output (batch 109-2); the Host finds it there for Git's installation.
+  const worktrees = testWorktreePort(h.output.canonical_path), made = await worktrees.create(writerId("worktree-use"));
+  t.after(() => worktrees.vcs.close());
+  const tree = { canonical_path: made.directory, realpath_verified: true as const };
   const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输出目录里", directory: h.at(h.output) }]);
   // The round runs in the worktree: the Runtime is given it, and the round's record says it ran there, by the worktree's id.
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: tree }]), /runs nothing/u);

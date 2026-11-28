@@ -7,19 +7,18 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gitActions, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { directoriesOf } from "./fixtures/catalog-host.js";
 
-test("Git production Host actions keep fixed ownership, reject impersonation and need their review backend", { timeout: 30_000 }, async () => {
+test("Git's actions keep fixed ownership and reject impersonation", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "git-host-actions-"));
   await writeFile(join(home, "note.txt"), "固定🙂\n");
   execFileSync("git", ["init", "-q", home]);
   execFileSync("git", ["-C", home, "add", "note.txt"]);
   const workspace = { workspace_id: "fixture", canonical_path: await realpath(home), display_name: "Fixture", realpath_verified: true };
   let reads = 0;
-  // No Home: a Host with one always starts the system Agent service, which provides the Git review backend this test registers itself.
+  // No Home: the project's plugins are started here as the workbench starts them.
   const host = new MolisWorkLocalHost({ completeText: null,
     workspacesFor: async () => { reads++; return [workspace]; },
     directoriesFor: directoriesOf([workspace]),
@@ -32,28 +31,13 @@ test("Git production Host actions keep fixed ownership, reject impersonation and
     await ensureProjectRoot(host, reference);
     await startProjectPlugins(host, reference);
     const directory = await client.discover(caller);
-    // Actions that need the Host review backend: staging, its results, and commit/branch/push/PR with their log.
-    const reviewActions = [gitActions.prepareIndex.capability_id, gitActions.results.capability_id, gitActions.saveResult.capability_id,
-      gitActions.operations.capability_id, gitActions.prepareOperation.capability_id];
-    for (const definition of GIT_ACTIONS) assert.equal(directory.find(row => row.capability_id === definition.capability_id)?.availability.available, !reviewActions.includes(definition.capability_id), definition.capability_id);
+    // Since batch 109-2 no Git action waits on a Host-registered review backend: staging, commit, branch, push and PR are reviewed
+    // through the platform's `reviews` service Git declares (git-plugin-contract-design §1), so every action the person may call is
+    // available once Git runs, and the writer and integration actions are not in a person's directory at all.
+    for (const definition of GIT_ACTIONS) assert.equal(directory.find(row => row.capability_id === definition.capability_id)?.availability.available,
+      definition.action.audiences.includes("user") ? true : undefined, definition.capability_id);
     assert.equal(reads, 0, "registration must not perform business reads");
     const stateOf = async (id: string) => (await client.discover(caller)).find(row => row.capability_id === id)!.availability;
-    await assert.rejects(bound.invoke(gitActions.prepareIndex, { workspace_id: "fixture", path: ["note.txt"], action: "stage", revision: "unused", operation_id: "no-handler" }), { code: "actions.dependency_missing" });
-    assert.equal(reads, 0, "missing review dependency is checked before even reading the workspace");
-    let reviewed = 0;
-    const stopWrongVersion = host.registerAction({ ...prepareGitIndexCapability, version: 2 }, () => { reviewed++; return { review_id: "wrong" }; });
-    assert.equal((await stateOf(gitActions.prepareIndex.capability_id)).available, false); stopWrongVersion();
-    const stopPrepare = host.registerAction(prepareGitIndexCapability, () => { reviewed++; return { review_id: "fixture" }; });
-    const stopResults = host.registerAction(readGitResultsCapability, () => { reviewed++; return []; });
-    const stopOperation = host.registerAction(prepareGitOperationCapability, () => { reviewed++; return { review_id: "fixture" }; });
-    const stopOperations = host.registerAction(readGitOperationsCapability, () => { reviewed++; return []; });
-    for (const id of reviewActions) assert.equal((await stateOf(id)).available, true);
-    assert.equal(reviewed, 0); assert.equal(reads, 0);
-    stopPrepare(); assert.equal((await stateOf(gitActions.prepareIndex.capability_id)).available, false);
-    assert.equal((await stateOf(gitActions.results.capability_id)).available, true);
-    stopResults(); assert.equal((await stateOf(gitActions.results.capability_id)).available, false);
-    stopOperation(); assert.equal((await stateOf(gitActions.prepareOperation.capability_id)).available, false);
-    stopOperations(); assert.equal((await stateOf(gitActions.operations.capability_id)).available, false);
     assert.equal((await stateOf(gitActions.summary.capability_id)).available, true, "reading where the repository stands needs no review backend");
     assert.equal((await stateOf(gitActions.state.capability_id)).available, true, "read-only Git needs no review backend");
     const foreign = { ...caller, actor_id: "runtime:foreign", audience: "mcp" as const };

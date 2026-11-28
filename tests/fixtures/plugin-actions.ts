@@ -1,7 +1,7 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService, type CallSettled } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories, type ProjectDirectory, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -69,7 +69,7 @@ const directories = new WeakSet<object>();
 export function fakeWriterActions(actions: ReturnType<typeof pluginActions>, answer: (definition: ActionDefinition, input: unknown) => unknown, seen?: Array<[string, unknown]>) {
   if (writers.has(actions.registry)) return actions;
   writers.add(actions.registry);
-  const definitions: ActionDefinition[] = [...Object.values(writerDirectoryCapabilities), ...Object.values(writerIntegrationCapabilities)];
+  const definitions: ActionDefinition[] = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
   actions.registry.registerProvider({ provider: { provider_id: "writers-fixture", title: "并行写入", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ ...definition, handle: (_caller: ActionCallContext, input: unknown) => { seen?.push([definition.capability_id, input]); return answer(definition, input); } })) });
   return actions;

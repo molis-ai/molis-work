@@ -8,6 +8,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { agentHostCapabilities, type AgentDraftTextRequest, type AgentDraftTextResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 /*
@@ -142,7 +143,7 @@ test("PG035-06 one seam: the Host registers only actions, refuses a definition w
   t.after(async () => { await product.close(); rmSync(root, { recursive: true, force: true }); });
   // The folder reads and the Runtime choice the Host registers for every project are actions, on the action seam. The project's
   // folders themselves are the `projects.directories.*` provider's (tests/action-project-materials.test.ts); the browsing choice is page state.
-  const ids = [workspaceReadActions.git, workspaceReadActions.file, projectSettingsCapabilities.runtime, projectSettingsCapabilities.selectRuntime].map(item => item.capability_id);
+  const ids = [gitActions.inspect, workspaceReadActions.file, projectSettingsCapabilities.runtime, projectSettingsCapabilities.selectRuntime].map(item => item.capability_id);
   const rows = product.status().capabilities;
   for (const id of ids) assert.ok(rows.find(row => row.capability_id === id)?.action, `${id} is registered as an action`);
   assert.equal(Reflect.get(product, "registerCapability"), undefined, "nor on the product Host");

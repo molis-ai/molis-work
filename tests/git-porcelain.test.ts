@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ActionError, parsePorcelainStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 
-// The porcelain parse the Host's workspace Git service and the Git plugin share (packages/plugin-sdk/src/git-porcelain.ts), read through
-// the SDK's public entry as a plugin gets it.
+// The porcelain parse is the Git plugin's own since batch 109-2 (plugins/native/git/src/porcelain.ts, moved from the plugin SDK with
+// the Host's workspace Git service), read through the plugin's public entry.
 
 const NUL = String.fromCharCode(0);
 

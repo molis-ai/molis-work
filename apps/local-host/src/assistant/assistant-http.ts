@@ -5,7 +5,7 @@ import { pluginPageRequest } from "../plugin-page-authority.js";
 import { computerHolderFor } from "../computer/computer-surfaces.js";
 import { assertHumanReview } from "../computer/computer-policy.js";
 import { pluginInstallRecords } from "../plugin-install-records.js";
-import { HomeConsentLedger } from "../home-plugin-store.js";
+import { bindSignedRoleInstallations } from "../signed-role-installations.js";
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
@@ -26,6 +26,7 @@ import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, writeNativeP
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
 import { modelRoundLocale } from "../reply-language.js";
 import { lastUsedLocale, rememberUiLocale, runBackgroundWorkIn } from "../ui-locale-memory.js";
+import { existingPartitionPluginHost } from "../partition-plugin-host.js";
 import { bindLocalWebActions, localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -39,7 +40,7 @@ import { registerWorkAuthority } from "../agent-work-authority.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-settings-actions.js";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { AssistantService, type AssistantServicePorts } from "./assistant-service.js";
-import { RUNTIME, type SignedBinding } from "./assistant-service-shared.js";
+import { RUNTIME } from "./assistant-service-shared.js";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { assistantSurroundings } from "./assistant-surroundings.js";
@@ -143,7 +144,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   if (existing && existing.home === ports.homeDirectory) return existing;
   const store = ports.localHost.assistantStore?.();
   if (!store) throw assistantErrors.executor_unavailable("宿主未装配助理工作存储");
-  const { personContext, personClient, personBound } = assistantPersonActions(ports.localHost, (reference, decision) =>
+  const { personContext, personClient, personBound, freshPersonClient } = assistantPersonActions(ports.localHost, (reference, decision) =>
     localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal, decision));
   const definitions = () => agentDefinitionsFor(ports.homeDirectory, builtinRegistrations);
   // The shared Skill catalog, read as the person for an Assistant round: the Host's own entry freezes what the person named (§2.3).
@@ -153,6 +154,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   };
   let threads: AssistantThreads;
   const servicePorts: AssistantServicePorts = {
+    reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
     retainSetups: (sessionId, control) => retainConnectorSetupsForSession(ports.homeDirectory, sessionId, WEB_ACTOR, (...args) => ports.localHost.connectorMcp!.remember(...args), control),
@@ -192,6 +194,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     characters: project => asPersonWithRoles(ports, project, where => assistantRoleCatalog(personClient(where))),
     resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
     projectTitle: ports.projectTitle,
+    overviewReadable: (actor_id, workId, candidates) => ports.localHost.overviewReadable({
+      actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", project_id: null, permissions: [],
+    }, candidates),
     // Role material from the Home's registry of Agent definitions; Skills from the shared catalog, read as the person.
     methods: { roles: () => definitions().signedRoles(),
       readSigned: (install, ref) => definitions().signedMaterial(install, ref, modelRoundLocale(ports.homeDirectory)),
@@ -201,24 +206,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         // One read of each record source for every installation a list names (09 §3.4), never one per role.
         const projectRows = project ? await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
         const homeRows = () => ports.localHost.homePlugins?.installations() ?? [];
-        const ledger = new HomeConsentLedger(ports.homeDirectory), atBind = homeRows();
-        const bound = new Map<string, SignedBinding>();
-        for (const { install_id: installId, source } of installs) {
-          const inProject = projectRows?.get(installId);
-          const current = inProject ? () => projectRows!.get(installId) : () => homeRows().find(row => row.install_id === installId);
-          const original = inProject ?? atBind.find(row => row.install_id === installId);
-          if (!original || bound.has(installId)) continue;
-          const assertCurrent = () => {
-            const record = current();
-            if (!record || record.state !== "running" || record.installation_generation !== original.installation_generation || record.plugin_id !== source.plugin_id
-              || record.version !== source.plugin_version || record.publisher_signature !== source.publisher_signature
-              || record.publisher_trust !== "pinned" || !ledger.publishers().some(pin => pin.key_id === record.publisher_signature && !pin.revoked_at)) {
-              throw assistantErrors.invalid("角色资料的安装来源已失效，请重新选择");
-            }
-          };
-          bound.set(installId, { installation: { install_id: installId, installation_generation: original.installation_generation, project_id: inProject ? project!.project_id : null }, assertCurrent });
-        }
-        return bound;
+        return bindSignedRoleInstallations(ports.homeDirectory, project?.project_id ?? null, projectRows, homeRows, installs,
+          () => assistantErrors.invalid("角色资料的安装来源已失效，请重新选择"));
       },
       skills: async project => (await skillReader(project, [])).invoke(skillCatalogActions.list, { applies_to: "assistant", states: ["auto", "manual"] }).then(found => found.skills),
       readSkills: (work, refs, categories) => readWorkSkills(store, work, categories, async () =>
@@ -255,7 +244,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     client: project => ports.localHost.actionClient(project), caller: project => localWebActionContext(ports.localHost, project, LOCAL_OWNER_PERMISSIONS),
     alive: () => ports.localHost.lifecycle() === "running",
   });
-  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, personTaskTable(ports.projectReference, personClient), service.reports) };
+  // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
+  const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
+  const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports) };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
   registerWorkAuthority(ports.localHost, at => service.jobs.authority(at));
@@ -263,7 +254,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   projectDeletedHooksFor(ports.homeDirectory).register({ id: "assistant", label: { key: "workbench.project-deletion.assistant" }, alive: () => ports.localHost.lifecycle() === "running",
     clear: async projectId => { await purgeAssistantProject(ports.homeDirectory, projectId, { stop: id => service.closeForProjectDeletion(id) }); } });
   // The person's attention rules are the Assistant's own actions: found like any capability, changed only on confirmation.
-  const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, personTaskTable(ports.projectReference, personClient), service, WEB_ACTOR,
+  const threadActions = assistantThreadRegistration(threads), relatedActions = assistantRelatedRegistration(() => relatedSource(service)), lineActions = assistantLineRegistration(() => assistantLineSource(store, taskTable, service, WEB_ACTOR,
     review => assertHumanReview(computerHolderFor(ports.localHost)?.(), review.run?.session_id), assistantLineAcceptance(ports)));
   try { registerAssistantRuleActions(ports.localHost.actionRegistry(), () => service, ports.homeDirectory,
     { definitions: [...threadActions.definitions, ...relatedActions.definitions, ...lineActions.definitions], handlers: [...threadActions.handlers, ...relatedActions.handlers, ...lineActions.handlers] }); }

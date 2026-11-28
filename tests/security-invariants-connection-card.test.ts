@@ -1,3 +1,4 @@
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -298,7 +299,7 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
   const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string }> };
   const install_id = installed.plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID)!.install_id, prefix = `/projects/${project.project_id}`;
-  const post = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(h.origin + prefix + path, { method: "POST", body: JSON.stringify(body),
+  const post = (path: string, body: unknown, headers: Record<string, string> = {}, routePrefix = prefix) => fetch(h.origin + routePrefix + path, { method: "POST", body: JSON.stringify(body),
     headers: { origin: h.origin, "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID(), "x-molis-work-control-token": h.controlToken, ...headers } });
   const open = async () => {
     const opened = await post("/api/host/plugin-pages", { plugin_id: PACKAGE_PLUGIN_ID });

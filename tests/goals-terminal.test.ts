@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

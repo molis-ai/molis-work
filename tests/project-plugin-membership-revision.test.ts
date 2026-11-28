@@ -27,7 +27,6 @@ const actorId = "user-1";
 const registry: ProjectPluginRegistry = {
   has: id => ["goals", "feed", "inbox", "pages", "personal"].includes(id),
   companions: id => id === "feed" ? ["inbox"] : [],
-  isPersonal: id => id === "personal",
 };
 
 function fixture(t: TestContext) {

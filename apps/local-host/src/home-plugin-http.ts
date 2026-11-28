@@ -188,9 +188,8 @@ async function registeredPage(homePlugins: HomePluginHost, key: string): Promise
 }
 
 /**
- * The project the path names, while it exists and reaches this plugin (the shared judgement: a shipped plugin while the project shows it,
- * a personal Home plugin outside the build unless the project hid it); otherwise why not. Asked when the route starts and before each
- * write.
+ * The project the path names, while it exists and can reach this plugin through its membership; otherwise why not. Checked when the route
+ * starts and before each write.
  */
 async function routeProject(segment: string, pluginId: string, projectPlugins: HomeRouteProjectPlugins | undefined)
   : Promise<(LocalHostProjectReference & { display_name?: string }) | ActionError> {

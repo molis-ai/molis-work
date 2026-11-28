@@ -6,6 +6,26 @@ import { forgetInDirectoryPass, rememberInDirectoryPass } from "@molis-ai/molis-
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { openHomelessInstallStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 
+const sharedRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
+const LIST_PASS_KEY = Symbol("plugin-install-records.list");
+
+function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
+  const existing = sharedRepositories.get(db);
+  if (existing) return existing;
+  const rows = new SqlitePluginRuntimeRepository(db);
+  const repo: PluginRuntimeRepository = {
+    get: installId => rememberInDirectoryPass(rows, installId, () => rows.get(installId)),
+    list: () => rememberInDirectoryPass(rows, LIST_PASS_KEY, () => rows.list()),
+    save: record => {
+      rows.save(record);
+      forgetInDirectoryPass(rows, record.install_id);
+      forgetInDirectoryPass(rows, LIST_PASS_KEY);
+    },
+  };
+  sharedRepositories.set(db, repo);
+  return repo;
+}
+
 /**
  * The installation records a Plugin Runtime reads. Every action of an installation asks its record for its availability; within one
  * action directory that is one read per installation (`rememberInDirectoryPass`). Anything else, a call included, reads the row as it is,
@@ -21,39 +41,33 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
   const joined = partitionInstalls.get(db);
   const home = joined ? undefined : partitionHomeOf(db);
   if (home !== undefined) return homeRowsFor(home);
-  if (!joined) {
-    const rows = new SqlitePluginRuntimeRepository(db);
-    return { get: installId => rememberInDirectoryPass(rows, installId, () => rows.get(installId)), list: () => rows.list(), save: record => {
-      rows.save(record);
-      forgetInDirectoryPass(rows, record.install_id);
-    } };
-  }
+  if (!joined) return repositoryFor(db);
   // Each instance keeps its running state in memory (`plugin-platform`): while one runs a plugin here, that plugin's record is read and written
   // through it, so this partition's readers see it running; else the Home row. The Home install table is opened on the first read that needs
   // it, not when the partition opens: a Home whose table cannot be opened (too new, damaged) reads as nothing installed here, and starting
   // anything opens the table itself and reports why it cannot (`partition-plugin-host`). Asked each time: the Home's table is closed with the
-  // partition plugin host, and a later read opens a new one or none.
-  let opened: { db: PluginRuntimeDatabase; rows: SqlitePluginRuntimeRepository } | undefined;
-  const rows = () => {
-    const installs = joined.installs();
-    if (opened?.db !== installs) opened = { db: installs, rows: new SqlitePluginRuntimeRepository(installs) };
-    return opened.rows;
-  };
+  // partition plugin host, and a later read opens a new one or none. The Home rows are shared per connection, so one directory pass reads
+  // each row and the list once (`repositoryFor`); the running overlay is read fresh.
+  const rows = () => repositoryFor(joined.installs());
   const readable = () => { try { return rows(); } catch { return undefined; } };
   const live = (record: PluginInstanceRecord) => joined.running(record.plugin_id)?.get(record.install_id) ?? record;
   return {
-    get: installId => rememberInDirectoryPass(joined, installId, () => {
+    get: installId => {
       const there = readable()?.get(installId) ?? null;
       return there ? live(there) : null;
-    }),
+    },
     list: () => (readable()?.list() ?? []).map(live),
     save: record => {
       const instance = joined.running(record.plugin_id);
       // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
       // facts reach the Home row (installed, disabled, uninstalled), never one partition's lifecycle (running, crashed, quarantined).
-      if (instance) instance.save(record);
-      else rows().save(INSTALL_STATES.has(record.state) ? record : { ...record, state: rows().get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null });
-      forgetInDirectoryPass(joined, record.install_id);
+      if (instance) {
+        instance.save(record);
+        return;
+      }
+      const homeRows = rows();
+      homeRows.save(INSTALL_STATES.has(record.state) ? record
+        : { ...record, state: homeRows.get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null });
     },
   };
 }

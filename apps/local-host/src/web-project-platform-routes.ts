@@ -37,7 +37,7 @@ import { assistantWords } from "./assistant/assistant-saved-text.js";
 import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
 import { handleAttentionHttp } from "./attention-http.js";
 import { onAttentionChange } from "./attention-changes.js";
-import { hostBackgroundTasks } from "./home-overview.js";
+import { backgroundTaskAttention } from "./home-overview.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleHomeDockJudgmentHttp } from "./home-dock-http.js";
@@ -190,6 +190,7 @@ export const pluginStudioRoute: WebRoute<ProjectRuntimeContext> = { id: "plugin-
     models: async () => serverOptions.homeDirectory ? configuredModelChoices(serverOptions.homeDirectory) : [], actorId: LOCAL_PERSON_ACTOR_ID,
     actions: pluginServices.actions,
     homeActions: { registry: localHost.actionRegistry(), client: localHost.homeActionClient(), inspect: caller => localHost.inspectActions(caller), project_id: null },
+    homeInstallation: id => localHost.homePlugins?.installation(id),
     homeInstallations: async () => {
       const home = localHost.homePlugins;
       if (!home) return [];
@@ -366,7 +367,7 @@ export const projectAssistantRoutes: readonly WebRoute<ProjectRuntimeContext>[] 
     const home = url.searchParams.get("view") === "home" && !pluginPageRequest(request);
     return Boolean(assistant) && await handleAttentionHttp(request, response, url, {
       notices: surface => assistantNotices(assistant!, surface),
-      ...(home ? { backgroundTasks: () => hostBackgroundTasks(localHost) }
+      ...(home ? backgroundTaskAttention(localHost)
         : { boardCursor: () => store.eventCursor(options.projectId), mainline: mainlineAttention(request, localHost, hostReference, true) }),
       changes: listener => onAttentionChange(options.projectId, listener),
       ...(options.project ? { pluginEventsPending: () => pluginEventsPending(pluginPorts) } : {}) });

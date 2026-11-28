@@ -14,14 +14,14 @@ import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { registeredNativePlugin } from "./native-plugin-release-artifact.js";
-import { fixtureAdmission, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
+import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, projectPluginEnablement, projectPluginEnablementRefresh, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { projectPluginDatabaseRefusal, withoutRefusedPlugins } from "./project-plugin-databases.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
 import { projectRuntimeDeclarations } from "./plugin-registry.js";
 import { assembledPerPartition, PARTITION_MAIN_GROUP, type PartitionPluginScope } from "./partition-plugin-assembly.js";
-import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginRemoved, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionPluginHostFor, partitionPluginMembershipChanged, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 
 export interface ProjectPluginPorts {
@@ -231,6 +231,15 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<P
   return project.ready;
 }
 
+/** Partition declarations used before the first partition opens, so a due entry can resolve its own plugin on cold start. */
+export function declarePartitionPlugins(home: string): void {
+  const fixtures = fixtureDeclarationsFor(home, "project");
+  // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
+  const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
+  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...projectPluginEntries(), ...fixtures].filter(({ definition }) =>
+    assembledPerPartition(definition.manifest) && !sandboxFixtures.has(definition)));
+}
+
 /**
  * Opens a partition's plugins on the Home's one per-partition assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 109): a plugin with a
  * library in each partition as its own (plugin, partition) instance, every other plugin of the build (main-library, library-less, the Host's
@@ -393,7 +402,7 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
     throw error;
   }
   const home = ports.homeDirectory;
-  const refresh = projectPluginEnablementRefresh(platform, home, ports.projectId, home ? pluginId => partitionPluginRemoved(home, pluginId, ports.projectId) : undefined);
+  const refresh = projectPluginEnablementRefresh(platform, home, ports.projectId, home ? pluginId => partitionPluginMembershipChanged(home, pluginId, ports.projectId, false) : undefined);
   return { platform, updateObservers: observers.update, refresh, stop: () => {
     observers.stop();
     return stopProjectPlugins(platform, ports.projectId);

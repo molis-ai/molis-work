@@ -16,7 +16,7 @@ export interface PluginDirectoryEntry {
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;
-  /** Whether the project's plugin list chooses it (a built-in). Otherwise it is in the project because it runs there. */
+  /** Whether this entry comes from the built-in catalog. External Home stages also use partition membership. */
   readonly chosen: boolean;
   /**
    * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
@@ -25,6 +25,7 @@ export interface PluginDirectoryEntry {
    * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
    */
   readonly home?: true;
+  /** Built-in project keys enabled together by the catalog. */
   readonly companions?: readonly string[];
   /**
    * Why it depends on each plugin its Manifest names with a `reason_text` (`dependencies[]`), keyed by that plugin's id, in the current

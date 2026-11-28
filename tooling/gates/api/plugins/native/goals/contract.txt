@@ -1919,6 +1919,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             description: string;
@@ -1965,6 +1966,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2000,6 +2005,7 @@ export declare const goalEntryActions: {
         action: {
             audiences: readonly ["user"];
             subject_kinds: string[];
+            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             description: string;
@@ -2047,6 +2053,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2099,6 +2109,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             description: string;
@@ -2145,6 +2156,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2180,6 +2195,7 @@ export declare const goalEntryActions: {
         action: {
             audiences: readonly ["user"];
             subject_kinds: string[];
+            agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             title: string;
             title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             description: string;
@@ -2227,6 +2243,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2275,6 +2295,7 @@ export declare const goalEntryActions: {
             }];
             readonly audiences: readonly ["user"];
             readonly subject_kinds: string[];
+            readonly agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             readonly title: string;
             readonly title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             readonly description: string;
@@ -2320,6 +2341,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            readonly input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             readonly result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2363,6 +2388,7 @@ export declare const goalEntryActions: {
                 capability_id: string;
                 version: number;
             };
+            readonly agent_scenario?: import("@molis-ai/molis-work-contracts/platform/actions").AgentActionScenario;
             readonly title: string;
             readonly title_text?: import("@molis-ai/molis-work-contracts/platform/ui").TextRef;
             readonly description: string;
@@ -2408,6 +2434,10 @@ export declare const goalEntryActions: {
                 readonly input_type: string;
                 readonly output_type: string;
             }[];
+            readonly input_subject?: {
+                readonly id: string;
+                readonly expected_revision?: string;
+            };
             readonly result_subject?: {
                 readonly id: string;
                 readonly revision?: string;
@@ -2432,15 +2462,15 @@ export declare const goalEntryActions: {
         readonly __types__?: {
             input: {
                 readonly binding_id: string;
-                readonly goal_id: string;
                 readonly decision: "adopt_latest";
+                readonly goal_id: string;
                 readonly expected_old_digest: string;
                 readonly observed_new_digest: string;
                 readonly note?: string | undefined;
             } | {
                 readonly binding_id: string;
-                readonly goal_id: string;
                 readonly decision: "remove";
+                readonly goal_id: string;
                 readonly expected_old_digest: string;
                 readonly note?: string | undefined;
                 readonly observed_new_digest?: string | undefined;

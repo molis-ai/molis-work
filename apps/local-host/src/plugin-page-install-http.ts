@@ -213,7 +213,7 @@ export async function pagePackageInstall(
     const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
-      ? context.localHost.homePlugins?.packageStage(done.plugin_id)
+      ? undefined
       : await context.localHost
           .withProject(project, (runtime) =>
             currentInstalledPluginHost(runtime.store, runtime.project_id)?.releaseFor(done.plugin_id),

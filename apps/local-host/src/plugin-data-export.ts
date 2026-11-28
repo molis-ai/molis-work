@@ -141,15 +141,16 @@ function collectManifests(homeDirectory: string, projectDb?: SqliteDatabase): Ma
       found.set(manifest.plugin_id, entry);
     }
   };
+  // One install table, the Home's (batch 109): a project's installations are its rows too; the project's library keeps none.
   const homeStore = openReadOnlyHomePluginStore(homeDirectory);
   if (homeStore) {
     try {
       readRepo(homeStore, "home");
+      if (projectDb) readRepo(homeStore, "project");
     } finally {
       homeStore.close();
     }
   }
-  if (projectDb) readRepo(projectDb, "project");
   for (const pluginId of quarantined) {
     if (!found.get(pluginId)?.builtin) found.delete(pluginId);
   }

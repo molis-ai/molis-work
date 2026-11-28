@@ -93,3 +93,18 @@
 - 第 8 步的决定 67 护栏：`scope-installations.ts` 按调用分区的启用集合（`projectPluginReach`）滤掉未启用的目录插件安装，技能目录、AI 工具箱报告与角色绑定读同一份清单；证明 `tests/skill-catalog-runtime.test.ts`「decision-67 …」。不带分区的 Home 调用不滤。
 - 第 1 步的 `_projectId` 已在 `2eb8e81f1a` 做完，剩下的两处是丢弃字段的解构与接口规定的回调参数。
 - 第 5 步（个人骨架与隐藏）未动：`reachEntry({ personal: true })`、`isPersonal?`、`hidden`/`listHiddenPlugins`、`project_plugin_exclusions` 都是 `outsideBuild` → `projectReachablePlugins` 链的一部分；`isPersonalPlugin`/`group: "personal"` 给 Home 包与构建外 Home 插件分组；`home-package-admission.ts` 与 `assertScopeKept` 守 Home 包与项目包的范围；`plugin-scope-entries.ts` 是项目装配本身。都随第 6、7 步删。
+
+本工作树（`batch-109-unified`，统一装配）做到的：
+
+- 第 6 步（装配）：`PartitionPluginAssembly` 增加组单位 `PARTITION_MAIN_GROUP`，每个（分区主库组，分区）一个组实例；成员按 `partition_plugins` 逐个启停，同一连接事务、事件总线与默认端口接线照旧（§6 ①）；无库的 Git 与 Diff 入组，保留 `git-changeset` 端口（§6 ②）。`startPlatform` 删除，`ensureProjectPlugins` 只经 `openPartitionPlugins`；无 Home 的独立平台走 `openHomelessPartition`。
+- 第 7 步（安装表合一）：项目库的 `PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL`、`PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL` 删除；分区实例的安装记录持久部分写 Home 唯一安装表（`<home>/plugin-runtime/plugin-runtime.db`），运行态留在实例内存（`partitionInstanceInstallRecords`）；Inbox 关注、数据导出、工作资料与声明类型改读 `pluginInstallRecords`。
+- 第 5 步（个人骨架与隐藏）：`reachEntry({personal})`、contracts `isPersonal?`、`hidden`/`listHiddenPlugins`、`project_plugin_exclusions`、`isPersonalPlugin`/`group: "personal"`、工作台个人分组与个人标记删除；可达只看成员表（`projectReachablePlugins`）。
+- 第 2 步余下：`HomePluginHost` 只跑平台自带入口（创作台、置物架）；`HomeInstalledPlugins`、Home 夹具（`pluginFixtures.home`）、`outsideBuild`/`home-registration.ts`、`home-package-admission.ts`、`plugin-scope-entries.ts`、`assertScopeKept`、S-107 与同意账本 `project_reach`（含 `approved_capability_ids` 列、`plugins.project_reach.*` 动作、沙箱 `projectReach` 主体）删除。G2 待清名单清零，全部移入绝对名单。
+- 删除的测试（主题是已删机制）：`home-installed-plugins`、`home-package-project-reach`（含 e2e 与夹具）、`security-invariants-hidden-personal-plugin`、`security-invariants-sandbox-home-instance`、`security-invariants-sandbox-home-signed-model`、`sandbox-integration-home`，以及 `plugin-trust-rules` 的两条项目同意用例、`health-gates-source-counts` 的 G2 待清变异用例。
+- 未做（交下一轮）：①签名包按分区的「装在这里」判定（批准键 `APPROVED_KEY + pluginId` 在该分区 `studioStorage` 里才算装在此处；今天 Home 安装表的一行在所有分区实例里都列出）与安装界面按分区路由 `databases.partition` 包；②沙箱分区库的宿主侧（可杀 `ProjectStatementProcess` 承载 `<分区根>/libraries/<store>.db`）与四个红测试；③密钥与提示词按安装一份（S-80/S-84/S-87/S-91）；④签名包的 `dependencies[].enable_with`；⑤WBR-23 取消跳过；⑥约 66 个测试文件仍用 `pluginFixtures.home`，需改为分区夹具（§6 ③），以及仍读项目库 `plugin_runtime_installs` 的测试；⑦S-18/S-34/S-60/S-66/S-72/S-80/S-84/S-91/S-95 行引用了已删测试，须改指到分区下断言拒绝的测试；⑧创作台与插件 SDK 仍带 `runtime_scope: "home"` 的取值（宿主在预览、创作台检查、发布与同步分发处拒绝），合同取值待删。
+
+待用户确认：
+
+- 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。
+- 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
+- `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。

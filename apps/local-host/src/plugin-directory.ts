@@ -1,4 +1,3 @@
-import { installedRepairStage } from "./installed-stage-section.js";
 import type { PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
@@ -61,28 +60,15 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
 }
 
 /**
- * The Home Runtime's plugins; a Home that did not start has none. What runs in the Home holds the person's data across projects, so a
- * package installed there is the person's as the built-in Home plugins are: the Host marks it `personal` and `home` (07-1 S4b, 口径 9),
- * and the switcher, the bar's right tray and ＋ list it with them (`isPersonalPlugin`). A built-in keeps the marks its registration
- * gives. A package that did not come back keeps its place, as it kept it on the
- * titlebar before: its stage says why, and wherever it is named it carries the amber point.
+ * The Home Runtime's plugins: the platform's own surfaces (plugin studio, shelf); a Home that did not start has none. A built-in keeps
+ * the marks its registration gives; anything else the Home runs is marked `home`.
  */
 export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
   if (!host) return [];
   try {
-    const running = runningPluginDirectory((await host.ready()).supervisor)
-      .map(entry => entry.chosen ? entry : { ...entry, personal: true as const, home: true as const });
-    const present = new Set(running.map(entry => entry.plugin_id));
-    let installed: ReturnType<HomePluginHost["registered"]> = [];
-    try { installed = host.registered(); } catch { /* A library that cannot be read now has no stalled package to add; the running ones stay. */ }
-    const stalled = installed.filter(({ manifest }) => !present.has(manifest.plugin_id) && host.packageError(manifest.plugin_id) !== undefined)
-      .map(({ key, manifest }): PluginDirectoryEntry => ({ id: key, plugin_id: manifest.plugin_id,
-        chosen: false, personal: true, home: true, ...projectDirectoryWords(manifest) }));
-    const repairs = host.damagedPackages().flatMap(damaged => {
-      const repair = installedRepairStage(damaged, "home", "");
-      return repair ? [repair.directory] : [];
-    });
-    return mergePluginDirectories(running, repairs, stalled);
+    // Every signed package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
+    return runningPluginDirectory((await host.ready()).supervisor)
+      .map(entry => entry.chosen ? entry : { ...entry, home: true as const });
   }
   catch (error) { hostLog.warn("plugins", "home_directory_unavailable", error); return []; }
 }

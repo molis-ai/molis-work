@@ -1,17 +1,9 @@
 import { assembledPerPartition } from "./partition-plugin-assembly.js";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
-import type { InstalledPackageRepair } from './installed-plugin-common.js';
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-import { renderHomePackageDocument } from "./installed-plugin-http.js";
-import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { openHomeInstalledPlugins, type HomeInstalledPlugins } from "./home-installed-plugins.js";
-import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
-import { assertStageInstallation, installedStageReleaseMatches } from "./installed-stage-identity.js";
-import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { installedPageSelection } from "./plugin-page-authority.js";
-import { captureRuntimeStageOwner } from "./project-plugin-stages.js";
-import { pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PRESENTATION_CAPABILITY, type UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PluginViewRevisions } from "./plugin-view-revisions.js";
 import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registry.js";
@@ -24,7 +16,7 @@ import { registerInstalledActions } from './installed-action-registration.js';
 import { assertDatabaseEntries } from "./plugin-database-entries.js";
 import { assertImageGenerationEntries } from "./plugin-image-generation-entries.js";
 import { assertProjectCleanupEntries, registerPluginProjectCleanup, type PluginProjectCleanup } from "./plugin-project-cleanup.js";
-import { bundledDirectoryFor, fixtureAdmission, pluginFixtureEntries, pluginHomeFor, fixtureDeclarationsFor, type PluginFixture } from "./home-side.js";
+import { bundledDirectoryFor, fixtureAdmission, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { assertOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import { openHomePluginStore } from "./home-plugin-store.js";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -32,15 +24,9 @@ import { HOST_PLUGIN_IDS, releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { closeHomePlugins } from "./plugin-platform-close.js";
-import { bindHomeRegistration } from "./home-registration.js";
 import { hostReservedRuleKeys } from "./scene-rule-admission.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
-import { createCallConnectionsPort } from "./connector-plugin-requests.js";
-import type { ProjectActions } from "./installed-plugin-catalog.js";
-import type { ProjectReachConsents } from "./plugin-project-reach-consent.js";
 import { assertSurfacePresentation, createHomeInstallationScope, type SurfaceInstallCatalog, type SurfaceInstallRegistry } from "./surface-installation.js";
 import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
-import type { PluginRetainedItem, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 
 export interface HomePluginEntry {
   readonly scope: "home";
@@ -65,28 +51,22 @@ export class HomePluginHost {
   private closing?: Promise<void>;
   private retryable = false;
   private startFailure?: unknown;
-  private installed?: HomeInstalledPlugins;
   private releaseProjectOwners?: () => void;
   private installationDirectory?: ReturnType<typeof openPluginInstallationDirectory>;
   private unwatchArtifacts?: () => void;
   readonly installationScope = createHomeInstallationScope({ ready: () => this.ready(),
-    current: () => !!this.installed && !this.closed && !this.options.ownerClosing?.(), catalog: () => homeInstallCatalog(this.closed ? undefined : this.db, this.options) });
+    current: () => !!this.platform && !this.closed && !this.options.ownerClosing?.(), catalog: () => homeInstallCatalog(this.closed ? undefined : this.db, this.options) });
   /** Stage projection may observe the live platform without awaiting or starting the Home. */
   readonly surfacePlatform = (): HomePluginPlatform | undefined => this.closed ? undefined : this.platform;
-  private readonly releaseRegistration: () => void;
   /** The Home this host runs in, for the stage that says why a plugin stopped (U3 §2.4). */
   readonly homeDirectory: string;
   constructor(private readonly options: { home: string; actorId: string; registry: SurfaceInstallRegistry; client: ActionClient;
-    entries: readonly HomePluginEntry[]; fixtures?: readonly PluginFixture[]; installed?: ReadonlySet<PluginDefinition>;
+    entries: readonly HomePluginEntry[];
     ownerClosing?(): boolean;
     settingsVersionClaims?: SettingsVersionClaims;
-    projectActions?(projectId: string, pluginId: string): Promise<ProjectActions>;
     /** The open projects' 成果库, for what a Home instance consumes (`homePluginArtifactsFor`). */
-    projectArtifacts?: import("./plugin-home-artifacts.js").HomeProjectArtifactStores;
-    /** The Home's action directory without the Host's preparation of it (which waits for this host to be ready): what an installed package's capability catalog is read from. */
-    inspect?(caller: ActionCallContext): Promise<readonly ActionView[]> | readonly ActionView[] }) {
+    projectArtifacts?: import("./plugin-home-artifacts.js").HomeProjectArtifactStores }) {
     this.homeDirectory = options.home;
-    this.releaseRegistration = bindHomeRegistration(options.home, this, () => this.outsideBuild());
   }
 
   /** With start disabled, read the current platform without starting or waiting for the Home plugin owner. */
@@ -101,118 +81,11 @@ export class HomePluginHost {
     return this.opening = this.start();
   }
   /**
-   * The plugins registered in the Home, as its pages and routes find them (#679, S-31): the start list's entries, the Host's
-   * fixtures, then the signed packages installed in the Home that draw a stage (BL-713). A shipped plugin is keyed by its project
-   * key; any other by its plugin id, which has a dot where a project key has none.
+   * The plugins registered in the Home, as its pages and routes find them (#679, S-31): the start list's entries, the platform's own
+   * surfaces (plugin studio, shelf; `HostSurfaceRegistration.runtime`). Every other plugin runs in a partition (batch 109-3).
    */
   registered(): readonly { readonly key: string; readonly manifest: PluginManifest }[] {
-    return [...this.options.entries.map(entry => ({ key: entry.key ?? entry.manifest.plugin_id, manifest: entry.manifest })),
-      ...pluginFixtureEntries(this.options.fixtures ?? []).map(entry => ({ key: entry.definition.manifest.plugin_id, manifest: entry.definition.manifest })),
-      ...this.installed?.pages() ?? []];
-  }
-  /**
-   * The registered Home plugins outside the start list that have no project half, by plugin id: personal plugins of every project
-   * unless it hides them (#679, B3).
-   */
-  outsideBuild(): readonly string[] {
-    return [...pluginFixtureEntries(this.options.fixtures ?? []).map(entry => entry.definition.manifest.plugin_id),
-      ...this.installed?.running() ?? []];
-  }
-  /** Whether this is a signed package installed in the Home (BL-628), as opposed to a plugin of the Host's build or one of its fixtures. */
-  hasPackage(pluginId: string, retryUninstall = false): boolean { return this.installed?.recordFor(pluginId, retryUninstall) !== undefined; }
-  /** Whether an installed Home package's publisher is still trusted and its verified release is readable on disk (S-87). */
-  trustedPackageRelease(pluginId: string): boolean { return Boolean(this.installed?.releaseFor(pluginId)); }
-  async projectReachConsents(): Promise<ProjectReachConsents> {
-    await this.ready();
-    const consent = this.installed?.projectReach;
-    if (!consent || this.closed) throw new ActionError("actions.unavailable", "Home 插件的项目同意服务不可用");
-    return consent;
-  }
-  /**
-   * Installs a release read from a signed package in the Home, for the person who confirmed it (`PluginInstallService`). It runs in the
-   * sandbox, under the pin that confirmation made, and appears among the personal plugins every project reaches (#679).
-   */
-  async installPackage(release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
-    await this.installationScope.run(async assertOpen => {
-      const check = () => { assertOpen(); assertCurrent?.(); };
-      const installed = this.installed!;
-      check();
-      await installed.installPackage(release, { consent: true, assertCurrent: check, complete, ...choices });
-    });
-  }
-  async repairPackage(input: InstalledPackageRepair, caller: ActionExecutionContext) {
-    return this.installationScope.run(async assertOpen => {
-      await caller.beforeEffect();
-      return this.installed!.recovery.repair(input, () => {
-        assertOpen();
-        caller.signal?.throwIfAborted();
-        requireSynchronous(caller.assert_authority_current?.());
-      });
-    });
-  }
-  damagedPackages() {
-    const installed = this.installed;
-    return installed ? installed.records().flatMap(record => {
-      const damaged = installed.recovery.damaged(record);
-      return damaged ? [damaged] : [];
-    }) : [];
-  }
-
-  /** The names of the keys saved for one of the Home's packages; never a value. */
-  async savedSecrets(pluginId: string): Promise<readonly string[]> {
-    await this.ready();
-    return this.installed?.secretNames(pluginId) ?? [];
-  }
-  /** Switches an installed package off or on, or removes it (keeping its data or not): the install lifecycle a project's packages have. */
-  async packageAction(pluginId: string, action: "enable" | "disable" | "uninstall", input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void } = {},
-    control?: Partial<Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "signal">>): Promise<readonly PluginRetainedItem[]> {
-    const change = async (assertOpen?: () => void): Promise<readonly PluginRetainedItem[]> => {
-      const assertCurrent = () => { assertOpen?.(); input.assertCurrent?.(); control?.signal?.throwIfAborted(); requireSynchronous(control?.assert_authority_current?.()); };
-      await control?.beforeEffect?.(); assertCurrent();
-      const installed = this.installed; if (!installed || this.closed) throw new ActionError("actions.missing", "这个 Home 插件不是装进来的包");
-      // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read; the row is found and checked there.
-      if (action === "uninstall") { const retained = await installed.uninstall(pluginId, { ...input, assertCurrent }); await installed.refreshPublicActions(); return retained; }
-      const record = installed.recordFor(pluginId);
-      if (!record) throw new ActionError("actions.missing", "这个 Home 插件不是装进来的包");
-      // Read back without asking whether the publisher is still trusted: the lifecycle refuses to enable a revoked one.
-      const release = installed.packageOf(pluginId);
-      if (!release) throw new Error(installed.recoveryErrors.get(pluginId) ?? "找不到已安装版本 " + record.version + " 的发布记录");
-      await installed.lifecycle(action, release, { ...input, assertCurrent });
-      await installed.refreshPublicActions(); return [];
-    };
-    // Disabling takes effect at once and does not wait behind an install on the Home line (surface-composition §14.4); the rest go through it.
-    if (action !== "disable") return this.installationScope.run(change);
-    await this.ready(); return change();
-  }
-  /** Stops the installed packages whose publisher the person took back since this last looked (S-87), their data kept. */
-  async reconcilePublishers(): Promise<void> { await this.installed?.reconcilePublishers(); }
-  /** Refresh installed definitions after activation replacement and before public directory/dispatch reads them. */
-  async refreshPublicActions(): Promise<void> { if (!this.closed) await this.installed?.refreshPublicActions(); }
-  /** The running installed stage's release; its plugin id is the stage id, and its Manifest owns the label. None when that exact release is not what runs. */
-  packageStage(pluginId: string): InstalledRelease | undefined {
-    const record = this.installation(pluginId), release = this.installed?.releaseFor(pluginId);
-    if (record?.state === "running" && installedStageReleaseMatches(record, release) && !this.packageError(pluginId)) return release;
-  }
-  /** The page the stage frames, opened under this package's Home activation for the exact installation the person saw. */
-  packageDocument(pluginId: string, controlToken: string, projectId: string | null = null, accountRegistration=false, projection=false, expected?: SurfaceInstallationRef) {
-    const release = this.packageStage(pluginId), record = this.installation(pluginId);
-    if (expected) assertStageInstallation("home", record, expected);
-    const manifest = this.platform?.supervisor.manifest(pluginId);
-    const owner = manifest && captureRuntimeStageOwner(this.platform, "home", { project_plugin_id: pluginId, manifest });
-    return release && owner && record && installedStageReleaseMatches(record, release, manifest) ? renderHomePackageDocument({ home: this.options.home, actorId: this.options.actorId,
-      release, controlToken, projectId, accountRegistration, projection, running: () => this.installation(pluginId) ?? undefined,
-      selection: installedPageSelection(record, null, () => this.installation(pluginId), owner),
-      assertProject: projectId ? async () => {
-        if (!this.options.projectActions) throw new ActionError("actions.forbidden", "Home 插件没有项目入口");
-        await this.options.projectActions(projectId, pluginId);
-      } : undefined }) : undefined;
-  }
-  /**
-   * Why an installed package is not running, when it was not started or stopped itself; none when nothing is wrong with it: the Host's sentence, or
-   * (`"code"`) the reason's own code, what the installed list hands the page (BL-915).
-   */
-  packageError(pluginId: string, as: "message" | "code" = "message"): string | undefined {
-    return as === "code" ? this.installed?.recoveryErrors.code(pluginId) : this.installed?.recoveryErrors.get(pluginId);
+    return this.options.entries.map(entry => ({ key: entry.key ?? entry.manifest.plugin_id, manifest: entry.manifest }));
   }
   /** `started` reads what a started owner runs and none before it started or after it failed: for a read that must neither start nor wait for it. */
   installations(includeSurfaceSlots = false, started = false): Array<PluginInstanceRecord & { surface_slots?: readonly UiSlotDescriptor[] }> {
@@ -228,10 +101,7 @@ export class HomePluginHost {
   }
   manifest(pluginId: string): PluginManifest | undefined {
     return this.platform?.supervisor.manifest(pluginId)
-      ?? this.options.entries.find(entry => entry.manifest.plugin_id === pluginId)?.manifest
-      ?? pluginFixtureEntries(this.options.fixtures ?? []).find(entry => entry.definition.manifest.plugin_id === pluginId)?.definition.manifest
-      // A package switched off is not known to the supervisor after a restart, and is still the person's to switch on.
-      ?? this.installed?.releaseFor(pluginId)?.packaged?.manifest;
+      ?? this.options.entries.find(entry => entry.manifest.plugin_id === pluginId)?.manifest;
   }
   /** An installation by its plugin id or its installation id. */
   installation(id: string): PluginInstanceRecord | null {
@@ -256,7 +126,6 @@ export class HomePluginHost {
   }
   close(): Promise<void> {
     this.closed = true; this.views.close();
-    this.releaseRegistration();
     return this.closing ??= (async () => {
       try { await this.opening; } catch { /* Startup failure was reported to its callers and released by open(). */ }
       await this.installationScope.settled();
@@ -265,7 +134,6 @@ export class HomePluginHost {
   }
   private async release(): Promise<void> {
     const failures: unknown[] = [];
-    this.installed?.close(); this.installed = undefined;
     try {
       const platform = this.platform;
       // closeHomePlugins says what is stopped, and what is only revoked; a record it cannot read is one of the failures thrown below.
@@ -282,7 +150,7 @@ export class HomePluginHost {
   private async start(): Promise<HomePluginPlatform> {
     this.retryable = false; this.startFailure = undefined;
     try {
-      const started = await startHomePlatformRuntime({
+      return await startHomePlatformRuntime({
         options: this.options, views: this.views, installationScope: this.installationScope,
         active: () => !this.closed, closed: () => this.closed || this.options.ownerClosing?.() === true,
         setLive: live => {
@@ -291,8 +159,6 @@ export class HomePluginHost {
           this.unwatchArtifacts = live.unwatchArtifacts;
         },
       });
-      this.installed = started.installed;
-      return started.platform;
     } catch (error) {
       this.startFailure = error;
       // A failed cleanup must not allow a second instance beside unreleased resources.
@@ -318,7 +184,7 @@ async function startHomePlatformRuntime(input: {
     installationDirectory: ReturnType<typeof openPluginInstallationDirectory>;
     unwatchArtifacts: () => void;
   }): void;
-}): Promise<{ platform: HomePluginPlatform; installed: HomeInstalledPlugins }> {
+}): Promise<HomePluginPlatform> {
   const { options, views, installationScope } = input;
   const identity = pluginEntryIdentity();
   const shipped = options.entries.map(entry => {
@@ -327,14 +193,14 @@ async function startHomePlatformRuntime(input: {
     return { ...loaded, ...binding };
   });
   // A plugin with a library in each partition is the per-partition assembly's, never this Home Runtime's (V1: the two never run the same plugin).
-  const entries = [...shipped, ...pluginFixtureEntries(options.fixtures ?? [])].filter(entry => !assembledPerPartition(entry.definition.manifest));
+  const entries = shipped.filter(entry => !assembledPerPartition(entry.definition.manifest));
   const ids = new Set<string>();
   for (const entry of entries) {
     if (ids.has(entry.definition.manifest.plugin_id)) throw new Error("Home 插件标识重复");
     ids.add(entry.definition.manifest.plugin_id);
   }
   const home = pluginHomeFor(options.home);
-  assertOwnerFilesEntries(entries, fixtureDeclarationsFor(options.home, "project"), home);
+  assertOwnerFilesEntries(entries, projectFixtureEntries(options.home), home);
   assertDatabaseEntries(entries, home);
   assertImageGenerationEntries(entries, home);
   assertProjectCleanupEntries(entries);
@@ -348,7 +214,7 @@ async function startHomePlatformRuntime(input: {
     imageGeneration: identity.imageGenerationFor, ownerFiles: identity.ownerFilesFor,
     localePacks: identity.localePacks });
   const ledger = new SqlitePluginConsentLedger(db);
-  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission(pluginFixtureEntries(options.fixtures ?? []), options.installed), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.settingsVersionClaims), reservedRuleKeys: hostReservedRuleKeys,
+  const runtime: PluginRuntime = new PluginRuntime(repository, executor, { consents: ledger, scope: "home", permissionDeclarations: projectedPermissionDeclarations, hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home), () => localPublisherKeyId(options.home)), inProcess: fixtureAdmission([], undefined), declarationOwners: declarationOwnersFor(options.home, { db, scope: { kind: "home" } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.settingsVersionClaims), reservedRuleKeys: hostReservedRuleKeys,
     assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, installationScope.catalog(), runtime, rollback),
     actions: { registry: options.registry,
       register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration,
@@ -369,29 +235,15 @@ async function startHomePlatformRuntime(input: {
   await supervisor.start(entries.map(entry => ({ ...entry,
     enabled: !repository.list().some(record => record.plugin_id === entry.definition.manifest.plugin_id && ["disabled", "uninstalled"].includes(record.state)),
   })));
-  const installed = await openHomeInstalledPlugins({ home: options.home, actorId: options.actorId, actions: { registry: options.registry, client: options.client, ...options.inspect ? { inspect: options.inspect } : {} },
-    db, privateStorage: storage, closed: input.closed, projectActions: options.projectActions,
-    integrations: { registry: () => homeIntegrationRegistry(options.home), connections: createCallConnectionsPort(options.home) },
-    platform: { runtime, supervisor, router: platform.router, consents: ledger, upgrade: platform.upgrade, rollback: (pluginId, definition) => supervisor.rollback(pluginId, definition),
-      start: async (started, control) => {
-        control?.assertCurrent?.();
-        const listed = new Set<string>();
-        for (const { definition, trust } of started) {
-          if (definition.execution !== "sandbox" || trust?.level !== "pinned") throw pluginErrors.home_scope_unavailable("Home 里只有来自已固定发布者的沙箱包才能这样启动");
-          if (listed.has(definition.manifest.plugin_id) || ids.has(definition.manifest.plugin_id)) throw new Error("Home 插件标识重复");
-          listed.add(definition.manifest.plugin_id);
-        }
-        return supervisor.start(started, control);
-      } } });
-  return { platform, installed };
+  return platform;
 }
 
-/** What a Home install is checked against: the Host's own plugins and fixtures as they start, over the Home's installed records. */
+/** What a Home install is checked against: the Host's own surfaces as they start, over the Home's installed records. */
 function homeInstallCatalog(db: ReturnType<typeof openHomePluginStore>["db"] | undefined,
-  options: { home: string; registry: SurfaceInstallRegistry; entries: readonly HomePluginEntry[]; fixtures?: readonly PluginFixture[] }): SurfaceInstallCatalog {
+  options: { home: string; registry: SurfaceInstallRegistry; entries: readonly HomePluginEntry[] }): SurfaceInstallCatalog {
   if (!db) throw new ActionError("actions.plugin_unavailable", "Home 插件宿主已关闭");
   return { projectId: null, home: options.home, db, registry: options.registry,
-    pending: [...options.entries.map(entry => entry.manifest), ...pluginFixtureEntries(options.fixtures ?? []).map(entry => entry.definition.manifest)] };
+    pending: options.entries.map(entry => entry.manifest) };
 }
 
 /** Each installation with the object slots its running views declare (surface-composition §14), read off the live supervisor. */

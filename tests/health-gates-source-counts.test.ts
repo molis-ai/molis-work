@@ -121,7 +121,7 @@ test("UAD-G3 the SQL half is absolute since batch 109-3: one project_id filter o
   assert.match(rule.absolute({ "plugins/native/todo/src/store.ts": 1 })[0]!, /^partitionProjectIdSql: plugins\/native\/todo\/src\/store\.ts has 1 project_id filter/u);
 });
 
-test("UAD-G2 zero dual track: a retired name fails anywhere in a source, a pending name is counted per file, and other words are not counted", () => {
+test("UAD-G2 zero dual track: a retired name fails anywhere in a source, the pending list is empty, and other words are not counted", () => {
   const file = "apps/local-host/src/a.ts";
   assert.equal(countZeroDualTrack(file, "const dual_instance = 1; x.dualInstance; type DualInstance = 1; 'dual-instance'; installOtherHalf(); permissionBound;", "retired"), 6);
   assert.equal(countZeroDualTrack(file, "library.project_rows; rows.artifact_join; 'projects:reach'", "retired"), 3);
@@ -130,7 +130,9 @@ test("UAD-G2 zero dual track: a retired name fails anywhere in a source, a pendi
   // A plugin's Manifest declaring the Home scope counts under retired; the same text on a Host surface does not.
   assert.equal(countZeroDualTrack("plugins/native/todo/src/manifest.ts", 'runtime: { scope: "home" }', "retired"), 1);
   assert.equal(countZeroDualTrack("modules/shelf/src/surface/manifest.ts", 'runtime: { scope: "home" }', "retired"), 0);
-  assert.equal(countZeroDualTrack(file, "listHiddenPlugins(); kind: 'project_reach'; import './plugin-scope-entries.js'; HomeInstalledPlugins", "pending"), 4);
+  // Batch 109-3 took the personal skeleton, hiding and the Home package road out: their names are retired, and nothing is pending.
+  assert.equal(countZeroDualTrack(file, "listHiddenPlugins(); kind: 'project_reach'; import './plugin-scope-entries.js'; HomeInstalledPlugins", "retired"), 4);
+  assert.equal(countZeroDualTrack(file, "listHiddenPlugins(); isPersonalPlugin; outsideBuild", "pending"), 0, "a retired name is not pending");
   assert.equal(countZeroDualTrack(file, "project_rows", "pending"), 0, "a retired name is not pending");
   assert.equal(countZeroDualTrack(file, "dual_instance", "pending"), 0, "a retired name is not pending");
   assert.deepEqual(zeroDualTrackRetiredProblems({}), []);
@@ -204,8 +206,6 @@ const violations: Scenario[] = [
     expect: [/plugin names in a platform source in packages\/alpha\/src\/plugin-named\.ts 1 → 2/] },
   { name: "UPP G3 a platform loop that lists projects/ in a new file", mutate: () => put("packages/alpha/src/walk.ts", "export const walk = (home: string) => readdirSync(join(home, \"projects\"));\n"),
     expect: [/platform loops over partitions that list projects\/ or iterate listProjects\(\) in packages\/alpha\/src\/walk\.ts 0 → 1/] },
-  { name: "UAD-G2 a pending dual-track name in a new file", mutate: () => put("packages/alpha/src/hidden.ts", "export const read = (projects: { listHiddenPlugins(): string[] }) => projects.listHiddenPlugins();\n"),
-    expect: [/names of a dual-track or privileged mechanism still being removed in packages\/alpha\/src\/hidden\.ts 0 → 2/] },
   { name: "Batch 100-2 packed sibling statements in a new file", mutate: () => put("packages/alpha/src/new-packed.ts", "export function f() { const a = 1; return a; }\n"), expect: [/multiple sibling statements on one line in packages\/alpha\/src\/new-packed\.ts 0 → 1/] },
   { name: "Batch 100-2 another packed sibling statement in an existing file", mutate: () => put("packages/alpha/src/packed.ts", read("packages/alpha/src/packed.ts") + "export const p3 = 3; export const p4 = 4;\n"), expect: [/multiple sibling statements on one line in packages\/alpha\/src\/packed\.ts 1 → 2/] },
   { name: "PG-097 retired name in Rust source", mutate: () => put("apps/desktop/adapters/tauri/src/probe.rs", 'const ENV: &str = "MOLIS_JELLY_WHISPER";\n'), expect: [/uses of an old name \(goalboard, board_id\) in apps\/desktop\/adapters\/tauri\/src\/probe\.rs 0 → 1/] },

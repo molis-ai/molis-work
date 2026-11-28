@@ -1,6 +1,11 @@
 import type { AttentionWaitingDeclarations, AttentionSubjectDeclarations, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { PluginAttentionSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginRuntimeReleaseArtifactRepository, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { partitionInstallDatabase, pluginInstallRecords } from "./plugin-install-records.js";
+
+/** The release archive of this partition's installations: the Home install table's (batch 109), a homeless library's own. */
+const archiveOf = (db: PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase) =>
+  new SqlitePluginRuntimeReleaseArtifactRepository((partitionInstallDatabase(db) ?? db) as PluginRuntimeReleaseArtifactDatabase);
 
 /**
  * What the person's Inbox shows besides the unassigned entries (PG-094 S12): of each running installation in this project, the kinds its
@@ -9,8 +14,8 @@ import { SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeReposi
  * declares nothing adds nothing; the Inbox names no plugin of its own.
  */
 export function inboxDeclarationsOf(db: PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase): AttentionWaitingDeclarations {
-  const archive = new SqlitePluginRuntimeReleaseArtifactRepository(db), declared = new Map<string, Set<AttentionSubjectType>>();
-  for (const record of new SqlitePluginRuntimeRepository(db).list()) {
+  const archive = archiveOf(db), declared = new Map<string, Set<AttentionSubjectType>>();
+  for (const record of pluginInstallRecords(db).list()) {
     if (record.state !== "running") continue;
     const kinds = archive.declaredAttention(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest)?.waiting;
     if (!kinds?.length) continue;
@@ -27,8 +32,8 @@ export function inboxDeclarationsOf(db: PluginRuntimeDatabase & PluginRuntimeRel
  * from the same archived build as the Inbox's kinds; an owner that is not running, or a type it does not declare, is not composed.
  */
 export function attentionDeclarationsOf(db: PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase): AttentionSubjectDeclarations {
-  const archive = new SqlitePluginRuntimeReleaseArtifactRepository(db), owners = new Map<string, readonly PluginAttentionSubjectDeclaration[]>();
-  for (const record of new SqlitePluginRuntimeRepository(db).list()) {
+  const archive = archiveOf(db), owners = new Map<string, readonly PluginAttentionSubjectDeclaration[]>();
+  for (const record of pluginInstallRecords(db).list()) {
     if (record.state !== "running") continue;
     const subjects = archive.declaredAttention(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest)?.subjects;
     if (subjects?.length) owners.set(record.plugin_id, subjects);

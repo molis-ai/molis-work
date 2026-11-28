@@ -3,13 +3,12 @@ import { existsSync, lstatSync, realpathSync, mkdirSync, readFileSync, readdirSy
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { effectsFromContract, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { parsePluginPackage, signPluginPackage, verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { validatePluginComponentNodes, validatePluginComponentPlans, validatePluginPresentation } from '@molis-ai/molis-work-design-system';
 import type { AgentBuilderPorts, AgentBuild, AgentRelease, AgentPublicationControl } from './agent-surface.js';
-import { assertHomePackageAllowed } from '../home-package-admission.js';
 import { readKeptSandboxPackage } from '../sandbox-package.js';
 import { releaseVersion } from '../installed-release.js';
 import { buildSources, readPluginPrompts } from '../installed-plugin-prompts.js';
@@ -96,8 +95,8 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
         const files = Object.entries({ ...originalFiles, ...studioLocaleFiles(design.localePacks), 'manifest.json': JSON.stringify(distributed) }).map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString('base64') }));
         return parsePluginPackage({ payload: { schema_version: /* @version format.plugin.package */ 1, manifest: distributed, files }, signature: null, publisher_key: null });
       };
-      const admitted = readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
-      if (scope === 'home') assertHomePackageAllowed(admitted.manifest);
+      readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
+      if (scope === 'home') throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
       const signer = await studioPublisherIdentity(home, control); control.assertCurrent();
       const ownerControl = control;
       control = { ...ownerControl, assertCurrent: signer.assertCurrent,
@@ -105,8 +104,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
         commit(artifact) { signer.assertCurrent(); return ownerControl.commit(artifact); } };
       const compatible = control.versions().filter(item => item.distribution?.runtime_scope === scope && item.distribution.publisher_key_id === signer.publisher_identity).map(item => releaseVersion(item.version));
       const bundle = signPluginPackage(candidate(signer.publisher_identity, compatible), signer);
-      const checked = readKeptSandboxPackage(verifyPluginPackageSignature(bundle).bundle.payload);
-      if (scope === 'home') assertHomePackageAllowed(checked.manifest);
+      readKeptSandboxPackage(verifyPluginPackageSignature(bundle).bundle.payload);
       const directory = versionDirectory(root, build.id, version);
       await control.beforeEffect(); const parent = releaseParent(root, build.id, control);
       // Directory ownership is fixed above; recovery never follows arbitrary paths from a request or a package.
@@ -119,8 +117,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
           await control.beforeEffect(); await writeFile(join(temporary, name), contents, { mode: 0o400, flag: 'wx' }); control.assertCurrent();
         }
         const kept: unknown = JSON.parse(await readFile(join(temporary, SIGNED), 'utf8')); control.assertCurrent();
-        const verified = readKeptSandboxPackage(verifyPluginPackageSignature(kept).bundle.payload);
-        if (scope === 'home') assertHomePackageAllowed(verified.manifest);
+        readKeptSandboxPackage(verifyPluginPackageSignature(kept).bundle.payload);
         await control.beforeEffect();
         if (control.versions().some(item => item.version === version) || existsSync(directory)) throw new Error('发布版本已被占用');
         control.assertCurrent(); renameSync(temporary, directory); committed = true;

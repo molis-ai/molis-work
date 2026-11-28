@@ -220,8 +220,9 @@ test("demo data is classified, idempotently opened, reset, and removable without
       const demoId = created.project.project_id;
       assert.deepEqual(
         catalog.listProjectPlugins(created.project.project_id),
-        // Batches 107 and 108: the former personal plugins are project plugins now, so the demo turns them on like the rest.
-        ["coding", "cognia", "dataset", "feed", "form", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
+        // Batches 107 and 108: the former personal plugins are project plugins now, so the demo turns them on like the rest; since batch
+        // 109-3 the two library-less version-control plugins are members of the partition's main group too (UAD decision 2).
+        ["coding", "cognia", "dataset", "diff", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
       );
       const existing = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
       assert.equal(existing.status, "existing");

@@ -16,7 +16,6 @@ import { MODEL_STAND_IN_PREFIX, studioCapability, type AgentBuilderPorts } from 
 import { isMcpToolCapability } from './mcp-tool-actions.js';
 import { issuePluginCaller } from './plugin-callers.js';
 import { latestCapability, type ModelGenerateInput, type CapabilityImplementations } from './installed-plugin-capabilities.js';
-import { projectReachSubject } from './plugin-project-reach-subject.js';
 import { activeLocale, runBackgroundWork } from './web-locale.js';
 import { lastUsedLocale } from './ui-locale-memory.js';
 import { outsidePluginAction } from '@molis-ai/molis-work-plugin-runtime';
@@ -243,7 +242,6 @@ function sandboxCaller(options: Pick<Parameters<typeof catalogCapabilities>[0], 
   const assertScope = () => {
     assertCurrent?.();
     if (identity.projectId === options.actions.project_id) return;
-    if (identity.projectId === null && context.projectReach && projectReachSubject(context.projectReach, identity).project_id === options.actions.project_id) return;
     throw new SandboxError('plugin.capability_denied', '插件的执行身份不属于这个项目');
   };
   assertScope();

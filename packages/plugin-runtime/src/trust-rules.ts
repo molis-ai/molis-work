@@ -132,7 +132,6 @@ export const consentStands = (rows: readonly PluginConsentRecord[], publisherSig
 /** A consent's subject, written the one way: a declaration that changes is another subject and asks again. */
 export const consentSubject = {
   defaultGroup: (groupId: string): string => groupId,
-  projectReach: (projectId: string, installId: string): string => JSON.stringify([projectId, installId]),
   /** The target port reads the source plugin's output by default, for the source publisher that was current when the consent was given. */
   defaultWiring: (targetPort: string, source: { plugin_id: string; port: string }, sourcePublisherSignature: string): string =>
     `${targetPort}<-${source.plugin_id}:${source.port}@${sourcePublisherSignature}`,

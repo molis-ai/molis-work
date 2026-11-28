@@ -6,7 +6,8 @@ import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registr
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { bindProjectArtifacts } from "./declared-types.js";
 import { PluginViewRevisions } from "./plugin-view-revisions.js";
-import { pluginInstallRecords } from "./plugin-install-records.js";
+import { homelessInstallDatabase, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
+import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   PluginDefinition,
@@ -237,17 +238,20 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   if (options.home === undefined) throw new Error("插件平台要说明它的 Home：给出进程内的 Home，或明确给 null");
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
-  // One install table in the Home (batch 106, §4.2): a partition instance keeps its durable installation records, install directory
-  // and signed release packages there with it, while keeping its own per-partition runtime state (`running`/`crashed`/idle stop) in
-  // memory so stopping or crashing partition B never corrupts partition A's running state or skips A's cleanup.
-  const installDb = options.installDatabase ?? options.db;
+  // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
+  // keeps its durable installation records, install directory and signed release packages there, while keeping its own per-partition
+  // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
+  // skips A's cleanup. A platform given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or
+  // without a Home at all (a test's standalone library) with one beside its data (`homelessInstallDatabase`).
+  const partitionHome = options.installDatabase ? undefined : partitionHomeOf(options.db);
+  const ownedInstalls = partitionHome === undefined ? undefined : openHomePluginStore(partitionHome).db;
+  const homeInstalls = options.installDatabase ?? ownedInstalls;
+  const installDb = homeInstalls ?? homelessInstallDatabase(options.db);
   // A per-partition instance reads the Home's one install table, and only for the partition it was started for.
-  if (options.partitionScope && (!options.installDatabase || options.installDatabase === options.db || options.partitionScope.partition_id !== options.project_id)) {
+  if (options.partitionScope && (!homeInstalls || homeInstalls === options.db || options.partitionScope.partition_id !== options.project_id)) {
     throw new Error("分区插件实例要用 Home 的安装表，且只在它自己的分区里运行");
   }
-  const records = options.installDatabase && options.partitionScope
-    ? partitionInstanceInstallRecords(installDb)
-    : pluginInstallRecords(installDb);
+  const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
   let closed = false;
   const views = new PluginViewRevisions(id => !closed && supervisor.state(id)?.status === "running");
   const { invalidateView, viewRevision, waitForView } = views;
@@ -266,7 +270,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: options.installDatabase ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.home?.settingsVersionClaims), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.home?.settingsVersionClaims), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
       actions: { ...options.actions,
         register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });
@@ -274,7 +278,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     hostCapabilities: [PLUGIN_PRESENTATION_CAPABILITY],
   });
-  const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.installDatabase ? null : options.project_id);
+  const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
   const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);
   const wiring = new PluginInputGraph({
     projectId: options.project_id, lifecycle: supervisor, canReadCommitted: () => options.db.inTransaction !== true,

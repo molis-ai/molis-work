@@ -81,8 +81,6 @@ export interface WorkbenchShellPageView {
   enabled_plugins?: readonly string[];
   /** The Catalog observation used to draw the project's plugin picker. */
   project_plugin_revision?: string;
-  /** Personal plugins this project has hidden. They stay installed; the rail omits them. */
-  hidden_plugins?: readonly string[];
   /**
    * Directory panels rendered by Plugins the Host is actually running, keyed by
    * project plugin id.

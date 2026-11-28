@@ -1,4 +1,3 @@
-import { withProjectReachInvocation } from "./plugin-project-reach-subject.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HomePluginHost, HomePluginPlatform } from "./home-plugins.js";
@@ -14,8 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
-import { shellPageRead } from "./web-sessions.js";
-import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { captureRuntimeStageOwner, type HomeStageHalves, type StageEntry } from "./project-plugin-stages.js";
 import { hostLog } from "./host-log.js";
 import { dispatchRuntimePluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
@@ -23,11 +21,7 @@ import { projectRouteControl } from "./plugin-actions-client.js";
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { readText, htmlLang } from "./web-locale.js";
 import { randomUUID } from "node:crypto";
-import { installedRepairStage } from "./installed-stage-section.js";
-import { installedStageSection } from "./workbench-renderer.js";
-import { installedPluginWords } from "./installed-plugin-page.js";
-import { assertStageInstallation, installedStageIdentity, installedStagePath, requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
+import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
@@ -42,19 +36,7 @@ async function changeHomePlugin(request: IncomingMessage, response: ServerRespon
     if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", readErrorWord("common.error.cancelled"));
   };
   try {
-    if (home.hasPackage(pluginId)) {
-      // A package installed in the Home (BL-628): switched and removed by the install lifecycle a project's packages have, not by the supervisor alone.
-      if (operation === "uninstall" && pluginPageRequest(request)) throw new ActionError("actions.forbidden", readErrorWord("common.error.forbidden"));
-      const body = operation === "uninstall" ? await readLocalWebBody(request) as { keep_data?: unknown } | null : null;
-      // The installation this request reaches is fixed when it arrives (BL-915): a reinstall or upgrade while it waits is not taken off in its place; what it kept is answered as the settings door answers it (`retained`).
-      // Read once the Home has started: before that no installation is known, and the uninstall would fall back to whatever is current then.
-      if (operation === "uninstall") await home.ready();
-      const row = operation === "uninstall" ? home.installation(pluginId) : undefined;
-      const retained = await home.packageAction(pluginId, operation, { keepData: body?.keep_data === true,
-        ...row ? { target: { install_id: row.install_id, installation_generation: row.installation_generation, version: row.version, manifest_digest: row.manifest_digest } } : {} },
-        { assert_authority_current: assertConnected });
-      sendLocalWebJson(response, 200, { [operation === "enable" ? "enabled" : operation === "disable" ? "disabled" : "uninstalled"]: true, ...retained.length ? { retained } : {} });
-    } else if (operation === "uninstall") {
+    if (operation === "uninstall") {
       sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found") });
     } else if (operation === "enable") {
       const state = await home.installationScope.run(() => { assertConnected(); return platform.supervisor.enable(pluginId); });
@@ -98,7 +80,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   try { expected = page ? requestedStageInstallation(url) : undefined; }
   catch (error) { const refused = localizeActionErrorResponse(error); sendLocalWebJson(response, refused.status, refused.body); return true; }
   if (expected?.scope === "project") return false;
-  const home = host.homePlugins, currentSession = captureWebSessionAuthority();
+  const home = host.homePlugins;
   if (!home) return unavailableStage(response, expected);
   const pageLocale = () => ({ readText, htmlLang, accountRegistration, appearance: appearance?.current() });
   // The Home's own registration names its pages and owns its routes, a plugin the build does not ship included (#679, S-31).
@@ -142,41 +124,15 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
   }
   if (page && entry) {
     if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") }); return true; }
-    // A signed package installed in the Home draws its stage with a page of its own, framed by the workbench or by the Home's page around it.
-    if (expected || home.hasPackage(pluginId)) {
-      const framed = url.searchParams.get("frame") === "workbench", projection = framed && request.headers.accept === "application/json";
-      if (projection && !shellPageRead(request, "http://" + requestHost(request))) { refuseLocalWebRequest(response); return true; }
-      try {
-        currentSession();
-        const current = home.installation(pluginId), release = home.packageStage(pluginId);
-        if (expected) {
-          assertStageInstallation("home", current, expected);
-          if (!release) throw new ActionError("actions.provider_changed", readErrorWord("common.error.conflict"));
-        }
-        // A stage with declared object slots opens in the workbench, where its slots are drawn (it has no page of its own to open).
-        if (release && project && !framed && captureRuntimeStageOwner(platform, "home", pageEntry(entry))?.view.descriptor.slots.length) {
-          response.writeHead(302, { location: `/projects/${encodeURIComponent(project.project_id)}/?openSurface=${encodeURIComponent(release.pluginId)}`, "cache-control": "no-store" });
-          response.end(); return true;
-        }
-        const frame = release && current ? installedStagePath(project ? `/projects/${encodeURIComponent(project.project_id)}` : "", pluginId, installedStageIdentity("home", current)) : undefined;
-        const pageFailure = home.packageError(pluginId) ?? platform.supervisor.state(pluginId)?.message ?? null;
-        const body = release && framed ? home.packageDocument(pluginId, controlToken, project?.project_id ?? null, accountRegistration, projection, expected)
-          : renderHomePluginPage(pageEntry(entry), null, pageFailure ? localizeWebErrorMessage(pageFailure, "common.error.plugin-unavailable") : null, controlToken,
-            // A package that did not come back is not switched off, so "enable" would not mend it: its page says why and offers no switch.
-            pageLocale(), false, false, project, frame, Boolean(release));
-        if (body === undefined) throw new ActionError("actions.provider_changed", readErrorWord("common.error.conflict"));
-        if (typeof body !== "string") sendLocalWebJson(response, 200, body);
-        else { response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp }); response.end(body); }
-      } catch (error) { const refused = localizeActionErrorResponse(error); sendLocalWebJson(response, refused.status, refused.body); }
-      return true;
-    }
+    // Every installed package runs in a partition (batch 109-3): a tagged installed stage never names the Home.
+    if (unavailableStage(response, expected)) return true;
     const contribution = install?.state === "running" ? platform.runtime.contribution(install.install_id) : null;
     const slot = sideView ? "workbench.side" : "workbench.main";
     const view = contribution?.kind === "app" ? contribution.views?.find(view => (!sideView || view.descriptor.contribution_id === sideView.contribution_id)
       && view.descriptor.surfaces?.some(surface => surface.target_slot_id === slot)) : undefined;
     const surface = view?.descriptor.surfaces?.find(surface => surface.target_slot_id === slot);
     const html = view && surface ? view.render({ contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: { ...homeViewModel(pluginId), project_id: project?.project_id ?? null, route_prefix: project ? `/projects/${encodeURIComponent(project.project_id)}` : "", view_id: side } }) : null;
-    const pageFailure = home.packageError(pluginId) ?? platform.supervisor.state(pluginId)?.message ?? null;
+    const pageFailure = platform.supervisor.state(pluginId)?.message ?? null;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
     response.end(renderHomePluginPage(pageEntry(entry), html, pageFailure ? localizeWebErrorMessage(pageFailure, "common.error.plugin-unavailable") : null, controlToken, pageLocale(), false, Boolean(sideView), project));
     return true;
@@ -211,8 +167,7 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
           localizeWebErrorMessage(error, "common.error.invalid")); }
       },
     });
-    const handled = install && home.hasPackage(pluginId)
-      ? await withProjectReachInvocation(execution, project?.project_id ?? null, install, dispatch) : await dispatch();
+    const handled = await dispatch();
     if (!handled) sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found") });
   } finally { stop(); routed?.end(); request.off("aborted", disconnected); response.off("close", disconnected); }
   return true;
@@ -285,12 +240,6 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
     if (registration && !declaredStageContributionId(registration)) return [];
     return [{ project_plugin_id: entry.key, manifest: entry.manifest, workbench: registration?.workbench }];
   });
-  const prefix = options?.project_id ? `/projects/${encodeURIComponent(options.project_id)}` : "";
-  for (const damaged of host?.damagedPackages() ?? []) {
-    if (options?.shown && !options.shown.includes(damaged.record.plugin_id)) continue;
-    const repair = installedRepairStage(damaged, "home", prefix);
-    if (repair) unavailable.push(repair.unavailable);
-  }
   const sideOnly = sideOpenedPlugins(registered);
   const draw = (entry: (typeof registered)[number], view: UiContribution & { readonly producer?: string }) => {
     const result = renderStagePage(view, options?.model(entry.project_plugin_id) ?? homeViewModel(entry.manifest.plugin_id), entry.project_plugin_id,
@@ -307,16 +256,6 @@ export async function renderHomePluginStages(host?: HomePluginHost, options?: { 
     const pluginId = entry.manifest.plugin_id, stage = stageContributionId(entry.manifest), key = `home:${entry.project_plugin_id}`;
     if (unavailable.some(item => item.surface === entry.project_plugin_id) || (options?.views && !Object.hasOwn(options.views, key))) continue;
     if (!host) continue;
-    if (host.hasPackage(pluginId)) {
-      const release = host.packageStage(pluginId), record = host.installation(pluginId);
-      const actual = captureRuntimeStageOwner(platform, "home", entry);
-      if (release && record && actual) {
-        html.push(installedStageSection({ pluginId, surface: release.pluginId, installation: installedStageIdentity("home", record), label: installedPluginWords(release).name, icon: entry.manifest.ui?.views?.find(view => view.slot === "stage")?.icon, prefix: options?.project_id ? `/projects/${encodeURIComponent(options.project_id)}` : "" }));
-        surfaces.push({ contribution_id: actual.view.descriptor.contribution_id, surface: "workbench" });
-      }
-      else unavailable.push(homeUnavailableStage(host, platform, failure, entry, options?.project_id));
-      continue;
-    }
     const view = options?.views ? options.views[key] : stage ? homeStageView(host, platform, pluginId, stage) : undefined;
     if (view) {
       try { draw(entry, view); }
@@ -342,11 +281,11 @@ function homeUnavailableStage(host: HomePluginHost, platform: HomePluginPlatform
   const install = platform ? host.installation(entry.manifest.plugin_id) : null;
   const state = platform?.supervisor.state(entry.manifest.plugin_id);
   // A Home plugin stopped because its tables were not upgraded draws the upgrade card (U3 §2.4); restarting cannot upgrade them.
-  const code = install?.last_error_code ?? state?.code ?? host.packageError(entry.manifest.plugin_id, "code"), upgrade = code ? describePluginTablesRefusal(host.homeDirectory, entry.manifest.plugin_id, null, { code }) : undefined;
+  const code = install?.last_error_code ?? state?.code, upgrade = code ? describePluginTablesRefusal(host.homeDirectory, entry.manifest.plugin_id, null, { code }) : undefined;
   return { ...(state ? { status: state.status === "running" ? undefined : state.status, code: state.code } : { code: failure?.code }), surface: entry.project_plugin_id, label: entry.manifest.name, scope: "home",
     ...(upgrade ? { upgrade: { title: entry.manifest.name, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, rollback_href: rollbackHrefFor(host.homeDirectory, upgrade.reason),
       reload_href: upgrade.reason === "upgrade_activation_failed" ? `/projects/${encodeURIComponent(projectId ?? "personal")}/settings/plugins` : null } } : {}),
-    reason: failure?.message ?? (state?.status === "starting" ? uiText.text("workbench.home-plugin-http.starting") : null) ?? host.packageError(entry.manifest.plugin_id) ?? state?.message
+    reason: failure?.message ?? (state?.status === "starting" ? uiText.text("workbench.home-plugin-http.starting") : null) ?? state?.message
       ?? uiText.text(install?.state === "running" ? "workbench.home-plugin-http.plugin-page-not-registered" : "workbench.home-plugin-http.plugin-disabled") };
 }
 
@@ -372,6 +311,5 @@ export function currentHomeStageHalves(host?: HomePluginHost, platform = host?.s
   if (!host) return undefined;
   const entries = host.registered().map(entry => ({ project_plugin_id: entry.key, manifest: entry.manifest }));
   return { entries,
-    owner: entry => captureRuntimeStageOwner(platform, "home", entry),
-    hasPackage: pluginId => host.hasPackage(pluginId) };
+    owner: entry => captureRuntimeStageOwner(platform, "home", entry) };
 }

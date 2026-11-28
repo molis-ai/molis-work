@@ -14,23 +14,18 @@ export interface LocalPackageSignResult {
 export declare const PLUGIN_INSTALL_WRITE = "plugin-install:write";
 
 export interface PluginConsentGrant {
-    readonly kind: Exclude<PluginConsentKind, "project_reach">;
+    readonly kind: PluginConsentKind;
     readonly subject: string;
 }
 
 export type PluginConsentGranter = "user" | "host_build";
 
-export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory" | "project_reach";
+export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory";
 
-export type PluginConsentRecord = PluginConsentRecordFields & ({
-    readonly kind: "project_reach";
-    readonly granted_by: "user";
-    readonly approved_capability_ids: readonly string[];
-} | {
-    readonly kind: Exclude<PluginConsentKind, "project_reach">;
+export type PluginConsentRecord = PluginConsentRecordFields & {
+    readonly kind: PluginConsentKind;
     readonly granted_by: PluginConsentGranter;
-    readonly approved_capability_ids: null;
-});
+};
 
 export interface PluginDeclarationNeedingConsent {
     readonly kind: PluginConsentKind;

@@ -14,7 +14,6 @@ import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -195,7 +194,7 @@ export const pluginStudioRoute: WebRoute<ProjectRuntimeContext> = { id: "plugin-
       const home = localHost.homePlugins;
       if (!home) return [];
       await home.ready();
-      return home.installations().filter(record => record.publisher_trust === "pinned" && record.state !== "uninstalled").map(record => ({ record, error: home.packageError(record.plugin_id) }));
+      return home.installations().filter(record => record.publisher_trust === "pinned" && record.state !== "uninstalled").map(record => ({ record, error: undefined }));
     },
     // A generated plugin's design may need a built-in plugin this project has not enabled; the person enables it here.
     ...(options.project ? { enablePlugin: async (pluginId: string) => {
@@ -217,11 +216,10 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   const runtimeEntry = runtimePluginRoute
     ? builtinPluginByManifestId(runtimePluginRoute[1]!) : undefined;
   if (!runtimeUpdatesRoute && !(runtimePluginRoute && (!runtimeEntry || runtimeEntry.manifest.kind === "app" || runtimeEntry.manifest.routes?.length))) return false;
-  // The same list the action layer reads (PG-013): a personal plugin the project hides is as unreachable here as one it never enabled,
-  // a personal Home plugin outside the build included (by its plugin id, from the Host's own Home registration, #679).
-  const home = serverOptions.homeDirectory, reach = runtimePluginRoute ? reachEntry(home, runtimePluginRoute[1]!) : undefined;
+  // The same list the action layer reads (PG-013): a plugin the partition did not enable is unreachable here.
+  const home = serverOptions.homeDirectory, reach = runtimePluginRoute ? reachEntry(runtimePluginRoute[1]!) : undefined;
   const reachable = !runtimeUpdatesRoute && reach && options.project
-    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectReachablePlugins(catalog, options.project!.project_id, homePluginsOutsideBuild(home))) : null;
+    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectReachablePlugins(catalog, options.project!.project_id)) : null;
   const enabled = runtimeUpdatesRoute
     ? Boolean(options.project)
     : reach ? pluginReachable(reach, reachable) : Boolean(options.project);

@@ -20,12 +20,10 @@ export interface PluginDirectoryEntry {
   readonly chosen: boolean;
   /**
    * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
-   * holds the person's data across projects (`personal`), runs in the Home's Runtime (`home`, from the registration's own Manifest),
-   * and the project keys it is shown and chosen together with (`companions`). Absent means not marked. Only a `chosen` entry carries them, except `personal` and `home`, which the Host also
-   * sets on a package installed in the Home (07-1 S4b, 口径 9); the page uses them to draw and to pre-tick, and the Host's own
-   * registry decides what a submitted list means.
+   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the project keys it is shown
+   * and chosen together with (`companions`). Absent means not marked. The page uses them to draw and to pre-tick, and the Host's own
+   * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
    */
-  readonly personal?: true;
   readonly home?: true;
   readonly companions?: readonly string[];
   /**

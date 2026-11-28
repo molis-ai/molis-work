@@ -80,13 +80,17 @@ test("Git reads distinguish HEAD/index/worktree, preserve exact text and never r
     assert.deepEqual(await readFile(indexPath), indexBefore); assert.equal((await stat(indexPath)).mtimeMs, mtime);
     await assert.rejects(stat(marker), { code: "ENOENT" });
     await mkdir(path.join(root, "nested"));
-    assert.equal((await readWorkspaceGit({ workspace_id: "nested", kind: "status" }, [{ ...workspaces[0]!, workspace_id: "nested", canonical_path: path.join(root, "nested") }])).outcome, "denied");
+    // A subfolder of a repository is no repository of its own: the executor never looks above it (GIT_CEILING_DIRECTORIES, batch 109-2), so
+    // the parent is never read and the answer is the calm "not a repository" rather than a refusal of the folder.
+    assert.equal((await readWorkspaceGit({ workspace_id: "nested", kind: "status" }, [{ ...workspaces[0]!, workspace_id: "nested", canonical_path: path.join(root, "nested") }])).outcome, "not-a-repository");
     assert.equal((await readWorkspaceGit({ workspace_id: "w", kind: "status" }, [])).outcome, "denied");
     await writeFile(path.join(root, "binary"), Buffer.from([0, 255])); assert.equal((await diff("binary", "worktree")).outcome, "binary");
     await writeFile(path.join(root, "large"), "x".repeat(256 * 1024 + 1)); assert.equal((await diff("large", "worktree")).outcome, "too-large");
     await symlink("/etc/hosts", path.join(root, "link")); assert.equal((await diff("link", "worktree")).outcome, "denied");
     assert.equal((await diff("missing", "index")).outcome, "missing");
-    assert.equal((await diff("../escape", "worktree")).outcome, "error");
+    // A path climbing out of the folder is a malformed request, refused with the path contract's own code (batch 109-2: the plugin reads
+    // through the platform's action contracts, which raise it).
+    await assert.rejects(diff("../escape", "worktree"), { code: "work.workspace.invalid_path" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

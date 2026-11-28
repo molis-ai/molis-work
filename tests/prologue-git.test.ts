@@ -10,20 +10,7 @@ import { createProloguePluginOperations as createPrologueGitReviews, PLUGIN_OPER
 
 // Batch 109-2: the Host's hard-coded Git review adapter became the generic plugin-operation adapter. Git's reviews are now its declared kinds
 // (`reviews.kinds`: git-index, git-operation, git-worktree, git-integration) in the platform's two document shapes; the guarantees below are the same.
-type GitFile = { path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null };
-const gitWords = (key: string) => ({ owner: "io.molis.work.git", key });
-const gitOperation = (kind: string, operation_id: string, workspace_id: string) =>
-  ({ kind, operation_id, workspace_id, writes_workspace: kind !== "git-worktree", directory: `/fixture/${workspace_id}`, plugin_text: gitWords("git.plugin.name"),
-    // Git's Manifest gives the staging kind its query that answers an uncertain outcome; that is what makes such a review reconcilable.
-    ...(kind === "git-index" ? { reconcile_action: { capability_id: "git.reconcile-index", version: 1 } } : {}) });
-const fileChanges = (kind: string, files: GitFile[]) => ({ kind: "file-changes" as const, title_text: gitWords(`git.review.${kind}.title`), action_text: gitWords("git.review.stage.action"), files });
-const operationCard = (kind: string, summary: string) => ({ kind: "operation" as const, title_text: gitWords(`git.review.${kind}.title`), action_text: gitWords("git.review.operation.action"), fields: [{ label_text: gitWords("git.review.field.summary"), value: summary }] });
-/** One reviewed Git operation as the plugin asks for it: its declared kind, where it runs, and its card. */
-const gitIntent = (input: { project_id: string; workspace_id: string; operation_id: string; proposal_fingerprint: string; kind?: string; files?: GitFile[]; summary?: string }) => {
-  const kind = input.kind ?? "git-index";
-  return { project_id: input.project_id, proposal_fingerprint: input.proposal_fingerprint, operation: gitOperation(kind, input.operation_id, input.workspace_id),
-    document: input.summary === undefined ? fileChanges(kind, input.files ?? [{ path: "note", before_text: "before", after_text: "after", before_mode: "100644", after_mode: "100644" }]) : operationCard(kind, input.summary) };
-};
+import { gitAuthority, gitIntent, gitWords } from "./fixtures/plugin-operation-intents.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -155,8 +142,8 @@ test("R38-GIT-RECEIVER-03 production Git settlement propagates the original read
 });
 
 /** The installation asking, as the Host passes it (PG-009): here one that holds its kind throughout. */
-const held = { plugin_id: "io.molis.work.git", install_id: "fixture", kind: "git-index", holds: () => true };
-const heldFor = (kind: string) => ({ ...held, kind });
+const held = gitAuthority();
+const heldFor = (kind: string) => gitAuthority(kind);
 
 async function liveGitDecision(t: import("node:test").TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "git-decision-lifecycle-"));

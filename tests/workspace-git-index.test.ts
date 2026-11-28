@@ -11,7 +11,8 @@ import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platfo
 import { gatedWriter, grantFolders, testReadContext, testVcs, type TestVcs } from "./fixtures/test-vcs.js";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-const held = { plugin_id: "io.molis.work.git", install_id: "fixture", holds: () => true };
+import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
+const held = gitAuthority("git-index");
 const exec = promisify(execFile);
 
 // The index review moved from the Host into the Git plugin (batch 109-2): it reads and writes through the platform's executor, here a
@@ -24,10 +25,11 @@ function contextOf(grants: () => readonly ProjectWorkspaceRef[]) {
   opened.push(vcs);
   return { ...testReadContext(vcs, folders), vcs };
 }
-/** An index review executes with the writing client the approved review's execution gets: the stand-in, unless a test gates it. */
+/** An index review executes with the writing client the approved review's execution gets (bound to its folder and card), unless a test gates it. */
 async function prepareGitIndex(context: Context, intent: Parameters<typeof prepareOf>[1]) {
   const prepared = await prepareOf(context, intent);
-  return { ...prepared, execute: (writer: PluginVcsWriteClient = context.vcs) => prepared.execute(writer) };
+  const writer = () => context.vcs.writer({ workspace_id: intent.workspace_id, document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" }, files: prepared.files } });
+  return { ...prepared, writer, execute: (with_: PluginVcsWriteClient = writer()) => prepared.execute(with_) };
 }
 
 for (const revokeAt of ["preflight", "publish"] as const) test(`APR-08: Git index ${revokeAt} revocation refuses the original write`, async t => {
@@ -45,7 +47,7 @@ for (const revokeAt of ["preflight", "publish"] as const) test(`APR-08: Git inde
   const original = await readFile(path.join(root, ".git/index"));
   // The platform checks the original review again before every write of the execution; it is revoked before the first write
   // (preflight) or as the built index is about to replace the live one (publish).
-  const gated = gatedWriter(context.vcs, () => assert.ok(current, "original approval revoked"));
+  const gated = gatedWriter(prepared.writer(), () => assert.ok(current, "original approval revoked"));
   const writer: PluginVcsWriteClient = revokeAt === "publish" ? { ...gated, publishIndex: async input => { current = false; return gated.publishIndex(input); } } : gated;
   if (revokeAt === "preflight") current = false;
   await assert.rejects(prepared.execute(writer), /original approval revoked/);
@@ -76,8 +78,9 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
     const stale = await prepare("note", "stage"); await writeFile(path.join(root, "note"), "later\n");
     await assert.rejects(stale.execute(), /改变/); assert.equal((await git("show", ":note")).stdout, "base\n");
     const locked = await prepare("note", "stage"); await writeFile(index + ".lock", "other writer");
-    await assert.rejects(locked.execute(), /其他操作/); assert.equal(await readFile(index + ".lock", "utf8"), "other writer"); await rm(index + ".lock");
-    const revoked = await prepare("note", "stage"); grants = []; await assert.rejects(revoked.execute(), /授权/);
+    await assert.rejects(locked.execute(), { code: "vcs.index_locked" }); assert.equal(await readFile(index + ".lock", "utf8"), "other writer"); await rm(index + ".lock");
+    // A folder no longer the project's is refused by the platform's executor before anything runs (batch 109-2: a structured code).
+    const revoked = await prepare("note", "stage"); grants = []; await assert.rejects(revoked.execute(), { code: "vcs.directory_denied" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -114,7 +117,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
   };
   const observe = async (request: AgentReviewRequest) => {
     assert.ok(request.operation);
-    if (request.document.kind !== 'git-index') throw new Error('expected an index review');
+    if (request.operation.kind !== 'git-index' || request.document.kind !== 'file-changes') throw new Error('expected an index review');
     return inspectGitIndex(context, request.operation.workspace_id!, request.document);
   };
   try {
@@ -124,9 +127,10 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
     const diff = await readStatusOrDiff(context, { kind: 'diff', workspace_id: 'workspace', path: ['note'], side: 'worktree' });
     assert.equal(diff.outcome, 'diff'); if (diff.outcome !== 'diff') throw new Error('missing diff');
     const prepared = await prepareGitIndex(context, { workspace_id: 'workspace', path: ['note'], action: 'stage', revision: diff.revision });
-    const intent = { project_id: 'board', workspace_id: 'workspace', operation_id: 'unknown-operation', proposal_fingerprint: reviewProposalVersion({ root, revision: diff.revision, files: prepared.files }), document: { kind: 'git-index' as const, action: 'stage' as const, workspace_name: 'fixture', files: prepared.files } };
+    const intent = gitIntent({ project_id: 'board', workspace_id: 'workspace', operation_id: 'unknown-operation', proposal_fingerprint: reviewProposalVersion({ root, revision: diff.revision, files: prepared.files }), files: prepared.files, directory: root });
+    const another = (operation_id: string) => ({ ...intent, operation: { ...intent.operation, operation_id } });
     await start();
-    const request = await adapter.gitReviews!.prepare(intent, { authority: held, check: prepared.check, execute: async () => {
+    const request = await adapter.pluginOperations!.prepare(intent, { authority: held, check: prepared.check, execute: async () => {
       calls++; if (applied) await prepared.execute();
       throw Object.assign(new Error('lost original dispatch receipt'), { code: 'EFFECT_RECONCILE_REQUIRED' });
     } });
@@ -143,14 +147,15 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
     assert.equal(failedRead.message, original);
     assert.equal(failedRead.can_confirm_not_happened, false);
     const otherFailure = await queue.inspectRecovery(id, async () => { throw null; });
-    assert.deepEqual(otherFailure.message, { owner: "workbench", key: "workbench.agent-review.recovery-index-unreadable" });
+    // The platform's words for any plugin operation whose current state cannot be read (batch 109-2: the adapter knows no kind by name).
+    assert.deepEqual(otherFailure.message, { owner: "workbench", key: "workbench.agent-review.recovery-unreadable" });
     const control = { beforeEffect() {}, assertCurrent() {} };
     const refresh = await queue.recover({ review_id: id, action: 'refresh', actor_id: 'tester' }, observe, control);
     assert.ok(refresh.receipt.effect_uncertain); assert.equal(refresh.receipt.effect_settled, false); assert.equal(calls, 1);
     const input = { review_id: id, action: 'not-happened' as const, actor_id: 'tester', revision: initial.observation!.revision, reason: 'The fixture interrupted the execution before the index writer was called.' };
     if (applied) {
       await assert.rejects(queue.recover(input, observe, control), /不支持确认/);
-      await assert.rejects(adapter.gitReviews!.prepare({ ...intent, operation_id: 'next-operation' }, { authority: held, check: prepared.check, execute: () => prepared.execute() }), /结果未知/);
+      await assert.rejects(adapter.pluginOperations!.prepare(another('next-operation'), { authority: held, check: prepared.check, execute: () => prepared.execute() }), /结果未知/);
       assert.equal((await git('show', ':note')).stdout, '\uFEFFafter🙂\r\n');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined);
     } else {
@@ -167,7 +172,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       await assert.rejects(queue.recover(input, async request => {
         if (++observations === 2) { await writeFile(path.join(root, 'other'), 'concurrent'); await git('add', 'other'); }
         return observe(request);
-      }, control), /保存核对依据期间暂存区已改变/);
+      }, control), /保存核对依据期间核对内容已改变/); // the platform's words for any plugin operation (batch 109-2)
       assert.ok(queue.receipt(id)?.effect_uncertain);
       await adapter.close(); await start(); await queue.refresh('board');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined, 'saving provenance alone must not resolve the SDK effect');
@@ -180,8 +185,8 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       await assert.rejects(queue.respond({ review_id: id, version: request.reference.version, decision: 'approve', actor_id: 'tester' }));
       await adapter.close(); await start(); await queue.refresh('board');
       assert.deepEqual(queue.receipt(id), resolved.receipt, 'SDK outcome and Host provenance survive restart');
-      assert.equal((await adapter.gitReviews!.prepare(intent, { authority: held, check: prepared.check, execute: () => prepared.execute() })).review_id, id);
-      const next = await adapter.gitReviews!.prepare({ ...intent, operation_id: 'new-operation' }, { authority: held, check: async () => {}, execute: async () => { calls++; } });
+      assert.equal((await adapter.pluginOperations!.prepare(intent, { authority: held, check: prepared.check, execute: () => prepared.execute() })).review_id, id);
+      const next = await adapter.pluginOperations!.prepare(another('new-operation'), { authority: held, check: async () => {}, execute: async () => { calls++; } });
       await queue.respond({ review_id: next.review_id, version: next.reference.version, decision: 'reject', actor_id: 'tester' });
       assert.equal(calls, 1); assert.equal((await git('show', ':note')).stdout, 'base\n');
     }

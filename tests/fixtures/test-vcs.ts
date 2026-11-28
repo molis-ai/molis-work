@@ -1,44 +1,63 @@
-import { spawnSync } from "node:child_process";
-import { createHash, randomBytes } from "node:crypto";
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { PluginVcsDirectory, PluginVcsFile, PluginVcsProgram, PluginVcsRunInput, PluginVcsRunResult, PluginVcsScratch, PluginVcsScratchIndex,
-  PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginVcsClient, PluginVcsRunInput, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { directoryInputOnly } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createVcsInstall, createVcsReadClient, createVcsWriteClient, readWorkspaceFile, vcsDerivedNamespace, type VcsReadCall } from "@molis-ai/molis-work-app-local-host";
 import { createGitWorktreePort, type GitReadContext, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
 
 /**
- * A stand-in for the platform's restricted executor (`services.vcs`) over real `git`, for tests that drive the Git plugin's repository
- * reads and reviewed operations (batch 109-2). It is not the executor: it checks no allow-list and enforces no review binding. It resolves
- * the directory forms the way the executor does (a project folder by workspace id, a derived directory under
- * `<output parent>/.molis-work-writers/<hash(root)>/<install-key>/<name>`), runs with the executor's fixed prefix, puts the derived
- * directory's path for its name in `worktree add` / `remove` and a scratch file's path for `<scratch_id>/<name>` in `merge-file`, and keeps
- * scratch indexes in a temporary area.
+ * The platform's restricted executor (`services.vcs`, S-git-plugin-command-scope) as a test drives the Git plugin's repository reads and
+ * reviewed operations without a Home (batch 109-2): the real executor (`createVcsInstall`), with its allow-list, presets, environment,
+ * directory and parent-repository checks and write primitives, over a stand-in for the directory library (`folders`, all outputs unless named
+ * in `inputs`) and for the Agent Host's frozen run places (`source_runs`). Reading goes through the read client; a review's execution writes
+ * through `writer(review)`, bound to that review's folder, paths and card as the reviews service binds it.
  */
 export interface TestVcsOptions {
   /** The project folders by workspace id. */
   folders: Record<string, string>;
-  /** The installation's namespace under the writers' folder. */
+  /** Folders that are only inputs: written in, they are refused as the library refuses them (S-directory-output-only). */
+  inputs?: readonly string[];
+  /** The installation the derived directories belong to (the executor's own naming, `vcsDerivedNamespace`). */
   install_key?: string;
   /** What `available()` answers; a test of the calm "not a repository" turns it off. */
   available?: boolean;
   /**
    * The frozen places of runs, as the Agent Host would answer `{ source_run }`: `<session_id>/<run_id>/<subagent_id or "">` to the derived
-   * directory the run worked in. Unlisted runs read as unavailable, like the executor before the port is wired.
+   * directory the run worked in. Unlisted runs are refused, like a run that is not the caller's.
    */
   source_runs?: Record<string, { workspace_id: string; derived?: string }>;
 }
 
+/** One execution's binding (`VcsReviewBinding`): the review's folder, the paths it may write and its card. */
+export interface TestReview {
+  workspace_id?: string;
+  document?: PluginReviewDocument;
+  paths?: readonly string[];
+}
+
+export interface TestVcs extends PluginVcsClient {
+  /** Every run, in order, as the plugin asked for it (reads and an execution's writes). */
+  readonly runs: PluginVcsRunInput[];
+  /** The real path a derived directory of this output resolves to. */
+  derivedPath(workspaceId: string, name: string): string;
+  /** The writing client one execution of an approved review gets; `check` runs before every step, as the execution's own fence. */
+  writer(review?: TestReview, options?: { check?: () => void; signal?: AbortSignal }): PluginVcsWriteClient;
+  /** Stops the installation's executor and removes its scratch area. */
+  close(): void;
+}
+
 /**
- * Git's writer worktrees of one output folder (`out`) over the stand-in, with the shape tests used before 109-2: creating and removing run
- * with the writing client a review's execution gets, which defaults to the same stand-in. `install_key` names the Git installation the
- * derived directories are under, so a Host test can make a worktree where the Host finds that installation's (plugin-vcs-derived.ts).
+ * Git's writer worktrees of one output folder (`out`) over the executor: creating and removing run with the writing client a worktree
+ * review's execution gets (an operation card on the output) unless a test hands its own.
  */
 export function testWorktreePort(directory: string, options: { install_key?: string } = {}) {
   const vcs = testVcs({ folders: { out: directory }, ...options }), port = createGitWorktreePort(vcs, "out");
-  return { ...port, vcs, create: (slot: string, base?: string, writer: PluginVcsWriteClient = vcs) => port.create(writer, slot, base),
-    remove: (tree: WriterWorktree) => port.remove(vcs, tree) };
+  return { ...port, vcs, create: (slot: string, base?: string, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.create(writer, slot, base),
+    remove: (tree: WriterWorktree, writer: PluginVcsWriteClient = vcs.writer({ workspace_id: "out" })) => port.remove(writer, tree) };
 }
 
 /**
@@ -53,7 +72,7 @@ export function gatedWriter(vcs: PluginVcsWriteClient, check: () => void): Plugi
 
 /**
  * The repository functions' read context for a workspace as the tests before 109-2 named one (`{ workspace_id, canonical_path }`): one
- * stand-in executor per folder, reused for every call on it.
+ * executor per folder, reused for every call on it.
  */
 const contexts = new Map<string, GitReadContext & { vcs: TestVcs }>();
 export function workspaceContext(workspace: { workspace_id: string; canonical_path: string }): GitReadContext & { vcs: TestVcs } {
@@ -84,156 +103,64 @@ export function grantFolders(grants: () => readonly { workspace_id: string; cano
 /** The key `source_runs` is read by. */
 export const sourceRunKey = (run: { session_id: string; run_id: string; subagent_id?: string }) => `${run.session_id}/${run.run_id}/${run.subagent_id ?? ""}`;
 
-/** Git's read context over the stand-in: the executor plus `projects.workspace.files.read@1` over the same folders (text and directories). */
-export function testReadContext(vcs: TestVcs, folders: Record<string, string>): GitReadContext {
+/**
+ * Git's read context over the executor: the executor plus `projects.workspace.files.read@1` over the same folders, answered by the Host's own
+ * reader (`readWorkspaceFile`: no link anywhere on the path, the file's identity held while it is read).
+ */
+export function testReadContext(vcs: PluginVcsClient, folders: Record<string, string>): GitReadContext {
   return { vcs, async files(query: WorkspaceFileQuery): Promise<WorkspaceFileResult> {
     const root = folders[query.workspace_id];
     if (!root) return { outcome: "denied" };
-    const target = path.join(realpathSync(root), ...query.path);
-    if (!existsSync(target)) return { outcome: "missing" };
-    const info = lstatSync(target);
-    if (query.kind === "directory") {
-      if (!info.isDirectory()) return { outcome: "unsupported" };
-      return { outcome: "directory", truncated: false, entries: readdirSync(target, { withFileTypes: true }).map(entry => ({ name: entry.name, path: [...query.path, entry.name],
-        kind: entry.isDirectory() ? "directory" as const : entry.isFile() ? "file" as const : "other" as const })) };
-    }
-    if (!info.isFile()) return { outcome: "unsupported" };
-    const bytes = readFileSync(target);
-    return { outcome: "text", text: bytes.toString("utf8"), fingerprint: sha256(bytes), mode: info.mode & 0o100 ? "100755" : "100644" };
+    return readWorkspaceFile(query, [{ workspace_id: query.workspace_id, canonical_path: realpathSync(root), display_name: query.workspace_id, realpath_verified: true }]);
   } };
 }
 
-export interface TestVcs extends PluginVcsWriteClient {
-  /** Every run, in order, as the plugin asked for it. */
-  readonly runs: PluginVcsRunInput[];
-  /** The real path a derived directory of this output resolves to. */
-  derivedPath(workspaceId: string, name: string): string;
-  /** Removes the temporary scratch area. */
-  close(): void;
-}
-
-const PREFIX = ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"];
-const SCRATCH_REF = /^([a-z0-9]{8,64})\/([A-Za-z0-9][A-Za-z0-9._-]{0,63})$/u;
-const sha256 = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
-const refused = (code: string, message: string) => Object.assign(new Error(message), { code });
+const PROJECT = "test-project";
 
 export function testVcs(options: TestVcsOptions): TestVcs {
-  const area = mkdtempSync(path.join(tmpdir(), "molis-test-vcs-"));
-  const scratches = new Map<string, string>();
+  const area = realpathSync(mkdtempSync(path.join(tmpdir(), "molis-test-vcs-")));
   const runs: PluginVcsRunInput[] = [];
-  const installKey = options.install_key ?? "test-install";
+  const installId = options.install_key ?? "test-install";
+  const inputs = new Set(options.inputs ?? []);
   const folder = (workspaceId: string) => {
     const found = options.folders[workspaceId];
-    if (!found) throw refused("vcs.directory_denied", "这个文件夹不属于当前项目");
+    if (!found) throw new ActionError("vcs.directory_denied", "不是本项目已关联且核实过的目录");
     return realpathSync(found);
   };
-  const derivedPath = (workspaceId: string, name: string) => {
-    const root = folder(workspaceId);
-    return path.join(path.dirname(root), ".molis-work-writers", sha256(root).slice(0, 16), installKey, name);
-  };
-  const cwdOf = (directory: PluginVcsDirectory) => {
-    if (directory.source_run) {
-      const place = options.source_runs?.[sourceRunKey(directory.source_run)];
-      if (!place) throw refused("vcs.unavailable", "这一轮的运行目录在测试替身里读不到");
-      return place.derived ? derivedPath(place.workspace_id, place.derived) : folder(place.workspace_id);
-    }
-    return directory.derived ? derivedPath(directory.workspace_id!, directory.derived) : folder(directory.workspace_id!);
-  };
-  const scratchPath = (scratchId: string, name: string) => {
-    const dir = scratches.get(scratchId);
-    if (!dir) throw refused("vcs.scratch_invalid", "没有这个 scratch 区");
-    return path.join(dir, name);
-  };
-  const git = (cwd: string, args: readonly string[], extra: { stdin?: string; env?: NodeJS.ProcessEnv } = {}): PluginVcsRunResult => {
-    const out = spawnSync("git", [...PREFIX, ...args], { cwd, input: extra.stdin ?? "", encoding: "utf8", env: { ...process.env, ...extra.env }, maxBuffer: 64 * 1024 * 1024 });
-    if (out.error) throw out.error;
-    return { exit_code: out.status ?? 1, stdout: out.stdout, stderr: out.stderr };
-  };
-  const liveIndex = (directory: PluginVcsDirectory) => {
-    const cwd = cwdOf(directory), out = git(cwd, ["rev-parse", "--git-path", "index"]);
-    if (out.exit_code !== 0) throw refused("vcs.not_a_repository", out.stderr.trim() || "不是 Git 仓库");
-    return path.resolve(cwd, out.stdout.trim());
-  };
-  const client: TestVcs = {
+  const derivedPath = (workspaceId: string, name: string) => path.join(vcsDerivedNamespace(folder(workspaceId), installId), name);
+  const install = createVcsInstall({
+    plugin_id: "io.molis.work.git", install_id: installId, project_id: PROJECT, programs: ["git", "gh"], assertInstall: () => {}, tempRoot: area,
+    directories: { async workspace(_projectId, workspaceId, mode) {
+      const where = folder(workspaceId), output = !inputs.has(workspaceId);
+      if (mode === "write" && !output) throw directoryInputOnly(workspaceId);
+      return { path: where, output };
+    } },
+    sourceRuns: { async resolveSourceRun(_caller, run) {
+      const place = options.source_runs?.[sourceRunKey(run)];
+      if (!place) throw new ActionError("actions.missing", "这一轮不在来源会话里");
+      return { directory: place.derived ? derivedPath(place.workspace_id, place.derived) : folder(place.workspace_id) };
+    } },
+  });
+  const origin = { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: PROJECT, install_id: installId } as const;
+  const call: VcsReadCall = { project_id: PROJECT, origin, check: () => {}, beforeEffect: async () => {}, open: () => true };
+  const read = createVcsReadClient(install, () => call);
+  const available = (program: Parameters<PluginVcsClient["available"]>[0]) => options.available === false ? Promise.resolve(false) : read.available(program);
+  const firstFolder = () => Object.keys(options.folders)[0] ?? "out";
+  const operationCard: PluginReviewDocument = { shape: "operation", action_text: { owner: "io.molis.work.git", key: "git.review.operation.action" }, fields: [] };
+  return {
     runs,
     derivedPath,
-    close: () => rmSync(area, { recursive: true, force: true }),
-    async available(_program: PluginVcsProgram) { return options.available ?? true; },
-    async run(input) {
-      runs.push(input);
-      const cwd = cwdOf(input.directory);
-      const args = [...input.args];
-      if (input.program === "git" && args[0] === "worktree" && (args[1] === "add" || args[1] === "remove") && input.directory.workspace_id) {
-        const at = args[1] === "add" ? 4 : 3, name = args[at];
-        if (name) { args[at] = derivedPath(input.directory.workspace_id, name); mkdirSync(path.dirname(args[at]!), { recursive: true }); }
-      }
-      if (input.program === "git" && args[0] === "merge-file") {
-        for (let at = 1; at < args.length; at++) {
-          const match = SCRATCH_REF.exec(args[at]!);
-          if (match && args[at - 1] !== "-L") args[at] = scratchPath(match[1]!, match[2]!);
-        }
-      }
-      const hooks = input.presets?.includes("no-hooks") ? ["-c", `core.hooksPath=${path.join(area, "no-hooks")}`] : [];
-      const env = input.scratch_index ? { GIT_INDEX_FILE: scratchPath(input.scratch_index.scratch_id, input.scratch_index.name) } : {};
-      if (input.program === "gh") {
-        const out = spawnSync("gh", args, { cwd, input: input.stdin ?? "", encoding: "utf8" });
-        return { exit_code: out.status ?? 1, stdout: out.stdout ?? "", stderr: out.stderr ?? String(out.error ?? "") };
-      }
-      return git(cwd, [...hooks, ...args], { ...(input.stdin === undefined ? {} : { stdin: input.stdin }), env });
-    },
-    async scratch(): Promise<PluginVcsScratch> {
-      const scratch_id = randomBytes(8).toString("hex"), dir = path.join(area, scratch_id);
-      mkdirSync(dir);
-      scratches.set(scratch_id, dir);
-      return {
-        scratch_id,
-        async write(name, text) { writeFileSync(scratchPath(scratch_id, name), text); },
-        async read(name) { return readFileSync(scratchPath(scratch_id, name), "utf8"); },
-        async index({ directory, from, name }): Promise<PluginVcsScratchIndex> {
-          const target = scratchPath(scratch_id, name), live = liveIndex(directory);
-          if (from === "live" && existsSync(live)) copyFileSync(live, target);
-          return { scratch_id, name };
-        },
-      };
-    },
-    async readFile({ directory, path: file }): Promise<PluginVcsFile> {
-      const target = path.join(cwdOf(directory), ...file.split("/"));
-      const bytes = readFileSync(target);
-      return { text: bytes.toString("utf8"), fingerprint: sha256(bytes), mode: statSync(target).mode & 0o100 ? "100755" : "100644" };
-    },
-    async indexState({ directory }) {
-      const live = liveIndex(directory);
-      return { checksum: existsSync(live) ? sha256(readFileSync(live)) : null };
-    },
-    async publishIndex({ directory, scratch_index, expected }) {
-      const live = liveIndex(directory), now = existsSync(live) ? sha256(readFileSync(live)) : null;
-      if (now !== expected) throw refused("vcs.index_changed", "暂存区在审查后变了");
-      copyFileSync(scratchPath(scratch_index.scratch_id, scratch_index.name), live);
-    },
-    async writeReviewedFiles({ directory, files }) {
-      const root = cwdOf(directory);
-      for (const file of files) {
-        const target = path.join(root, ...file.path.split("/"));
-        const now = existsSync(target) ? sha256(readFileSync(target)) : null;
-        if (now !== file.before_fingerprint) throw refused("vcs.fingerprint_mismatch", "文件在审查后变了");
-      }
-      for (const file of files) {
-        const target = path.join(root, ...file.path.split("/"));
-        if (file.after_text === null) { rmSync(target, { force: true }); continue; }
-        mkdirSync(path.dirname(target), { recursive: true });
-        writeFileSync(target, file.after_text);
-        chmodSync(target, file.after_mode === "100755" ? 0o755 : 0o644);
-      }
-    },
-    async allocate({ workspace_id, name }) {
-      // As the executor does: no link anywhere between the output's parent and the derived directory.
-      const target = derivedPath(workspace_id, name), base = path.dirname(folder(workspace_id));
-      for (let at = path.dirname(target); at.startsWith(base + path.sep); at = path.dirname(at)) {
-        if (existsSync(at) && lstatSync(at).isSymbolicLink()) throw refused("vcs.link_refused", "派生目录的路径上有符号链接");
-      }
-      mkdirSync(path.dirname(target), { recursive: true });
-      return { workspace_id, derived: name };
+    close: () => { void install.dispose(); rmSync(area, { recursive: true, force: true }); },
+    available,
+    run: input => { runs.push(input); return read.run(input); },
+    scratch: () => read.scratch(),
+    readFile: input => read.readFile(input),
+    indexState: input => read.indexState(input),
+    writer(review = {}, writerOptions = {}) {
+      const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {},
+        ...(writerOptions.check ? { check: writerOptions.check } : {}),
+        review: { workspace_id: review.workspace_id ?? firstFolder(), paths: [...(review.paths ?? [])], document: review.document ?? operationCard } });
+      return { ...writing, available, run: input => { runs.push(input); return writing.run(input); } };
     },
   };
-  return client;
 }

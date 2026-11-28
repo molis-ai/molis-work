@@ -16,7 +16,8 @@ test("APR-08: worktree creation rechecks the original review after its own async
   const port = portOf(repo.directory), proposed = await port.preview("reviewed");
   let current = true;
   // The platform checks the review again before the execution writes; here the first write (allocating the directory) asks.
-  const creating = port.create("reviewed", proposed.base_commit, { ...port.vcs, allocate: async input => { assert.ok(current, "original approval revoked"); return port.vcs.allocate(input); } }); current = false;
+  const writer = port.vcs.writer({ workspace_id: "out" });
+  const creating = port.create("reviewed", proposed.base_commit, { ...writer, allocate: async input => { assert.ok(current, "original approval revoked"); return writer.allocate(input); } }); current = false;
   await assert.rejects(creating, /original approval revoked/);
   assert.deepEqual(await port.list(), []); assert.equal((await repo.git(["branch", "--list", proposed.branch])).stdout, "");
   assert.equal(await readFile(join(repo.directory, "connect.ts"), "utf8"), "const retries = 0;\n");
@@ -190,7 +191,8 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
     const port = portOf(repo.directory), worktree = await port.create("w1");
     await mkdir(join(repo.directory, "nested"));
     assert.equal(await portOf(join(repo.directory, "nested")).supported(), false);
-    await assert.rejects(portOf(join(repo.directory, "nested")).create("w2"), /仓库根/);
+    // The platform's executor runs only at a repository's own root (batch 109-2): a subfolder is not a repository it serves.
+    await assert.rejects(portOf(join(repo.directory, "nested")).create("w2"), { code: "vcs.not_a_repository" });
     for (const forged of [
       { ...worktree, directory: "." },
       { ...worktree, branch: "main" },
@@ -203,7 +205,8 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
     const foreignDirectory = join(repo.home, "foreign");
     await repo.git(["worktree", "add", "-b", "molis-work/writer/foreign", foreignDirectory, "HEAD"]);
     assert.deepEqual(await port.list(), [worktree], "同前缀的外部工作树不能被接管");
-    await assert.rejects(port.remove({ ...worktree, directory: "../foreign", worktree_id: "foreign", branch: "molis-work/writer/foreign" }), /不属于/);
+    // Git's own refusal of a worktree it did not make (batch 109-2): the first fact that differs is its missing origin.
+    await assert.rejects(port.remove({ ...worktree, directory: "../foreign", worktree_id: "foreign", branch: "molis-work/writer/foreign" }), { code: "git.worktree.not_owned" });
     await repo.git(["config", "--unset", "branch.molis-work/writer/w1.molisWorkOrigin"]);
     assert.deepEqual(await port.list(), [], "a writer without its origin is no longer offered");
     assert.match((await port.inspect()).unavailable.find(entry => entry.branch === "molis-work/writer/w1")?.reason ?? "", /缺少原始来源/, "and says why");
@@ -240,7 +243,7 @@ test("创建拒绝被符号链接替换的工作树容器，不在别处留下�
     const foreign = join(repo.home, "outside");
     await mkdir(foreign);
     await symlink(foreign, join(repo.home, ".molis-work-writers"));
-    await assert.rejects(portOf(repo.directory).create("w1"), /符号链接/);
+    await assert.rejects(portOf(repo.directory).create("w1"), { code: "vcs.link_refused" });
     assert.deepEqual(await readdir(foreign), []);
     assert.doesNotMatch((await repo.git(["worktree", "list", "--porcelain"])).stdout, /molis-work\/writer\/w1/);
   } finally { await rm(repo.home, { recursive: true, force: true }); }

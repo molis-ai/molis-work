@@ -7,6 +7,10 @@ import path from "node:path";
 import test from "node:test";
 import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
+import { installGitWordsZh } from "./fixtures/git-words.js";
+
+// Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
+installGitWordsZh();
 const run = promisify(execFile);
 
 async function fixture() {
@@ -21,7 +25,7 @@ async function fixture() {
   const vcs = testVcs({ folders, source_runs: { [sourceRunKey(childRun)]: { workspace_id: "parent", derived: "child" },
     [sourceRunKey({ session_id: "session", run_id: "forged" })]: { workspace_id: "parent" } } });
   const context = testReadContext(vcs, folders);
-  const tree = await createGitWorktreePort(vcs, "parent").create(vcs, "child"), child = tree.directory;
+  const tree = await createGitWorktreePort(vcs, "parent").create(vcs.writer({ workspace_id: "parent" }), "child"), child = tree.directory;
   const selection = { workspace_id: "parent", source_run: childRun };
   const read = () => readWriterIntegration(context, selection);
   const prepare = async (names: string[]) => {
@@ -38,7 +42,8 @@ test("APR-08: writer integration rechecks the original review after asynchronous
   const prepared = await f.prepare(["modify.txt"]), index = await readFile(path.join(f.root, ".git/index"));
   let current = true;
   // The platform checks the review again before the execution writes; here the reviewed write asks.
-  const executing = prepared.execute({ ...f.vcs, writeReviewedFiles: async input => { assert.ok(current, "original approval revoked"); return f.vcs.writeReviewedFiles(input); } }); current = false;
+  const writer = f.vcs.writer({ workspace_id: "parent", document: prepared.document });
+  const executing = prepared.execute({ ...writer, writeReviewedFiles: async input => { assert.ok(current, "original approval revoked"); return writer.writeReviewedFiles(input); } }); current = false;
   await assert.rejects(executing, /original approval revoked/);
   assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), "original\n");
   assert.equal(await readFile(path.join(f.child, "modify.txt"), "utf8"), "proposed\n");
@@ -57,14 +62,14 @@ test("selected child changes integrate exact text, modes and deletions while pre
     const names=["modify.txt","remove.txt","no-lf.txt","mode.sh",'中文 空格 "引号".txt',"empty.txt"];
     const prepared=await f.prepare(names);
     assert.equal(await readFile(path.join(f.root,"modify.txt"),"utf8"),"original\n","preparing must not write");
-    await prepared.execute(f.vcs);
+    await prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document }));
     for(const name of names.filter(n=>n!=="remove.txt")) assert.deepEqual(await readFile(path.join(f.root,name)),await readFile(path.join(f.child,name)));
     assert.equal((await stat(path.join(f.root,"mode.sh"))).mode & 0o111,0o111);
     await assert.rejects(readFile(path.join(f.root,"remove.txt")),{code:"ENOENT"});
     await assert.rejects(readFile(path.join(f.root,"unselected.txt")),{code:"ENOENT"});
     assert.equal(await readFile(path.join(f.child,"unselected.txt"),"utf8"),"leave here\n");
     assert.deepEqual(await readFile(path.join(f.root,".git/index")),index);
-    await assert.rejects(prepared.execute(f.vcs),/相同内容|改变|冲突/);
+    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })),/相同内容|改变|冲突/);
     assert.equal((await createGitWorktreePort(f.vcs, "parent").list()).length,1);
   } finally { await f.close(); }
 });
@@ -76,7 +81,7 @@ for(const change of ["source","target","grant","branch"] as const) test(`a ${cha
     if(change==="target")await writeFile(path.join(f.root,"modify.txt"),"user edit\n");
     if(change==="grant")f.revoke();
     if(change==="branch")await f.git(["checkout","-b","other"]);
-    await assert.rejects(prepared.execute(f.vcs));
+    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })));
     assert.equal(await readFile(path.join(f.root,"modify.txt"),"utf8"),change==="target"?"user edit\n":"original\n");
   }finally{await f.close();}
 });

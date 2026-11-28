@@ -5,7 +5,7 @@ import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
 import { presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { confirmSubjectOffer, prepareSubjectOffers, sameReference, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
-import { homeChanged, homeReference as reference } from "./surface-home-display.js";
+import { homeChanged, homeReference as reference, isSafeSurfaceReader } from "./surface-home-display.js";
 import { observeSurfaceCommand } from "./surface-command-delivery.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
 
@@ -18,9 +18,7 @@ export function surfaceOfferSources(directory: readonly ActionView[], kind: stri
   const find = (ref: ActionReference) => directory.find(view => view.availability.available && permits(view) && sameReference(ref, reference(view)));
   return subjectOfferChoices(directory, kind).flatMap(choice => {
     const source = find(choice.source), action = find(choice.action);
-    return choice.availability.available && source && action && source.operation === "query" && !source.action.external
-      && source.action.execution?.cost !== "metered" && !source.action.permissions.includes("model:invoke")
-      && (source.action.effect === undefined || source.action.effect === "read")
+    return choice.availability.available && source && action && isSafeSurfaceReader(source)
       ? [{ source, action, offerId: choice.offer_id }] : [];
   });
 }

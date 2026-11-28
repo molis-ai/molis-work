@@ -7,9 +7,8 @@ import type { PlacementPorts } from "@molis-ai/molis-work-service-placement";
 import { sameReference } from "./contextual/contextual-service.js";
 import { placementCallPorts } from "./placement-call.js";
 import { observeSurfaceCommand } from "./surface-command-delivery.js";
-import { homeChanged, homeReference as ref } from "./surface-home-display.js";
+import { homeChanged, homeReference as ref, type SurfaceReceiver } from "./surface-home-display.js";
 
-export type SurfaceReceiver = { action: ActionView; reader: ActionView; station: string; kind: string };
 type Effect = "describe" | "link" | "convert";
 export type SurfacePlacementCall = {
   effect: Effect; source: PlacedObject; reader: ActionView; receiver?: SurfaceReceiver;

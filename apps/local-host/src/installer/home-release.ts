@@ -1,3 +1,4 @@
+import { lstatOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SCHEMA_VERSION, INSTALLER_ID, REQUIRED_RELEASE_SKILL_FILES, isCurrentReleaseManifest } from "./home-contract.js";
 import type { InspectedSource, ReleaseManifest, PromotedRelease, RuntimeDependencyPackage } from "./home-contract.js";
-import { pathState, writeAtomic, readJsonIfPresent } from "./home-files.js";
+import { writeAtomic, readJsonIfPresent } from "./home-files.js";
 import { copyReleaseEntries, runtimeDependencyReleaseEntries } from "./package-release-files.js";
 import { releaseAssetPaths } from "./release-assets.js";
 
@@ -130,7 +131,7 @@ async function copyLoaderLibraries(binary: string, destinationBinary: string): P
       spec.replace("@loader_path", origin).replace("@rpath", path.resolve(origin, "../lib")),
     ];
     for (const candidate of candidates) {
-      if (!(await pathState(candidate))?.isFile()) continue;
+      if (!(await lstatOrNull(candidate))?.isFile()) continue;
       await fs.copyFile(candidate, path.join(destination, base));
       break;
     }
@@ -184,7 +185,7 @@ export async function inspectRelease(
   expectedContentDigest: string,
   expectsBundledNode: boolean,
 ): Promise<"missing" | "valid" | "refreshable" | "repairable"> {
-  const state = await pathState(releaseDirectory);
+  const state = await lstatOrNull(releaseDirectory);
   if (!state) return "missing";
   if (!state.isDirectory()) {
     throw installerErrors["installer.release.conflict"](`已存在未知 Molis Work release 文件: ${releaseDirectory}`);
@@ -206,7 +207,7 @@ export async function inspectRelease(
     "package.json",
     ...(usesBundledNode ? ["runtime/node"] : []),
   ];
-  const states = await Promise.all(required.map((item) => pathState(path.join(releaseDirectory, item))));
+  const states = await Promise.all(required.map((item) => lstatOrNull(path.join(releaseDirectory, item))));
   if (!states.every(Boolean)) return "repairable";
   const nodeModulesState = states[required.indexOf("node_modules")];
   if (!nodeModulesState?.isDirectory() || nodeModulesState.isSymbolicLink()) return "repairable";

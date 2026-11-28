@@ -1,6 +1,7 @@
+import { readTextOrNull } from "../file-reads.js";
 import path from "node:path";
 import { isOwnedWebServiceReceipt, type MolisWorkWebServiceDetection } from "./web-service-contract.js";
-import { WebServiceEnvironment, fileExists, readText, readReceipt, digest, launchAgentProcessId } from "./web-service-platform.js";
+import { WebServiceEnvironment, fileExists, readReceipt, digest, launchAgentProcessId } from "./web-service-platform.js";
 
 export async function detectWebService(environment: WebServiceEnvironment): Promise<MolisWorkWebServiceDetection> {
     const command = environment.command();
@@ -8,7 +9,7 @@ export async function detectWebService(environment: WebServiceEnvironment): Prom
       return environment.detection("unsupported", false, false, false, command, "当前系统尚未提供 Molis Work 常驻服务集成");
     }
     const launcherAvailable = await fileExists(command[0]);
-    const plist = await readText(environment.plistPath);
+    const plist = await readTextOrNull(environment.plistPath);
     const receipt = await readReceipt(environment.receiptPath);
     const receiptOwned = isOwnedWebServiceReceipt(receipt);
     if (plist == null) {

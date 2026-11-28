@@ -17,7 +17,7 @@ import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime"
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-live.js";
 import { DemoProjectLifecycle } from "./demo-project-lifecycle.js";
-import { exists } from "./project-file-paths.js";
+import { exists } from "./file-reads.js";
 import { type CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 import { type ManageMolisWorkDemoProjectInput } from "./project-catalog-contract.js";
 import { type MolisWorkDemoProjectResult } from "./project-catalog-contract.js";

@@ -1,3 +1,4 @@
+import { readTextOrNull } from "../file-reads.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -204,15 +205,8 @@ export async function fileExists(filePath: string): Promise<boolean> {
   try { return (await fs.stat(filePath)).isFile(); } catch { return false; }
 }
 
-export async function readText(filePath: string): Promise<string | null> {
-  try { return await fs.readFile(filePath, "utf8"); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 export async function readReceipt(filePath: string): Promise<WebServiceReceipt | null> {
-  const text = await readText(filePath);
+  const text = await readTextOrNull(filePath);
   if (!text) return null;
   try { return JSON.parse(text) as WebServiceReceipt; } catch { return null; }
 }

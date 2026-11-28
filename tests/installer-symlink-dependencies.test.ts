@@ -5,7 +5,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectRuntimeDependencies } from "../apps/local-host/src/installer/home-dependencies.js";
+import { exists, lstatOrNull, readTextOrNull, statOrNull } from "../apps/local-host/src/file-reads.js";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
+
+test("AC-03 optional reads distinguish a missing target from its link and propagate other filesystem errors", async t => {
+  const root = await mkdtemp(join(tmpdir(), "installer-entries-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, "target");
+  const link = join(root, "link");
+  await symlink(target, link);
+  assert.ok((await lstatOrNull(link))?.isSymbolicLink());
+  assert.equal(await lstatOrNull(target), null);
+  assert.equal(await statOrNull(link), null);
+  assert.equal(await readTextOrNull(link), null);
+  assert.equal(await exists(link), false);
+
+  await writeFile(target, "内容");
+  assert.ok((await statOrNull(link))?.isFile());
+  assert.equal(await exists(link), true);
+  assert.equal(await readTextOrNull(link), "内容");
+  const invalidChild = join(target, "child");
+  for (const probe of [lstatOrNull, statOrNull, readTextOrNull, exists]) {
+    await assert.rejects(probe(invalidChild), { code: "ENOTDIR" });
+  }
+});
 
 test("T405-FULL-10: Feed's own release dependency collection includes its rich-text runtime peers", async () => {
   const feed = WORKSPACE_PACKAGES.find(entry => entry.path === "plugins/native/feed");

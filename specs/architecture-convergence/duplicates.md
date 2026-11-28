@@ -35,3 +35,15 @@
 | 29 | [parse](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/plugins/native/issues/src/replication.ts)、[parse](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/plugins/native/todo/src/replication.ts) |
 | 30 | [isEnded](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/horizontal/agent-host/src/adapters/prologue-restored-session.ts)、[isEnded](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/horizontal/agent-host/src/adapters/prologue-run-store.ts) |
 | 31 | [object](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/plugins/native/feed/src/replication.ts)、[record](https://github.com/molis-ai/molis-work/blob/05873466534d07262e8ee2819e6e1f80a1df75a9/plugins/native/schedule/src/replication.ts) |
+
+## 逐组处置
+
+| 基线组 | 当前决定及依据 |
+| --- | --- |
+| 1–3、7、10、17、30 | 分别见 AC-02、AC-03 和 AC-05 的迁移。全清单字节、链接行为和 Agent 状态分别有独立验证路径。 |
+| 4 | 八个插件各自持有 Store。109-3 正在改变分区与装配入口。等其基线明确后再核对是否还存在八份相同的读写适配，以及谁负责提交前复核。 |
+| 6、11、19、28 | 可在同一 owner 内继续处理。两个原生构建入口的源码时间检查、设计系统两处本地化读取、观测库的 flush 后打开、Coding 界面与服务对用户原话的截取，各有真实调用方。 |
+| 8、16、25 | 需要比对合同边界。时间展示核对语言键、默认文案与格式；语言标签核对空值与未知标签回退；两个半开时间区间各自保留协议名。 |
+| 5、12、13、22、23、27、29、31 | 对象校验分别有返回空值、抛 owner 错误、拒绝数组或同时约束原型等契约。应先比较实际输入与拒绝路径，再考虑复用 SDK 已有的 isRecord 或 parseJson。 |
+| 9、14 | 一处属于两个既有门禁的 Git 快照读取；另一处共享错误原因但有三个错误码主人，静态扫描读取字面声明。此次门禁授权只覆盖动作合同循环。 |
+| 15、18、20、21、24、26 | 分别涉及轻量 DOM 创建、产品与开发工具的路径边界、两个公开协议的字符限制、独立服务或表面实例的生命周期、展示样例。强行合并会引入跨层依赖或把两个主人的状态放到一起，留在现有调用方。 |

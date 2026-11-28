@@ -31,7 +31,9 @@ import {
   PluginRuntime,
   PluginSupervisor,
   SqlitePluginEventsRepository,
+  SqlitePluginPrivateStorage,
   SqlitePluginRuntimeReleaseArtifactRepository,
+  pluginManifestDigest,
   SqlitePluginWiringRepository,
   outsidePluginAction,
   resolveActionProviderId,
@@ -260,7 +262,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     installations: installations.client, record: installId => records.get(installId), invalidateView,
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
-    ...(options.partitionScope ? { partitionScope: options.partitionScope } : {}),
+    ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope, commitInstall: commitPartitionInstall(records, options.db) } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
     ...(options.sourcePullGit ? { sourcePullGit: options.sourcePullGit } : {}),
@@ -388,6 +390,24 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
     || stored.retain_private_data !== next.retain_private_data
     || stored.grants.length !== next.grants.length
     || stored.grants.some((grant, index) => grant !== next.grants[index]);
+}
+
+/**
+ * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3): the Home's install row is
+ * still exactly the edition the switch started from, and becomes the new one; the approval the person gave is kept in this partition's
+ * approval store (the partition's main library, where the installed-plugin host reads it).
+ */
+function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlatformOptions["db"]): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
+  return ({ current, next, previous, approval }) => {
+    const stored = records.get(current.install_id);
+    if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
+      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id
+      || next.publisher_signature !== current.publisher_signature) {
+      throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
+    }
+    records.save(next);
+    if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0]).saveValue(approval.installId, approval.key, approval.value);
+  };
 }
 
 /**

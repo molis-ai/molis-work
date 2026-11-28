@@ -349,15 +349,18 @@ export class PluginRuntime implements PluginRuntimeApi {
         const revoked = databaseChange && interruption?.error instanceof ActionError &&
           (interruption.error.code === "actions.provider_replaced" || interruption.error.code === "plugin.publisher_revoked" || interruption.error.code === "actions.host_closed");
         if (revoked) throw interruption?.error;
+        // A partition library switch refused before its commit point changed no library: the executor tries every library on a copy and puts
+        // back any it moved before refusing (ruling (a), batch 109-3). The earlier release runs on, as after any refused switch.
+        const unchanged = databaseChange?.databases?.partition !== undefined && error instanceof ActionError && error.code === "plugin.upgrade_validation_failed";
         const rollback: PluginInstanceRecord = interruption && !dataRollbackError ? current : {
           ...stopped,
-          state: dataRollbackError ? "disabled" : databaseChange && current.state !== "disabled" ? "crashed" : stopped.state,
+          state: dataRollbackError ? "disabled" : databaseChange && !unchanged && current.state !== "disabled" ? "crashed" : stopped.state,
           last_error_code: dataRollbackError ? "plugin.upgrade_rollback_failed" : safeErrorCode(error),
           updated_at: this.now(),
         };
         if (!holdsInstalledEdition(currentInstall(), databaseChange ? stopped : recoverable)) throw error;
         this.repository.save(rollback);
-        if (oldDefinition && !dataRollbackError && (!databaseChange || interruption) && current.state !== "disabled") {
+        if (oldDefinition && !dataRollbackError && (!databaseChange || interruption || unchanged) && current.state !== "disabled") {
           // Restore the pre-upgrade implementation after a failed candidate start (a switched-off install stays off).
           // Its stable install id keeps access to the same private data.
           try { await this.startOnce(input.install_id); } catch { /* the original upgrade error remains authoritative */ }

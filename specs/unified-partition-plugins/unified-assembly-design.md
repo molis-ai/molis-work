@@ -129,9 +129,17 @@
 - 测试：`security-invariants-sandbox-signed-resources` 新增「109-3 ruling (b) item 1」（通过）、「109-3 item 4」（红：成员表里依赖已启用，但它在本分区的动作还没被列出）、「UPG-02 UPG-03 109-3 ruling (a)」（红）；原有 RAC2866/B27-UN-02/RAC2867 照旧通过。
 - 未做完（交下一轮）：①裁定 (a) 的提交点。Runtime 对分区独立库的换版要求包声明 `migratable_from_versions` 和升级校验，然后在自己的锁里调用执行器的 `commitDatabaseUpgrade`，而执行器的分区分支至今直接拒绝（`plugin-executor.ts`）。要把 `upgradeSandboxPartitionLibraries` 挪进这个分支，在校验之后执行，再把 `change.next` 与批准写进 Home 安装表；测试包补上可迁移声明和校验。另外，换版没做完时用 `backupSnapshotSqlite` 往还开着的库写回会失败，恢复要换成别的做法。②第 4 项里依赖在本分区的启动与列出（`startNewlyHere`）。③第 5 项的转换：`signed-resources` 剩下的 Home 用例（离线检查、RAC2865、RAC2868、RAC2869、RAC2865 RAC2870 读包），`signed-background` 及其夹具，`security-invariants-installed-database-upgrade` 的 Home 用例，`plugin-uninstall-retained.e2e`。
 
+本工作树（`batch-109-signed2`，签名包收尾）做到的：
+
+- 裁定 (a) 的提交点：确认换版且分区独立库版本变化时，新版本须声明 `migratable_from_versions` 与 `validateUpgrade`。安装宿主先停下这个包在别的分区里的实例（`beforeLibrarySwitch`，关掉各自的库），Runtime 在自己的锁里校验后调用执行器的 `commitDatabaseUpgrade`；它的分区分支跑 `upgradeSandboxPartitionLibraries`（每份库先在副本上升级核对，全部通过才原地升级），再经平台给的 `commitInstall` 核对 Home 安装表里的行仍是换版开始时那一行、写入 `change.next`，并把批准写进本分区的批准存储。任何一份库不过或安装行已变就拒绝换版，已升级的库按副本恢复：此时各分区的实例都已停下，没有进程开着这些库，`backupSnapshotSqlite` 写回不再失败。提交点前被拒（`plugin.upgrade_validation_failed`）时没有库被改，Runtime 把旧版本重新启动而不记崩溃；之后别的分区的实例按当时装着的版本重新启动（`afterLibrarySwitch`）。安装宿主不再在 Runtime 之外先升级库。
+- 第 4 项：依赖在本分区的启动。`startNewlyHere` 把监督器对从未在此启动的插件答的 `null` 当成「已在此」而跳过；改为只跳过监督器认得的。依赖经 `enable_with` 带进分区时沿用安装已批准的权限（用户决定 ①）。
+- 用户决定 ③：签名集成包在分区实例里由 `sandboxedIntegrationDefinition` 运行，启动后登记进 Home 的集成登记。登记按安装声明一次来源，各分区的实例按分区挂上（`attach`/`detach` 带分区），`bind` 带分区时走那个分区的实例，连接器来源拉取按目标项目带上分区；一个分区停用只摘下那里的实例，最后一个摘下时来源才放开。
+- 测试：`security-invariants-sandbox-signed-resources` 的「UPG-02 UPG-03 109-3 ruling (a)」「109-3 item 4」转绿，新增「109-3 user decision (3)」。
+- 用户决定 ②（不在 Home 目录库登记的项目库，所有安装都算装在那里）沿用上一轮的实现：成员读取答 `null` 时不按分区过滤。
+
 待用户确认：
 
 - 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。
 - 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
 - `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 与权限开关仍接线。）
-- 签名集成包（`kind: "integration"`）不再写 `runtime`，于是和别的签名包一样装进分区；集成登记（`homeIntegrationRegistry`）今天仍是 Home 一份，装在多个分区时的来源归属尚未核对。
+- 签名集成包（`kind: "integration"`）不再写 `runtime`，于是和别的签名包一样装进分区；集成登记（`homeIntegrationRegistry`）仍是 Home 一份。（已定：用户 2026-11-28 决定来源归安装，各分区经自己的实例使用，`batch-109-signed2` 已实现。）

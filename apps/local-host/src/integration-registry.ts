@@ -43,7 +43,14 @@ interface IntegrationDriver {
   /** Set for a package: the installation its connections are pinned to. */
   readonly declarer?: ConnectorConnectionDeclarer;
   readonly builtin?: BuiltinDriver;
-  contribution(): PluginContribution | null;
+  /**
+   * Set for a package: the instance of the installation in each partition where it runs (user decision 2026-11-28, batch 109-3). Its sources
+   * are the installation's, declared once; each partition's pulls go through that partition's own instance.
+   */
+  readonly instances?: Map<string, { contribution: () => PluginContribution | null; live: () => boolean }>;
+  /** The declarations the package's instances were attached with: a release that declares otherwise replaces them. */
+  readonly declared?: string;
+  contribution(partitionId?: string): PluginContribution | null;
 }
 
 /**
@@ -99,17 +106,34 @@ export class IntegrationRegistry {
    * turn with enabling, so a package and a plugin cannot both pass the check for the same id; `live` is asked in that turn, and a package
    * switched off meanwhile is not attached. A crash does not let its ids go: its sources are unavailable until it runs again.
    * `installId` is the Home's install record for it, never anything the package says.
+   *
+   * A signed integration package is installed into partitions (batch 109-3) and runs as one instance in each. Its sources belong to the
+   * installation, at the Home level like its secrets (user decision 2026-11-28): the first partition's instance declares them, another
+   * partition's instance of the same installation joins without declaring again, and a pull from a partition goes through that partition's
+   * instance (`bind`). `partitionId` names the partition the instance runs in.
    */
-  attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null): Promise<boolean> {
+  attach(manifest: PluginManifest, installId: string, contribution: () => PluginContribution | null, live: () => boolean, reader: PluginLocaleReader | null = null,
+    partitionId = ""): Promise<boolean> {
     const run = this.tail.then(() => {
       const parsed = parsePluginManifest(manifest);
       this.assertFree(parsed);
       const source = { reader, current: live };
       assertConnectorText(parsed, source);
       if (!live()) return false;
+      const held = this.drivers.get(parsed.plugin_id);
+      const declared = JSON.stringify(parsed);
+      if (held?.instances && held.declarer?.install_id === installId && held.declared === declared) {
+        held.instances.set(partitionId, { contribution, live });
+        return true;
+      }
       // Validate the replacement before releasing anything the current installation holds. The queue keeps this change atomic.
-      const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_id, install_id: installId, plugin_title: parsed.name }, contribution: () => live() ? contribution() : null };
-      if (this.drivers.has(parsed.plugin_id)) this.declarations.release(parsed.plugin_id);
+      const instances = new Map([[partitionId, { contribution, live }]]);
+      const driver: IntegrationDriver = { declarer: { plugin_id: parsed.plugin_id, install_id: installId, plugin_title: parsed.name }, instances, declared,
+        contribution: (partition?: string) => {
+          const chosen = partition === undefined ? [...instances.values()].find(item => item.live()) : instances.get(partition);
+          return chosen?.live() ? chosen.contribution() : null;
+        } };
+      if (held) this.declarations.release(parsed.plugin_id);
       this.declarations.declare(parsed, source);
       this.drivers.set(parsed.plugin_id, driver);
       return true;
@@ -118,10 +142,18 @@ export class IntegrationRegistry {
     return run;
   }
 
-  /** Lets an attached package's ids go: its sources are unavailable from now on, and its services leave the settings page. */
-  detach(pluginId: string): Promise<void> {
+  /**
+   * Lets an attached package's instance in a partition go. Its ids go with the last one: its sources are unavailable from then on, and its
+   * services leave the settings page. Without `partitionId`, every instance goes.
+   */
+  detach(pluginId: string, partitionId?: string): Promise<void> {
     const run = this.tail.then(() => {
-      if (!this.drivers.get(pluginId)?.declarer) return;
+      const driver = this.drivers.get(pluginId);
+      if (!driver?.declarer) return;
+      if (partitionId !== undefined && driver.instances) {
+        driver.instances.delete(partitionId);
+        if (driver.instances.size) return;
+      }
       this.drivers.delete(pluginId);
       this.declarations.release(pluginId);
     });
@@ -216,16 +248,18 @@ export class IntegrationRegistry {
 
   /** The driver and adapter of one source of an integration. A missing integration, or one of another kind, is unavailable. */
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationBinding,
-    retain?: (validate: () => void) => void): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
+    retain?: (validate: () => void) => void, partitionId?: string): Promise<ReturnType<PluginIntegrationContribution["bind"]>> {
     const entry = this.declarations.integration(integrationId);
     if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
     if (entry.declaration.kind !== kind) {
       throw pluginErrors.integration_unavailable(`集成 ${integrationId} 是 ${entry.declaration.kind}，不能当 ${kind} 用`);
     }
-    const driver = this.drivers.get(entry.plugin_id), contribution = driver?.contribution();
+    // A package's source is pulled through the instance of the partition that asks (a pull names its project); a built-in driver has one.
+    const instance = (driver: IntegrationDriver | undefined) => driver?.instances && partitionId !== undefined ? driver.contribution(partitionId) : driver?.contribution();
+    const driver = this.drivers.get(entry.plugin_id), contribution = instance(driver);
     const current = () => {
       if (this.declarations.integration(integrationId) !== entry || this.drivers.get(entry.plugin_id) !== driver
-        || !contribution || driver?.contribution() !== contribution) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的原提供实例已变化`);
+        || !contribution || instance(driver) !== contribution) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的原提供实例已变化`);
     };
     // Captured before binding can wait: even its failure belongs to this producer instance.
     retain?.(current);

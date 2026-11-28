@@ -10,10 +10,10 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { effectsFromContract, sandboxPluginManifest, sandboxRequestedPermissions, sandboxOperationPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { SANDBOX_VALIDATE_UPGRADE, effectsFromContract, sandboxPluginManifest,sandboxRequestedPermissions, sandboxOperationPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { homeStores, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, readSandboxPackage, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, homeStores, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, readSandboxPackage, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { backupSnapshotSqlite, inspectSnapshotSqlite, readStorageSpace, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
@@ -21,6 +21,7 @@ import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
 const ID = "com.example.resources";
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
@@ -154,17 +155,23 @@ test("RAC2865 real signed read-only resources distinguish Declared, Requested an
 // plugin opens, `<partition root>/libraries/<store>.db`; its statements run in a process the Host can kill (S-91). The package is installed into a
 // project through the project's own doors, and every check below reads the real file in that project's partition.
 const PARTITION_CODE = CODE.replaceAll("sdk.homeDatabase", "sdk.database");
-function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[] } = {}) {
+function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[]; migratesFrom?: string } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
   read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [], additionalProperties: false };
   write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"], additionalProperties: false };
   read.effects = { storage: ["read"], database: ["read"] };
   write.effects = { storage: ["write"], database: ["read", "write"] };
+  // A release that moves its library declares where it migrates from and checks the earlier release's private data first (UPG-09).
+  if (options.migratesFrom) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
+    effects: {}, errors: [], examples: [{ input: options.migratesFrom, output: true }] });
   const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-    upgradesFrom: options.upgradesFrom ?? ["1.0.0"], effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
+    ...(options.migratesFrom ? { contract, upgradeCompatibility: { migratable_from_versions: [options.migratesFrom] } } : { upgradesFrom: options.upgradesFrom ?? ["1.0.0"] }),
+    effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
   Object.assign(manifest, rebuilt);
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint] = PARTITION_CODE;
+  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
+  files[SANDBOX_PACKAGE_FILES.entrypoint] = options.migratesFrom
+    ? PARTITION_CODE.replace("export const operations = {", `export const operations = {\n  validateUpgrade: async version => version === ${JSON.stringify(options.migratesFrom)},`) : PARTITION_CODE;
 }
 const partitionBundle = (publisher = newPublisher(), options: Parameters<typeof partitionResources>[2] & { id?: string; version?: string } = {}) =>
   signedPackage(publisher, (files, manifest) => partitionResources(files, manifest, options), { pluginId: options.id ?? ID, ...(options.version ? { version: options.version } : {}) });
@@ -370,6 +377,26 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
 });
 
+test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
+  const r = await partitionRig(t), pkg = integrationPackage(newPublisher(), { partition: true }), pluginId = pkg.payload.manifest.plugin_id, integration = "example-feed";
+  const [first, second] = r.projects.map(project => project.project_id) as [string, string];
+  const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
+  const binds = (partition: string) => registry.bind(integration, "source", { source_id: "s1", connection_id: null, credential_ref: null, config: {} }, undefined, partition);
+  await r.install(pkg);
+  assert.equal(registry.integration(integration)?.plugin_id, pluginId, "the installation declares its sources once, at the Home level");
+  assert.ok((await binds(first)).connector_driver, "the partition it runs in binds a source through its instance there");
+  await assert.rejects(binds(second), { code: "plugin.integration_unavailable" }, "a partition where it is not enabled has no instance to pull through");
+  await r.install(pkg, 1);
+  assert.ok(membersOf(r.h.home, second).includes(pluginId));
+  assert.ok((await binds(second)).connector_driver, "enabled in the second partition, its instance there answers for that partition's pulls");
+  const declarer = registry.connectionDeclarer("example-feed");
+  assert.equal(declarer?.plugin_id, pluginId, "one installation declares the service, whichever partition runs it");
+  await r.control("disable", undefined, pluginId);
+  await assert.rejects(binds(first), { code: "plugin.integration_unavailable" }, "switched off in the first partition, its pulls there stop");
+  assert.ok((await binds(second)).connector_driver, "the second partition's instance keeps the installation's sources");
+  assert.deepEqual(registry.connectionDeclarer("example-feed"), declarer, "and the installation still declares them");
+});
+
 const libraryVersion = (file: string) => {
   const db = new DatabaseSync(file, { readOnly: true });
   try { return { version: Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version),
@@ -381,7 +408,7 @@ test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the pa
   await r.install(partitionBundle(publisher)); await r.install(partitionBundle(publisher), 1);
   await r.call({ op: "db.write", text: "first" }); await r.call({ op: "db.write", text: "shared" }, ID, 1); await r.call({ op: "db.write", text: "second" }, ID, 1);
   const v2Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT);";
-  await r.install(partitionBundle(publisher, { version: "2.0.0", libraryVersion: 2, schema: v2Schema, upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT;" }] }));
+  await r.install(partitionBundle(publisher, { version: "2.0.0", libraryVersion: 2, schema: v2Schema, migratesFrom: "1.0.0", upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT;" }] }));
   for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} was upgraded on the switch, not on a later open`);
   assert.deepEqual(notesIn(r.library(ID, 1)), ["shared", "second"], "its rows came along");
   assert.deepEqual(await r.query({ op: "db.read" }, ID, 1), [{ text: "shared" }, { text: "second" }]);
@@ -389,7 +416,7 @@ test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the pa
   const v3Schema = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, tag TEXT); CREATE UNIQUE INDEX notes_tag ON notes(tag);";
   await r.call({ op: "db.write", statements: [{ sql: "UPDATE notes SET tag = 'same'", parameters: [] }] }, ID, 1);
   const before = [0, 1].map(index => notesIn(r.library(ID, index)));
-  await assert.rejects(r.install(partitionBundle(publisher, { version: "3.0.0", libraryVersion: 3, schema: v3Schema, upgradesFrom: ["2.0.0"],
+  await assert.rejects(r.install(partitionBundle(publisher, { version: "3.0.0", libraryVersion: 3, schema: v3Schema, migratesFrom: "2.0.0",
     upgrades: [{ from: 1, sql: "ALTER TABLE notes ADD COLUMN tag TEXT; CREATE UNIQUE INDEX notes_tag ON notes(tag);" }, { from: 2, sql: "CREATE UNIQUE INDEX notes_tag ON notes(tag);" }] })),
     { code: "plugin.upgrade_validation_failed" });
   for (const index of [0, 1]) assert.deepEqual(libraryVersion(r.library(ID, index)), { version: 2, columns: ["id", "text", "tag"] }, `partition ${index} is still the earlier version`);

@@ -42,7 +42,7 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       const prior = definitions.get(keyOf(release));
       if (prior) return prior.value;
       if (release.packaged.manifest.kind === 'integration') {
-        if (!ports.integration) throw new Error('集成包只装进 Home');
+        if (!ports.integration) throw new Error('这个宿主没有接上集成包的运行');
         const value = ports.integration(release, release.permissions, ports.assertInstalled);
         rememberInstalledActionSource(value, release);
         definitions.set(keyOf(release), { pluginId: release.pluginId, value });

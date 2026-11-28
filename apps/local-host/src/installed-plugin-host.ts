@@ -8,7 +8,10 @@ import { installedDefinitions } from './installed-plugin-definition.js';
 import { resolve } from 'node:path';
 import type { SandboxEffects, SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
-import { pluginErrors, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginContribution, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { homeIntegrationRegistry } from './builtin-integrations.js';
+import { createCallConnectionsPort } from './connector-plugin-requests.js';
+import { sandboxedIntegrationDefinition } from './sandbox-integration.js';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import type { AgentRelease, PluginPrompt } from '@molis-ai/molis-work-plugin-studio';
@@ -63,8 +66,8 @@ export interface InstalledPluginHostOptions {
 /** One execution owner per project database. Authoring and its Workflow are separate consumers. */
 type InstalledPluginHost = Awaited<ReturnType<typeof openInstalledPlugins>>;
 const hosts = new WeakMap<LocalProjectDatabase, Map<string, { home: string; actor: string; project: string; ready: Promise<InstalledPluginHost>; current?: InstalledPluginHost }>>();
-/** The open installed-plugin hosts of this process, for a version switch in one partition to restart the package in the others (ruling (a)). */
-const live = new Set<{ home: string; projectId: string; reload(pluginId: string): Promise<void> }>();
+/** The open installed-plugin hosts of this process, for a version switch in one partition to stop and restart the package in the others (ruling (a)). */
+const live = new Set<{ home: string; projectId: string; suspend(pluginId: string): Promise<void>; reload(pluginId: string): Promise<void> }>();
 
 /** Passive projection of the project's installed plugins once they are open; never opens them. They run on the project's own platform. */
 export async function runningInstalledPlugins(store: LocalProjectDatabase, projectId: string): Promise<InstalledPluginHost | null> {
@@ -189,9 +192,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     },
     selection: () => { const raw = storage.get(INSTALLED_MODEL_KEY); return raw ? JSON.parse(raw) : configuredModelChoices(homeDirectory)[0] ?? null; } });
   const disposePlatform = registerPlatformCapabilities(actions, { generate });
-  const recoveryErrors = new RecoveryErrors(), { withdraw } = offers;
-  const expose = installedPluginExposure({ actions, platformFor: platformNow, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
+  const recoveryErrors = new RecoveryErrors();
+  // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.
+  const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed);
+  const withdraw = (pluginId: string) => { offers.withdraw(pluginId); integrations.detach(pluginId); };
+  const exposeActions = installedPluginExposure({ actions, platformFor: platformNow, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
+  const expose: typeof exposeActions = (release, onFailure) => release.packaged?.manifest.kind === 'integration' ? integrations.attach(release) : exposeActions(release, onFailure);
+  const connections = createCallConnectionsPort(homeDirectory);
   const { definition, manifestOf, forget: forgetDefinitions } = installedDefinitions({ home: homeDirectory, catalog, capabilityFor, network, assertInstalled, grantedCapabilities,
+    integration: (release, approved, assertLive) => sandboxedIntegrationDefinition(release, approved, { home: homeDirectory, connections, assertLive }),
     holdAgentDefinitions: (definition, installId) => registerPluginAgentDefinitions(pluginHomeFor(homeDirectory), definition, installId, platform.runtime.get(installId)) });
   const declared = declaredOnlyHolds(pluginHomeFor(homeDirectory));
   const registerPrompts = (release: InstalledRelease, state: 'enabled' | 'disabled') => {
@@ -212,6 +221,9 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     records,
   });
   const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
+    beforeLibrarySwitch: async pluginId => {
+      for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
+    },
     afterLibrarySwitch: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
@@ -256,15 +268,28 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     live.delete(reloading);
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
-  /** Another partition switched this package's version and moved its libraries: its instance here restarts the new release (ruling (a)). */
-  const reloading = { home: resolve(homeDirectory), projectId, async reload(pluginId: string) {
-    const record = recordFor(pluginId);
-    if (closed || !record || !owned.has(pluginId)) return;
-    withdraw(pluginId); declared.release(pluginId);
-    platformNow(pluginId).supervisor.revoke(pluginId);
-    await partitionHost()?.stopSigned(pluginId, projectId);
-    try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
-  } };
+  /**
+   * Another partition switches this package's version and moves its libraries (ruling (a)): its instance here stops first, so no process
+   * holds its library here, and starts again afterwards on whichever release is then installed.
+   */
+  const suspended = new Set<string>();
+  const reloading = { home: resolve(homeDirectory), projectId,
+    async suspend(pluginId: string) {
+      if (closed || !owned.has(pluginId) || !recordFor(pluginId)) return;
+      suspended.add(pluginId);
+      withdraw(pluginId); declared.release(pluginId);
+      platformNow(pluginId).supervisor.revoke(pluginId);
+      await partitionHost()?.stopSigned(pluginId, projectId);
+    },
+    async reload(pluginId: string) {
+      suspended.delete(pluginId);
+      const record = recordFor(pluginId);
+      if (closed || !record || !owned.has(pluginId)) return;
+      withdraw(pluginId); declared.release(pluginId);
+      platformNow(pluginId).supervisor.revoke(pluginId);
+      await partitionHost()?.stopSigned(pluginId, projectId);
+      try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
+    } };
   live.add(reloading);
   const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
     unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装' });
@@ -290,9 +315,12 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     async function startNewlyHere() {
       for (const record of records()) {
         const pluginId = record.plugin_id;
-        if (installing.has(pluginId) || recoveryErrors.has(pluginId) || platformNow(pluginId).supervisor.state(pluginId) !== undefined) continue;
+        // The supervisor answers `null` for a plugin it never started here: only one it knows (running, stopped or failed) is already here.
+        // One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
+        if (installing.has(pluginId) || suspended.has(pluginId) || recoveryErrors.has(pluginId) || platformNow(pluginId).supervisor.state(pluginId) != null) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;
+        // The installation's approval goes with it (user decision 2026-11-28): enabling it in another partition does not ask again.
         if (!approvedFor(pluginId)) storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
         try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
       }
@@ -337,6 +365,33 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id, publisher: item.publisher_signature, version: Number(item.version.split('.')[0]),
         state: recoveryErrors.has(item.plugin_id) ? 'failed' : item.state, effects: approvedFor(item.plugin_id) ?? {}, ...(recoveryErrors.has(item.plugin_id) ? { error: recoveryErrors.get(item.plugin_id) } : {}) })) };
   } catch (error) { await close(); throw error; }
+}
+
+/**
+ * A signed integration package's instance in this partition, as the Home's integration registry holds it (BL-530, batch 109-3). The sources
+ * are the installation's, at the Home level like its secrets (user decision 2026-11-28): the registry declares them once for the installation
+ * and binds each partition's pulls to that partition's instance, which answers only while it runs here as the installation the Home recorded.
+ */
+function integrationAttachments(home: string, partitionId: string, contribution: (pluginId: string) => PluginContribution | null,
+  recordFor: (pluginId: string) => PluginInstanceRecord | undefined, closed: () => boolean) {
+  const attached = new Map<string, symbol>();
+  return {
+    async attach(release: InstalledRelease): Promise<void> {
+      const pluginId = release.pluginId, record = recordFor(pluginId), manifest = release.packaged!.manifest;
+      const active = () => { const now = recordFor(pluginId); return !closed() && now?.state === 'running' && now.install_id === record?.install_id
+        && now.installation_generation === record?.installation_generation && now.version === manifest.version && now.publisher_signature === manifest.publisher.signature; };
+      if (!record || !active()) throw new Error('原插件安装或启用状态已变化，不能登记它的集成');
+      const prior = attached.get(pluginId), token = Symbol(); attached.set(pluginId, token);
+      const live = () => attached.get(pluginId) === token && active();
+      const forget = () => { if (attached.get(pluginId) === token) { if (prior) attached.set(pluginId, prior); else attached.delete(pluginId); } };
+      try { if (!await (await homeIntegrationRegistry(home)).attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged!.localePacks, partitionId)) forget(); }
+      catch (error) { forget(); throw error; }
+    },
+    detach(pluginId: string): void {
+      if (!attached.delete(pluginId)) return;
+      void homeIntegrationRegistry(home).then(registry => registry.detach(pluginId, partitionId)).catch(() => undefined);
+    },
+  };
 }
 
 /**

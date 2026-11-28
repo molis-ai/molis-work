@@ -144,8 +144,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-plugin-sdk",
-      "@molis-ai/molis-work-app-local-host",
-      "@molis-ai/molis-work-design-system"
+      "@molis-ai/molis-work-app-local-host"
     ]
   }),
   entry("apps/workbench", "@molis-ai/molis-work-contracts/platform/app-host", {
@@ -170,8 +169,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-shelf"
     ],
     extraDependencies: {
-      marked: "^18.0.11",
-      "sanitize-html": "^2.17.7",
       "@xterm/xterm": "^6.0.0",
       "@xterm/addon-fit": "^0.11.0"
     }
@@ -248,6 +245,7 @@ export const WORKSPACE_PACKAGES = [
       ws: "^8.21.3",
       "@adeptify/search-evidence-layer": "file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
       "@adeptify/intelligence-client": "file:../../vendor/intelligence-client/adeptify-intelligence-client-0.2.2.tgz",
+      // Implicitly resolved via createRequire in stdio-mcp-launch.ts for the Feishu/Lark catalog MCP connector (mcp-methods.ts).
       "@larksuiteoapi/lark-mcp": "0.5.1"
     }
   }),

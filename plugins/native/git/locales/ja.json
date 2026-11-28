@@ -288,6 +288,8 @@
     "git.permission.review-git-index.reason": "ステージ・ステージ解除の承認レビューを作成します。あなたが承認した場合のみステージング領域が変更されます。",
     "git.permission.review-git-operation.reason": "コミット、ブランチ、プッシュ、マージ、プル、競合解決の承認レビューを作成します。あなたが承認した場合のみ実行されます。",
     "git.permission.storage-private.reason": "選択した固定差分、コミットメッセージの下書き、競合解決の下書きをこの端末に保存します。",
-    "git.permission.workspace-read.reason": "プロジェクトに紐づけたフォルダーの Git 状態、ブランチ概要、差分、競合ファイルを読み取ります。"
+    "git.permission.workspace-read.reason": "プロジェクトに紐づけたフォルダーの Git 状態、ブランチ概要、差分、競合ファイルを読み取ります。",
+    "git.review.git-index.title": "ステージングの変更",
+    "git.review.git-operation.title": "Git 操作"
   }
 }

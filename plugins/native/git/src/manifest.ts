@@ -59,6 +59,11 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-index", required: true, reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
     { permission: "review:git-operation", required: true, reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
   ],
+  // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
+  reviews: { kinds: [
+    { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true },
+    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
+  ] },
   capabilities: {
     provides: [],
     consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.git.capability_id, prepareGitIndexCapability.capability_id, readGitResultsCapability.capability_id,

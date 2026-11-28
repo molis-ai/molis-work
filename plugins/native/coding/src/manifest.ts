@@ -91,6 +91,11 @@ export const codingManifest: PluginManifest = {
     { permission: "review:git-worktree", required: true, reason: "发起创建独立工作树的审查，经你批准后才创建目录并授权", reason_text: { key: "coding.permission.review-git-worktree.reason" } },
     { permission: "review:git-integration", required: true, reason: "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "coding.permission.review-git-integration.reason" } },
   ],
+  // Until batch 109-2 moves these two to Git, Coding declares the kinds its permissions above start.
+  reviews: { kinds: [
+    { kind: "git-worktree", document: "operation", title_text: { key: "coding.review.git-worktree.title" }, writes_workspace: false },
+    { kind: "git-integration", document: "file-changes", title_text: { key: "coding.review.git-integration.title" }, writes_workspace: true },
+  ] },
   capabilities: {
     provides: [],
     consumes: [

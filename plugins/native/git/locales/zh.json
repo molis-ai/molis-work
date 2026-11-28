@@ -243,6 +243,8 @@
     "git.permission.review-git-index.reason": "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区",
     "git.permission.review-git-operation.reason": "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行",
     "git.permission.storage-private.reason": "在本地保存你选中的固定差异、提交说明和冲突解决草稿",
-    "git.permission.workspace-read.reason": "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件"
+    "git.permission.workspace-read.reason": "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件",
+    "git.review.git-index.title": "暂存区改动",
+    "git.review.git-operation.title": "Git 操作"
   }
 }

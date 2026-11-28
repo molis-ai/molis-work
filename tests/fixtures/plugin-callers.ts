@@ -1,4 +1,5 @@
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./isolated-host.js";
+import { declaredReviews } from "./review-plugins.js";
 import assert from "node:assert/strict";
 import { PluginHostExecutor, homeAgentDefinitions, pluginAgentRegistration, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionRegistryPort, type SyncActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -57,9 +58,10 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const { peek, note } = probeActions(scope);
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
+  const manifestPermissions = Object.entries(declared).map(([permission, required]) => ({ permission, required, reason: "动作网关探针" }));
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: Object.entries(declared).map(([permission, required]) => ({ permission, required, reason: "动作网关探针" })),
+    permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block } : {}) },
     ...(agent?.agent_prompts ? { agent_prompts: agent.agent_prompts } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),

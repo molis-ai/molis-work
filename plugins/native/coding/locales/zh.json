@@ -2262,6 +2262,8 @@
     "coding.server.continue-not-ended": "这一轮还没有结束，不能从断点继续",
     "coding.server.continue-unsupported-mode": "这一轮的方式不支持从断点继续，请在输入框写明要继续的部分再发送",
     "coding.server.continue-missing-task": "读不到这一轮的原任务，不能拼出继续说明",
-    "coding.server.queued-round-missing": "找不到排队等待的下一轮请求，请重新发送或取消等待"
+    "coding.server.queued-round-missing": "找不到排队等待的下一轮请求，请重新发送或取消等待",
+    "coding.review.git-worktree.title": "创建独立工作树",
+    "coding.review.git-integration.title": "整合子任务成果"
   }
 }

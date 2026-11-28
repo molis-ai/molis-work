@@ -297,6 +297,8 @@
     "git.permission.review-git-index.reason": "Create approval reviews for staging or unstaging changes; the staging area updates only after you approve",
     "git.permission.review-git-operation.reason": "Create approval reviews for commit, branch, push, merge, pull, and conflict resolution; runs only after you approve",
     "git.permission.storage-private.reason": "Store your pinned diff selection, commit message drafts, and conflict resolution drafts locally",
-    "git.permission.workspace-read.reason": "Read Git status, branch summary, diffs, and conflict files in linked project folders"
+    "git.permission.workspace-read.reason": "Read Git status, branch summary, diffs, and conflict files in linked project folders",
+    "git.review.git-index.title": "Staging changes",
+    "git.review.git-operation.title": "Git operation"
   }
 }

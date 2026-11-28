@@ -14,6 +14,16 @@ import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, host
  */
 
 /** Plugins calling `host`'s actions in `reference`, started the way the Host starts them; their store is `databasePath`. */
+/**
+ * Manifest `reviews` for the kinds `permissions` name (batch 109-2: a plugin declares each kind it starts next to its `review:<kind>`
+ * permission; the platform keeps no list). Nothing when no permission names one, so a plugin that asks for none declares none.
+ */
+export function declaredReviews(name: string, permissions: PluginManifest["permissions"]): Pick<PluginManifest, "reviews"> {
+  const kinds = permissions.filter(entry => entry.permission.startsWith("review:") && entry.permission.length > "review:".length)
+    .map(entry => ({ kind: entry.permission.slice("review:".length), document: "operation" as const, title_text: { key: `${name}.review.title` }, writes_workspace: true }));
+  return kinds.length ? { reviews: { kinds } } : {};
+}
+
 export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProjectReference, databasePath: string) {
   const store = new LocalProjectDatabase(databasePath);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: { registry: host.actionRegistry(reference),
@@ -31,7 +41,7 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
       const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [...grants], definition: {
         manifest: { schema_version: 1, host_api_version: 1, plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions) },
         async start(context) { started.set(plugin_id, context); return { kind: "app" }; } } });
       installs.push(install.install_id);
       await runtime.start(install.install_id);

@@ -12,12 +12,11 @@ import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperat
   writerDirectoryCapabilities, writerIntegrationCapabilities as integration } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_REVIEW_KINDS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { reviewPlugins } from "./fixtures/review-plugins.js";
+import { declaredReviews, reviewPlugins } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 // S-50 (PG-009, specs/coding-migration C5): a person-reviewed Host operation is started only by the installation that declared
@@ -33,11 +32,12 @@ const declared: PluginManifest["permissions"] = [{ permission: REVIEW, required:
 const pluginId = (name: string) => `com.example.${name}`;
 
 /** A Manifest that asks the Host for a new worktree, declaring the permissions given. */
-function worktreeManifest(name: string, permissions: PluginManifest["permissions"]): PluginManifest {
+/** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
+function worktreeManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
   return { schema_version: 1, host_api_version: 1, plugin_id: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions, capabilities: { provides: [], consumes: [writerDirectoryCapabilities.prepare.capability_id] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };
 }
 
 /** A Host with the Agent service, one clean repository as the project's workspace, and plugins started the way the Host starts them. */
@@ -94,15 +94,20 @@ async function openHost(t: TestContext) {
   };
 }
 
-test("S-50 PG-009 a review kind outside the platform's list is refused when the Manifest is read and when it is installed", () => {
-  // W5-01-CODING-40: the kinds are the platform's; a plugin cannot name one of its own.
-  const unknown = worktreeManifest("unknown-kind", [{ permission: "review:git-reset", required: false, reason: "Not a platform review" }]);
-  assert.throws(() => parsePluginManifest(unknown), { code: "plugin.permission_invalid" });
-  assert.throws(() => parsePluginManifest(worktreeManifest("bare", [{ permission: "review:", required: false, reason: "No kind" }])), { code: "plugin.permission_invalid" });
-  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: unknown, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
-    { code: "plugin.permission_invalid" });
-  for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration"]) {
-    parsePluginManifest(worktreeManifest(kind, [{ permission: `review:${kind}`, required: true, reason: "A platform review" }]));
+test("S-50 PG-009 a review: permission without its declared kind, a declared kind without its permission, or a malformed kind is refused when the Manifest is read and when it is installed", () => {
+  // W5-01-CODING-40, batch 109-2: a kind exists only as the plugin's own declaration (`reviews.kinds`) together with its permission.
+  const undeclared = worktreeManifest("undeclared-kind", [{ permission: "review:git-reset", required: false, reason: "A kind nobody declared" }], false);
+  assert.throws(() => parsePluginManifest(undeclared), { code: "plugin.manifest_invalid" });
+  assert.throws(() => parsePluginManifest(worktreeManifest("bare", [{ permission: "review:", required: false, reason: "No kind" }])), { code: "plugin.manifest_invalid" });
+  const withoutPermission = { ...worktreeManifest("no-permission", []), reviews: { kinds: [{ kind: "git-reset", document: "operation" as const, title_text: { key: "x.title" }, writes_workspace: true }] } };
+  assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
+  const malformed = worktreeManifest("malformed", [{ permission: "review:Git_Reset", required: false, reason: "Not a kind name" }]);
+  assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
+  assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
+    { code: "plugin.manifest_invalid" });
+  // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
+  for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {
+    parsePluginManifest(worktreeManifest(kind, [{ permission: `review:${kind}`, required: true, reason: "A declared review" }]));
   }
 });
 
@@ -114,7 +119,11 @@ test("S-50 PG-009 Git declares exactly review:git-index and review:git-operation
   assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-operation"]);
   assert.deepEqual(coding.map(declared => declared.permission).sort(), ["review:git-integration", "review:git-worktree"]);
   assert.ok([...git, ...coding].every(declared => declared.required && declared.reason.trim() !== ""), "required, each with a reason");
-  assert.deepEqual([...git, ...coding].map(declared => declared.permission.slice("review:".length)).sort(), [...PLUGIN_REVIEW_KINDS].sort());
+  // Each declares exactly the kinds its permissions name (batch 109-2), with a title from its own language files.
+  for (const manifest of [gitManifest, codingManifest]) {
+    assert.deepEqual(manifest.reviews?.kinds.map(declared => declared.kind).sort(), reviews(manifest).map(declared => declared.permission.slice("review:".length)).sort());
+    assert.ok(manifest.reviews!.kinds.every(declared => declared.title_text.key.startsWith(manifest.plugin_id === gitManifest.plugin_id ? "git." : "coding.")));
+  }
   parsePluginManifest(gitManifest);
   parsePluginManifest(codingManifest);
 });

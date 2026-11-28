@@ -2496,6 +2496,8 @@
     "coding.server.continue-not-ended": "This turn hasn’t ended yet and can’t be continued from a checkpoint",
     "coding.server.continue-unsupported-mode": "This turn’s mode doesn’t support continuing from a checkpoint; describe what to continue in the input box",
     "coding.server.continue-missing-task": "The original task for this turn couldn’t be read, so a continuation prompt can’t be prepared",
-    "coding.server.queued-round-missing": "The queued next-turn request couldn’t be found; send it again or cancel the wait"
+    "coding.server.queued-round-missing": "The queued next-turn request couldn’t be found; send it again or cancel the wait",
+    "coding.review.git-worktree.title": "Create a separate worktree",
+    "coding.review.git-integration.title": "Integrate sub-task results"
   }
 }

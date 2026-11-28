@@ -3,7 +3,6 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLUGIN_REVIEW_KINDS, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations, projectReachPermissionProblems } from "./action-declarations.js";
@@ -25,7 +24,7 @@ import { connectionDeclarationProblems } from "./connection-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
 import { integrationDeclarationProblems } from "./integration-declarations.js";
 import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
-import { imageGenerationDeclarationProblems, localToolsDeclarationProblems, runtimeDeclarationProblems } from "./service-declarations.js";
+import { imageGenerationDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
 import { localeDeclarationProblems } from "./locale-declarations.js";
 import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
@@ -103,16 +102,12 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     } else if (permission.origins !== undefined) {
       throw pluginErrors.permission_invalid("只有 surface:browser 可以列出 origins");
     }
-    // A review kind is the platform's, never the plugin's: only the listed ones exist (PG-009).
-    if (permission.permission.startsWith(PLUGIN_REVIEW_PERMISSION_PREFIX)
-      && !(PLUGIN_REVIEW_KINDS as readonly string[]).includes(permission.permission.slice(PLUGIN_REVIEW_PERMISSION_PREFIX.length))) {
-      throw pluginErrors.permission_invalid(`没有 ${permission.permission} 这种审查；能声明的只有 ${PLUGIN_REVIEW_KINDS.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join("、")}`);
-    }
   }
   const databaseProblems = databaseDeclarationProblems(manifest.databases, permissions, manifest.owner_files);
   if (databaseProblems.length > 0) invalid(databaseProblems.join("；"));
   const serviceProblems = [...ownerFilesDeclarationProblems(manifest.owner_files, permissions),
     ...imageGenerationDeclarationProblems(manifest.image_generation, permissions), ...localToolsDeclarationProblems(manifest.local_tools, permissions),
+    ...vcsDeclarationProblems(manifest.vcs, permissions), ...reviewsDeclarationProblems(manifest.reviews, permissions),
     ...runtimeDeclarationProblems(manifest.runtime)];
   if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
   const capabilities = record(manifest.capabilities, "capabilities");

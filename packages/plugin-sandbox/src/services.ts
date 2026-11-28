@@ -117,7 +117,7 @@ export const SANDBOX_SERVICE_FATE: { readonly [Service in keyof PluginHostServic
   project_database: 'replaced', ui: 'drawn', sync: 'refused', savedHistory: 'refused',
   database: 'entry', files: 'entry', imageGeneration: 'given',
   model: 'given', background: 'given', agents: 'refused', scheduler: 'refused', directory: 'refused',
-  notifications: 'refused', sourcePull: 'refused', evidence: 'refused', localTools: 'refused', terminal: 'refused', attention: 'refused', contextLedger: 'refused', installations: 'refused', projects: 'given', personSettings: 'refused', due: 'refused', overview: 'refused', actions: 'refused', scenes: 'refused', judgments: 'refused', artifacts: 'refused', processItems: 'refused', events: 'refused', inputs: 'refused', outputs: 'refused',
+  notifications: 'refused', sourcePull: 'refused', evidence: 'refused', localTools: 'refused', terminal: 'refused', vcs: 'refused', reviews: 'refused', attention: 'refused', contextLedger: 'refused', installations: 'refused', projects: 'given', personSettings: 'refused', due: 'refused', overview: 'refused', actions: 'refused', scenes: 'refused', judgments: 'refused', artifacts: 'refused', processItems: 'refused', events: 'refused', inputs: 'refused', outputs: 'refused',
 });
 
 export interface NotGiven {
@@ -160,6 +160,10 @@ export const SANDBOX_NOT_GIVEN: readonly NotGiven[] = [
     declared: (definition, held) => definition.manifest.local_tools !== undefined || asksFor(definition, held, ['local-tools:read']) },
   { service: 'terminal', services: ['terminal'], reason: 'Starting an interactive terminal (terminal:run) is only given to plugins the Host runs itself: the program runs outside the sandbox with all of the person\'s rights (S-103, BL-910).',
     declared: (definition, held) => asksFor(definition, held, ['terminal:run']) },
+  { service: 'vcs', services: ['vcs'], reason: 'Running version control (vcs:run) is only given to plugins the Host runs itself: the programs run outside the sandbox on the person\'s repositories (S-git-plugin-command-scope, batch 109-2).',
+    declared: (definition, held) => !!definition.manifest.vcs || asksFor(definition, held, ['vcs:run']) },
+  { service: 'reviews', services: ['reviews'], reason: 'Person-reviewed operations (Manifest reviews.kinds) are only given to plugins the Host runs itself: an approved execution acts on the person\'s files outside the sandbox (batch 109-2).',
+    declared: (definition) => !!definition.manifest.reviews?.kinds.length },
   { service: 'sourcePull', services: ['sourcePull'], reason: 'Pulling public feeds and web queries, and reading the evidence bodies they leave (sources:pull_public_feed, sources:pull_query, evidence:read, sources:pull_connector, sources:read_repository), is not given to sandboxed plugins: it fetches through the Host\'s own transports and writes into the Home\'s evidence store, which the sandbox has no form for yet (FI-4 step 4c).',
     declared: (definition, held) => asksFor(definition, held, ['sources:pull_public_feed', 'sources:pull_query', 'evidence:read', 'sources:read_repository', 'sources:pull_connector']) },
   { service: 'evidence', services: ['evidence'], reason: 'Holding evidence bodies and deleting the ones nobody holds (evidence:collect) is only given to plugins the Host runs itself: it removes files of the Home\'s evidence store, outside a sandbox.',

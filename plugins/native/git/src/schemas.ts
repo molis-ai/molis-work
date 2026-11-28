@@ -25,7 +25,7 @@ export const gitOperationRecord = object({ operation_id: id, review_id: id, tool
 export const gitReviewedResult = object({ workspace_id: id, operation_id: id, outcome: { enum: ["succeeded", "failed", "denied", "cancelled", "expired", "reconcile", "conflict"] }, summary: text,
   review: object({ review_id: id, action: { enum: ["stage", "unstage"] }, paths: { type: "array", items: text }, requested_at: text,
     decided_by: nullable(text), decided_at: nullable(text), failure_reason: text,
-    reconciliation: object({ at: text, outcome: text }) }, ["review_id", "action", "paths", "requested_at", "decided_by", "decided_at"]) });
+    reconciliation: object({ actor_id: text, at: text, reason: text }) }, ["review_id", "action", "paths", "requested_at", "decided_by", "decided_at"]) });
 /** A repository read (`WorkspaceGitQuery`). */
 export const gitQuery = object({ workspace_id: id, kind: { enum: ["status", "summary", "pr-support", "diff", "conflict"] },
   path: { type: ["array", "string"] }, side: { enum: ["index", "worktree"] } }, ["workspace_id", "kind"]);

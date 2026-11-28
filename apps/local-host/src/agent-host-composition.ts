@@ -181,6 +181,8 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     await initialize();
     return read();
   };
+  // A default output directory not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
+  const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
   const pluginReviews: PluginReviewsHostPorts = {
     operations: () => afterStart(() => prologue?.pluginOperations),
     queue: () => afterStart(() => agentHost.reviews),

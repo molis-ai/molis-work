@@ -698,7 +698,7 @@ function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: 
 function validOrigin(value: string, output: string): boolean {
   try {
     const origin: unknown = JSON.parse(value);
-    return plain(origin) && Object.keys(origin).length === 3 && origin.version === /* @version format.workspace.git-worktree */ 1 && origin.owner === output
+    return plain(origin) && Object.keys(origin).length === 3 && origin.version === /* @version format.git.writer-worktree */ 1 && origin.owner === output
       && typeof origin.base === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(origin.base);
   } catch { return false; }
 }

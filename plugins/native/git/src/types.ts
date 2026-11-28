@@ -109,7 +109,7 @@ export interface GitReviewedResult extends GitOperationResult {
     decided_by: string | null;
     decided_at: string | null;
     failure_reason?: string;
-    reconciliation?: { at: string; outcome: string };
+    reconciliation?: { actor_id: string; at: string; reason: string };
   };
 }
 

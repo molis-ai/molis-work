@@ -1,9 +1,9 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { buildCodeIntelligenceHtml } from "../../code-intelligence-parts.js";
 import { el } from "../dom.js";
 import { changesBlock, changesRow } from "./boundary.js";
 import { readChangeTally } from "./change-tally.js";
 import { renderChanged } from "./changed-files.js";
-import { terminal } from "./composer-state.js";
 import { showReviews } from "./helpers.js";
 import { offerApproval } from "./report.js";
 import { runPrep } from "./prep-fold.js";
@@ -28,7 +28,7 @@ function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphSta
   return {
     entry,
     laterOnSameGraph: Boolean(projectId) && later.some(item => entryOf(item)?.board?.project_id === projectId),
-    latest: Boolean(entry?.board) && later.every(item => terminal(item.phase) && !entryOf(item)),
+    latest: Boolean(entry?.board) && later.every(item => isTerminalOrReconcilingAgentPhase(item.phase) && !entryOf(item)),
   };
 }
 
@@ -58,7 +58,7 @@ function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly 
       timeline.renderGroup(detail, entry.values, run, entry === lastActivity && run === all.at(-1));
       ordered.push(detail);
     } else if (entry.kind === "changes") {
-      ordered.push(changesRow(turnChanges.place(changesBlock(block), entry.value, run, terminal(run.phase) && run === all.at(-1) && !s.recovery && !s.checkpointBusy)));
+      ordered.push(changesRow(turnChanges.place(changesBlock(block), entry.value, run, isTerminalOrReconcilingAgentPhase(run.phase) && run === all.at(-1) && !s.recovery && !s.checkpointBusy)));
     } else {
       const key = JSON.stringify([run.ref.run_id, entry.value.pending_id, entry.value.pending_revision]);
       const form = [...block.querySelectorAll<HTMLElement>("[data-coding-question]")].find(node => node.dataset.questionKey === key);
@@ -104,7 +104,7 @@ function placeCards(page: Page, block: HTMLElement, run: RunView, all: readonly 
   // Which languages the round could understand sits under its prep: one fold, open only when something is not ready (A4).
   placeBox(block, ordered, CODE, "", buildCodeIntelligenceHtml(run.frozen?.code_intelligence), [PREP]);
   if (stand.laterOnSameGraph) block.querySelector(":scope > .coding-plan-progress")?.remove();
-  const planCard = stand.laterOnSameGraph ? null : planProgress.render(run, stand.entry, last && !terminal(run.phase), last || stand.latest);
+  const planCard = stand.laterOnSameGraph ? null : planProgress.render(run, stand.entry, last && !isTerminalOrReconcilingAgentPhase(run.phase), last || stand.latest);
   if (planCard) {
     ordered.splice(Math.max(...["user", PREP, CODE].map(name => ordered.findIndex(node => name === "user" ? node.dataset.kind === name : node.hasAttribute(name)))) + 1, 0, planCard);
   }

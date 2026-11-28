@@ -1,6 +1,7 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "../dom.js";
-import { shut, terminal, unread } from "./composer-state.js";
+import { shut, unread } from "./composer-state.js";
 import type { Page } from "./page.js";
 import { status } from "./request.js";
 import { drawRulesLabel } from "./rules.js";
@@ -34,7 +35,7 @@ const hasRef = (item: unknown) => !!item && typeof item === "object" && "ref" in
 export function drawComposer(page: Page) {
   const { readText, q, refs, s } = page, composer = refs.composer;
   if (!composer) return;
-  const active = Boolean(s.lastRun && !terminal(s.lastRun.phase));
+  const active = Boolean(s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase));
   composer.hold(unread(page) ? readText("coding.composer.reading-session") : s.sending && !s.composerSending ? readText("coding.composer.busy") : null);
   composer.setRunning(active);
   const title = s.state.sessions.find(item => item.session_id === s.current)?.title ?? "";
@@ -78,7 +79,7 @@ function checkpointButtons(page: Page, active: boolean) {
 export function controls(page: Page) {
   const { lifetime } = page, { composerModels } = page.refs, { s } = page;
   if (!lifetime.alive) return;
-  const active = Boolean(s.lastRun && !terminal(s.lastRun.phase));
+  const active = Boolean(s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase));
   composerModels.controls({ active, sending: s.sending || unread(page), run: s.lastRun });
   drawComposer(page);
   checkpointButtons(page, active);

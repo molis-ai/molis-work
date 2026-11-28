@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { restoredSessionRecords } from "./prologue-restored-session.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { agentErrors } from "../errors.js";
@@ -161,7 +162,7 @@ export class PrologueRunStore {
   /** The session's latest round has ended (or it has none). */
   latestEnded(session: SessionRecord): boolean {
     const latest = session.runs.at(-1);
-    return latest === undefined || isEnded(this.requireRun(latest.run_id).view.phase);
+    return latest === undefined || isTerminalAgentPhase(this.requireRun(latest.run_id).view.phase);
   }
 
   async #restoreSession(sessionId: string): Promise<SessionRecord> {
@@ -193,7 +194,7 @@ export class PrologueRunStore {
       if (sessionId === keep || (this.#touched.get(sessionId) ?? 0) > cutoff) continue;
       if (this.#startingSessions.has(sessionId) || this.#restoring.has(sessionId)) continue;
       const records = session.runs.map(ref => this.#runs.get(ref.run_id));
-      if (!records.every(record => record && isEnded(record.state.phase) && isEnded(record.view.phase) && record.listeners.size === 0
+      if (!records.every(record => record && isTerminalAgentPhase(record.state.phase) && isTerminalAgentPhase(record.view.phase) && record.listeners.size === 0
         && (!record.timingCommit || record.timingReady) && !record.notifyTimer && !this.#requests.has(record.view.ref.run_id))) continue;
       for (const record of records) {
         record!.unsubscribe();
@@ -251,7 +252,7 @@ export class PrologueRunStore {
     let unsubscribed = false;
     function releaseIfSettled(): void {
       // Keep the control/reconciliation subscription alive while an ended run still waits on reconcile-required effects.
-      if (isEnded(record.state.phase) && isEnded(record.view.phase)) record.unsubscribe();
+      if (isTerminalAgentPhase(record.state.phase) && isTerminalAgentPhase(record.view.phase)) record.unsubscribe();
     }
     record.unsubscribe = () => {
       if (unsubscribed) return;
@@ -274,9 +275,9 @@ export class PrologueRunStore {
     const record = this.#runs.get(runId);
     if (!record) return;
     const controlPhase = prologuePhaseOf(record.control.state);
-    const ledgerEnded = isEnded(record.state.phase);
-    if (isEnded(controlPhase) || ledgerEnded) record.memory_binding?.close();
-    const awaitingCommit = isEnded(controlPhase) && !ledgerEnded;
+    const ledgerEnded = isTerminalAgentPhase(record.state.phase);
+    if (isTerminalAgentPhase(controlPhase) || ledgerEnded) record.memory_binding?.close();
+    const awaitingCommit = isTerminalAgentPhase(controlPhase) && !ledgerEnded;
     // The SDK marks a tripped guard as failed on its control before publishing its stopped ledger event.
     const phase = controlPhase === "running" || awaitingCommit || (record.state.phase === "stopped" && controlPhase === "failed") ? record.state.phase : controlPhase;
     const stoppedReason = (record.state.phase === "stopped" && record.state.stop_reason) || record.control.stopReason;
@@ -403,9 +404,4 @@ function isAwaitingApproval(event: PrologueEvent): event is AwaitingApproval {
   return typeof candidate.why === "string"
     && typeof candidate.pendingRef?.id === "string"
     && typeof candidate.effectRef?.id === "string";
-}
-
-export function isEnded(phase: string): boolean {
-  return phase === "completed" || phase === "failed"
-    || phase === "cancelled" || phase === "stopped";
 }

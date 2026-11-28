@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { mountInputEditor } from "./input-editor.js";
 import { codingDraft } from "../draft.js";
 import { composerModels } from "../composer-model.js";
@@ -11,7 +12,6 @@ import { codingMentions } from "../mentions.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { controls, drawComposer } from "./controls.js";
 import { configurationChanged, refreshState } from "./configuration.js";
-import { terminal } from "./composer-state.js";
 import { draftKey, showReviews } from "./helpers.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -54,7 +54,7 @@ function mountRoundParts(page: Page) {
   refs.subagentCards = subagentCards({
     openConversation: (session, run, child) => host.view.openTask({ session, run, child }),
     ...s.ports, timeline: refs.timeline, roleName: id => s.ROLE_NAMES[id] || id || "Agent", showReviews: (container, found, sid) => showReviews(page, container, found, sid),
-    sessionId: () => s.runtimeSessionId, parentLive: run => !terminal(run.phase), prefill: text => prefill(page, text, true),
+    sessionId: () => s.runtimeSessionId, parentLive: run => !isTerminalOrReconcilingAgentPhase(run.phase), prefill: text => prefill(page, text, true),
     openInPanel: childId => {
       root.dataset.codingResults = "true";
       const row = root.querySelector<HTMLDetailsElement>('[data-coding-subagents] details[data-child="' + CSS.escape(childId) + '"]');

@@ -1,9 +1,11 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryControl, MemoryRecallReference } from "@prologue/sdk";
 import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentFrozenRole, AgentRecalledMemory, AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PROVIDER_ID, memoryActions, type MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
-import { isEnded, type RunRecord } from "./prologue-run-store.js";
+import { prologuePhaseOf } from "./prologue-stream.js";
+import type { RunRecord } from "./prologue-run-store.js";
 
 type Identity = { memory_id: string; version: number; scope: MemoryScope };
 /** A single live Run's selection bridge. It owns no memory contents, permissions, budget or model loop. */
@@ -22,7 +24,7 @@ export class RunMemoryBinding {
   close(): void { this.#closed = true; this.#held = undefined; this.#resolve(undefined); }
   assertCurrent = (): void => {
     const record = this.#held?.record;
-    if (this.#closed || !record || isEnded(record.view.phase) || isEnded(record.control.state))
+    if (this.#closed || !record || isTerminalAgentPhase(record.view.phase) || isTerminalAgentPhase(prologuePhaseOf(record.control.state)))
       throw new ActionError("actions.unavailable", "原 Run 已结束或未接通记忆展开");
   };
   async #wait<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {

@@ -8,7 +8,7 @@ import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-def
 import { characterVersionMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import { workspaceReadActions, writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectFolders } from "./project-folders.js";
-import { agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CONTINUATION_MARKER } from "./continuation.js";
 import { codingDraft } from "./drafts.js";
@@ -40,8 +40,6 @@ import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingFailure, codingText } from "./words.js";
 
-const SETTLED = ["completed", "failed", "stopped", "cancelled", "reconcile-required"];
-
 // A round started here is followed until it settles, so the session's recorded state — which the directory and the
 // cross-project background list read — stays right while no page is open. The follower is the activation's `follow` job
 // (PG-038): kept by the call that asks for the Run, before it asks, so no Run is accepted without one, and begun once that
@@ -67,7 +65,7 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       since = waited.version;
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
       if (next !== record.state) await execution.sessions.setState(control.beforeEffect, projectId, sessionId, next, record.updated_at);
-      if (!SETTLED.includes(view.phase)) continue;
+      if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
       try { context.services?.events?.publish({ event_type_id: CODING_RUN_UPDATED_EVENT, type_version: /* @version event.io.molis.work.coding.run-updated */ 1,

@@ -1,7 +1,7 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
 import { el } from "../dom.js";
-import { terminal } from "./composer-state.js";
 import { phaseRing } from "./helpers.js";
 import { status } from "./request.js";
 import type { Page } from "./page.js";
@@ -46,7 +46,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
  */
 function drawFacts(page: Page, result: HTMLElement, run: RunView, count: number, facts: { values: Fact[]; unused: string[] }) {
   const { s } = page, phaseLabel = s.phases[run.phase] || run.phase;
-  const tone = run.phase === "completed" ? "done" : run.phase === "failed" ? "failed" : terminal(run.phase) ? "idle" : "live";
+  const tone = run.phase === "completed" ? "done" : run.phase === "failed" ? "failed" : isTerminalOrReconcilingAgentPhase(run.phase) ? "idle" : "live";
   const fold = el("details", "", "coding-run-details mw-disclosure"), head = el("summary", "", "coding-facts-head"), phase = el("span", phaseLabel, "coding-facts-phase"), list = el("dl");
   fold.dataset.codingRunDetails = "";
   fold.open = Boolean(result.querySelector<HTMLDetailsElement>(":scope > [data-coding-run-details]")?.open);

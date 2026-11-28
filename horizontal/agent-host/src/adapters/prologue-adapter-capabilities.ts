@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type {
   AgentCheckpointsCapability,
@@ -10,7 +11,7 @@ import type {
 import { emptyCapabilityMatrix } from "../capabilities.js";
 import { AGENT_RUNTIME } from "../tool-catalog.js";
 import type { PrologueAdapterOptions, PrologueRuntimePort } from "./prologue-ports.js";
-import { isEnded, type PrologueRunStore } from "./prologue-run-store.js";
+import type { PrologueRunStore } from "./prologue-run-store.js";
 
 export const PROLOGUE_RUNTIME_ID = "prologue";
 
@@ -94,7 +95,7 @@ export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntim
       const latest = held.runs.at(-1);
       const phase = latest && store.requireRun(latest.run_id).view.phase;
       if (store.startingSessions.has(session.session_id) || runtime.checkpoints?.busy?.(session)
-        || phase && phase !== "reconcile-required" && !isEnded(phase)) throw agentErrors.session_busy("会话仍在执行或回退，不能关闭中断轮次");
+        || phase && !isTerminalOrReconcilingAgentPhase(phase)) throw agentErrors.session_busy("会话仍在执行或回退，不能关闭中断轮次");
       return store.withSessionHeld(session.session_id, async () => {
         const report = await recovery.close(session, runId, expectedVersion);
         await store.reloadSession(session.session_id);

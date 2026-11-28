@@ -106,7 +106,7 @@ import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { capturePluginSceneAuthority, localWebActionContext } from "./local-web-actions.js";
+import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
 import { homePackageProjectActions, homeProjectReach, projectReachDetails } from "./project-reach.js";
 import { assertFixtureScopes } from "./plugin-scope-entries.js";

@@ -114,24 +114,27 @@ function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionD
   const own = caller.retain_background_authority?.(references, additionalPermissions);
   const check = () => {
     requireSynchronous(parent.assertCurrent());
-    if (own) {
-      requireSynchronous(own.assertCurrent());
-      return;
-    }
-    caller.signal?.throwIfAborted();
-    for (const ref of references) requireSynchronous(caller.assert_authority_current?.(ref, required));
+    assertCallerAuthorityCurrent(caller, references, required, own);
   };
   return Object.assign(async () => {
     check();
     await parent();
-    if (own) {
-      await own();
-    } else {
+    if (own) await own();
+    else {
       for (const ref of references) await caller.validate_authority?.(ref);
       await caller.validate_permissions?.(required);
     }
     check();
   }, { assertCurrent: check });
+}
+
+function assertCallerAuthorityCurrent(caller: ActionCallContext, references: readonly ActionReference[], required: readonly string[], retained?: RetainedActionAuthority): void {
+  if (retained) {
+    requireSynchronous(retained.assertCurrent());
+    return;
+  }
+  caller.signal?.throwIfAborted();
+  for (const ref of references) requireSynchronous(caller.assert_authority_current?.(ref, required));
 }
 
 /** Keep the originating operation's transport authority when it calls a nested action or scene.

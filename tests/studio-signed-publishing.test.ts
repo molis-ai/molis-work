@@ -14,6 +14,7 @@ import { readyPublication, publicationAuthority } from './fixtures/studio-publis
 import { prepareStudioNoteWords, studioBilingualAnswer, studioBilingualNotes, studioBilingualLiteralNotes, literalStudioExcerpt, studioTestLanguages } from './fixtures/studio-bilingual.js';
 import { pluginTextSlot, pluginTextSlotKey } from '@molis-ai/molis-work-design-system';
 import { fixture, mac, operate, operationsOf, person, ref, refused } from './fixtures/home-sandbox.js';
+import { serveTestHost } from './fixtures/test-home.js';
 
 const identityPath = (home: string) => join(home, 'config', 'plugin-publisher.json');
 const metadata = (home: string): { secret_ref: string; key_id: string; public_key_spki_base64: string } => JSON.parse(readFileSync(identityPath(home), 'utf8'));
@@ -32,7 +33,7 @@ test('SDK-1 PUB-1 the real workflow publishes complete signed bytes, preserves B
   assert.deepEqual(JSON.parse(readFileSync(join(release.directory, 'manifest.json'), 'utf8')), release.manifest, 'the original BuildManifest stays in the release directory');
   assert.equal(release.packagePath, release.directory);
   const bundle = await readStudioDistribution(h.root, release), verified = verifyPluginPackageSignature(bundle);
-  assert.equal(bundle.payload.manifest.runtime?.scope, 'home');
+  assert.equal(bundle.payload.manifest.runtime, undefined, 'a published package runs in the partition it is installed in (batch 109-3)');
   assert.equal(bundle.payload.manifest.plugin_id, h.build.design!.contract.pluginId);
   assert.equal(bundle.payload.manifest.version, '1.0.0');
   assert.equal(bundle.payload.manifest.publisher.signature, release.distribution!.publisher_key_id);
@@ -135,19 +136,6 @@ test('FSS-38 FSS-74 Studio downloads the complete original signing payload and r
   assert.deepEqual(await readStudioDistribution(h.root, release), bundle, 'rejected projections did not alter the signed archive');
 });
 
-test('SCOPE-1 undo after a scope round trip cannot restore publishable stale checks', async t => {
-  const home = await mkdtemp(join(tmpdir(), 't149-scope-undo-')), h = readyPublication(home, 'author', 'project');
-  t.after(async () => { await h.workflow.close(); await rm(home, { recursive: true, force: true }); });
-  const { design, nodes, connected, directory, checks, checksScope, browserResult } = h.build;
-  h.workflow.store.update(h.build.id, h.build.revision, build => { build.history.push({ design, nodes, connected, directory, checks, checksScope, browserResult }); });
-  for (const scope of ['home', 'project']) await h.workflow.action(h.build.id, { action: 'scope', scope, revision: h.workflow.store.require(h.build.id).revision });
-  await h.workflow.action(h.build.id, { action: 'undo', revision: h.workflow.store.require(h.build.id).revision });
-  const current = h.workflow.store.require(h.build.id);
-  assert.equal(current.phase, 'paused'); assert.equal(current.scopeCheckPending, true);
-  await assert.rejects(h.publish(), /目标范围/);
-  assert.equal(h.workflow.store.versions(h.build.id).length, 0); assert.equal(existsSync(identityPath(home)), false);
-});
-
 /** A real authority await, selected by observable publication progress rather than an implementation-specific call count. */
 function heldAuthority(when: () => boolean) {
   let open!: () => void, arrived!: () => void, held = false, current = true;
@@ -158,7 +146,7 @@ function heldAuthority(when: () => boolean) {
     assert_authority_current() { if (!current) throw new Error('authority expired'); } } };
 }
 
-for (const change of ['revise', 'synchronized removal', 'scope', 'authority', 'close'] as const) {
+for (const change of ['revise', 'synchronized removal', 'authority', 'close'] as const) {
   test('PUB-2 ' + change + ' while publication awaits prevents stale release and first key creation', async t => {
     const home = await mkdtemp(join(tmpdir(), 't149-stale-')), h = readyPublication(home, 'author'), gate = heldAuthority(() => true);
     t.after(async () => { await h.workflow.close(); await rm(home, { recursive: true, force: true }); });
@@ -180,7 +168,6 @@ for (const change of ['revise', 'synchronized removal', 'scope', 'authority', 'c
       assert.equal(h.workflow.store.get(h.build.id), null);
       assert.deepEqual(readFileSync(bundle), code, 'the retained source survives the tombstone');
     }
-    if (change === 'scope') await h.workflow.action(h.build.id, { action: 'scope', scope: 'project', revision: h.build.revision });
     if (change === 'authority') gate.expire();
     if (change === 'close') await h.workflow.close();
     gate.open(); assert.ok(await result);
@@ -305,40 +292,50 @@ test('CLEAN-1 explicit production Home purge removes its publisher metadata and 
   assert.equal((await b.publish()).distribution!.publisher_key_id, keyB);
 });
 
-test('RAC-2656 RAC-2657 RAC-2658 KEY-2 local signatures still require personal pin confirmation, run in Home, survive restart, and do not transfer trust', mac, async t => {
+test('RAC-2656 RAC-2657 RAC-2658 KEY-2 local signatures still require personal pin confirmation, run in the partition they are installed in, survive restart, and do not transfer trust (batch 109-3)', mac, async t => {
   const closePublishers: Array<() => Promise<void>> = [];
   t.after(async () => { for (const close of closePublishers) await close(); });
   const a = await fixture(t), b = await fixture(t), source = readyPublication(a.home, 'author'), ownB = readyPublication(b.home, 'author');
   closePublishers.push(() => source.workflow.close(), () => ownB.workflow.close());
+  // The person installs into a project of the Home's catalog, and takes it off through that project's settings door.
+  let served = await serveTestHost(null, { home: a.home, host: a.host }); t.after(() => served.close());
+  const project = await served.createProject('Publishing'), aPerson = { ...person(project.project_id), permissions: [...person(project.project_id).permissions, 'storage:private'] };
+  const aClient = () => a.host.actionClient(project.reference);
   const release = await source.publish(), bundle = await readStudioDistribution(source.root, release), pluginId = release.pluginId;
-  const preview = await a.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; preview: { publisher_pinned: boolean }; runtime_scope: string };
-  assert.equal(preview.preview.publisher_pinned, false); assert.equal(preview.runtime_scope, 'home');
-  await assert.rejects(a.projectClient().invoke(person(), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true }), refused('plugin.publisher_untrusted'));
-  assert.deepEqual(a.ledger.publishers(), []); assert.equal(a.host.homePlugins!.installation(pluginId), null);
+  // The Home's one install table, read as it is on disk: the installation of this package that is not uninstalled.
+  const row = (h: typeof a) => h.store(db => { const found = db.prepare("SELECT record_json FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ? AND json_extract(record_json, '$.state') != 'uninstalled'").get(pluginId) as { record_json: string } | undefined;
+    return found ? JSON.parse(found.record_json) as { install_id: string; execution: string; version: string } : null; });
+  const preview = await aClient().invoke(aPerson, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; preview: { publisher_pinned: boolean }; runtime_scope: string };
+  assert.equal(preview.preview.publisher_pinned, false); assert.equal(preview.runtime_scope, 'project');
+  await assert.rejects(aClient().invoke(aPerson, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true }), refused('plugin.publisher_untrusted'));
+  assert.deepEqual(a.ledger.publishers(), []); assert.equal(row(a), null);
   assert.equal(existsSync(join(a.home, 'plugin-packages', pluginId)), false);
-  const again = await a.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
-  await a.projectClient().invoke(person(), ref(pluginInstallActions.confirm), { preview_id: again.preview_id, consent: true, pin_label: 'My publishing key' });
+  const again = await aClient().invoke(aPerson, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await aClient().invoke(aPerson, ref(pluginInstallActions.confirm), { preview_id: again.preview_id, consent: true, pin_label: 'My publishing key' });
   assert.equal(a.ledger.publishers()[0]!.key_id, release.distribution!.publisher_key_id);
   assert.equal(a.ledger.publishers()[0]!.pinned_by, person().actor_id);
   assert.equal(a.ledger.publishers()[0]!.public_key_spki_base64, bundle.publisher_key!.spki_base64);
-  assert.equal(a.host.homePlugins!.installation(pluginId)!.execution, 'sandbox');
-  const installationId = a.host.homePlugins!.installation(pluginId)!.install_id;
-  await operate(a.homeClient(), a.homeCaller(), await operationsOf(a.homeClient(), a.homeCaller(), pluginId), 'notes.add', { text: 'signed and kept' });
-  await a.reopen();
-  assert.equal(a.host.homePlugins!.installation(pluginId)!.install_id, installationId);
-  assert.deepEqual(await operate(a.homeClient(), a.homeCaller(), await operationsOf(a.homeClient(), a.homeCaller(), pluginId), 'notes.list', {}), [{ id: '1', text: 'signed and kept' }]);
+  assert.equal(row(a)!.execution, 'sandbox');
+  const installationId = row(a)!.install_id;
+  await operate(aClient(), aPerson, await operationsOf(aClient(), aPerson, pluginId), 'notes.add', { text: 'signed and kept' });
+  await served.close(); await a.reopen(); served = await serveTestHost(null, { home: a.home, host: a.host });
+  assert.equal(row(a)!.install_id, installationId);
+  assert.deepEqual(await operate(aClient(), aPerson, await operationsOf(aClient(), aPerson, pluginId), 'notes.list', {}), [{ id: '1', text: 'signed and kept' }]);
   laterRevision(source); const second = await source.publish();
-  const secondPreview = await a.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: await readStudioDistribution(source.root, second) }) as { preview_id: string; preview: { publisher_pinned: boolean } };
+  const secondPreview = await aClient().invoke(aPerson, ref(pluginInstallActions.preview), { bundle: await readStudioDistribution(source.root, second) }) as { preview_id: string; preview: { publisher_pinned: boolean } };
   assert.equal(secondPreview.preview.publisher_pinned, true);
-  await a.projectClient().invoke(person(), ref(pluginInstallActions.confirm), { preview_id: secondPreview.preview_id, consent: true });
-  assert.equal(a.ledger.publishers().length, 1); assert.equal(a.host.homePlugins!.installation(pluginId)!.version, '2.0.0');
+  await aClient().invoke(aPerson, ref(pluginInstallActions.confirm), { preview_id: secondPreview.preview_id, consent: true });
+  assert.equal(a.ledger.publishers().length, 1); assert.equal(row(a)!.version, '2.0.0');
   const bRelease = await ownB.publish(); await b.install(await readStudioDistribution(ownB.root, bRelease));
   const foreign = await b.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; preview: { publisher_pinned: boolean } };
   assert.equal(foreign.preview.publisher_pinned, false);
   await assert.rejects(b.projectClient().invoke(person(), ref(pluginInstallActions.confirm), { preview_id: foreign.preview_id, consent: true }), refused('plugin.publisher_untrusted'));
-  assert.equal(b.ledger.publishers().length, 1); assert.equal(b.host.homePlugins!.installation(pluginId), null);
+  assert.equal(b.ledger.publishers().length, 1); assert.equal(row(b), null);
   // CLEAN-1 exercises the existing lifecycle owner; the settings-entry stamp is not synthesized by this fixture.
-  await a.host.homePlugins!.packageAction(pluginId, 'uninstall', { keepData: true });
+  // Taken off through the project's own settings door, as the person does (S-94, BL-915).
+  const listed = await aClient().invoke(aPerson, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; uninstall_target?: unknown }> };
+  await served.web.post(`/projects/${project.project_id}/api/plugin-trust/installed/uninstall`, { plugin_id: pluginId, keep_data: true, target: listed.plugins.find(item => item.plugin_id === pluginId)!.uninstall_target });
+  assert.equal(row(a), null, 'the package is taken off');
   assert.equal(metadata(a.home).key_id, release.distribution!.publisher_key_id, 'CLEAN-1 uninstalling the published plugin preserves the Home publisher');
   a.ledger.revokePublisher(release.distribution!.publisher_key_id, new Date().toISOString()); laterRevision(source);
   await assert.rejects(source.publish(), /发布者已撤销/); assert.equal(metadata(a.home).key_id, release.distribution!.publisher_key_id);

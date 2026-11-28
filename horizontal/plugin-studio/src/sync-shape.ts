@@ -19,8 +19,8 @@ function keys(value:Record<string,unknown>,allowed:readonly string[],required:re
 function strings(value:unknown){if(!Array.isArray(value)||value.some(v=>typeof v!=='string'))builderSyncInvalid();}
 function list(value:unknown):unknown[]{if(!Array.isArray(value)||value.length>100000)return builderSyncInvalid();return value;}
 export function pick(value:object,fields:readonly string[]):Record<string,unknown>{return Object.fromEntries(fields.filter(k=>Object.hasOwn(value,k)&&Reflect.get(value,k)!==undefined).map(k=>[k,structuredClone(Reflect.get(value,k))]));}
-const snapshotFields=['design','nodes','connected','designSource','checksScope','browserResult','visualResult','pendingVisual'];
-const buildFields=['id','brief','title','phase','messages','candidates','chosen','questions','clarificationAnswered','notes','runs','pendingPart','rework','error','createdAt','updatedAt','runtimeScope','scopeCheckPending'];
+const snapshotFields=['design','nodes','connected','designSource','browserResult','visualResult','pendingVisual'];
+const buildFields=['id','brief','title','phase','messages','candidates','chosen','questions','clarificationAnswered','notes','runs','pendingPart','rework','error','createdAt','updatedAt','scopeCheckPending'];
 const releaseFields=['buildId','pluginId','version','design','nodes','manifest','permissions','publishedAt','prompts'];
 function checks(value:Record<string,unknown>){
  return Object.fromEntries(Object.entries(value).map(([key,input])=>{const c=object(input);return [key,pick(c,['passed','gates'])];}));
@@ -43,7 +43,6 @@ function design(value:unknown){
 }
 function snapshot(value:unknown,pluginId?:string){
  const s=object(value);keys(s,[...snapshotFields,'checks'],['design','nodes','connected']);
- if(s.checksScope!==undefined&&s.checksScope!=='home')builderSyncInvalid();
  const d=s.design===null?null:design(s.design);validateBuilderNodeDomain(d,s.nodes,s.connected);if(d&&pluginId&&d.contract.pluginId!==pluginId)builderSyncInvalid();
  validateBuilderResults(s);
  if(s.designSource!==undefined&&typeof s.designSource!=='string'||s.pendingVisual!==undefined&&typeof s.pendingVisual!=='string')builderSyncInvalid();
@@ -53,7 +52,7 @@ function snapshot(value:unknown,pluginId?:string){
 }
 function build(value:unknown){
  const b=object(value);keys(b,[...snapshotFields,...buildFields,'revision','active','checks','steps','history'],['id','revision','active','brief','title','phase','messages','candidates','questions','clarificationAnswered','design','nodes','connected','steps','checks','runs','history','error','createdAt','updatedAt']);
- if(b.scopeCheckPending!==undefined&&b.scopeCheckPending!==true||b.runtimeScope!==undefined&&b.runtimeScope!=='home')builderSyncInvalid();
+ if(b.scopeCheckPending!==undefined&&b.scopeCheckPending!==true)builderSyncInvalid();
  if(!id(b.id)||b.revision!==0||b.active!==null||typeof b.brief!=='string'||typeof b.title!=='string'||!['draft','clarifying','choosing','paused'].includes(String(b.phase))
   ||typeof b.clarificationAnswered!=='boolean'||!isStudioBuildFailure(b.error)||!stamp(b.createdAt)||!stamp(b.updatedAt))builderSyncInvalid();
  const s=pick(b,[...snapshotFields,'checks']);snapshot(s,studioPluginId(b.id));
@@ -75,7 +74,7 @@ function release(value:unknown){
  keys(r,required,required);
  const distribution=object(r.distribution);
  keys(distribution,['runtime_scope','publisher_key_id'],['runtime_scope','publisher_key_id']);
- if(!['project','home'].includes(String(distribution.runtime_scope))||typeof distribution.publisher_key_id!=='string'||!/^ed25519:sha256:[a-f0-9]{64}$/.test(distribution.publisher_key_id))builderSyncInvalid();
+ if(distribution.runtime_scope!=='project'||typeof distribution.publisher_key_id!=='string'||!/^ed25519:sha256:[a-f0-9]{64}$/.test(distribution.publisher_key_id))builderSyncInvalid();
  if(!id(r.buildId)||!id(r.pluginId)||!Number.isSafeInteger(r.version)||Number(r.version)<1||!stamp(r.publishedAt))builderSyncInvalid();
  const d=design(r.design),c=object(d.contract),m=object(r.manifest);keys(m,['version','pluginId','revision','effects'],['version','pluginId','revision','effects']);
  if(m.version!==/* @version format.builder.build-manifest */ 1||m.pluginId!==r.pluginId||c.pluginId!==r.pluginId||r.pluginId!==studioPluginId(r.buildId)||m.revision!==c.revision||!isDeepStrictEqual(m.effects,r.permissions)||!isDeepStrictEqual(m.effects,effectsFromContract((r.design as AgentDesign).contract)))builderSyncInvalid();validateBuilderNodeDomain(d,r.nodes,[],true);

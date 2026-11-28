@@ -151,7 +151,7 @@ export interface PluginBoardSpecimenPorts {
 export type PluginDistributionVerifier = (release: {
     pluginId: string;
     version: number;
-    runtimeScope: 'project' | 'home';
+    runtimeScope: 'project';
     publisherKeyId: string;
 }, signedPackage: unknown, files: ReadonlyMap<string, Uint8Array>) => void;
 

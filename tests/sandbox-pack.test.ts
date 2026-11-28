@@ -20,11 +20,10 @@ test('SDK-1 fixed effects and Manifest fields are shared by external sandbox aut
   const contract = packageContract(); contract.operations[1]!.effects.storage = ['write', 'read'];
   contract.operations[1]!.effects.projects = ['exist'];
   assert.deepEqual(effectsFromContract(contract), { storage: ['read', 'write'], projects: ['exist'] });
-  for (const scope of ['home', 'project'] as const) for (const presentation of [false, true]) {
+  for (const presentation of [false, true]) {
     const manifest = sandboxPluginManifest({ pluginId: contract.pluginId, name: 'Authored notes', version: '3.0.0',
-      publisher: { publisher_id: 'author', signature: 'fixed-key' }, effects: effectsFromContract(contract), presentation,
-      ...(scope === 'home' ? { runtime: { scope: 'home' } } : {}) });
-    assert.equal(manifest.runtime?.scope ?? 'project', scope);
+      publisher: { publisher_id: 'author', signature: 'fixed-key' }, effects: effectsFromContract(contract), presentation });
+    assert.equal(manifest.runtime, undefined, 'a signed package runs in the partition it is installed in (batch 109-3)');
     assert.equal(manifest.entrypoints[0]!.entrypoint, './plugin.mjs');
     assert.deepEqual(manifest.permissions, [{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' },
       { permission: 'projects:exist', required: false, reason: '检查已持有的项目编号是否仍存在' }]);
@@ -44,7 +43,7 @@ test('SDK-2 UPP-B3 a package keeps its own tables in a library in each partition
   assert.deepEqual([manifest.databases!.partition!.read_permission, manifest.databases!.partition!.write_permission], ['storage:private', 'storage:private']);
   assert.equal(manifest.permissions.some(row => row.permission.startsWith('home-database:')), false, 'no Home library rows remain');
   assert.throws(() => sandboxPluginManifest({ ...base, projectDatabase: { version: 1, schema: 'CREATE TABLE other (id TEXT PRIMARY KEY);' } }), refused('plugin.declaration_invalid'));
-  assert.throws(() => sandboxPluginManifest({ ...base, runtime: { scope: 'home' } }), refused('plugin.declaration_invalid'));
+  assert.equal(manifest.runtime, undefined, 'a signed package writes no runtime: it runs in the partition it is installed in (batch 109-3)');
   const { partitionDatabase: _library, ...undeclared } = base;
   assert.throws(() => sandboxPluginManifest(undeclared), refused('plugin.declaration_invalid'), 'effects.database without the library is refused');
 });

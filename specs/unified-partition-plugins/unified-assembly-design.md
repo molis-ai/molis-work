@@ -111,11 +111,18 @@
 - 测试：`security-invariants-sandbox-signed-resources` 的 RAC2866/RAC2870、B27-UN-02、RAC2867 改为分区库用例（真实签名包装进项目，读 `<分区根>/libraries/sbxdb-…db`）并通过；`agent-built-plugins-network`、`project-deletion-studios`（创作台夹具默认改为项目范围）、`security-invariants-plugin-permissions` 通过。
 - 未做（交下一轮）：①「装在这里」判定与安装界面按分区路由；②`signed-resources` 其余 Home 用例（离线检查、RAC2865、RAC2868、RAC2869）、`signed-background` 与夹具、`installed-database-upgrade` 的 Home 用例、`plugin-uninstall-retained` 未改；③`dependencies[].enable_with` 对签名包；④创作台、宿主创作台端口、合同 `runtimeScope` 与 SDK `sandboxPluginManifest` 的 `runtime` 输入里的 `"home"` 取值未删（`studio-signed-publishing` 的 PUB-2、KEY-2、SDK-1 仍红），`sandboxIntegrationManifest` 仍写 `runtime: { scope: "home" }`，签名集成包今天在预览被拒；⑤S-84/S-87 行未改。
 
+协调方 2026-11-28 按现有规则裁定（不再待确认）：
+
+- 换版时机：AGENTS.md「已装签名包在用户确认换版时升级」。确认换版时，平台须对每个有这份库的分区跑 `validateUpgrade` 并升级它的分区独立库，任何一个失败就拒绝换版；今天的「该分区第一次打开时惰性升级」不合规，**尚未改**（交下一轮）。
+- 实例单位：声明 `databases.partition` 的签名包按（包，分区）各起一个实例（§6/§7），只有内置主库插件与 Git、Diff 组成分区主库组；今天签名包随主库组平台运行，**尚未改**（交下一轮）。
+- 旧的按项目存放的签名包密钥不迁移、不读取（决定 69，干净 v1），已定。
+- 不保留数据的卸载按磁盘上的分区根删去每个分区里这份库（`partitionRootsOnDisk`），保留数据的卸载不动。
+
+`batch-109-platform3` 第二轮：创作台、宿主创作台端口、同步分发合同 `runtimeScope` 与 SDK 的 `"home"` 取值删除。`sandboxPluginManifest` 不再收 `runtime`，`sandboxIntegrationManifest` 不再写 `runtime: { scope: "home" }`，读包时的重建也不再带 `runtime`。创作台去掉发布范围选择（`scope` 动作、`runtimeScope`/`checksScope` 字段与相关文案），检查与发布只对所在分区。`HostSurfaceRegistration.runtime`、`skill-folder.ts` 与 `pack-content --scope home` 保留。`studio-signed-publishing` 的 SCOPE-1 与 PUB-2 的 scope 变体随机制删除，KEY-2 改为装进目录里的项目、经项目入口卸载。
+
 待用户确认：
 
 - 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。
 - 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
 - `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 与权限开关仍接线。）
-- 签名沙箱包的分区独立库按分区惰性升级：该分区实例第一次打开库时，在可杀的语句进程里按包声明的升级步骤一次做完；做不到就保持原样、包在这个分区不启动。版本切换本身不预先升级各分区的库（分区可能关着），也不跑 `validateUpgrade`。
-- 签名包今天随分区主库组平台运行（不是设计里每个（包，分区）一个实例），库路径与作用域仍按包与分区派生。
-- 不保留数据的卸载删去每个分区（按磁盘上的分区根）里这个包的库；保留数据的卸载不动。安装的密钥按安装一份，旧的按项目存放的密钥不迁移、不读取。
+- 签名集成包（`kind: "integration"`）不再写 `runtime`，于是和别的签名包一样装进分区；集成登记（`homeIntegrationRegistry`）今天仍是 Home 一份，装在多个分区时的来源归属尚未核对。

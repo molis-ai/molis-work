@@ -3,7 +3,7 @@ import { failStudioBuild, studioAcceptanceFailure, studioBuildFailure, studioBui
 import { freezeStudioUi, studioUiAnswer, type StudioDesignLanguages } from "./agent-ui-text.js";
 import { inDesignOrder, type AgentPublicationControl, type AgentRelease as PublishedAgentRelease } from './agent-model.js';
 import { recheckAgentBuild } from './agent-recheck.js';
-import { publishAgentBuild, buildScope, releaseScope } from './agent-publication.js';
+import { publishAgentBuild } from './agent-publication.js';
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_ICON_NAMES, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { effectsFromContract } from '@molis-ai/molis-work-plugin-sdk';
@@ -37,7 +37,7 @@ export interface AgentBuilderPorts {
   presentation?: boolean;
   visionAvailable?(): boolean;
   inspectPresentation?(build: AgentBuild, signal: AbortSignal): Promise<{ structural: boolean; issues: string[]; images: NonNullable<BuilderAgentRequest['images']> }>;
-  catalog(scope?: 'project' | 'home'): Promise<CatalogEntry[]>;
+  catalog(): Promise<CatalogEntry[]>;
   resources?: readonly string[];
   models(): Promise<readonly { provider_id: string; model_id: string; label: string }[]>;
   agent(build: AgentBuild, purpose: 'design' | 'code'): Promise<{ run(request: BuilderAgentRequest): Promise<BuilderAgentRecord>; close(): Promise<void>; records(): Promise<BuilderAgentRecord[]> }>;
@@ -58,7 +58,7 @@ export interface AgentBuilderPorts {
   /** The capability catalog new designs are made against. */
   catalogVersion?: string;
   /** Plugins a design uses that this project has not enabled, and enabling them. */
-  missingPlugins?(design: AgentDesign, scope?: 'project' | 'home'): Promise<Array<{ pluginId: string; title: string; capabilities: string[] }>>;
+  missingPlugins?(design: AgentDesign): Promise<Array<{ pluginId: string; title: string; capabilities: string[] }>>;
   enablePlugins?(pluginIds: readonly string[]): Promise<void>;
   validateContract(contract: unknown): void;
   prepareBuild(previous: AgentBuild, design: AgentDesign, manifest: BuildManifest): Promise<string>;
@@ -80,7 +80,7 @@ export interface AgentBuilderPorts {
   publish(build: AgentBuild, manifest: BuildManifest, bundlePath: string, version: number, control: AgentPublicationControl): Promise<PublishedAgentRelease>;
   installations(): Promise<unknown[]>;
 }
-const snapshot = (build: AgentBuild): AgentBuildSnapshot => ({ design: build.design, nodes: build.nodes, connected: build.connected, ...(build.directory ? { directory: build.directory } : {}), ...(build.designSource ? { designSource: build.designSource } : {}), checks: build.checks, checksScope: build.checksScope, browserResult: build.browserResult, visualResult: build.visualResult });
+const snapshot = (build: AgentBuild): AgentBuildSnapshot => ({ design: build.design, nodes: build.nodes, connected: build.connected, ...(build.directory ? { directory: build.directory } : {}), ...(build.designSource ? { designSource: build.designSource } : {}), checks: build.checks, browserResult: build.browserResult, visualResult: build.visualResult });
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 /** A registered studio instruction as it runs now: the person's edit from the host, or the localized default. */
 const instructionText = (ports: AgentBuilderPorts, prompt: InstructionPrompt, locale?: string): string => ports.instruction?.(prompt) ?? agentBodyIn(prompt, locale);
@@ -199,7 +199,7 @@ export class AgentBuilderWorkflow {
    * continues the build; declining sends the design back without them. Returns true when the build now waits.
    */
   private async waitForPlugins(id: string, token: string): Promise<boolean> {
-    const design = this.store.require(id).design, missing = design && this.ports.missingPlugins ? await this.ports.missingPlugins(design, buildScope(this.store.require(id))) : [];
+    const design = this.store.require(id).design, missing = design && this.ports.missingPlugins ? await this.ports.missingPlugins(design) : [];
     this.current(id, token);
     if (!missing.length) return false;
     this.change(id, build => { build.pendingPlugins = missing; build.active = null; build.phase = 'paused'; });
@@ -251,8 +251,8 @@ export class AgentBuilderWorkflow {
     }
   }
   /** The catalog as the designer sees it: what bears on `focus` in full, what the design already uses always, the rest summarised. */
-  private async designContext(id: string, focus = '', keep: readonly string[] = []) {
-    const all = await this.ports.catalog(buildScope(this.store.require(id))), { capabilities, moreCapabilities } = focusCatalog(all, focus, keep);
+  private async designContext(_id: string, focus = '', keep: readonly string[] = []) {
+    const all = await this.ports.catalog(), { capabilities, moreCapabilities } = focusCatalog(all, focus, keep);
     return { all, catalog: withinBudget(capabilities, keep), more: moreCapabilities, ids: all.map(item => item.id), resources: [...(this.ports.resources ?? [])] };
   }
   /** Stage one: clarify once at most, then 2–3 product-level proposals the person compares on the canvas. */
@@ -348,7 +348,7 @@ export class AgentBuilderWorkflow {
    * proposal with the picks in place; the stored proposal is left as the designer wrote it.
    */
   private async pickCapabilities(id: string, token: string, signal: AbortSignal, proposal: AgentProposal): Promise<AgentProposal> {
-    const catalog = await this.ports.catalog(buildScope(this.store.require(id))), picked = structuredClone(proposal), jev = Boolean(this.ports.choose && this.ports.selectionAvailable?.());
+    const catalog = await this.ports.catalog(), picked = structuredClone(proposal), jev = Boolean(this.ports.choose && this.ports.selectionAvailable?.());
     for (const operation of picked.preview.contract.operations) {
       const named = operation.effects.capabilities ?? [], purpose = operation.description ?? operation.id;
       for (const [index, capability] of named.entries()) {
@@ -429,7 +429,7 @@ export class AgentBuilderWorkflow {
     if (ui.status === 'rejected') throw ui.reason;
     if (code.status === 'rejected') {
       const need = (code.reason as { missingCapability?: { operation: string; capability: string } }).missingCapability;
-      if (!need || !(await this.ports.catalog(buildScope(this.store.require(id)))).some(entry => entry.id === need.capability)) throw code.reason;
+      if (!need || !(await this.ports.catalog()).some(entry => entry.id === need.capability)) throw code.reason;
       signal.throwIfAborted();
       this.current(id, token);
       // Once: the designer adds the capability the code needs, and the build carries on against the revised contract.
@@ -441,7 +441,7 @@ export class AgentBuilderWorkflow {
     this.current(id, token); const build = this.store.require(id);
     if (build.pendingPart) { this.change(id, value => { value.active = null; value.phase = 'paused'; }); return; }
     const final = await this.check(id, build.design!.contract.operations.map(item => item.id), signal); this.current(id, token);
-    this.change(id, value => { value.checks.global = final; value.checksScope = value.runtimeScope; value.scopeCheckPending = undefined; }); if (!final.passed) throw failStudioBuild('build-checks-failed', final.gates.find(gate => !gate.passed)?.detail ?? '');
+    this.change(id, value => { value.checks.global = final; value.scopeCheckPending = undefined; }); if (!final.passed) throw failStudioBuild('build-checks-failed', final.gates.find(gate => !gate.passed)?.detail ?? '');
     const result = await this.repairAcceptance(id, token, signal, await this.acceptance(id, token, signal, 0));
     const afterRepair = this.store.require(id);
     if (afterRepair.pendingPlugins?.length) return;
@@ -488,7 +488,7 @@ export class AgentBuilderWorkflow {
       operation: broken!.operation, implementation: 'src/operations/' + index + '.ts', tests: 'tests/operations/' + index + '.ts', attempt: 1, maxRepairs: 1,
       failure: { passed: false, gates: [{ id: 'G7', passed: false, detail: '检查里别处的数据由替身代答，这次用真实数据读取时出错：' + broken!.error + '。按真实返回修正（例如传对编号、读不到时照样列出），不要改合同' }] } }));
     const checked = await this.check(id, this.store.require(id).design!.contract.operations.map(item => item.id), signal); this.current(id, token);
-    this.change(id, value => { value.checks.global = checked; value.checksScope = value.runtimeScope; value.scopeCheckPending = undefined; });
+    this.change(id, value => { value.checks.global = checked; value.scopeCheckPending = undefined; });
     if (!checked.passed) throw failStudioBuild('build-checks-failed', checked.gates.find(gate => !gate.passed)?.detail ?? '');
     await this.resetPreview(id, token);
     broken = await run(); this.current(id, token);
@@ -717,7 +717,7 @@ export class AgentBuilderWorkflow {
         if (this.store.require(id).pendingPart) return result;
         await this.implement(id, token, signal);
         const final = await this.check(id, this.store.require(id).design!.contract.operations.map(item => item.id), signal); this.current(id, token);
-        this.change(id, value => { value.checks.global = final; value.checksScope = value.runtimeScope; value.scopeCheckPending = undefined; });
+        this.change(id, value => { value.checks.global = final; value.scopeCheckPending = undefined; });
         if (!final.passed) throw failStudioBuild('build-checks-failed', final.gates.find(gate => !gate.passed)?.detail ?? '');
         result = await this.acceptance(id, token, signal, round);
         continue;
@@ -739,7 +739,7 @@ export class AgentBuilderWorkflow {
           { operations, shared, failure: final, attempt, maxRepairs: 2, acceptanceFailure: { description: test.description, steps: test.steps, detail: failed.detail }, acceptanceFailures }));
         final = await this.check(id, design.contract.operations.map(item => item.id), signal); this.current(id, token);
       }
-      this.change(id, value => { value.checks.global = final; value.checksScope = value.runtimeScope; value.scopeCheckPending = undefined; });
+      this.change(id, value => { value.checks.global = final; value.scopeCheckPending = undefined; });
       this.step(id, { id: stepId, agent: 'code', action: 'implement', label: studioStep(final.passed ? 'acceptance-repaired' : 'repair-not-verified'), operationId: operationIds[0], status: final.passed ? 'done' : 'failed', detail: JSON.stringify(final.gates) });
       if (!final.passed) throw failStudioBuild('build-checks-failed', final.gates.find(gate => !gate.passed)?.detail ?? '');
       result = await this.acceptance(id, token, signal, round);
@@ -775,24 +775,6 @@ export class AgentBuilderWorkflow {
     }
     // Pictures arriving for the proposals change the draft but not the choice, so choosing only needs the candidate to exist.
     const build = this.store.require(id); if ((body.revision !== build.revision && body.action !== 'message' && body.action !== 'revise' && body.action !== 'visual' && !(body.action === 'choose' && build.phase === 'choosing')) || build.active) throw studioProblem("plugin-builder.request.draft-locked", '草稿已更新或正在构建，请先暂停并刷新');
-    if (body.action === 'scope') {
-      if (body.scope !== 'home' && body.scope !== 'project') throw studioProblem("plugin-builder.request.draft-scope-invalid", '发布范围只能是项目或个人空间');
-      if (this.store.versions(id).some(release => releaseScope(release) !== body.scope)) throw studioProblem("plugin-builder.request.published-scope-fixed", '已发布草稿的范围不能改变，请创建新的草稿');
-      if (buildScope(build) === body.scope) return build;
-      await this.checkActionAuthority(authority);
-      const current = this.store.require(id);
-      if (current.active) throw studioProblem("plugin-builder.request.draft-locked", '草稿已更新或正在构建，请先暂停并刷新');
-      const changed = this.changeAt(id, build.revision, value => { value.runtimeScope = body.scope === 'home' ? 'home' : undefined; value.scopeCheckPending = true; value.checksScope = undefined; value.checks = {}; value.browserResult = undefined; value.visualResult = undefined; value.connected = []; value.pendingPlugins = undefined; value.phase = 'paused'; value.error = null; });
-      await this.ports.resetPreview(id, () => {
-        if (this.closed) throw new Error('宿主已关闭');
-        authority?.signal?.throwIfAborted();
-        authority?.assert_authority_current?.();
-        const latest = this.store.require(id);
-        if (latest.revision !== changed.revision || latest.active) throw new Error('草稿已改变');
-      });
-      await this.checkActionAuthority(authority);
-      return this.store.require(id);
-    }
     if (body.action === 'recheck') { this.launch(id, 'check'); return this.store.require(id); }
     if (body.action === 'choose') return this.choose(id, build.revision, String(body.candidateId));
     if (body.action === 'resume') { this.launch(id, build.scopeCheckPending ? 'check' : build.pendingVisual ? 'visual' : build.design ? 'build' : build.chosen && build.candidates.length ? 'detail' : 'design'); return this.store.require(id); }
@@ -808,7 +790,6 @@ export class AgentBuilderWorkflow {
       const pending = build.pendingPlugins;
       if (!pending?.length) throw studioProblem("plugin-builder.request.no-plugins-to-enable", '没有等待启用的插件');
       if (body.action === 'enable-plugins') {
-        if (buildScope(build) === 'home') throw new Error('个人空间检查不能通过启用项目插件补齐依赖');
         if (!this.ports.enablePlugins) throw studioProblem("plugin-builder.request.cannot-enable-in-project", '这个项目不能在这里启用插件');
         await this.checkActionAuthority(authority);
         await this.ports.enablePlugins(pending.map(item => item.pluginId));
@@ -833,7 +814,7 @@ export class AgentBuilderWorkflow {
       const previous = build.history.at(-1)!;
       await this.checkActionAuthority(authority);
       if (this.store.require(id).active) throw studioProblem("plugin-builder.request.draft-locked", '草稿已更新或正在构建，请先暂停并刷新');
-      this.changeAt(id, build.revision, value => { value.history.pop(); Object.assign(value, previous); value.pendingVisual = undefined; value.error = null; value.phase = !value.scopeCheckPending && previous.browserResult?.passed && previous.checksScope === value.runtimeScope ? 'ready' : 'paused'; });
+      this.changeAt(id, build.revision, value => { value.history.pop(); Object.assign(value, previous); value.pendingVisual = undefined; value.error = null; value.phase = !value.scopeCheckPending && previous.browserResult?.passed ? 'ready' : 'paused'; });
       return this.store.require(id);
     }
     if (body.action === 'undo') {

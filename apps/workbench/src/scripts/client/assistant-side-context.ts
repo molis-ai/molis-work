@@ -87,8 +87,8 @@ export const ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT = String.raw`({ readText, el,
  * so a read older than 15 s is asked again whenever the side is in sight and redrawn (the page coming back to the front
  * redraws) or focus enters it (opening it does); a failed read is tried again 3 s later. A part its owner could not answer
  * says so in its own row.
- * - 工作环境: the scope (personal, or the project); for a work a plugin carries, the session's directory. A repository is Git's to read
- *   (`git.inspect`), not this card's (batch 109-2, the user's decision).
+ * - 工作环境: the scope (personal, or the project); for a work a plugin carries, the session's directory. A repository is the version-control
+ *   plugin's to read (its own inspect action), not this card's (batch 109-2, the user's decision).
  * - 连接与工具: each of the person's connections (headed 你的连接: they are the person's, not what this work was given) by its own status (signed in, needs signing in, failed, off) and whether its tools can run;
  *   then what the Assistant can call now by provider, and what it cannot with its owner's reason. A plugin that carries the work keeps its own tools.
  */

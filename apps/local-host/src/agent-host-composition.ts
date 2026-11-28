@@ -186,10 +186,14 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), pluginId: invocation.plugin?.plugin_id });
   });
   const inference = inferenceClient(initialize, () => prologue);
+  const afterStart = async <T>(read: () => T): Promise<T> => {
+    await initialize();
+    return read();
+  };
   const pluginReviews: PluginReviewsHostPorts = {
-    operations: async () => { await initialize(); return prologue?.pluginOperations; },
-    queue: async () => { await initialize(); return agentHost.reviews; },
-    runtime: async () => { await initialize(); return prologue; },
+    operations: () => afterStart(() => prologue?.pluginOperations),
+    queue: () => afterStart(() => agentHost.reviews),
+    runtime: () => afterStart(() => prologue),
     workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made,
   };
   const createBuilderAgent: AgentHostComposition["createBuilderAgent"] = async input => { await initialize(); if (!prologue) throw hostErrors.builder_unavailable("Prologue 构建服务未装配"); return prologue.createBuilderAgent(input); };

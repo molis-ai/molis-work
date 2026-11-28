@@ -125,7 +125,11 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
       const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
       let preparing = true;
-      const assertCallCurrent = () => { assertActive(); if (preparing) assertCapturedPluginActionCurrent(scope, context); assertPluginReviewHeld(authority, declaration.kind); };
+      const assertCallCurrent = () => {
+        assertActive();
+        if (preparing) assertCapturedPluginActionCurrent(scope, context);
+        assertPluginReviewHeld(authority, declaration.kind);
+      };
       assertCallCurrent();
       if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
       if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
@@ -175,11 +179,16 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
           const now = await check();
           assertCurrent();
           const controller = new AbortController();
+          const stillCurrent = () => {
+            controller.signal.throwIfAborted();
+            assertCurrent();
+            assertCallCurrent();
+          };
           const execution: PluginReviewVcsExecution = {
             install: { plugin_id: manifest.plugin_id, install_id: context.install_id, installation_generation: context.installation_generation },
             signal: controller.signal,
-            async beforeEffect() { controller.signal.throwIfAborted(); assertCurrent(); assertCallCurrent(); },
-            check() { controller.signal.throwIfAborted(); assertCurrent(); assertCallCurrent(); },
+            async beforeEffect() { stillCurrent(); },
+            check: stillCurrent,
             review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
               paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument) },
             ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
@@ -209,7 +218,10 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "审查记录只能在本插件的动作里读取");
       if (input !== undefined && (!plain(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
         || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("只能按 kind 与 workspace_id 读取");
-      const check = () => { assertActive(); assertPluginReadCurrent(context); };
+      const check = () => {
+        assertActive();
+        assertPluginReadCurrent(context);
+      };
       check();
       const queue = await ports().queue();
       await queue.refresh(projectId);

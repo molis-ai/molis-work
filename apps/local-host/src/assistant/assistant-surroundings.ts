@@ -23,7 +23,7 @@ export interface SurroundingsPorts extends Pick<AssistantServicePorts, "personAc
  * Where a work runs and what it can reach and call (specs/visual-ui-experience VUX-08/09; the user's 2026-10-20 decision ②):
  * each part is read from its owner's own public read, as the person, when the panel asks, and kept nowhere.
  * - 工作环境: the work's scope; for a work a plugin carries, the session's directory (the executor's `state` and `session.read`).
- *   The Assistant reads a repository through Git's own `git.inspect` when it needs to (batch 109-2, the user's decision).
+ *   The Assistant reads a repository through the version-control plugin's own inspect action when it needs to (batch 109-2, the user's decision).
  * - 连接: the person's connections (`connectors.connections.read`), each by its own status.
  * - 工具: what the work's executor can call now, the same discovery its rounds use, split as a round's directory splits it;
  *   for an executor plugin, the MCP tools chosen for its session (`session.read`), each live only while its server is on, connected

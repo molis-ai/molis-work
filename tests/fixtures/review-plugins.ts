@@ -4,14 +4,14 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 
 /** Command actions a fixture plugin provides itself, with their handlers made from its started context (`services.reviews` is asked from inside one). */
 export interface ProvidedActions {
-  readonly definitions: readonly ActionDefinition<any, any>[];
-  handlers(context: PluginStartContext): readonly (ActionDefinition<any, any> & { handle(caller: unknown, input: any): unknown })[];
+  readonly definitions: readonly ActionDefinition[];
+  handlers(context: PluginStartContext): readonly ActionHandlerBinding[];
 }
 
 /*

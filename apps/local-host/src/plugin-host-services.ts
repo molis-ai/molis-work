@@ -162,7 +162,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // Person-reviewed operations of the plugin's own declared kinds, only for a plugin the Host runs itself (batch 109-2, S-50).
       // 109-2 wiring: plugin-vcs-service — add `vcsWriteClientFor: execution => createVcsWriteClient({ install: pluginVcsInstall(context)!, ... })` here.
       reviews: definition.execution === "sandbox" || !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
-        home: options.home?.directory, assertActive, ports: options.reviewPorts ?? (() => { const home = options.home; return home ? pluginAgentRuntime(home)?.pluginReviews : undefined; }) })?.client,
+        home: options.home?.directory, assertActive, ports: options.reviewPorts ?? (() => options.home ? pluginAgentRuntime(options.home)?.pluginReviews : undefined) })?.client,
       projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
     const submit = installedComponentSubmit(definition, options.actions, readRecord);
     const record = submit && readRecord();

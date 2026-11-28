@@ -24,7 +24,7 @@ const workspaceGitErrors = defineErrorCodes("workspace_git", {
 /**
  * Interim until the coordinator moves these entries into the Git plugin (batch 109-2, design §2(c)): the Host still asks the platform's
  * generic reviewed-operation port, with a document in one of the two platform shapes. Texts are the asking plugin's own keys under its
- * `review.` prefix (`git.review.*` in Git's language files); the key prefix is derived from the caller, never written here.
+ * `review.` prefix (in that plugin's own language files); the key prefix is derived from the caller, never written here.
  */
 export function askerText(caller: HostPluginCaller, name: string): OwnedTextRef {
   return { owner: caller.plugin_id, key: `${caller.plugin_id.slice(caller.plugin_id.lastIndexOf(".") + 1)}.review.${name}` };

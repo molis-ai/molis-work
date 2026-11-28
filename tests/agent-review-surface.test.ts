@@ -151,9 +151,9 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
     }
     // A Git or worktree operation a plugin started has no round to return a comment to.
     const hostOperation = row();
-    hostOperation.request = { ...hostOperation.request, plugin_id, run: null, kind: "tool-operation",
-      operation: { operation_id: "op-1", workspace_id: "main", kind: "git-worktree" },
-      document: { kind: "tool-operation", tool: "git-worktree-create", summary: "创建独立工作树", fields: [] } };
+    hostOperation.request = { ...hostOperation.request, plugin_id, run: null, kind: "operation",
+      operation: { operation_id: "op-1", workspace_id: "main", kind: "git-worktree", writes_workspace: false, directory: "/main", plugin_text: { literal: "Coding" } },
+      document: { kind: "operation", title_text: { literal: "Create a worktree" }, action_text: { literal: "创建独立工作树" }, fields: [] } };
     assert.doesNotMatch(renderAgentReviewSurface({ rows: [hostOperation], primitives: p }), feedback, plugin_id);
   }
 });

@@ -67,8 +67,8 @@ async function openHost(t: TestContext) {
       return plugins.start(pluginId(name), permissions, grants, consumes, provided);
     },
     /** The person calling a plugin's own command in the project, as the workbench does. */
-    asPerson: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, permissions: readonly string[]) => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
-      project_id: "project", audience: "user", permissions: [...permissions] }, definition, input),
+    asPerson: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, permissions: readonly string[]): Promise<Output> => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
+      project_id: "project", audience: "user", permissions: [...permissions] }, definition, input) as Promise<Output>,
     /** What `name`'s current session calls the Host's actions with, as its SDK does. */
     asPlugin: (name: string) => plugins.actions(pluginId(name)),
     /** A plugin-audience call into the project that no plugin made: it carries no caller the Host issued. */

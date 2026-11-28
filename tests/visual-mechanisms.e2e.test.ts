@@ -99,7 +99,7 @@ test("VUX-19 an icon-only copy button answers with a check or a cross in its own
   // AC-21: the standalone script sees a reader installed after loading and falls back when it echoes a key.
   await page.evaluate(`window.t = { text: key => key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
   await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "Copied"`);
-  await page.evaluate(`window.t = { text: () => "コピーしました" }; void window.molisCopy(document.getElementById("copy"), "ok")`);
+  await page.evaluate(`window.t = { text: key => key === "common.request-client.copied" ? "コピーしました" : key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
   await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "コピーしました"`);
 });
 

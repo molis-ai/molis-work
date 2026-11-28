@@ -3,7 +3,7 @@ import { existsSync, lstatSync, realpathSync, mkdirSync, readFileSync, readdirSy
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { pluginErrors, SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { effectsFromContract, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { parsePluginPackage, signPluginPackage, verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
@@ -81,7 +81,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
       const { prompts, problems } = readPluginPrompts(await buildSources(build.directory!, build.directory! + '.settled', design.contract.operations.length));
       control.assertCurrent();
       if (problems.length) throw studioProblem("plugin-builder.request.publication-model-fix", '发布前请先修好调用模型的写法：' + problems[0], problems[0]);
-      const scope = build.runtimeScope ?? 'project';
+      const scope = 'project' as const;
       const originalFiles = {
         'plugin.mjs': code, 'manifest.json': JSON.stringify(manifest), 'contract.json': JSON.stringify(design.contract),
         'interface.json': JSON.stringify(builderReleaseInterface(design, build.nodes)),
@@ -91,12 +91,11 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
         const distributed = sandboxPluginManifest({ pluginId: design.contract.pluginId, name: design.title, icon: design.icon, connections: design.connections, version: releaseVersion(version),
           textDeclarations: studioManifestWords(design),
           publisher: { publisher_id: 'molis-studio', signature: identity }, presentation: design.presentation !== undefined,
-          effects: manifest.effects, contract: design.contract, upgradesFrom: compatible, ...(scope === 'home' ? { runtime: { scope: 'home' } } : {}) });
+          effects: manifest.effects, contract: design.contract, upgradesFrom: compatible });
         const files = Object.entries({ ...originalFiles, ...studioLocaleFiles(design.localePacks), 'manifest.json': JSON.stringify(distributed) }).map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString('base64') }));
         return parsePluginPackage({ payload: { schema_version: /* @version format.plugin.package */ 1, manifest: distributed, files }, signature: null, publisher_key: null });
       };
       readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
-      if (scope === 'home') throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
       const signer = await studioPublisherIdentity(home, control); control.assertCurrent();
       const ownerControl = control;
       control = { ...ownerControl, assertCurrent: signer.assertCurrent,

@@ -121,12 +121,6 @@ export interface SandboxManifestInput {
   upgradeCompatibility?: PluginManifest['upgrade_compatibility'];
   /** A package's own declaration, for one whose contract says nothing of states; a contract that does is the only source (SMP-11). */
   stateMachines?: PluginManifest['state_machines'];
-  /**
-   * Where the plugin runs: absent for an app, which runs once in each partition that enables it (the personal space or a project). Whether
-   * the Home takes another scope is the install's to decide (S-80), not the form's; a library of its own (`partitionDatabase`) is only
-   * for a package that runs per partition.
-   */
-  runtime?: PluginManifest['runtime'];
   /** Optional scene declared by this plugin for memory classification and Skill binding (`memory_scene`). */
   memoryScene?: PluginManifest['memory_scene'];
   /** The icon of the plugin's page in the navigation; absent means the Host's default. */
@@ -159,7 +153,6 @@ function sandboxResources(input: SandboxManifestInput): Pick<PluginManifest, 'da
     refuse('库、连接槽和文件条目必须与操作实际声明的 effects 一致');
   }
   if (partitionDatabase && projectDatabase) refuse('分区独立库与项目库只能声明一个');
-  if ((partitionDatabase || projectDatabase) && input.runtime?.scope === 'home') refuse('库只给按分区运行的包');
   const storeName = 'sbxdb-' + createHash('sha256').update(input.pluginId).digest('hex').slice(0, 32);
   const library = (scope: Pick<PluginDatabaseDeclaration, 'schema' | 'version' | 'upgrades'>, read_permission: string, write_permission: string) => ({
     store_name: storeName, version: scope.version, schema: scope.schema, read_permission, write_permission,
@@ -222,7 +215,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     operation.background_job || operation.effects.background?.length || operation.external !== undefined || operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.trusted_review !== undefined
     || operation.start !== undefined || operation.title_text !== undefined || operation.description_text !== undefined))
     ? sandboxOperationActions({ contract: input.contract, ...actionIdentity,
-      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project',
+      title: input.name, scope: 'project',
       upgradeOperation: sandboxUpgradeOperation(sandboxUpgradeFields(input)), hasProjectDatabase: !!input.projectDatabase }) : undefined;
   const readGroups = input.contract?.read_groups?.map(group => ({
     group_id: group.group_id, title: group.title,
@@ -268,7 +261,6 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     entrypoints: [{ deployment: 'local', entrypoint: './plugin.mjs' }],
     ...sandboxUpgradeFields(input),
     ...(stateMachines === undefined ? {} : { state_machines: stateMachines }),
-    ...(input.runtime ? { runtime: input.runtime } : {}),
     ...(input.memoryScene === undefined ? {} : { memory_scene: input.memoryScene }),
     ...sandboxResources(input),
     permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(input.effects)], permissionReasons),
@@ -300,8 +292,8 @@ export interface SandboxIntegrationManifestInput {
 
 /**
  * The Manifest of a sandboxed integration (BL-530): an Integration Plugin with one local entrypoint and the private storage grant, its
- * own services and integrations, the Home as where it runs (`runtime.scope`, as every package of the Home writes it, BL-628), and nothing
- * to show: no route, no view.
+ * own services and integrations, and nothing to show: no route, no view. Like every signed package it is installed in a partition and runs
+ * there (batch 109-3): it writes no `runtime`.
  */
 export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInput): PluginManifest {
   const permissionReasons = input.permissionReasons ?? input.contract?.permission_reasons;
@@ -315,8 +307,6 @@ export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInpu
     permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }], permissionReasons),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { ...localeFields(input.pluginId, input.contract), contributions: [] },
-    // An integration's sources are the Home's: one registry, which every project's Feed reads (BL-530).
-    runtime: { scope: 'home' },
     connection_services: input.connection_services, integrations: input.integrations,
     ...(input.source_presentations ? { source_presentations: [...input.source_presentations] } : {}),
   };

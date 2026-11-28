@@ -1,5 +1,4 @@
 import { studioProblem, studioScopeCapabilityUnavailable } from "../plugin-builder-surface.js";
-import { pluginErrors } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createStudioPublisher } from './studio-release.js';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -36,13 +35,12 @@ export function builderPorts(inputs: {
   return {
     projectId: options.projectId,
     // What a design may use: the project's unified action directory, as offered to generated plugins.
-    catalog: async scope => designerCatalog(await studio.catalog(scope)),
+    catalog: async () => designerCatalog(await studio.catalog()),
     catalogVersion: CATALOG_VERSION,
     // A design that uses a plugin this project has not enabled waits for the person; enabling it continues the build.
-    async missingPlugins(design, scope) {
-      if (scope === 'home') return [];
+    async missingPlugins(design) {
       const used = new Set(design.contract.operations.flatMap(operation => operation.effects.capabilities ?? [])), missing = new Map<string, { pluginId: string; title: string; capabilities: string[] }>();
-      for (const entry of await studio.catalog(scope)) if (entry.offered && !entry.installed && used.has(entry.id) && entry.source.plugin_id) {
+      for (const entry of await studio.catalog()) if (entry.offered && !entry.installed && used.has(entry.id) && entry.source.plugin_id) {
         const item = missing.get(entry.source.plugin_id) ?? { pluginId: entry.source.plugin_id, title: entry.source.title, capabilities: [] };
         item.capabilities.push(entry.title); missing.set(entry.source.plugin_id, item);
       }
@@ -72,7 +70,7 @@ export function builderPorts(inputs: {
       await rm(directory, { recursive: true, force: true }); await rm(settledFor(directory), { recursive: true, force: true }); await mkdir(dirname(directory), { recursive: true, mode: 0o700 });
       // The code agent reads what each capability the design uses takes and returns, and how checks answer it.
       const used = new Set(design.contract.operations.flatMap(operation => operation.effects.capabilities ?? []));
-      const described = (await studio.catalog(previous.runtimeScope)).filter(entry => entry.offered && used.has(entry.id)).map(entry => ({ id: entry.id, title: entry.title, description: entry.description, effect: entry.effect, input: entry.input, output: entry.output ?? null,
+      const described = (await studio.catalog()).filter(entry => entry.offered && used.has(entry.id)).map(entry => ({ id: entry.id, title: entry.title, description: entry.description, effect: entry.effect, input: entry.input, output: entry.output ?? null,
           inChecks: entry.provider_id === PLATFORM_PROVIDER_ID ? '由固定替身代答（见说明）' : entry.effect === 'read' ? '由替身按输出结构给出示例值（列表里一条记录，文字字段是「示例」）' : '由替身代答，不会真的写入' }));
       await createBuildProject(directory, design.contract, manifest, { capabilities: described as SandboxJson, resources: [] });
       // A revision keeps the implementation and tests of every operation whose contract did not change,
@@ -84,16 +82,15 @@ export function builderPorts(inputs: {
       return directory;
     },
     check: async (build, operationIds, signal) => {
-      const scope = build.runtimeScope, catalog = await studio.catalog(scope), effects = buildEffects(build);
+      const catalog = await studio.catalog(), effects = buildEffects(build);
       signal.throwIfAborted();
       for (const capability of effects.capabilities ?? []) if (!catalog.some(entry => entry.id === capability && entry.offered && entry.installed)) throw studioScopeCapabilityUnavailable(capability);
-      if (scope === 'home') throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
       return runPluginChecks({ root: build.directory!, contract: build.design!.contract, manifest: buildManifest(build.design!.contract),
       operationIds, services: previewFor(build), mockServices: { ...draftAccountServices, capability: standIns, network: networkFor(build) }, grants: buildEffects(build), signal, settled: settledFor(build.directory!),
-      identity: { projectId: scope === 'home' ? null : options.projectId, installationId: 'checks:' + build.id, pluginId: build.design!.contract.pluginId, namespace: 'preview' } });
+      identity: { projectId: options.projectId, installationId: 'checks:' + build.id, pluginId: build.design!.contract.pluginId, namespace: 'preview' } });
     },
     call: async (build, operationId, input, control) => execute(build.id, async () => {
-      const capabilities = await studio.catalog(build.runtimeScope);
+      const capabilities = await studio.catalog();
       return (await runnerFor(build, slowOperations(build.design!.contract, capabilities).has(operationId) ? 'slow' : 'quick', capabilities)).call(operationId, input, control);
     }),
     async sources(build) {

@@ -319,7 +319,7 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
   const named = manifest.ui.views?.[0]?.icon;
   const icon = PLUGIN_ICON_NAMES.find(name => name === named);
   const expected = sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
-    presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines, runtime: manifest.runtime,
+    presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines,
     ...(manifest.memory_scene === undefined ? {} : { memoryScene: manifest.memory_scene }),
     effects: permissions, contract,
     partitionDatabase: manifest.databases?.partition, projectDatabase: manifest.databases?.project, connections: manifest.connections, ownerFiles: manifest.owner_files?.entries,

@@ -46,14 +46,14 @@ export class GoalWorkEventRecords {
     );
   }
 
-  getWorkEvent(_projectId: string, goalId: string, eventId: string): StoredWorkEvent | null {
+  getWorkEvent(goalId: string, eventId: string): StoredWorkEvent | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_work_events WHERE event_id = ? AND goal_id = ?
     `).get(eventId, goalId) as Row | undefined;
     return row ? mapWorkEvent(row, libraryPartition(this.db)) : null;
   }
 
-  getIntentCreatedEvent(_projectId: string, goalId: string): StoredWorkEvent | null {
+  getIntentCreatedEvent(goalId: string): StoredWorkEvent | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_work_events
       WHERE goal_id = ? AND kind = 'system'
@@ -64,7 +64,7 @@ export class GoalWorkEventRecords {
     return row ? mapWorkEvent(row, libraryPartition(this.db)) : null;
   }
 
-  listWorkEvents(_projectId: string, goalId: string, afterCursor: number, limit: number): StoredWorkEvent[] {
+  listWorkEvents(goalId: string, afterCursor: number, limit: number): StoredWorkEvent[] {
     return (this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_work_events
       WHERE goal_id = ? AND journal_seq > ?
@@ -73,7 +73,7 @@ export class GoalWorkEventRecords {
     `).all(goalId, afterCursor, limit) as Row[]).map(row => mapWorkEvent(row, libraryPartition(this.db)));
   }
 
-  listLatestWorkEvents(_projectId: string, goalId: string, beforeCursor: number | null, limit: number): StoredWorkEvent[] {
+  listLatestWorkEvents(goalId: string, beforeCursor: number | null, limit: number): StoredWorkEvent[] {
     if (beforeCursor == null) {
       return (this.db.prepare(`
         SELECT *, rowid AS stored_row FROM goal_work_events
@@ -92,7 +92,7 @@ export class GoalWorkEventRecords {
 
 
 
-  listLatestReportEvents(_projectId: string, goalId: string, limit: number): StoredWorkEvent[] {
+  listLatestReportEvents(goalId: string, limit: number): StoredWorkEvent[] {
     return (this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_work_events
       WHERE goal_id = ? AND kind = 'report'
@@ -101,7 +101,7 @@ export class GoalWorkEventRecords {
     `).all(goalId, limit) as Row[]).map(row => mapWorkEvent(row, libraryPartition(this.db)));
   }
 
-  maxGoalCursor(_projectId: string, goalId: string, exceptEventId?: string): number {
+  maxGoalCursor(goalId: string, exceptEventId?: string): number {
     const row = exceptEventId
       ? this.db.prepare(`
           SELECT MAX(journal_seq) AS cursor FROM goal_work_events
@@ -113,7 +113,7 @@ export class GoalWorkEventRecords {
     return row?.cursor == null ? 0 : Number(row.cursor);
   }
 
-  hasGoalCursor(_projectId: string, goalId: string, cursor: number): boolean {
+  hasGoalCursor(goalId: string, cursor: number): boolean {
     if (cursor === 0) return true;
     return Boolean(this.db.prepare(`
       SELECT 1 FROM goal_work_events WHERE goal_id = ? AND journal_seq = ? LIMIT 1

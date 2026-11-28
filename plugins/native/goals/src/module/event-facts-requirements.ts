@@ -17,17 +17,17 @@ export interface GoalRequirementTerm {
   returned: boolean;
 }
 
-export function readGoalRequirementLinks(records: GoalEventFactsRepository, projectId: string, goalId: string): GoalRequirementLink[] {
-  return records.requirements.listLinks(projectId, goalId);
+export function readGoalRequirementLinks(records: GoalEventFactsRepository, goalId: string): GoalRequirementLink[] {
+  return records.requirements.listLinks(goalId);
 }
 
 /**
  * The Goal's requirements as the reading Goals' own handler took just before the command, with Goals' bindings. A command that needs
  * them and was given no reading is refused: it cannot know what it would commit to.
  */
-export function goalRequirementTerms(records: GoalEventFactsRepository, projectId: string, goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[] {
+export function goalRequirementTerms(records: GoalEventFactsRepository, goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[] {
   if (!reading) throw goalErrors["goals.event_requirement.unread"]("读不到这个 Goal 在平台上的要求，没有记下任何东西");
-  const bindings = records.requirements.listBindings(projectId, goalId);
+  const bindings = records.requirements.listBindings(goalId);
   return reading.requirements.map((item) => ({
     requirement_id: item.id,
     statement: item.statement,

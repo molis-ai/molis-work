@@ -73,7 +73,7 @@ export class SignalsModule implements SignalsApi {
 
   readonly commands = {
     submitDraft: (draft: SignalDraft) => this.submitDraft(draft),
-    deleteBySource: (projectId: string, sourceId: string) => this.deleteBySource(projectId, sourceId),
+    deleteBySource: (sourceId: string) => this.deleteBySource(sourceId),
   };
 
   readonly events = {
@@ -86,7 +86,7 @@ export class SignalsModule implements SignalsApi {
   ) {}
 
   /** D0117: revisions contain the old payloads too; remove all three tables in the caller's history transaction. */
-  private deleteBySource(_projectId: string, sourceId: string): void {
+  private deleteBySource(sourceId: string): void {
     this.db.transaction(() => {
       this.db.run("DELETE FROM signal_revisions WHERE signal_id IN (SELECT signal_id FROM signals WHERE source_id = ?)", sourceId);
       this.db.run("DELETE FROM signal_events WHERE source_id = ?", sourceId);
@@ -132,7 +132,7 @@ export class SignalsModule implements SignalsApi {
           WHERE signal_id = ?
         `, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, normalized.adapter.version, JSON.stringify(normalized.provenance), revision, contentHash, acceptedAt, existing.signal_id);
         this.insertRevision(existing.signal_id, revision, contentHash, normalized, acceptedAt);
-        this.insertEvent(existing.signal_id, normalized.source_id, revision, "signal.changed", acceptedAt, normalized.project_id);
+        this.insertEvent(existing.signal_id, normalized.source_id, revision, "signal.changed", acceptedAt);
         return {
           signal: this.get(normalized.project_id, existing.signal_id),
           created: false,
@@ -152,7 +152,7 @@ export class SignalsModule implements SignalsApi {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'accepted', NULL, NULL, ?, ?)
       `, signalId, normalized.source_id, normalized.provider_dedupe_id, normalized.kind, normalized.occurred_at, normalized.observed_at, JSON.stringify(normalized.payload), JSON.stringify(normalized.content_refs ?? []), normalized.raw_event_id, normalized.adapter.plugin_id, normalized.adapter.version, JSON.stringify(normalized.provenance), contentHash, acceptedAt, acceptedAt);
       this.insertRevision(signalId, 1, contentHash, normalized, acceptedAt);
-      this.insertEvent(signalId, normalized.source_id, 1, "signal.accepted", acceptedAt, normalized.project_id);
+      this.insertEvent(signalId, normalized.source_id, 1, "signal.accepted", acceptedAt);
       return {
         signal: this.get(normalized.project_id, signalId),
         created: true,
@@ -197,7 +197,6 @@ export class SignalsModule implements SignalsApi {
     revision: number,
     type: SignalEvent["type"],
     at: string,
-    _projectId: string,
   ): void {
     this.db.run(`
       INSERT INTO signal_events (

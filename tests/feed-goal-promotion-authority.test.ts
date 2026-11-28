@@ -83,7 +83,7 @@ test("only the person names the creation channel: a Runtime's promotion is recor
     const promoted = await f.runtime.invoke(feedItemActions.promote, { item_id: item!.item_id, expected_revision: item!.revision });
     assert.equal(promoted.created, true);
     assert.equal((await f.runtime.invoke(goalsActions.state, { goal_id: promoted.goal_id })).intent.source_kind, "runtime");
-    const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list(PROJECT).filter(binding => binding.goal_id === promoted.goal_id));
+    const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(binding => binding.goal_id === promoted.goal_id));
     assert.deepEqual(owned.map(binding => binding.created_by), ["runtime:promoter:session"]);
   } finally { await f.done(); }
 });
@@ -96,7 +96,7 @@ test("only the person's promotion confirms the input: an assistant, Agent, workf
     const receipts = await Promise.all(callers.map(async ([, caller], index) => {
       const item = f.items[index]!;
       const promoted = await f.client.invoke(caller, feedItemActions.promote, { item_id: item.item_id, expected_revision: item.revision }) as { goal_id: string };
-      const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list(PROJECT).filter(receipt => receipt.goal_id === promoted.goal_id));
+      const owned = await f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === promoted.goal_id));
       return owned.map(receipt => [receipt.state, receipt.created_by, receipt.reason]);
     }));
     assert.deepEqual(callers.map(([name], index) => [name, receipts[index]]), [
@@ -126,7 +126,7 @@ test("Goals takes the person only from the Host's delegated caller: no other ori
     ["other plugin", { ...f.personContext, audience: "workflow", delegated_by: "io.molis.work.native.workflows", delegated_audience: "user" }]];
   const intent = (key: string) => ({ title: "Delegated promotion", outcome: "Checked", why: "Who asked", business_logic: "Only the trusted caller", priority: 50, idempotency_key: key });
   const confirm = (goal_id: string) => ({ goal_id, source: { kind: "feed_item" as const, id: item!.item_id }, name: "Feed Item 输入", snapshot_digest: `sha256:${"0".repeat(64)}`, reason: "who asked" });
-  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list(PROJECT).map(receipt => [receipt.goal_id, receipt.state]));
+  const receipts = () => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().map(receipt => [receipt.goal_id, receipt.state]));
   try {
     const outcomes: unknown[] = [];
     for (const [name, caller] of callers) {

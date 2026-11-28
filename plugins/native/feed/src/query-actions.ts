@@ -90,7 +90,7 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
   const snapshot = (input: Readonly<Record<string, string>>): FeedDirectorySnapshot => {
     const page = feedPageInput(input);
     const current = feed.directory(projectId, page);
-    return { ...current, facets: feed.reads.facets(projectId), offset: page.offset, next_offset: current.feed_items.length === page.limit ? page.offset + page.limit : null };
+    return { ...current, facets: feed.reads.facets(), offset: page.offset, next_offset: current.feed_items.length === page.limit ? page.offset + page.limit : null };
   };
   return [
     bind(feedQueryActions.stage, async (input, caller) => {

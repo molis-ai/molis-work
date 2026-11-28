@@ -91,7 +91,7 @@ export class GoalEventConcerns {
       event_id: event.event_id,
       observed_event_cursor: event.journal_seq,
       recorded: true as const,
-      concern: this.records.concerns.getConcern(goal.project_id, goal.goal_id, concernId)!,
+      concern: this.records.concerns.getConcern(goal.goal_id, concernId)!,
     };
   }
 
@@ -101,7 +101,7 @@ export class GoalEventConcerns {
     actorKind: "user" | "runtime" | null,
   ): Omit<GoalEventConcernResult, "replayed"> {
     const concernId = requiredText(input.concern_id, "goals.event_concern.id_required", "处理 Concern 需要 concern_id");
-    const concern = this.records.concerns.getConcern(goal.project_id, goal.goal_id, concernId);
+    const concern = this.records.concerns.getConcern(goal.goal_id, concernId);
     if (!concern) throw goalErrors["goals.event_concern.not_found"]("Concern 不存在或不属于当前 Goal");
     const reason = requiredText(input.reason, "goals.event_concern.reason_required", "处理 Concern 需要理由和来源");
     const status: GoalEventConcernStatus = input.action === "resolve"
@@ -135,7 +135,7 @@ export class GoalEventConcerns {
       event_id: event.event_id,
       observed_event_cursor: event.journal_seq,
       recorded: true as const,
-      concern: this.records.concerns.getConcern(goal.project_id, goal.goal_id, concernId)!,
+      concern: this.records.concerns.getConcern(goal.goal_id, concernId)!,
     };
   }
 
@@ -148,8 +148,8 @@ export class GoalEventConcerns {
     reading: GoalAcceptanceReading | undefined,
   ): void {
     const cited = citedDecisionId
-      ? this.records.decisions.getAppliedDecision(goal.project_id, goal.goal_id, citedDecisionId)
-        ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.project_id, goal.goal_id, citedDecisionId)
+      ? this.records.decisions.getAppliedDecision(goal.goal_id, citedDecisionId)
+        ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.goal_id, citedDecisionId)
       : null;
     if (citedDecisionId && !cited) {
       throw goalErrors["goals.event_decision.not_found"]("引用的决定不属于当前 Goal");
@@ -167,7 +167,7 @@ export class GoalEventConcerns {
       this.reuseDecision(goal, cited, reading);
       return;
     }
-    const opened = this.facts.workEvents.getWorkEvent(goal.project_id, goal.goal_id, concern.event_id);
+    const opened = this.facts.workEvents.getWorkEvent(goal.goal_id, concern.event_id);
     if (cited) {
       if (!decisionCoversConcern(cited, concern) && !scopeIsSubset(concern.scope, cited.scope)) {
         throw goalErrors["goals.event_decision.scope_expanded"]("引用的决定没有覆盖这个 Concern 的作用范围");
@@ -179,8 +179,8 @@ export class GoalEventConcerns {
         throw goalErrors["goals.event_decision.invalid_effect"]("拒绝或驳回性质的决定不能用于解决或推翻 Concern");
       }
       this.reuseDecision(goal, cited, reading);
-      const citedEventId = this.records.decisions.getAppliedDecisionEventId(goal.project_id, goal.goal_id, cited.decision_id);
-      const citedEvent = citedEventId ? this.facts.workEvents.getWorkEvent(goal.project_id, goal.goal_id, citedEventId) : null;
+      const citedEventId = this.records.decisions.getAppliedDecisionEventId(goal.goal_id, cited.decision_id);
+      const citedEvent = citedEventId ? this.facts.workEvents.getWorkEvent(goal.goal_id, citedEventId) : null;
       if (opened && (!citedEvent || citedEvent.journal_seq <= opened.journal_seq)) {
         throw goalErrors["goals.event_concern.evidence_not_subsequent"]("解决或推翻 Concern 必须引用打开之后的用户决定");
       }
@@ -188,7 +188,7 @@ export class GoalEventConcerns {
       throw goalErrors["goals.event_concern.evidence_required"]("处理 Concern 需要关联后续实际事件或已有用户决定");
     }
     for (const eventId of supporting) {
-      const event = this.facts.workEvents.getWorkEvent(goal.project_id, goal.goal_id, eventId);
+      const event = this.facts.workEvents.getWorkEvent(goal.goal_id, eventId);
       if (!event) throw goalErrors["goals.event_concern.cross_goal_reference"](`事件 ${eventId} 不属于当前 Goal`);
       if (opened && event.journal_seq <= opened.journal_seq) {
         throw goalErrors["goals.event_concern.evidence_not_subsequent"]("解决或推翻 Concern 必须关联打开之后的实际事件");

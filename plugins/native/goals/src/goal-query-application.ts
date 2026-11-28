@@ -22,7 +22,7 @@ export class GoalReadApplication {
   }
 
   listPolicyHistory(projectId: string) { return this.goals.listPolicyHistory(projectId); }
-  listWorkEventGoalLinks(projectId: string) { return this.goals.listWorkEventGoalLinks(projectId); }
+  listWorkEventGoalLinks() { return this.goals.listWorkEventGoalLinks(); }
 
   getResolvedGoalPolicy(input: { project_id: string; goal_id: string }): GoalPolicy {
     return this.goals.resolvePolicy(input.project_id, input.goal_id);

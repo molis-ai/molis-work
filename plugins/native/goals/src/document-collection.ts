@@ -36,10 +36,10 @@ function placeGoals<T extends { goal: BoardSnapshot["goals"][number] }>(allGoals
 export function buildGoalsDocumentCollection(ports: GoalsDocumentReadPorts, projectId: string, membership = readGoalsMembership(ports, projectId),
   capturePresentation?: CaptureGoalPresentationStatus) {
   const { snapshot } = membership;
-  const inputBindings = ports.inputs.list(projectId)
+  const inputBindings = ports.inputs.list()
     .map(({ project_id: _projectId, ...binding }): GoalsInputBinding => binding);
   const events = ports.events(projectId);
-  const index = createGoalDocumentIndex(snapshot, inputBindings, events, ports.goals.listWorkEventGoalLinks(projectId));
+  const index = createGoalDocumentIndex(snapshot, inputBindings, events, ports.goals.listWorkEventGoalLinks());
   const allGoals = snapshot.goals.map(goal => projectGoalDocument(goal, {
     projectId, snapshot, ports, index, capturePresentation,
   }));

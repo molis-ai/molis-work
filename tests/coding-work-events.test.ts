@@ -33,7 +33,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
       ["s-old", "done", "2020-01-01T00:00:00.000Z", null]] as const) {
       await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: `${id} 的会话`, runtime_id: "prologue", at: when });
       await coding.setState(noEffect, project.project_id, id, state as never, when);
-      if (steps) await coding.setSteps(noEffect, project.project_id, id, steps);
+      if (steps) await coding.setSteps(noEffect, id, steps);
     }
   } finally { store.close(); }
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;

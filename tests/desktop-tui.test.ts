@@ -1237,7 +1237,7 @@ test("Feed Item actions create one bound Goal and expose its source context to T
         source_ref: "",
         state: "confirmed",
       });
-      const receipt = new GoalProjectApplication(store).goalInputs.list(fixture.project.project_id)
+      const receipt = new GoalProjectApplication(store).goalInputs.list()
         .find((input) => input.goal_id === promotedBody.goal_id);
       assert.equal(receipt?.source_ref, "feed-item:feed-item-test");
       assert.equal(receipt?.state, "confirmed");
@@ -1814,7 +1814,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const goal = store.db.prepare(`
       SELECT title FROM goals WHERE goal_id = ?
     `).get(goalId) as { title: string };
-    const bindings = new GoalProjectApplication(store).goalInputs.list(fixture.project.project_id)
+    const bindings = new GoalProjectApplication(store).goalInputs.list()
       .filter((input) => input.goal_id === goalId && input.source_type === "feed_item" && input.source_ref === `feed-item:${itemId}`);
     const materialCount = store.db.prepare(`
       SELECT COUNT(*) AS count FROM feed_materials WHERE item_id = ?

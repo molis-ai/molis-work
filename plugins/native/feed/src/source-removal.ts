@@ -22,7 +22,7 @@ export async function removeFeedSource(service: FeedSourceService, sourceId: str
   const releaseLease = acquireSync?.(service.projectId, sourceId);
   try {
     if (sourceDeletedAt(service.feed.sources.get(service.projectId, sourceId))) throw feedErrors.source_not_found("找不到这个来源");
-    const holding = collectSourceHistoryHolding(service.feed, service.projectId, sourceId);
+    const holding = collectSourceHistoryHolding(service.feed, sourceId);
     const deleted = await commit(() => retire(null, () => service.delete(sourceId, historyDecision)));
     let outcome: FeedSourceHistoryRelease;
     try {

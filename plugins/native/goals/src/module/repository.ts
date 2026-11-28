@@ -66,21 +66,21 @@ export class GoalsRepository {
     return this.db.transaction(operation).immediate();
   }
 
-  boardExists(_projectId: string): boolean {
+  boardExists(): boolean {
     return Boolean(this.db.prepare("SELECT 1 AS found FROM boards").get());
   }
 
-  createBoard(_projectId: string, at: string): void {
+  createBoard(at: string): void {
     this.db.prepare("INSERT INTO boards (id, active_goal_id, created_at, updated_at) VALUES (1, NULL, ?, ?)")
       .run(at, at);
   }
 
-  setActiveGoal(_projectId: string, goalId: string | null, at: string): void {
+  setActiveGoal(goalId: string | null, at: string): void {
     this.db.prepare("UPDATE boards SET active_goal_id = ?, updated_at = ?")
       .run(goalId, at);
   }
 
-  clearActiveGoalIfMatches(_projectId: string, goalId: string, at: string): boolean {
+  clearActiveGoalIfMatches(goalId: string, at: string): boolean {
     return this.db.prepare("UPDATE boards SET active_goal_id = NULL, updated_at = ? WHERE active_goal_id = ?")
       .run(at, goalId).changes > 0;
   }

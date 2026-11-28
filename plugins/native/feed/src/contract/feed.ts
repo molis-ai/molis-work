@@ -89,10 +89,10 @@ export interface FeedQuery {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
   get(projectId: string, itemId: string, materials?: { offset: number; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[];
-  hasPackage(projectId: string, sourceId: string, externalId: string, hash: string): boolean;
-  facets(projectId: string): { source_id: string; label: string; count: number }[];
-  exists(projectId: string, itemId: string): boolean;
-  countBySource(projectId: string, sourceId: string): number;
+  hasPackage(sourceId: string, externalId: string, hash: string): boolean;
+  facets(): { source_id: string; label: string; count: number }[];
+  exists(itemId: string): boolean;
+  countBySource(sourceId: string): number;
   findByLinkedGoal(projectId: string, goalId: string, itemId?: string): FeedItemRecord | null;
 }
 

@@ -34,7 +34,7 @@ export function mapTimelineItem(records: GoalEventFactsRepository, row: StoredWo
 
 export function mapReportEvent(records: GoalEventFactsRepository, row: StoredWorkEvent): GoalReportWorkEventRecord {
   const type = row.type_id != null && row.type_version != null
-    ? records.config.getType(row.project_id, row.goal_id, row.type_id, row.type_version)
+    ? records.config.getType(row.goal_id, row.type_id, row.type_version)
     : null;
   return {
     ...workEventBase(row),

@@ -33,7 +33,7 @@ const draft = (revision: number, title = "计划"): PlanDraft => ({
 
 /** Everything Coding keeps about the sessions the cases below name, read back through the store's own reads. */
 function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string {
-  const rows = ids.map((id): unknown => { try { return [sessions.get(P, id), sessions.plan(P, id), sessions.stepsOf(P, id), sessions.backgroundOf(P, id)]; } catch { return [id, "absent"]; } });
+  const rows = ids.map((id): unknown => { try { return [sessions.get(P, id), sessions.plan(P, id), sessions.stepsOf(id), sessions.backgroundOf(id)]; } catch { return [id, "absent"]; } });
   return JSON.stringify([rows, sessions.list(P).map(row => row.session_id)]);
 }
 
@@ -52,8 +52,8 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
       ["archive", be => sessions.archive(be, P, "s2", AT)],
       ["setGoal", be => sessions.setGoal(be, P, "s1", "g1", AT)],
       ["setRuntimeSession", be => sessions.setRuntimeSession(be, P, "s1", "sdk-1", AT)],
-      ["setSteps", be => sessions.setSteps(be, P, "s1", { mine: 1, subtasks: 0, unowned: 0 })],
-      ["setBackground", be => sessions.setBackground(be, P, "s1", [{ task_id: "t1", summary: "跑着", started_at_ms: 1 }])],
+      ["setSteps", be => sessions.setSteps(be, "s1", { mine: 1, subtasks: 0, unowned: 0 })],
+      ["setBackground", be => sessions.setBackground(be, "s1", [{ task_id: "t1", summary: "跑着", started_at_ms: 1 }])],
       ["savePlan", be => sessions.savePlan(be, P, "s1", 1, draft(2))],
       ["confirmPlan", be => sessions.confirmPlan(be, P, "s1", draft(2, "确认后的计划"))],
     ];

@@ -425,7 +425,7 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       assert.equal(catchup.due, 1);
       assert.equal(catchup.skipped, 1);
       assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      const missed = service.feed.sources.missed.list(DEMO_PROJECT_ID, 50, "1970-01-01T00:00:00.000Z");
+      const missed = service.feed.sources.missed.list(50, "1970-01-01T00:00:00.000Z");
       assert.deepEqual(missed.map(entry => [entry.source_id, entry.due_at, entry.decision]), [[source.source_id, "2026-08-30T09:30:00.000Z", null]]);
       const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
@@ -434,7 +434,7 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       await scheduler.tick(now);
       assert.equal(dispatches, 2, "现在做 pulls it once, on the usual path");
       assert.notEqual(keys[0], keys[1], "different planned slots keep different idempotency identities");
-      assert.deepEqual(service.feed.sources.missed.list(DEMO_PROJECT_ID, 50, "1970-01-01T00:00:00.000Z"), []);
+      assert.deepEqual(service.feed.sources.missed.list(50, "1970-01-01T00:00:00.000Z"), []);
     } finally {
       store.close();
     }

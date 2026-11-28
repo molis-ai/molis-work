@@ -1,6 +1,6 @@
 import { cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runWithLocalCliLocale } from "./cli-host.js";
+import { runWithLocalCliLocale } from "./cli-locale.js";
 import { createHomeSnapshot } from "./home-snapshot.js";
 import { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
 import { homeSnapshotErrors } from "./home-store-snapshot.js";

@@ -2,7 +2,7 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { runWithLocalCliLocale } from "./cli-host.js";
+import { runWithLocalCliLocale } from "./cli-locale.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
 import {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";

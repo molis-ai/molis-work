@@ -1,5 +1,5 @@
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
-import { runWithLocalCliLocale } from "./cli-host.js";
+import { runWithLocalCliLocale } from "./cli-locale.js";
 import { installMolisWorkHome } from "./installer/home.js";
 import type { MolisWorkHomeInstallResult } from "./installer/home-contract.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";

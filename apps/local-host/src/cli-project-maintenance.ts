@@ -8,7 +8,7 @@ import {NATIVE_SESSION_FILE} from "./personal-native-session.js";
 import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from "./web-control-token.js";
 import { cliFlagValue as flag, cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
-import { runWithLocalCliLocale } from "./cli-host.js";
+import { runWithLocalCliLocale } from "./cli-locale.js";
 import { createLocalUninstallService } from "./local-uninstall.js";
 import type { MolisWorkUninstallPlan } from "./installer/uninstall-contract.js";
 import { resolveConfiguredHome } from "./product-home.js";

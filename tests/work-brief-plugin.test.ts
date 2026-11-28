@@ -411,10 +411,10 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   assert.equal(astral, astralClaim, "lede sentence keeps all 600 code points instead of UTF-16 slicing or splitting a surrogate pair");
 });
 
-// WBR-23 is handed to 109-3 (user 2026-11-27): a partition plugin taken out of a project leaves no card offering to add it back until
-// 109-3 assembles every plugin per partition; recorded in specs/post-anticorruption-roadmap/reference/batches/109.md (109-1).
+// WBR-23 is handed to 109-3 (user 2026-11-27). The card now reads the Home row of a removed plugin whatever its state (surface-home-directory);
+// a plugin added and taken out before it ever started has no Home row yet, which comes with per-partition install routing (109.md, 109-1).
 test("WBR-23 taken out of the project, what is left of Work Brief on the home is the card that offers to add it back",
-  { timeout: 90_000, skip: "a removed partition plugin's add-back card returns with the per-partition assembly in 109-3" }, async t => {
+  { timeout: 90_000, skip: "a plugin taken out before it ever started has no Home install row until per-partition install routing writes it on add" }, async t => {
   const { call, caller, change } = await fixture(t);
   await change("DELETE", "work-brief");
   const home = await call<SurfaceDescription>(surfaceCompositionActions.compose, { slot: { kind: "home" } }, person([...caller.permissions], caller.project_id));

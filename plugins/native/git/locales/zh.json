@@ -448,6 +448,13 @@
     "git.error.uncertain-worktree": "独立工作树已建立，但来源登记未完成；请核对目录 {directory} 和分支 {branch}，不要重复创建：{detail}",
     "git.error.not-made": "这个文件夹还没有建立，不是 Git 仓库",
     "git.error.workspace-revoked": "工作区已取消授权",
-    "git.error.not-repository": "这个目录不是 Git 仓库"
+    "git.error.not-repository": "这个目录不是 Git 仓库",
+    "git.error.writer.foreign-project": "执行不属于本项目的会话，不能整合",
+    "git.error.writer.foreign-installation": "执行不属于发起整合的这份插件安装的会话",
+    "git.error.writer.run-missing": "此轮执行不属于原会话",
+    "git.error.writer.not-worktree": "这一轮不是在独立工作树里跑的，没有可以整合的成果",
+    "git.error.writer.recovery": "原结果仍需核对，暂不能整合",
+    "git.error.writer.running": "这一轮或会话里后来的一轮仍在执行或需核对，暂不能整合",
+    "git.error.writer.child-running": "父任务或子任务仍在执行或需核对，暂不能整合"
   }
 }

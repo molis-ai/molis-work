@@ -42,7 +42,7 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
   };
 }
 
-async function fixture(observeGitIndex?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observeGitIndex"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
+async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
   const agentHost = new Host({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   const server = createServer((request, response) => {
@@ -50,7 +50,7 @@ async function fixture(observeGitIndex?: import("@molis-ai/molis-work-app-local-
     sessions?.bind(request, "review-fixture-control", response);
     if (sessions && url.pathname === "/") { response.setHeader("content-type", "application/json"); response.end(JSON.stringify({ token: webPageToken(request) })); return; }
     void withWebSessionRequest(request, () => runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () => handleAgentReviewHttp(request, response, url, {
-      host, projectId: BOARD, agentHost, actorId: "user", observeGitIndex, ...entry,
+      host, projectId: BOARD, agentHost, actorId: "user", observe, ...entry,
     }))).then((handled) => {
       if (!handled) { response.writeHead(404); response.end(); }
     });
@@ -414,10 +414,10 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
   const item = await fixture();
   try {
     let held = true, effects = 0;
-    const request: AgentReviewRequest = { ...pending("held-operation"), reference: { ...pending("held-operation").reference, owner: { ...pending("held-operation").reference.owner, install_id: "original" } }, run: null, kind: "tool-operation",
-      operation: { kind: "git-operation", operation_id: "operation-held-123", workspace_id: "main" },
-      document: { kind: "tool-operation", tool: "git-commit", summary: "Commit reviewed files", fields: [] } };
-    item.agentHost.reviews.request(request, { plugin_id: request.plugin_id, install_id: "original", holds: () => held });
+    const request: AgentReviewRequest = { ...pending("held-operation"), reference: { ...pending("held-operation").reference, owner: { ...pending("held-operation").reference.owner, install_id: "original" } }, run: null, kind: "operation",
+      operation: { kind: "git-operation", operation_id: "operation-held-123", workspace_id: "main", writes_workspace: true, directory: "/fixture", plugin_text: { literal: "Git" } },
+      document: { kind: "operation", title_text: { literal: "Commit" }, action_text: { literal: "Commit reviewed files" }, fields: [] } };
+    item.agentHost.reviews.request(request, { plugin_id: request.plugin_id, install_id: "original", kind: "git-operation", holds: () => held });
     item.agentHost.reviews.registerDecisionHandler(request.review_id, async (input, commit) => {
       const receipt = await commit();
       if (input.decision === "approve") { item.agentHost.reviews.consumeApproval(input.review_id); effects++; }

@@ -336,7 +336,10 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     await stopProjectPlugins(platform, ports.projectId).catch(() => {});
     throw error;
   }
-  return { platform, updateObservers: observers.update, stop: () => { observers.stop(); return stopProjectPlugins(platform, ports.projectId); } };
+  return { platform, updateObservers: observers.update, stop: () => {
+    observers.stop();
+    return stopProjectPlugins(platform, ports.projectId);
+  } };
 }
 
 /** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
@@ -391,7 +394,10 @@ async function startGroupInstance(ports: ProjectPluginPorts, entries: readonly P
   }
   const home = ports.homeDirectory;
   const refresh = projectPluginEnablementRefresh(platform, home, ports.projectId, home ? pluginId => partitionPluginRemoved(home, pluginId, ports.projectId) : undefined);
-  return { platform, updateObservers: observers.update, refresh, stop: () => { observers.stop(); return stopProjectPlugins(platform, ports.projectId); } };
+  return { platform, updateObservers: observers.update, refresh, stop: () => {
+    observers.stop();
+    return stopProjectPlugins(platform, ports.projectId);
+  } };
 }
 
 /** The forwarders every instance has: its installations hear their settled reviews and continuations (X-6). */

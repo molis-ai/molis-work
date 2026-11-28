@@ -38,6 +38,11 @@ export interface AgentReviewPrimitives {
   escape(value: unknown): string;
   icon(name: string): string;
   formatDate(value: string): string;
+  /**
+   * Draws one row in the words of the plugin that asked it (batch 109-2 cards are worded by their plugin): the Host runs `draw` with that
+   * installation's language files. Absent, a plugin's words show as the platform's "cannot be shown".
+   */
+  rowWords?(row: AgentReviewRow, draw: () => string): string;
 }
 
 export type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -198,7 +203,7 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
     </section>`;
   }
   return `<section class="agent-review" data-agent-review>
-    ${[...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at)).map((row) => renderRow(row, p)).join("")}
+    ${[...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at)).map((row) => p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p)).join("")}
   </section>`;
 }
 

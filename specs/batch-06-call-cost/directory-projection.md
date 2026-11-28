@@ -89,6 +89,6 @@ Home 的兼容 `subject-offers` 引用有 36 次配置位置读取同时命中�
 
 **BCC-07。** 项目内实际保存的混合启停绑定保持原顺序，首条拒绝和后续可用分支正确，菱形和真实动作／场景循环分别通过与拒绝。宽元数据展示无法补普通绑定的授权。绑定回调等待期间撤掉判断权威或换掉 provider，返回拒绝且原 binding revision 保持。真实配置回调等待期间重新注册场景，返回 `actions.provider_changed`。Home 事项推荐先核精确来源再核执行动作，替换插件的提供方后拒绝原绑定。见[依赖](../../tests/action-dependencies.test.ts)、[项目作用域](../../tests/action-service.test.ts)、[Home 推荐](../../tests/home-action-scenes.test.ts)和[配置](../../tests/functions-scene-configuration.test.ts)用例。
 
-**BCC-08。** 内置隐藏和嵌入过滤、Home 运行态身份、外装 Home 和未知项目 Runtime 的判定沿同一条 reach。真实外装 Home 插件的写入口在项目隐藏后拒绝此前已展示的引用；恢复显示后撤安装 grant，旧引用仍被拒，原存储读到空值。见[个人插件拒绝用例](../../tests/security-invariants-hidden-personal-plugin.test.ts)。
+**BCC-08。** 内置隐藏和嵌入过滤、Home 运行态身份、外装 Home 和未知项目 Runtime 的判定沿同一条 reach。真实外装 Home 插件的写入口在项目隐藏后拒绝此前已展示的引用；恢复显示后撤安装 grant，旧引用仍被拒，原存储读到空值。见个人插件拒绝用例（`tests/security-invariants-hidden-personal-plugin.test.ts`，已删）。
 
 运行记录在 `/private/tmp/molis06-s2-before-report.log`、`/private/tmp/molis06-s2-candidate-report.log`、`/private/tmp/molis06-s2-targets-after.log`、`/private/tmp/molis06-s2-repeat-scan.log` 和 `/private/tmp/molis06-s2-repeat-owner.log`。当前合并基点的整体构建、健康门禁与包边界已通过。最终集成须保留主线的同步目录签名、`/execution` 导入、`projectMembershipReach` 与安装恢复时序，并按同样输入复测预算。

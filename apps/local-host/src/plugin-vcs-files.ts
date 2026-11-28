@@ -67,7 +67,10 @@ export interface VcsPlace {
  */
 export async function repositoryOf(root: string, expect: { readonly kind: VcsPlace["kind"]; readonly output: string | null }): Promise<{ gitdir: string; output: string | null }> {
   const dotGit = path.join(root, ".git");
-  const found = await lstat(dotGit).catch(error => { if (code(error) === "ENOENT" || code(error) === "ENOTDIR") return null; throw error; });
+  const found = await lstat(dotGit).catch(error => {
+    if (code(error) === "ENOENT" || code(error) === "ENOTDIR") return null;
+    throw error;
+  });
   if (!found) throw vcsErrors.not_a_repository("这个目录不是 Git 仓库");
   if (found.isSymbolicLink()) throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
   if (found.isDirectory()) {
@@ -142,15 +145,24 @@ async function walk(root: string, segments: readonly string[], create: boolean):
   let at = root;
   for (const segment of segments.slice(0, -1)) {
     at = path.join(at, segment);
-    let found = await lstat(at).catch(error => { if (code(error) === "ENOENT") return null; throw error; });
-    if (!found && create) { await mkdir(at).catch(error => { if (code(error) !== "EEXIST") throw error; }); found = await lstat(at); }
+    let found = await lstat(at).catch(error => {
+      if (code(error) === "ENOENT") return null;
+      throw error;
+    });
+    if (!found && create) {
+      await mkdir(at).catch(error => { if (code(error) !== "EEXIST") throw error; });
+      found = await lstat(at);
+    }
     if (!found) return { target: path.join(root, ...segments), entry: null };
     if (found.isSymbolicLink()) throw vcsErrors.link_refused("路径上有符号链接");
     if (!found.isDirectory()) throw vcsErrors.file_invalid("路径上有一段不是目录");
     if (!inside(root, await realpath(at))) throw vcsErrors.link_refused("路径离开了这个目录");
   }
   const target = path.join(root, ...segments);
-  const entry = await lstat(target).catch(error => { if (code(error) === "ENOENT") return null; throw error; });
+  const entry = await lstat(target).catch(error => {
+    if (code(error) === "ENOENT") return null;
+    throw error;
+  });
   if (entry?.isSymbolicLink()) throw vcsErrors.link_refused("路径上有符号链接");
   return { target, entry };
 }
@@ -176,7 +188,10 @@ export async function readPlaceFile(root: string, file: string): Promise<{ text:
 
 /** The live index's bytes, or null when the repository has none yet; anything but a regular file is refused. */
 export async function indexBytes(file: string): Promise<Buffer | null> {
-  const found = await lstat(file).catch(error => { if (code(error) === "ENOENT") return null; throw error; });
+  const found = await lstat(file).catch(error => {
+    if (code(error) === "ENOENT") return null;
+    throw error;
+  });
   if (!found) return null;
   if (!found.isFile()) throw vcsErrors.file_invalid("暂存区不是普通文件");
   return readFile(file);
@@ -184,7 +199,10 @@ export async function indexBytes(file: string): Promise<Buffer | null> {
 
 /** Whether another Git writer holds the index's lock now (any entry at `index.lock`, a link included). */
 export async function indexLocked(file: string): Promise<boolean> {
-  return lstat(file + ".lock").then(() => true, error => { if (code(error) === "ENOENT") return false; throw error; });
+  return lstat(file + ".lock").then(() => true, error => {
+    if (code(error) === "ENOENT") return false;
+    throw error;
+  });
 }
 
 /** One file of an approved review, as the platform will write it (`writeReviewedFiles`). */
@@ -215,14 +233,28 @@ export async function writeReviewedFiles(root: string, files: readonly VcsReview
     for (const file of files) {
       await assertCurrent();
       const target = await current(file);
-      if (file.after_text === null) { await unlink(target); written++; continue; }
+      if (file.after_text === null) {
+        await unlink(target);
+        written++;
+        continue;
+      }
       await walk(root, file.path.split("/"), true);
       const temporary = path.join(path.dirname(target), `.molis-vcs-${randomBytes(8).toString("hex")}`);
       const handle = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, file.after_mode === "100755" ? 0o755 : 0o644);
-      try { await handle.writeFile(file.after_text); await handle.chmod(file.after_mode === "100755" ? 0o755 : 0o644); await handle.sync(); }
+      try {
+        await handle.writeFile(file.after_text);
+        await handle.chmod(file.after_mode === "100755" ? 0o755 : 0o644);
+        await handle.sync();
+      }
       finally { await handle.close(); }
-      try { await current(file); await rename(temporary, target); }
-      catch (error) { await unlink(temporary).catch(() => undefined); throw error; }
+      try {
+        await current(file);
+        await rename(temporary, target);
+      }
+      catch (error) {
+        await unlink(temporary).catch(() => undefined);
+        throw error;
+      }
       written++;
     }
   } catch (error) {
@@ -237,15 +269,28 @@ export async function writeReviewedFiles(root: string, files: readonly VcsReview
  */
 export async function replaceIndex(indexFile: string, bytes: Buffer, expected: string | null, assertCurrent: () => Promise<void>): Promise<void> {
   const lockPath = indexFile + ".lock";
-  const checksum = async () => { const live = await indexBytes(indexFile); return live === null ? null : vcsFingerprint(live); };
+  const checksum = async () => {
+    const live = await indexBytes(indexFile);
+    return live === null ? null : vcsFingerprint(live);
+  };
   let lock: Awaited<ReturnType<typeof open>> | undefined, created = false, renamed = false;
   try {
-    try { lock = await open(lockPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644); created = true; }
-    catch (error) { if (code(error) === "EEXIST") throw vcsErrors.index_locked("暂存区正被别的 Git 操作使用，没有覆盖它"); throw error; }
+    try {
+      lock = await open(lockPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
+      created = true;
+    }
+    catch (error) {
+      if (code(error) === "EEXIST") throw vcsErrors.index_locked("暂存区正被别的 Git 操作使用，没有覆盖它");
+      throw error;
+    }
     if (await checksum() !== expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
-    await lock.writeFile(bytes); await lock.sync(); await lock.close(); lock = undefined;
+    await lock.writeFile(bytes);
+    await lock.sync();
+    await lock.close();
+    lock = undefined;
     await assertCurrent();
-    await rename(lockPath, indexFile); renamed = true;
+    await rename(lockPath, indexFile);
+    renamed = true;
     const directory = await open(path.dirname(indexFile), constants.O_RDONLY);
     try { await directory.sync(); } finally { await directory.close(); }
   } catch (error) {

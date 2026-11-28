@@ -115,7 +115,11 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const dispose = async () => {
     active = false; stopped = true;
     let sqlClosed: Promise<void> | undefined;
-    try { terminal?.dispose(); void vcs?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally {
+    try {
+      terminal?.dispose();
+      void vcs?.dispose();
+      if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
+    } finally {
       try {
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         disposeArtifacts(); library?.close(); sqlClosed = projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();

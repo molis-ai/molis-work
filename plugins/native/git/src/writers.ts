@@ -1,6 +1,6 @@
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { gitWriterErrors } from "./errors.js";
+import { gitWriterErrors, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
 import { GIT_OPERATION_META_KEY, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
@@ -23,6 +23,11 @@ async function outputFolder(platform: GitPlatform) {
 }
 
 const sourceRun = (source: WriterIntegrationSource): PluginVcsSourceRun => ({ session_id: source.session_id, run_id: source.run_id, ...(source.subagent_id === undefined ? {} : { subagent_id: source.subagent_id }) });
+
+/** A step that names a source, with the platform's `source_run` refusals in Git's words (`writerSourceRefusal`). */
+async function fromSource<T>(source: WriterIntegrationSource, step: () => Promise<T>): Promise<T> {
+  try { return await step(); } catch (error) { throw writerSourceRefusal(error, source); }
+}
 
 /** The writers' directories of a folder; a folder that is not made yet or not a repository has none. */
 export async function listWriters(platform: GitPlatform, workspaceId: string): Promise<PreparedWriterDirectory[]> {
@@ -67,7 +72,7 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
 export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
   const output = await outputFolder(platform), vcs = platform.vcs();
   if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
-  return readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) });
+  return fromSource(source, () => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
 }
 
 /** Bringing the chosen files back: a review of kind `git-integration`, written only in its execution, through `writeReviewedFiles`. */
@@ -75,21 +80,24 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
   beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
   const output = await outputFolder(platform);
   const { client } = await platform.writableOutput(output.workspace_id);
-  const prepared = await prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files });
+  const prepared = await fromSource(input, () => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
   await beforeWrite();
   const source = sourceRun(input);
   platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration",
     ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
-  return platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
+  return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
     proposal_fingerprint: JSON.stringify([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
     quiet_directories: [prepared.view.target_path, prepared.view.source_path], source_run: source }, {
-    async check() { await platform.writableOutput(output.workspace_id); await prepared.check(); },
+    async check() {
+      await platform.writableOutput(output.workspace_id);
+      await prepared.check();
+    },
     async execute({ vcs }) {
       if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
       await platform.writableOutput(output.workspace_id);
       await prepared.execute(vcs);
     },
-  });
+  }));
 }
 
 /** What became of the integrations the calling installation asked for (replaces the platform's integration special case, 109-2). */

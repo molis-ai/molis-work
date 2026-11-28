@@ -131,7 +131,7 @@ export interface ProjectDirectories {
 
 export interface ProjectDirectory extends ProjectWorkspaceRef {
     roles: DirectoryRole[];
-    state: "ok" | "missing";
+    state: "ok" | "missing" | "not_created";
 }
 
 export interface ProjectDirectoryPage {

@@ -18,6 +18,7 @@ import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPlug
 import { ownedTextRef, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { holdFolders } from "./folder-busy.js";
+import { vcsErrors } from "./plugin-vcs-errors.js";
 
 /** The Agent runtime's reads a `source_run` is resolved and checked with (the same ones the Host's own writer entries used). */
 export type PluginReviewSourceRuntime = Pick<AgentRuntimeAdapter, "readSession" | "read" | "subagents"> & { assertDirectoriesIdle(paths: readonly string[]): Promise<void> };
@@ -333,18 +334,18 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   const runtime = await ports.runtime();
   if (!runtime) throw new ActionError("actions.connection_required", "Agent 运行时尚未接通，不能读取来源");
   const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id });
-  if (session.owner.project_id !== projectId) throw new ActionError("actions.forbidden", "来源会话不属于这个项目");
+  if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("来源会话不属于本项目", { reason: "project" });
   if (!calling) throw new ActionError("actions.forbidden", "带来源的操作只能由拥有那个会话的插件经动作发起");
-  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw new ActionError("actions.forbidden", "来源会话不属于发起这次调用的插件安装");
-  if (session.recovery) throw new ActionError("actions.conflict", "来源会话的结果仍需核对");
+  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("来源会话不属于发起这次调用的插件安装", { reason: "installation" });
+  if (session.recovery) throw vcsErrors.source_unsettled("来源会话的结果仍需核对", { reason: "recovery" });
   const ref = session.runs.find(run => run.run_id === source.run_id);
-  if (!ref) throw new ActionError("actions.missing", "这一轮不在来源会话里");
+  if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", { reason: "run" });
   const run = await runtime.read(ref);
-  if (!ENDED.includes(run.phase) || session.latest_run && !ENDED.includes(session.latest_run.phase)) throw new ActionError("actions.conflict", "这一轮或会话里后来的一轮仍在执行或需核对");
+  if (!ENDED.includes(run.phase) || session.latest_run && !ENDED.includes(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
   if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的输出目录位置未核实");
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
-    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw new ActionError("actions.missing", "这一轮没有在独立目录里跑，没有可取的来源");
+    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", { reason: "worktree" });
     if (run.frozen.directories!.output !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的输出目录已不是这个目录");
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };
@@ -352,7 +353,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!runtime.subagents) throw new ActionError("actions.connection_required", "子任务服务尚未接通");
   const children = await runtime.subagents.list(ref), child = children.find(item => item.subagent_id === source.subagent_id);
   if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
-    throw new ActionError("actions.conflict", "子任务尚未结束或有结果待核对");
+    throw vcsErrors.source_unsettled("子任务尚未结束或有结果待核对");
   }
   if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的输出目录");
   const frozen = run.frozen.subagent_workspaces?.find(entry => entry.directory.canonical_path === child.workspace_path);

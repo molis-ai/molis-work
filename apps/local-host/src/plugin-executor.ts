@@ -18,7 +18,8 @@ import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 
-import { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
+import { commitInstalledDatabaseUpgrade, INSTALLED_UPGRADE_LIMITS } from "./plugin-sandbox-database-upgrade.js";
+import { upgradeSandboxPartitionLibraries } from "./plugin-sandbox-partition-library.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
 
@@ -82,6 +83,12 @@ export interface PluginHostExecutorOptions {
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
    */
   record?(installId: string): PluginInstanceRecord | null;
+  /**
+   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table and its approval into the partition's
+   * approval store, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
+   * `change.current`. Absent: a partition library's version switch is refused.
+   */
+  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): void;
   /**
    * The pages of a running plugin read again (`PluginPlatform.invalidateView`): what a plugin's `services.ui.invalidate` reaches
    * (PG-061). Absent: nothing watches this executor's pages (a developed plugin, a bare executor in a test), and the call does nothing.
@@ -252,11 +259,25 @@ export class PluginHostExecutor implements PluginExecutor {
   async commitDatabaseUpgrade(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void> {
     const { home, projectLibrary, project_id: projectId, partitionScope } = this.options;
     if (definition.manifest.databases?.partition || change.previous.databases?.partition) {
-      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_id || partitionScope.install_id !== change.current.install_id) {
+      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_id || partitionScope.install_id !== change.current.install_id || !this.options.commitInstall) {
         throw new ActionError("actions.service_unavailable", "分区插件库升级缺少当前 Home 或分区作用域");
       }
-      // Per-partition libraries upgrade lazily per partition through the dedicated partition upgrade channel (specs/unified-partition-plugins R5), never through a single project's molis-work.db worker.
-      throw pluginErrors.upgrade_required("已安装分区插件库升级尚未接入分区惰性升级通道，不能走项目主库升级路径");
+      const previous = change.previous.databases?.partition, next = definition.manifest.databases?.partition;
+      if (!previous || !next || previous.store_name !== next.store_name) throw pluginErrors.upgrade_validation_failed("新版本换了插件库，不能直接升级");
+      // Ruling (a), batch 109-3: the confirmed switch moves the package's library in every partition that has one, each tried on a copy first,
+      // and only then writes the new edition and its approval. A library that does not pass, or a row that changed meanwhile, refuses the
+      // switch with every library put back. The package's instances in the other partitions were stopped first, so no library is open.
+      const { assertCurrent, ...expected } = change;
+      assertCurrent(); home.assertStorageOwner();
+      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next, INSTALLED_UPGRADE_LIMITS);
+      try {
+        assertCurrent(); home.assertStorageOwner();
+        this.options.commitInstall(expected);
+      } catch (error) {
+        try { await libraries.restore(); } catch (failure) { throw new AggregateError([error, failure], "版本切换没有完成，插件库也没能全部恢复", { cause: error }); }
+        throw error;
+      } finally { libraries.close(); }
+      return;
     }
     if (!definition.manifest.databases?.project) {
       throw pluginErrors.upgrade_validation_failed("当前升级目标未声明项目库，不能走项目库升级通道");

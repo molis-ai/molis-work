@@ -8,7 +8,6 @@ import type { AgentRelease } from './installed-plugin-host.js';
 import { APPROVED_KEY, finishInstalledPackage, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
 import { withSurfaceRestoration } from './surface-installation.js';
 import { logInstalledUpgradeRefusal } from './home-unavailable-owners.js';
-import { upgradeSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
 
 /** Runtime owns the version switch; this Host operation owns consent values and its exposure of the new release. */
 export async function changeInstalledVersion(c: InstalledLifecycleContext, release: AgentRelease,
@@ -34,30 +33,26 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   const previousManifest = earlier?.packaged?.manifest;
   const key = APPROVED_KEY + pluginId;
   const persistApproval = { installId: studioStorageInstallation(c.project_id ?? HOME_INSTALL_SCOPE), key, value: JSON.stringify(nextApproval) };
-  const databaseVersionChanged = (["project", "home"] as const).some(scope => {
+  const libraryVersionChanged = (scope: 'project' | 'home' | 'partition') => {
     const previous = previousManifest?.databases?.[scope], nextDatabase = next.manifest.databases?.[scope];
-    return previous && nextDatabase && previous.version !== nextDatabase.version;
-  });
+    return !!previous && !!nextDatabase && previous.version !== nextDatabase.version;
+  };
+  const partitionLibrariesMove = libraryVersionChanged('partition');
+  const databaseVersionChanged = partitionLibrariesMove || libraryVersionChanged('project') || libraryVersionChanged('home');
   const assertScope = () => {
     assertStanding();
     if (databaseVersionChanged && !ownsScope()) throw new ActionError('actions.provider_replaced', '原插件的启用状态已变更，请重新查看');
   };
   const assertCurrent = () => { control?.assertCurrent?.(); assertScope(); };
-  // A partition library that changes version is brought there in every partition that has one before the switch, all or nothing (ruling (a)).
+  // A partition library that changes version moves in every partition that has one at the Runtime's commit point (ruling (a): the executor's
+  // `commitDatabaseUpgrade`), all or nothing. The package's instances in the other partitions hold their libraries open, so they stop first, and
+  // start again afterwards: on the new version when the switch went through, on the earlier one when it was refused.
   const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
   if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
-  const libraries = previousPartition && nextPartition && previousPartition.version !== nextPartition.version
-    ? await upgradeSandboxPartitionLibraries(c.home, pluginId, nextPartition) : undefined;
-  try {
-    await switchVersion();
-  } catch (error) {
-    if (!libraries) throw error;
-    try { await libraries.restore(); } catch (failure) { throw new AggregateError([error, failure], '版本切换没有完成，插件库也没能全部恢复', { cause: error }); } finally { libraries.close(); }
-    throw error;
-  }
-  libraries?.close();
-  // The package's instances in the other partitions ran the earlier version over libraries that are now the new one's: they stop, and start the new one when next opened.
-  if (libraries) await c.afterLibrarySwitch?.(pluginId);
+  if (!partitionLibrariesMove) return switchVersion();
+  await c.beforeLibrarySwitch?.(pluginId);
+  try { await switchVersion(); }
+  finally { await c.afterLibrarySwitch?.(pluginId); }
 
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;

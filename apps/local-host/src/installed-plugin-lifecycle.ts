@@ -53,7 +53,9 @@ export interface InstalledLifecycleContext {
   discardPartitionLibraries?(record: PluginInstanceRecord): void;
   /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
-  /** A version switch moved the package's partition libraries: its instances in the other partitions stop, to start the new version when next opened. */
+  /** Before a version switch moves the package's partition libraries (ruling (a)): its instances in the other partitions stop, closing their libraries. */
+  beforeLibrarySwitch?(pluginId: string): Promise<void>;
+  /** After that switch, whether it went through or was refused: those instances start again, on whichever version is now installed. */
   afterLibrarySwitch?(pluginId: string): Promise<void>;
   /** The verified Manifest an installation was made from, while its kept package is readable. */
   installedManifest?(record: PluginInstanceRecord): PluginManifest | undefined;

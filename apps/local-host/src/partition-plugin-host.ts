@@ -37,7 +37,9 @@ import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
  * - **Membership**: a plugin taken out of a partition stops there, and its due entries and overview rows there go (`pluginDisabled`). While
  *   the partition is open, the actions of a plugin it does not enable are still listed there and answer that it is off here (BL-088, `registerPluginOffHere`).
  * - **What an instance reaches**: its own partition's library and files (S-partition-isolation), and installation records from the Home's one
- *   install table, with its lifecycle kept by that instance alone, in memory per (install, partition).
+ *   install table, with its lifecycle kept by that instance alone, in memory per (install, partition). A person's 「停用」 in a partition is
+ *   the exception: it is kept in the partition's member row (`partition_plugins.disabled_at`), so the installation is restored off there after
+ *   a restart until they enable it again (user decision 2026-11-28); a stop the system makes (an error, idle) stays in memory.
  */
 
 /** A started instance: its own platform, which serves its actions, routes and pages; nothing else runs on it. */

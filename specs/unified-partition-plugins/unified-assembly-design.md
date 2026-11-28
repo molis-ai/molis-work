@@ -139,7 +139,7 @@
 
 待用户确认：
 
-- 分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里，Home 安装表只记安装、升级与卸载；重启后按成员表重新起。选它是因为同一行被多个分区共用，按分区写 `disabled` 会互相覆盖。
+- ~~分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里~~ 已定（用户 2026-11-28，见 `specs/post-anticorruption-roadmap/reference/batches/109.md` ①）：系统自己停下的（出错、闲置）只留在该分区实例的内存里；本人在分区里「停用」记在目录库 `partition_plugins` 该分区那一行（`disabled_at`/`disabled_by`），重启后仍停用，直到本人再启用；移出分区照旧删行。Home 安装表只记安装、升级与卸载，不写 `disabled`——同一行被多个分区共用，按分区写会互相覆盖。
 - 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
 - `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 与权限开关仍接线。）
 - 签名集成包（`kind: "integration"`）不再写 `runtime`，于是和别的签名包一样装进分区；集成登记（`homeIntegrationRegistry`）仍是 Home 一份。（已定：用户 2026-11-28 决定来源归安装，各分区经自己的实例使用，`batch-109-signed2` 已实现。）

@@ -60,7 +60,16 @@ export interface InstalledPluginHostOptions {
    * The plugins this partition enables (`partition_plugins`), read from the project catalog: a signed package is installed here when it is one
    * of them (batch 109-3), whatever other partitions run it. Without it (a standalone test library) every installation is here.
    */
-  membership?: () => Promise<readonly string[] | null>;
+  membership?: () => Promise<PartitionMembers | null>;
+}
+
+/**
+ * A partition's members as the project catalog holds them: `plugins` it enables, and of those the ones the person switched off here
+ * (`disabled`, 「停用」), which come back off after a Host restart until the person enables them again (user decision 2026-11-28).
+ */
+export interface PartitionMembers {
+  plugins: readonly string[];
+  disabled: readonly string[];
 }
 
 /** One execution owner per project database. Authoring and its Workflow are separate consumers. */
@@ -133,9 +142,16 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // Installed here: enabled in this partition (`partition_plugins`), or being installed into it now. The Home's one install table lists every
   // partition's packages; each partition lists, starts and controls only its own (batch 109-3).
   let here: ReadonlySet<string> | undefined;
+  // Switched off here by the person (「停用」, kept in `partition_plugins`): restored here off, never started, until they enable it again. A stop
+  // the system made (a crash, idle) is only the instance's, in memory, and does not hold it off after a restart.
+  let switchedOff: Set<string> = new Set();
   const installing = new Set<string>();
   const isHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
-  const readHere = async () => { const listed = await options.membership?.(); here = listed ? new Set(listed) : undefined; };
+  const readHere = async () => {
+    const listed = await options.membership?.();
+    here = listed ? new Set(listed.plugins) : undefined;
+    switchedOff = new Set(listed?.disabled ?? []);
+  };
   await readHere();
   // A package with a library in each partition runs as its own (package, partition) instance (ruling (b), batch 109-3): its running state is that
   // instance's, so its row is read there while it is open; every other row from the partition's platform. Both read the Home's one install table.
@@ -292,6 +308,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     } };
   live.add(reloading);
   const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
+    heldOffHere: record => switchedOff.has(record.plugin_id),
     unapproved: '找不到此安装的批准记录，请在创作台卸载并保留数据，再重新确认安装' });
   try {
     await recovery.open();
@@ -362,6 +379,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         return () => { if (trials === source) trials = undefined; };
       },
       refreshPublicActions, reconcilePublishers: stops.reconcile,
+      /** The person's 「停用」 (`off`) or enable here was just recorded in the catalog: a restore here from now on reads it so. */
+      noteSwitchedOff(pluginId: string, off: boolean) {
+        if (off) switchedOff.add(pluginId);
+        else switchedOff.delete(pluginId);
+      },
       installations: () => records().map(item => ({ record: item, pluginId: item.plugin_id, publisher: item.publisher_signature, version: Number(item.version.split('.')[0]),
         state: recoveryErrors.has(item.plugin_id) ? 'failed' : item.state, effects: approvedFor(item.plugin_id) ?? {}, ...(recoveryErrors.has(item.plugin_id) ? { error: recoveryErrors.get(item.plugin_id) } : {}) })) };
   } catch (error) { await close(); throw error; }

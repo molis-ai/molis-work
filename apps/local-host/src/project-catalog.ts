@@ -403,6 +403,14 @@ export class MolisWorkProjectCatalog {
   partitionPluginMembership(partitionId: string): VersionedPartitionPluginMembership {
     return this.projects.query.partitionPluginMembership(partitionId);
   }
+  /** The members the person switched off in this partition (「停用」): they come back off after a Host restart (user decision 2026-11-28). */
+  disabledPartitionPlugins(partitionId: string): ProjectPluginId[] {
+    return this.projects.query.disabledPartitionPlugins(partitionId);
+  }
+  /** Records or clears the person's 「停用」 of one member here; what the partition runs is unchanged, so its reach is not re-read. */
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
+    return this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
+  }
 
   listProjectPlugins(projectId: string): ProjectPluginId[] {
     return this.projects.query.listProjectPlugins(projectId);

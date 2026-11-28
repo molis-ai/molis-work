@@ -168,7 +168,11 @@ export type DirectoryRole = "input" | "output";
 export interface ProjectDirectory extends ProjectWorkspaceRef {
   /** One folder is linked once: when it is both input and output, `roles` has both. */
   roles: DirectoryRole[];
-  state: "ok" | "missing";
+  /**
+   * `missing`: a linked folder that is no longer there (the person repairs it). `not_created`: the project's default output directory, which
+   * is made the first time something starts there to write or run (SSC-24); a read makes nothing and answers that it is not there yet.
+   */
+  state: "ok" | "missing" | "not_created";
 }
 
 /** Which folder a directory is named by: an existing one, a path to link, or the project's default location. */
@@ -414,7 +418,7 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
   project_id: { type: "string" },
   directories: { type: "array", items: { type: "object", properties: { ...WORKSPACE_SCHEMA.properties,
     roles: { type: "array", items: { enum: ["input", "output"] }, minItems: 1, uniqueItems: true },
-    state: { enum: ["ok", "missing"] },
+    state: { enum: ["ok", "missing", "not_created"] },
   }, required: [...WORKSPACE_SCHEMA.required, "roles", "state"], additionalProperties: false } },
   source_links: { type: "array", items: { type: "object", properties: { source_workspace_id: { type: "string" }, workspace_id: { type: "string" } },
     required: ["source_workspace_id", "workspace_id"], additionalProperties: false } },

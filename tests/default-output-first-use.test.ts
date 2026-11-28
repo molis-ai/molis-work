@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference, runWithLocale, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -105,27 +105,31 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }) } });
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(async () => { await composition.dispose(); await host.close(); store.close(); });
-  const grants = ["review:git-index", "review:git-operation", "review:git-worktree", "workspace:read"];
+  // Since batch 109-2 these are Git's own actions: a caller holds what each declares (Git, not the caller, holds the review kinds).
+  const grants = ["artifact:read", "artifact:write", "storage:private", "workspace:read"];
   const plugin = callerPlugin("first-use-git", "project", Object.fromEntries(grants.map(grant => [grant, false])),
     [gitActions.inspect.capability_id, gitActions.prepareIndex.capability_id, gitActions.prepareOperation.capability_id, gitActions.operations.capability_id, gitActions.results.capability_id, gitActions.writersList.capability_id, gitActions.writersPrepare.capability_id]);
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.output.workspace_id;
   const NOT_A_REPOSITORY = { code: "git.not_a_repository", message: /不是 Git 仓库/u };
   const raw = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" };
-  assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "status" }), { ...raw, reason: "directory_not_created" });
-  assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "summary" }), raw);
-  await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, path: ["README.md"], action: "stage", revision: "fixture", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
-  await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: output, operation_id: "commit-before-made", revision: "fixture",
-    operation: { action: "commit", message: "第一次提交" } }), NOT_A_REPOSITORY);
-  // The two reads list review records only: a folder not made yet has none, rather than reading as one whose permission was taken back.
-  assert.deepEqual(await actions.invoke(gitActions.operations, { workspace_id: output }), [], "no operation was asked for in a folder not made yet");
-  assert.deepEqual(await actions.invoke(gitActions.results, { workspace_id: output }), [], "no staging was asked for in a folder not made yet");
-  assert.deepEqual(await actions.invoke(gitActions.writersList, { workspace_id: output }), [], "a folder not made yet has no worktree");
-  await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }),
-    { code: "git.writer.workspace_unavailable", message: /还没有建立/u });
-  assert.deepEqual(composition.agentHost.reviews.list(f.projectId), [], "no review was prepared");
-  assert.equal(f.made(), false, "nothing made the folder");
-  assert.deepEqual([...new Set(f.prepared)], [`read ${output}`], "each call only read whether it is there");
+  // Git answers in the asking page's language (batch 109-2); these reads ask in Chinese.
+  await runWithLocale("zh", async () => {
+    assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "status" }), { ...raw, reason: "directory_not_created" });
+    assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "summary" }), raw);
+    await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, path: ["README.md"], action: "stage", revision: "fixture", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
+    await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: output, operation_id: "commit-before-made", revision: "fixture",
+      operation: { action: "commit", message: "第一次提交" } }), NOT_A_REPOSITORY);
+    // The two reads list review records only: a folder not made yet has none, rather than reading as one whose permission was taken back.
+    assert.deepEqual(await actions.invoke(gitActions.operations, { workspace_id: output }), [], "no operation was asked for in a folder not made yet");
+    assert.deepEqual(await actions.invoke(gitActions.results, { workspace_id: output }), [], "no staging was asked for in a folder not made yet");
+    assert.deepEqual(await actions.invoke(gitActions.writersList, { workspace_id: output }), [], "a folder not made yet has no worktree");
+    await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }),
+      { code: "git.writer.workspace_unavailable", message: /还没有建立/u });
+    assert.deepEqual(composition.agentHost.reviews.list(f.projectId), [], "no review was prepared");
+    assert.equal(f.made(), false, "nothing made the folder");
+    assert.deepEqual([...new Set(f.prepared)], [`read ${output}`], "each call only read whether it is there");
+  });
   // An input folder is still only an input: refused as one, not as a folder not made.
   await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: f.input.workspace_id, operation_id: "commit-in-input", revision: "fixture",
     operation: { action: "commit", message: "不该提交" } }), INPUT_ONLY);

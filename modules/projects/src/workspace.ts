@@ -337,9 +337,10 @@ export class ProjectWorkspaceService {
     }
   }
 
-  private state(row: ProjectDirectoryRow): "ok" | "missing" {
-    if (row.stored_path !== row.canonical_path) return "ok";
-    try { return statSync(row.canonical_path).isDirectory() ? "ok" : "missing"; } catch { return "missing"; }
+  /** Looked at now. The default output directory (stored by name, not path) is not missing before it is made: it is not created yet (SSC-24). */
+  private state(row: ProjectDirectoryRow): "ok" | "missing" | "not_created" {
+    const absent = row.stored_path !== row.canonical_path ? "not_created" : "missing";
+    try { return statSync(row.canonical_path).isDirectory() ? "ok" : absent; } catch { return absent; }
   }
 
   private appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, unknown>): void {

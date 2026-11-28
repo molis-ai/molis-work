@@ -163,3 +163,10 @@ AC-20 移除置物架登记与公开出口的回边。AC-21 后实际扫描 4,43
 | 6 · [工作流](../../plugins/native/workflows/src/browser/flow.ts) | 编辑器共同管理步骤选择与重绘。改变编辑状态时一起验证当前选择和未提交编辑。 |
 | 5 · [Git](../../plugins/native/git/src/browser/conflicts.ts) | 草稿、冲突和页面刷新使用同一交互状态。重划时需验证解决冲突后草稿与当前选择。 |
 | 5 · [Pages](../../plugins/native/pages/src/browser/blank.ts) | 文档选择、编辑与页面刷新相互依赖。重划时需验证切换文档、修改与恢复焦点。 |
+
+### 延迟加载补查
+
+另在 AC-24 的同一批源码中用 TypeScript AST 查找调用形式的动态 import 和直接 require，再核对调用方绑定。有 11 个动态 import 和 1 个真正的 require。Goals 表单的三个同名 require 调用是设置输入框必填属性的局部函数。
+
+- 仓内相对路径共 5 次调用、4 对不同文件。demo-seed 延迟加载 project-host，项目 SQL worker 延迟加载升级、语句引擎及已安装库读取。把这 4 条边并入静态图重新计算，9 组含环分量的成员均相同。
+- 其余 7 次分别是 PDF worker 的 pdfjs-dist、RSS 的 Node DNS、两个入口读取可选的 node-pty，以及按实际插件载入开发入口、原生插件发行物和沙箱 worker 的运行包。后三者的模块由运行输入决定，其边界见[开发加载器](../../packages/plugin-runtime/src/development-loader.ts)、[发行物加载](../../apps/local-host/src/native-plugin-release-artifact.ts)与[沙箱 worker](../../packages/plugin-sandbox/src/worker.ts)。

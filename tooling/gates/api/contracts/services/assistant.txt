@@ -858,15 +858,6 @@ export interface AssistantWorkConnection {
     tools: "callable" | "partial" | "blocked" | "none-discovered";
 }
 
-export interface AssistantWorkGit {
-    repository: string | null;
-    branch: string | null;
-    ahead: number;
-    behind: number;
-    changed: number;
-    conflicted: number;
-}
-
 export interface AssistantWorkObject {
     relation: AssistantRelation;
     subject: {
@@ -904,7 +895,6 @@ export interface AssistantWorkSurroundings {
                 name: string;
                 path: string;
             } | null;
-            git: AssistantWorkGit | null;
             problem?: string;
         };
     };

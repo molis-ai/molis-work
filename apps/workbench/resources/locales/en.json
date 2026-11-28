@@ -10390,6 +10390,7 @@
     "workbench.agent-review.recovery-unreadable": "The current contents could not be read",
     "workbench.agent-review.recovery-observed": "Checked at {at}",
     "workbench.agent-review.origin": "From {plugin}",
-    "workbench.folder-busy.notice": "{plugin} is making changes in this folder"
+    "workbench.folder-busy.notice": "{plugin} is making changes in this folder",
+    "workbench.immersive-shell.dependent-with-reason": "{name} ({reason})"
   }
 }

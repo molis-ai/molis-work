@@ -143,6 +143,11 @@ export function renderPluginRail(
   const alongWith = (id: string): string[] => companionsOf(id).filter(other => other !== id && !have.has(other));
   const dependentsOf = (id: string): string[] => dependentPlugins(id, have, companionsOf);
   const named = (ids: readonly string[]) => ids.map(id => names.get(id) ?? id).join("|");
+  // A removal names what it takes with it, each with the reason that plugin gave for depending on this one, when it worded one for every language.
+  const namedDependents = (id: string, ids: readonly string[]) => ids.map(other => {
+    const name = names.get(other) ?? other, reason = marks.get(other)?.dependency_reasons?.[marks.get(id)?.plugin_id ?? ""];
+    return (reason ? uiText.text("workbench.immersive-shell.dependent-with-reason", { name, reason }) : name).replaceAll("|", " ");
+  }).join("|");
   // 「在旁边打开」: the pointer's way to what ⌥↵ on the tile does (PFG-23). Every tile has it, so adding or removing a plugin
   // changes no markup; it answers only for a plugin of the project.
   const besideButton = (plugin: { id: string; label: string }, owned: boolean) => renderButton({ variant: "secondary", size: "sm", icon: "columns", iconOnly: true, className: "rail-beside", disabled: !owned,
@@ -173,7 +178,7 @@ export function renderPluginRail(
     const main = owned ? link(plugin, zone, mark)
       : `<button class="immersive-plugin-link plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${icon(plugin.glyph)}<span>${label}</span>${hint}${mark}</button>`;
     // The tile carries its group, the person's own (个人) among them.
-    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(named(dependents))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${installed ? "" : toggleButton(plugin, owned, along)}</span></div>`;
+    return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${installed ? "" : toggleButton(plugin, owned, along)}</span></div>`;
   };
   const subgroup = (label: string, buttons: string) => buttons ? `<p class="plugin-rail-subgroup" data-rail-zone="more">${label}</p>${buttons}` : "";
   const home = link({ id: "home", surface: "home", label: uiText.text("workbench.immersive-shell.project-home"), glyph: "home", hint: uiText.text(RAIL_HOME_HINT) }, "core");

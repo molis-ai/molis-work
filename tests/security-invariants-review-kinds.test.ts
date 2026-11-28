@@ -16,7 +16,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { declaredReviews, reviewPlugins } from "./fixtures/review-plugins.js";
+import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 // S-50 (PG-009, specs/coding-migration C5): a person-reviewed Host operation is started only by the installation that declared
@@ -59,13 +59,16 @@ async function openHost(t: TestContext) {
     workspacesFor: async () => { if (++reads === revokeAt) await revoke(); return [workspace]; },
     prologue: { storageRoot: join(root, "runtime"), resolveCredential: () => "fixture-only",
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }) } });
-  const plugins = reviewPlugins(host, reference, join(root, "plugins.sqlite"));
+  const plugins = reviewPlugins(host, reference, join(root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews });
   return {
     runtime: plugins.runtime,
     reviews: composition.agentHost.reviews,
-    start(name: string, permissions: PluginManifest["permissions"], grants: string[], consumes: readonly string[] = [writerDirectoryCapabilities.prepare.capability_id]) {
-      return plugins.start(pluginId(name), permissions, grants, consumes);
+    start(name: string, permissions: PluginManifest["permissions"], grants: string[], consumes: readonly string[] = [writerDirectoryCapabilities.prepare.capability_id], provided?: ProvidedActions) {
+      return plugins.start(pluginId(name), permissions, grants, consumes, provided);
     },
+    /** The person calling a plugin's own command in the project, as the workbench does. */
+    asPerson: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, permissions: readonly string[]) => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
+      project_id: "project", audience: "user", permissions: [...permissions] }, definition, input),
     /** What `name`'s current session calls the Host's actions with, as its SDK does. */
     asPlugin: (name: string) => plugins.actions(pluginId(name)),
     /** A plugin-audience call into the project that no plugin made: it carries no caller the Host issued. */
@@ -463,4 +466,88 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   await assert.rejects(holder.actions.invoke(writerDirectoryCapabilities.prepare, worktree("worktree-stopped")), { code: "actions.forbidden", message: /已停止/u });
   assert.deepEqual(h.reviews.list("project"), []);
   assert.equal(h.worktrees(), 1);
+});
+
+// `services.reviews` (batch 109-2): a plugin the Host runs itself asks for a person's decision on one of its own declared kinds from inside
+// one of its own commands. The service, not the plugin, names who asks, checks the kind against that installation's own Manifest and grants,
+// and reads back only that installation's reviews.
+type AskInput = { kind: string; operation_id: string };
+function askerActions(name: string, executed: string[]): ProvidedActions & { ask: ActionDefinition<AskInput, { review_id: string }>; list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> } {
+  const permission = `${name}:ask`;
+  const ask: ActionDefinition<AskInput, { review_id: string }> = { capability_id: `${name}.ask`, version: 1, operation: "command",
+    action: { title: "发起审查", description: "为自己的一种操作发起人审查", kind: "operation", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
+      input_schema: { type: "object", additionalProperties: false, required: ["kind", "operation_id"], properties: { kind: { type: "string" }, operation_id: { type: "string" } } } } };
+  const list: ActionDefinition<Record<string, never>, readonly { review_id: string; kind: string }[]> = { capability_id: `${name}.list`, version: 1, operation: "query",
+    action: { title: "读取审查", description: "读取自己发起的审查", kind: "query", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
+      input_schema: { type: "object", additionalProperties: false } } };
+  return { ask, list, definitions: [ask, list], handlers: context => [
+    { ...ask, handle: (_caller: unknown, input: AskInput) => context.services!.reviews!.prepare({ kind: input.kind, operation_id: input.operation_id, workspace_id: "main",
+      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${name}.review.action` }, fields: [] } },
+    { check: () => {}, execute: async () => { executed.push(input.operation_id); } }) },
+    { ...list, handle: async () => (await context.services!.reviews!.list()).map(({ review_id, kind }) => ({ review_id, kind })) },
+  ] };
+}
+const asker = (name: string, kind: string) => [{ permission: `${name}:ask`, required: true, reason: "发起审查" }, { permission: `review:${kind}`, required: false, reason: "人审查的操作" }];
+
+test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not declare, and one it no longer holds", { timeout: 60_000 }, async t => {
+  const host = await openHost(t);
+  try {
+    const executed: string[] = [];
+    const own = askerActions("asker", executed), other = askerActions("other", []);
+    await host.start("other", asker("other", "other-op"), ["other:ask", "review:other-op"], [], other);
+    const holder = await host.start("asker", asker("asker", "asker-op"), ["asker:ask", "review:asker-op"], [], own);
+    // Another plugin's declared kind, and a kind nobody declares: never this installation's to ask for.
+    await assert.rejects(host.asPerson(own.ask, { kind: "other-op", operation_id: "operation-foreign" }, ["asker:ask"]), refused);
+    await assert.rejects(host.asPerson(own.ask, { kind: "nobody-op", operation_id: "operation-nobody" }, ["asker:ask"]), refused);
+    assert.deepEqual(host.reviews.list("project"), []);
+    // Declared and held: the review names the installation that asked, and nothing runs before a person approves.
+    const asked = await host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-held" }, ["asker:ask"]);
+    const review = host.reviews.get(asked.review_id)!;
+    assert.equal(review.plugin_id, pluginId("asker"));
+    assert.equal(review.reference.owner.install_id, holder);
+    assert.deepEqual(executed, []);
+    // Declared, and the grant taken back: refused when asked, and the waiting review can no longer be approved.
+    await host.runtime.stop(holder, { preserve_enabled: true });
+    host.runtime.grant(holder, ["asker:ask"]);
+    await host.runtime.start(holder);
+    await assert.rejects(host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-ungranted" }, ["asker:ask"]), refused);
+    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" }), refused);
+    assert.deepEqual(executed, [], "nothing ran for a kind the installation does not hold");
+  } finally {
+    await host.close();
+  }
+});
+
+test("S-50 PG-009 another installation's review is not approved or run as this one's", { timeout: 60_000 }, async t => {
+  const host = await openHost(t);
+  try {
+    const first: string[] = [], second: string[] = [];
+    const a = askerActions("alpha", first), b = askerActions("beta", second);
+    const alpha = await host.start("alpha", asker("alpha", "shared-op"), ["alpha:ask", "review:shared-op"], [], a);
+    await host.start("beta", asker("beta", "shared-op"), ["beta:ask", "review:shared-op"], [], b);
+    const asked = await host.asPerson(a.ask, { kind: "shared-op", operation_id: "operation-alpha" }, ["alpha:ask"]);
+    const review = host.reviews.get(asked.review_id)!;
+    // Beta declares and holds the same kind; Alpha's review is still Alpha's activation's, and Beta does not see it.
+    assert.deepEqual(await host.asPerson(b.list, {}, ["beta:ask"]), []);
+    await host.runtime.stop(alpha, { preserve_enabled: true });
+    await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "approve", actor_id: "web-user" }), refused);
+    assert.deepEqual([first, second], [[], []], "neither installation's execute ran");
+    assert.equal((await host.reviews.respond({ review_id: asked.review_id, version: review.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
+  } finally {
+    await host.close();
+  }
+});
+
+test("S-50 PG-009 Coding cannot read Git's reviews through services.reviews", { timeout: 60_000 }, async t => {
+  const host = await openHost(t);
+  try {
+    const gitActions = askerActions("git", []), coding = askerActions("coding", []);
+    await host.start("git", asker("git", "git-index"), ["git:ask", "review:git-index"], [], gitActions);
+    await host.start("coding", asker("coding", "git-worktree"), ["coding:ask", "review:git-worktree"], [], coding);
+    const asked = await host.asPerson(gitActions.ask, { kind: "git-index", operation_id: "operation-git" }, ["git:ask"]);
+    assert.deepEqual(await host.asPerson(gitActions.list, {}, ["git:ask"]), [{ review_id: asked.review_id, kind: "git-index" }]);
+    assert.deepEqual(await host.asPerson(coding.list, {}, ["coding:ask"]), [], "Coding reads only its own installation's reviews");
+  } finally {
+    await host.close();
+  }
 });

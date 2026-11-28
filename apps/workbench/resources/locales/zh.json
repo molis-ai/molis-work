@@ -9585,6 +9585,7 @@
     "workbench.agent-review.recovery-unreadable": "当前内容不可读取",
     "workbench.agent-review.recovery-observed": "核对于 {at}",
     "workbench.agent-review.origin": "来自 {plugin}",
-    "workbench.folder-busy.notice": "{plugin} 正在这个文件夹改动"
+    "workbench.folder-busy.notice": "{plugin} 正在这个文件夹改动",
+    "workbench.immersive-shell.dependent-with-reason": "{name}（{reason}）"
   }
 }

@@ -9400,6 +9400,7 @@
     "workbench.agent-review.recovery-unreadable": "現在の内容を読み込めませんでした",
     "workbench.agent-review.recovery-observed": "確認時刻：{at}",
     "workbench.agent-review.origin": "{plugin} から",
-    "workbench.folder-busy.notice": "{plugin} がこのフォルダを変更しています"
+    "workbench.folder-busy.notice": "{plugin} がこのフォルダを変更しています",
+    "workbench.immersive-shell.dependent-with-reason": "{name}（{reason}）"
   }
 }

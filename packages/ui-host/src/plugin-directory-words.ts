@@ -28,6 +28,11 @@ export interface PluginDirectoryEntry {
   readonly personal?: true;
   readonly home?: true;
   readonly companions?: readonly string[];
+  /**
+   * Why it depends on each plugin its Manifest names with a `reason_text` (`dependencies[]`), keyed by that plugin's id, in the current
+   * language: what removing that plugin would take from this one, said where a removal names its dependents.
+   */
+  readonly dependency_reasons?: Readonly<Record<string, string>>;
   /** What its Manifest says it does with the platform's services, for a page that points at "the plugin that does this" without naming one. */
   readonly offers?: readonly PluginOffer[];
   readonly ui: { readonly views: readonly DirectoryView[] };
@@ -43,7 +48,7 @@ export type PluginDirectory = readonly PluginDirectoryEntry[];
 export type DirectoryWordResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_id" | "name" | "name_text" | "summary" | "summary_text">
   & { readonly ui: Pick<PluginManifest["ui"], "views">; readonly actions?: PluginManifest["actions"];
-    readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"] };
+    readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
 
 /**
  * A person's intakes in Manifest order, with the station whose `create` declares one (contract-design §2.3, §2.4): the blank ones a
@@ -59,7 +64,7 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 }
 
 /** Project only plain, selected words; a directory never carries a reference or a second language. */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
   const copy = (original: string, ref?: TextRef): string => {
     const word = tryOwnedTextRef(ref, manifest.plugin_id);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
@@ -76,6 +81,8 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: D
     const opening = start && { title: copy(start.title, start.title_text), hint: copy(start.hint, start.hint_text), ...(start.icon ? { icon: start.icon } : {}) };
     return { ...view, title: copy(view.title, title_text), ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
   });
+  // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
+  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_id, copy(dependency.reason, dependency.reason_text)] as const);
   return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
-    ...(offers.length ? { offers } : {}), ui: { views } };
+    ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }

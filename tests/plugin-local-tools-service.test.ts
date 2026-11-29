@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";
 import { grantLocalTools, localToolsProbe } from "./fixtures/plugin-local-tools.js";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-112: the Host looks for the tools a Manifest declares,
@@ -22,17 +23,27 @@ function pinned(t: TestContext, ...names: string[]) {
   return directory;
 }
 
+/**
+ * The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), as a per-partition plugin, the only project
+ * plugin this machine's tools are told to (with the Host's build, S-79); its actions are called as the person there.
+ */
+async function served(t: TestContext, probe: ReturnType<typeof localToolsProbe>) {
+  withPartitionLibrary(probe, { read: "storage:private", write: "storage:private" });
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  return { ...f, space: await f.project("Local tools") };
+}
+
 async function started(t: TestContext, probe = localToolsProbe()) {
-  const served = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  const granted = await grantLocalTools(served.host, probe), action = served.host.homeActionClient();
-  return { ...served, ...granted, probe, find: () => action.invoke(probe.caller(), probe.find, {}) as Promise<{ tool_id: string; executable: string | null }[]>,
-    check: (path: string) => action.invoke(probe.caller(), probe.check, { path }), refresh: () => action.invoke(probe.caller(), probe.refresh, {}) };
+  const f = await served(t, probe);
+  const granted = await grantLocalTools(f.host, f.space, probe), action = f.host.actionClient(f.space.reference), caller = probe.caller(f.space.project_id);
+  return { ...f, ...granted, probe, find: () => action.invoke(caller, probe.find, {}) as Promise<{ tool_id: string; executable: string | null }[]>,
+    check: (path: string) => action.invoke(caller, probe.check, { path }), refresh: () => action.invoke(caller, probe.refresh, {}) };
 }
 
 test("RAC-732 a plugin that declares no local_tools is given no service, and one that declares them is given it", async t => {
   const none = localToolsProbe("toolsnone", null);
-  const served = await serveHomeRuntime(t, { pluginFixtures: { home: [none.entry()] } });
-  await served.host.homePlugins!.ready();
+  const f = await served(t, none);
+  await grantPartitionFixture(f.host, f.space, none.id);
   assert.equal(none.contexts.at(-1)?.services?.localTools, undefined);
   const withTools = await started(t);
   assert.ok(withTools.probe.contexts.at(-1)?.services?.localTools);
@@ -76,12 +87,12 @@ test("RAC-732 a plugin that is stopped gets nothing back: no answer, no search",
 
 test("RAC-732 a plugin the person did not grant local-tools:read is refused", async t => {
   pinned(t, "alpha-cli");
-  const probe = localToolsProbe("toolsnogrant"), served = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await served.host.homePlugins!.ready();
-  // A plugin of the Host's build holds every permission it declares; this is the person turning local-tools:read off.
-  await grantLocalTools(served.host, probe, ["storage:private"]);
-  await assert.rejects(probe.client().find(), { code: "actions.forbidden" });
-  await assert.rejects(probe.client().isExecutable("/bin/sh"), { code: "actions.forbidden" });
+  const probe = localToolsProbe("toolsnogrant"), f = await served(t, probe);
+  // A plugin of the Host's build holds every permission it declares; this is the installation without local-tools:read.
+  await grantLocalTools(f.host, f.space, probe, ["storage:private"]);
+  // A partition instance's runtime refuses a service it holds no grant for as it refuses any (`plugin.grant_denied`, batch 109-3).
+  await assert.rejects(probe.client().find(), { code: "plugin.grant_denied" });
+  await assert.rejects(probe.client().isExecutable("/bin/sh"), { code: "plugin.grant_denied" });
 });
 
 test("RAC-733 the answer is kept for a while and asked again after refresh or when the pinned directory changes; concurrent asks share one search", async t => {

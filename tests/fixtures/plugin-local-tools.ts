@@ -45,7 +45,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
     } };
   return { id, definition, permissions, contexts, find, check, refresh, client, /** The service is told to a plugin of the Host's build alone (S-79): the fixture stands in for one, so it is started with that trust. */
     entry: () => ({ definition, trust: HOST_BUILD_TRUST }),
-    caller: () => person(permissions) };
+    caller: (projectId: string | null = null) => person(permissions, projectId) };
 }
 
 /** The probe granted `permissions` in one project's partition, where a fixture plugin runs since batch 109-3. */

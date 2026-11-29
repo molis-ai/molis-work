@@ -59,6 +59,7 @@ import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { sandboxImageDeclaration, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
 import { partitionOwnerFilesFor, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
+import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
 import { pluginConnectionsFor } from "./plugin-connections-service.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { publisherStanding } from "./installed-publisher-standing.js";
@@ -178,6 +179,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
       database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, database_statements: partitionStatements?.statements, model: withSandboxModelSettings(pluginModelFor(options.home, definition, context, assertActive), options.home, definition, context, assertActive),
       imageGeneration,
+      // This machine's tools, for the Host's own build only (refused at install otherwise, S-79), in whatever partition it runs (spec §4.2③).
+      localTools: pluginLocalToolsFor(definition, context, assertActive),
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
         { ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
@@ -389,6 +392,8 @@ interface SessionParts {
   readonly model: PluginModelClient | undefined;
   /** The instance's image connections: its Manifest's `image_generation`, or a signed package's derived from `effects.imageGeneration` (`projectImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
+  /** Looking for command-line tools on this machine, only when the Manifest declares `local_tools` (`pluginLocalToolsFor`, PG-112, S-79). */
+  readonly localTools: ReturnType<typeof pluginLocalToolsFor>;
   readonly materials: ReturnType<typeof pluginMaterialsFor>;
   /** Requests through the accounts the person bound to the Manifest's slots, only when it declares `connections:use` (`pluginConnectionsFor`). */
   readonly connections: ReturnType<typeof pluginConnectionsFor>;
@@ -474,6 +479,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...(parts.agents === undefined ? {} : { agents: parts.agents }),
       ...(parts.model === undefined ? {} : { model: parts.model }),
       ...(parts.imageGeneration === undefined ? {} : { imageGeneration: parts.imageGeneration }),
+      ...(parts.localTools === undefined ? {} : { localTools: parts.localTools }),
       ...(parts.materials === undefined ? {} : { materials: parts.materials }),
       ...(parts.connections === undefined ? {} : { connections: parts.connections }),
       ...(parts.sourcePull === undefined ? {} : { sourcePull: parts.sourcePull }),

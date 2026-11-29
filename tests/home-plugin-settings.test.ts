@@ -12,6 +12,7 @@ import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { HomeConsentLedger, MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { SECOND_PLUGIN_ID, fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
@@ -184,6 +185,23 @@ test("RAC-2605 a package installed in a partition is switched off and on and tak
   for (const project of [one, two]) assert.equal(await offered(project), 0);
   await door.install(bundle);
   assert.deepEqual(await notes(), [], "its private data is gone");
+});
+
+test("RAC-2608 S-94 the Host settings door lists 「个人空间里的插件」 as only what belongs to the personal space: the Home's own surfaces, the personal partition's members and a personal Skill pack, never a package installed only in another project", mac, async t => {
+  const home = await openTestHome(t);
+  const one = await home.createProject("一");
+  // A package only in project one, one in the personal space, and a personal Skill pack confirmed from project one (a member of every partition).
+  await partitionDoor(home, one.project_id).install(signedPackage(newPublisher()));
+  await partitionDoor(home, PERSONAL_SPACE_PROJECT_ID).install(signedPackage(newPublisher(), undefined, { pluginId: SECOND_PLUGIN_ID }));
+  await partitionDoor(home, one.project_id).install(signedContentPackage(newPublisher(), { scope: "home" }));
+  const listed = (await home.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.map(item => item.plugin_id);
+  assert.equal(listed.includes(PACKAGE_PLUGIN_ID), false, "a package installed only in project one is that project's, not the personal space's");
+  assert.equal(listed.includes(SECOND_PLUGIN_ID), true, "a package in the personal partition is listed");
+  assert.equal(listed.includes(CONTENT_PLUGIN_ID), true, "a personal Skill pack is listed wherever it was confirmed");
+  assert.equal(listed.includes("system.shelf"), true, "the Home's own surfaces are listed");
+  // A built-in runs in each partition: its row in the Home's one install table is listed only while it is a member of the personal space.
+  const members = await home.withCatalog({ homeDirectory: home.home }, (catalog: MolisWorkProjectCatalog) => catalog.projectPluginMembership(PERSONAL_SPACE_PROJECT_ID).plugins);
+  for (const pluginId of listed.filter(id => id.startsWith("io.molis.work."))) assert.ok(members.includes(pluginId), `${pluginId} is listed only as a member of the personal space`);
 });
 
 test("RAC-2607 a project's installed list says why a signed package of the project is not running, and null for one that is", mac, async t => {

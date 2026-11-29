@@ -1,4 +1,6 @@
-import { isInstalledPackage, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -345,6 +347,24 @@ export async function installedHomePlugins(homePlugins: HomePluginHost | undefin
   if (!homePlugins) return [];
   await homePlugins.ready();
   return observedHomePlugins(homePlugins, keptFor);
+}
+
+/**
+ * 「个人空间里的插件」 on the Host settings door (`plugins.home.installed.list@1`): the Home's one install table lists every partition's
+ * installations (batch 109), so this keeps only what belongs to the personal space: the Home's own registered surfaces (Shelf and the like),
+ * the members of the `personal` partition (as its installed plugin host decides `isHere`), and personal Skill packs, which are members of every
+ * partition (user decision 2026-11-28). A package installed only in another project is not listed here. `installedHomePlugins` stays whole:
+ * the Skill catalog's scope reads it.
+ */
+export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: string): Promise<InstalledPluginEntry[]> {
+  const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
+  const rows = await installedHomePlugins(homePlugins, keptFor);
+  if (!homePlugins || !rows.length) return rows;
+  const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_id));
+  const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
+  const packages = home ? new SandboxPackageStore(home) : undefined;
+  return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)
+    || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
 }
 
 export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {

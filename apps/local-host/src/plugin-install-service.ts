@@ -85,6 +85,8 @@ export interface PluginInstallPorts {
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string; version: string }>;
   /** The plugins that run as the Home's own instance (BL-700); a Host without a Home leaves it out. */
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
+  /** What 「个人空间里的插件」 lists: the Home's own surfaces and the personal partition's members (batch 109); the whole Home table when absent. */
+  personalSpaceInstalled?(): Promise<InstalledPluginEntry[]>;
   /** Switches a signed package installed in the Home off or on, or takes it off (BL-715); answers its state afterwards. A Host without a Home leaves it out. */
   homeControl?(pluginId: string, action: 'disable' | 'enable' | 'uninstall', input: { keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome>;
   /** The release's folder of the packages it ships uninstalled (`bundledPackagesDirectory`); a Host without one ships none. */
@@ -608,9 +610,9 @@ export class PluginInstallService {
     }), this.ports.ledger, entry => manifestWordResolver(this.localeReaderFor(entry), targetLocale));
   }
 
-  /** The Home's own plugins as the settings page shows them: the same view as a project's, for the instance every project shares. */
+  /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */
   async homeInstalled(locale?: string): Promise<PluginInstalledView[]> {
-    return this.views(await (this.ports.homeInstalled?.() ?? []), locale);
+    return this.views(await (this.ports.personalSpaceInstalled?.() ?? this.ports.homeInstalled?.() ?? []), locale);
   }
 
   /** The project's installed plugins as their detail page shows them: trust, permissions, jobs and the person's agreements. */

@@ -243,6 +243,22 @@ test("BL-b47-prompt-register-newest-fallback uninstalling a content package from
   assert.deepEqual(listed(), ["meeting-notes"], "installed again from A, it is offered again");
 });
 
+// Skill packs have no versions (user decision 2026-11-28): installing the same plugin id again replaces the installed pack, scope included.
+test("BL-b47-prompt-register-newest-fallback the person's own Skill pack replaced by a project's pack is in that project alone, and back again in every project", async t => {
+  const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
+  const publisher = newPublisher();
+  const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
+  const versions = async () => Promise.all([a, b].map(async project => (await project.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID)?.version));
+  await a.install(signedContentPackage(publisher, { scope: "home" }));
+  assert.deepEqual(await versions(), ["1.0.0", "1.0.0"], "the person's own pack is in every project");
+  await b.install(signedContentPackage(publisher, { version: "0.5.0", skills: [{ id: "project-only" }] }));
+  assert.deepEqual(await versions(), [undefined, "0.5.0"], "replaced by B's project pack, an earlier version and no compatibility declared: in B alone");
+  assert.deepEqual(listed(), ["project-only"], "the replaced pack's Skills are offered nowhere");
+  await a.install(signedContentPackage(publisher, { scope: "home", version: "1.1.0", skills: [{ id: "personal-again" }] }));
+  assert.deepEqual(await versions(), ["1.1.0", "1.1.0"], "replaced from A by the person's own pack: in every project again");
+  assert.deepEqual(listed(), ["personal-again"]);
+});
+
 test("a Plugin, Module or Horizontal model port takes registered instructions, not a raw prompt string", () => {
   const raw = [...PLUGINS, ...MODULES, ...HORIZONTALS].filter(path => /(?:completeText|completeJson|complete)\??\s*[:(]\s*\(?\s*prompt\s*:\s*string/.test(read(path)));
   assert.deepEqual(raw, [], "插件与平台模块的 complete / completeText / completeJson 端口应接收 InstructedPrompt / ModelPromptInput");

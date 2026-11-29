@@ -59,16 +59,6 @@ export class EvidenceLedger {
     });
   }
 
-  /** Every hold of one holder, e.g. before it is deleted with its object. */
-  releaseHolder(holder: EvidenceHolder): string[] {
-    checkHolder(holder);
-    return this.write(() => this.dropHolds(["partition_id = ? AND owner_install = ? AND holder_key = ?", [holder.partition_id, holder.owner_install, holder.holder_key]]));
-  }
-
-  /** Every hold of an installation, in one partition or everywhere (it was uninstalled), or of a partition (it was deleted); returns the bodies they referred to. */
-  releaseInstall(installId: string, partitionId?: string): string[] { return this.write(() => this.dropHolds(installScope(installId, partitionId))); }
-  releasePartition(partitionId: string): string[] { return this.write(() => this.dropHolds(["partition_id = ?", [partitionId]])); }
-
   /**
    * The platform's own clean-up when an installation goes without keeping its data, or a partition is deleted: drops those holds and deletes
    * each body they referred to that nobody holds any more, in one write transaction (as `releaseAndCollect`), so no body is left behind on disk.

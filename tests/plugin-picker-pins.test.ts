@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
-import { RELOAD_ON_MEMBERSHIP_IDS, builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
+import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
 
 // The switcher lists every plugin a project could have, once, as a tile that reads the same in both states, and each tile
 // carries the same two buttons (open it beside; add it to or remove it from the project) — specs/archive/plugin-picker-dock. The
@@ -15,7 +15,7 @@ if (!workbenchWords.ok) throw new Error(`the Workbench's words do not read: ${JS
 installTextForTest({ packs: [workbenchWords.value], locale: "zh" });
 
 const primitives = {
-  L: (value: string) => value,
+  readText: (value: string) => value,
   escapeHtml: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"),
   icon: (name: string) => `<svg data-icon="${name}"></svg>`,
 };

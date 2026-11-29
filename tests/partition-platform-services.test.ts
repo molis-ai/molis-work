@@ -132,17 +132,16 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
     assert.equal(ledger.hold(feedA, [ref(1), ref(2), ref(1)]), 2, "holding one twice is one hold");
     assert.equal(ledger.hold(feedB, [ref(2)]), 1);
     assert.throws(() => ledger.hold(feedA, ["../../etc/passwd"]), { code: "actions.input_invalid" });
-    const deleted: string[] = [];
     const content = { collect: ({ candidates, isReferenced }: { candidates: Iterable<string>; isReferenced(r: string): boolean }) => {
-      const kept: string[] = [];
+      const deleted: string[] = [], kept: string[] = [];
       for (const candidate of candidates) (isReferenced(candidate) ? kept : deleted).push(candidate);
-      return { deleted: [...deleted], kept };
+      return { deleted, kept };
     } };
     assert.throws(() => ledger.collect({ permissions: ["storage:private"] }, content, [ref(3)]), { code: "actions.forbidden" }, "a caller without evidence:collect cannot collect");
-    assert.deepEqual(ledger.releasePartition("project-a"), [ref(1), ref(2)]);
-    assert.deepEqual(ledger.collect({ permissions: [EVIDENCE_COLLECT_PERMISSION] }, content, [ref(1), ref(2)]), { deleted: [ref(1)], kept: [ref(2)] },
-      "the body project B still holds is kept");
-    assert.deepEqual(ledger.releaseInstall("feed-install", "project-b"), [ref(2)]);
+    // The platform's own clean-up (a partition deleted, an installation gone without its data) drops the holds and collects in one write.
+    assert.deepEqual(ledger.forgetAndCollect(content, { partition_id: "project-a" }), { deleted: [ref(1)], kept: [ref(2)] }, "the body project B still holds is kept");
+    assert.equal(ledger.isHeld(ref(1)), false);
+    assert.deepEqual(ledger.forgetAndCollect(content, { install_id: "feed-install", partition_id: "project-b" }), { deleted: [ref(2)], kept: [] });
     assert.equal(ledger.isHeld(ref(2)), false);
   } finally { ledger.close(); }
 }));
@@ -463,8 +462,7 @@ test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk
   try {
     ledger.hold({ partition_id: "project-a", owner_install: A.install_id, holder_key: "doc:1" }, [bodyA, bodyB]);
     ledger.hold({ partition_id: "project-b", owner_install: A.install_id, holder_key: "doc:2" }, [bodyB]);
-    const freed = ledger.releasePartition("project-a");
-    const result = ledger.collect({ permissions: [EVIDENCE_COLLECT_PERMISSION] }, contentStore, freed);
+    const result = ledger.forgetAndCollect(contentStore, { partition_id: "project-a" });
     assert.deepEqual(result, { deleted: [bodyA], kept: [bodyB] });
     assert.equal(contentStore.has(bodyA), false, "unreferenced blob removed from disk");
     assert.equal(contentStore.has(bodyB), true, "blob still held in project-b kept on disk");

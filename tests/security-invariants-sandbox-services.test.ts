@@ -93,7 +93,7 @@ test("S-60 the broker's services are the ones the Host built for the activation,
   assert.deepEqual(Object.keys(sandboxServicesFor({ storage })), ["storage"]);
   assert.deepEqual(Object.keys(sandboxServicesFor({ storage, project_statements: statements, interaction })).sort(), ["interaction", "projectDatabase", "storage"]);
   assert.deepEqual(Object.keys(sandboxServicesFor({ storage }, { network: { request: async () => ({}) as never } })).sort(), ["network", "storage"]);
-  const connections = { request: async () => ({ status: 200, headers: {}, body: "", authenticated: false }) };
+  const connections = { request: async () => ({ status: 200, headers: {}, body: "", authenticated: false }), describe: async () => ({ bound: false }), release: async () => {} };
   assert.deepEqual(Object.keys(sandboxServicesFor({ storage, connections })).sort(), ["connections", "storage"]);
   assert.deepEqual(Object.keys(sandboxServicesFor({ storage, materials: Object.freeze({}) })).sort(), ["materials", "storage"]);
   assert.throws(() => sandboxServicesFor({}), /尚未装配/);

@@ -22,7 +22,6 @@ import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-file
 // original caller, a query never writes) and the Host's port (a strict relative path inside a declared entry, no link, no special node). Everything
 // runs behind the real project platform or the real Home Runtime and its real action scope. RAC-350 to RAC-359 are this slice's.
 
-const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 const READ: SandboxEffects = { ownerFiles: ["read"] }, WRITE: SandboxEffects = { ownerFiles: ["read", "write"] };
 const b64 = (text: string | Buffer) => Buffer.from(text).toString("base64");
 const IDENTITY = { projectId: "p", installationId: "install-sbx", pluginId: "com.example.sbxfiles", namespace: "installed" } as const;
@@ -45,7 +44,7 @@ async function platformFor(t: test.TestContext, home: string, probe: ReturnType<
       base: (installId: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", installId) };
   }
   let actions = new ActionService();
-  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [], fixtures: [] });
+  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
   let host = open(), runtime = (await host.ready()).runtime;
   t.after(async () => { try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
   return { get runtime() { return runtime; }, get client() { return actions; }, projectId: null as string | null,

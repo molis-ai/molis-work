@@ -38,9 +38,8 @@ function surfacePackage(publisher = newPublisher(), options: { pluginId?: string
     else contract.operations[1]!.effects = {};
     contract.presentation = { objects: [{ kind: "note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } },
       actions: options.dependency ? [{ ref: options.dependency }] : [] }] };
-    const runtime = options.scope === "project" ? undefined : { scope: "home" as const };
     Object.assign(manifest, sandboxPluginManifest({ pluginId: contract.pluginId, version: manifest.version, name: manifest.name,
-      publisher: manifest.publisher, contract, runtime, presentation: false }));
+      publisher: manifest.publisher, contract, presentation: false }));
     if (options.version) manifest.upgrade_compatibility = { compatible_from_versions: ["1.0.0"] };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     const wait = options.startupDelay ? `await new Promise(resolve => setTimeout(resolve, ${options.startupDelay}));\n` : "";
@@ -109,7 +108,7 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   const home = await mkdtemp(join(tmpdir(), "surface-catalog-unavailable-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore(home),
-    installInProject: async () => assert.fail("unadmitted project installation"), installInHome: async () => assert.fail("unadmitted Home installation"),
+    installInProject: async () => assert.fail("unadmitted project installation"),
     installed: async () => [], control: async () => assert.fail("unadmitted control") });
   await assert.rejects(service.preview({ bundle }, { project_id: "project", actor_id: "person" }), { code: "plugin.declaration_invalid" });
 });

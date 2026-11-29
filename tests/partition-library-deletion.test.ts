@@ -10,14 +10,14 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 // A plugin's own library in each partition (`databases.partition`, batch 107) lives in the project's directory: the project's deletion
 // removes the file there and runs none of the plugin's code.
 
-const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
+const catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS;
 
 function withHome(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "partition-library-deletion-"));
@@ -45,7 +45,9 @@ function projectPlatform(t: TestContext, home: string, stores = homeStores(), pa
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => undefined, stores }, ...partition });
+    // No step here takes the Home's storage owner; one that did would fail the test rather than run without it.
+    home: { directory: home, completeText: () => undefined, stores, consents: new MemoryPluginConsentLedger(),
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } }, ...partition });
   t.after(async () => {
     try {
       for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);

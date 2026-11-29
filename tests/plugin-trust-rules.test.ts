@@ -1,12 +1,10 @@
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOST_BUILD_TRUST, MemoryPluginRuntimeRepository, PluginRuntime, UNSIGNED_TRUST, assertConsentsDeclared, assertPluginTrust, assertTrustFitsExecution,
   consentGranter, consentSubject, declarationsNeedingConsent, hostBuildConsents } from "@molis-ai/molis-work-plugin-runtime";
-import { MemoryPluginConsentLedger, PLUGIN_TRUST_SCHEMA_SQL, SqlitePluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 
 // RAC-380: a trust level is the Host's evidence for an install. Nothing a plugin writes names its own, and the level is part of the record.
 const KEY_ID = `ed25519:sha256:${"a".repeat(64)}`;

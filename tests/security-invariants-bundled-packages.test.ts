@@ -54,8 +54,7 @@ function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
   const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
     installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_id}`); },
-    installInHome: async release => { installed.push(`home ${release.packaged!.manifest.plugin_id}`); },
-    installed: async () => [], homeInstalled: async () => [], control: async () => "disabled" });
+    installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {
     assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");

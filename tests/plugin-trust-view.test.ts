@@ -51,7 +51,7 @@ test("RAC-405 the platform names what a platform permission lets a plugin do, a 
 });
 
 test("RAC-405 an install preview lists each permission with the plugin's reason and the platform's meaning", async () => {
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => "disabled" });
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) });
   const shown = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(shown.preview.permissions, [{ permission: "storage:private", reason: "保存这个插件自己的数据", meaning: platformPermissionMeaning("storage:private") }]);
   assert.deepEqual(shown.preview.jobs, [], "a sandbox package keeps no background job");
@@ -78,7 +78,7 @@ test("RAC-406 an installed plugin's detail has its trust, the publisher's name, 
 test("RAC-406 plugins.installed.list is the person's read of one project: other audiences do not see it, and it needs a project", async () => {
   const entries = [{ record: record({}), manifest: undefined }];
   let asked: string | undefined;
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined, installInHome: async () => undefined,
+  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async projectId => { asked = projectId; return entries; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
@@ -118,7 +118,7 @@ test("RAC-2619-VIEW service rows preserve multiple exact origins as text and omi
   await page.command("Page.navigate", { url: home.origin + `/projects/${project.project_id}/settings/plugins` });
   await page.wait("!!document.querySelector('[data-plugin-trust-pick]')");
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"),
-    installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [] });
+    installInProject: async () => undefined, installed: async () => [] });
   const preview = await service.preview({ bundle: signedPackage(newPublisher()) }, { project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
   const origins = [
     { title: "One <img src=x onerror=alert(1)>", service_id: "one", origins: ["https://one.example.com", "https://second.example.com:8443"] },
@@ -208,7 +208,6 @@ test("install preview and installedPluginViews localize manifest name_text and p
     packages: new SandboxPackageStore("/nonexistent"),
     now: () => AT,
     installInProject: async () => undefined,
-    installInHome: async () => undefined,
     installed: async () => [],
     control: async () => ({ state: "disabled" }),
   });

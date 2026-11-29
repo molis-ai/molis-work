@@ -1,8 +1,8 @@
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction, defineSubjectContextAction, subjectContext, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionReference, type WorkEventView, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
@@ -43,7 +43,10 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
         writes++; return { done: true };
       } },
     ] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  // The project's own reader of its installations (batch 109), with the project's plugins started: an unknown plugin's running state is
+  // kept by the project's instance, so what this Runtime saves is what the project's readers, the person's page authority among them, see.
+  const records = await localHost.withProject(reference, projectRuntime => pluginInstallRecords(projectRuntime.store.db), { activatePlugins: true });
+  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };

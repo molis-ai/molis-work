@@ -101,7 +101,7 @@ test('S-136 PCSYNC-25 undeclared, duplicate and malformed sync implementations f
   assert.equal(await bindRuntimeSyncCollection(f.supervisor, f.manifest.plugin_id, 'undeclared', { authorize() {}, record: id => f.runtime.get(id) }), null);
 });
 
-test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownership, and revokes old sync context on stop', async t => {
+test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownership, and revokes old sync context on stop', async () => {
   for (const kind of ['local', 'personal'] as const) {
     const home = mkdtempSync(join(tmpdir(), 'runtime-sync-scope-')), probe = homeProbe('sync-' + kind);
     const space = kind === 'personal' ? personalStorageSpace('https://auth.example.test', 'work', 'alice') : undefined;

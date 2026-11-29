@@ -173,7 +173,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     // BL-403: the Host routes requests to the running activation only. Held directly, the stopped activation's route is refused by
     // the Runtime with 403 before its handler runs, so nothing calls the refused client (no log line), and the list below shows the
     // write did not land.
-    const answer = await within(oldRoute!.handle({ method: "POST", pathname: "/create", actor_id: LOCAL_PERSON_ACTOR_ID, params: {}, query: {}, body: input }));
+    const answer = await within(Promise.resolve(oldRoute!.handle({ method: "POST", pathname: "/create", actor_id: LOCAL_PERSON_ACTOR_ID, params: {}, query: {}, body: input })));
     assert.notEqual(answer, PENDING);
     const { value } = answer as { value: { status: number; body: { code: string } } };
     assert.equal(value.status, 403);

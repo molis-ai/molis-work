@@ -1,4 +1,3 @@
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -150,7 +149,8 @@ test("S-plugin-connection-card ASC-68 C3-3 only the outer document's page header
   const target = { kind: "slot", slot_id: "github", record_key: "source-1" }, bind = { operation: "bind", target, connection_id: account.connection_id };
   const before = records(c.f.home);
   // The child's fetch bridge carries `x-molis-plugin-page` and drops the outer header; neither it, nor both, nor none reach the route.
-  for (const headers of [{}, { "x-molis-plugin-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }]) {
+  const variants: Record<string, string>[] = [{}, { "x-molis-plugin-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }];
+  for (const headers of variants) {
     assert.equal((await c.card(page, bind, headers)).status, 403, JSON.stringify(headers));
   }
   // The page's project only: the same page from another project's path is refused.

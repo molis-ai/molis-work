@@ -11,7 +11,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionConte
 import { SANDBOX_PACKAGE_FILES, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginImageGenerationClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { MolisWorkLocalHost, forgetSandboxImageBindings, homeStores, pluginInstallActions, pluginImageGenerationFor, installedLibrarySnapshots, openSandboxHomeLibrary, reservedHomeName, sandboxImageGenerationFor, sandboxImageNamespace, sandboxModelDeclaration, sandboxProviderId, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { IMAGE_PNG } from "./fixtures/images-runtime.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -57,10 +57,11 @@ test("BL-491 RAC-2631 the derived names are 32 hex digits of the installation id
 });
 
 test("BL-491 RAC-2631 a declaration that names the image store the Host derives for a package is refused where it is used", () => {
-  const manifest = sandboxPluginManifest({ pluginId: OTHER, version: "1.0.0", name: "declares", publisher: { publisher_id: "example", signature: "probe-declares" }, presentation: false, runtime: { scope: "home" }, effects: { model: ["invoke"] } });
+  const manifest = sandboxPluginManifest({ pluginId: OTHER, version: "1.0.0", name: "declares", publisher: { publisher_id: "example", signature: "probe-declares" }, presentation: false, effects: { model: ["invoke"] } });
   const definition: PluginDefinition = { manifest, async start() { return { kind: "app", views: [], actions: [] }; } };
   const context: PluginStartContext = { install_id: "declares", installation_generation: "1", provider_id: "declares", plugin_id: OTHER, version: "1.0.0", deployment: "local", grants: [], requireGrant: () => {} };
-  const home = { directory: tmpdir() };
+  const home = { directory: tmpdir(), completeText: () => undefined, stores: homeStores(), consents: new MemoryPluginConsentLedger(),
+    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); } };
   assert.throws(() => pluginImageGenerationFor(home, definition, context, { store_name: sandboxImageNamespace(OTHER_INSTALL), read_permission: "a:read", write_permission: "a:write", generate_permission: "a:generate" }, () => {}),
     refused("host.image_target_invalid"), "the namespace of a package's image slots");
 });
@@ -80,7 +81,7 @@ async function rig(t: test.TestContext) {
   const address = provider.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`, url = `${origin}/v1`;
   const manifest = sandboxPluginManifest({ pluginId: PLUGIN, version: "1.0.0", name: "image port", publisher: { publisher_id: "example", signature: "probe-image" }, presentation: false,
-    runtime: { scope: "home" }, effects: { model: ["invoke"], imageGeneration: ["read", "bind", "generate"] } });
+    effects: { model: ["invoke"], imageGeneration: ["read", "bind", "generate"] } });
   const definition: PluginDefinition = { manifest, execution: "sandbox", async start() { return { kind: "app", views: [], actions: [] }; } };
   const grants = manifest.permissions.map(entry => entry.permission);
   const context: PluginStartContext = { install_id: "image-port", installation_generation: "1", provider_id: "image-port", plugin_id: PLUGIN, version: "1.0.0", deployment: "local", grants, requireGrant: () => {} };
@@ -144,7 +145,7 @@ test("BL-491 RAC-2655 a connection the person pinned is bound by the package and
   assert.equal(Buffer.from(result.images[0]!.bytes).toString("base64"), IMAGE_PNG);
   assert.deepEqual(r.requests, ["/v1/images/generations"]);
   // Without the derived rows no client is built; without the scope's permission the Runtime's client refuses.
-  const bare = sandboxPluginManifest({ pluginId: OTHER, version: "1.0.0", name: "bare", publisher: { publisher_id: "example", signature: "probe-bare" }, presentation: false, runtime: { scope: "home" }, effects: {} });
+  const bare = sandboxPluginManifest({ pluginId: OTHER, version: "1.0.0", name: "bare", publisher: { publisher_id: "example", signature: "probe-bare" }, presentation: false, effects: {} });
   assert.equal(sandboxImageGenerationFor({ directory: r.home }, { ...r.definition, manifest: bare }, r.context, () => {}), undefined);
   await assert.rejects(r.inAction(image => image.bind({ slot_id: "main", base_url: r.url }, pinned), []), refused("plugin.image_permission_undeclared"));
   assert.deepEqual(sandboxDerivedPermissions({}), []);

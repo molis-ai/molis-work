@@ -5,9 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after, before } from "node:test";
 import { fileURLToPath } from "node:url";
-// @ts-expect-error the gate modules are plain .mjs
-import { countFile, countNonTsOldNames, countPackedStatements, countPartitionPathScans, countPartitionProjectIdSql, countPlatformPluginNames, findStringAssertMatchers, pluginIdsOf } from "../scripts/gates/source-counts.mjs";
-import { SOURCE_COUNT_RULES } from "../scripts/gates/source-counts.mjs";
+import { countFile, countNonTsOldNames, countPackedStatements, countPartitionPathScans, countPartitionProjectIdSql, countPlatformPluginNames, findStringAssertMatchers, pluginIdsOf, SOURCE_COUNT_RULES } from "../scripts/gates/source-counts.mjs";
 import { countZeroDualTrack, zeroDualTrackRetiredProblems } from "../scripts/gates/zero-dual-track.mjs";
 
 // specs/archive/repository-anti-corruption §4.13/§4.16 (W1-04): per-file counts of the old names (goalboard, board_id) and of empty

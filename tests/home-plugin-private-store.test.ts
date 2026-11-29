@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { describeSqliteSchema } from "@molis-ai/molis-work-storage";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { homeStores, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
@@ -42,8 +41,8 @@ async function rejectedStore(version: 1 | 2) {
 for (const version of [2, 1] as const) {
   test(`W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 Home ${version === 2 ? "wrong-version 2" : "incomplete current 1"} refuses Goals authority intact while its recovery page opens`, { timeout: 60_000 }, async t => {
     const home = await rejectedStore(version), before = readStore(runtimePath(home));
-    const beforeBytes = await readFile(runtimePath(home)), probe = homeProbe("recoveryprobe");
-    const { host, project, request } = await serveHomeRuntime(t, { homeDirectory: home, pluginFixtures: { home: [probe.definition] },
+    const beforeBytes = await readFile(runtimePath(home));
+    const { host, project, request } = await serveHomeRuntime(t, { homeDirectory: home,
       actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
     const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const first = host.homePlugins!.ready();
@@ -55,7 +54,7 @@ for (const version of [2, 1] as const) {
     // so what a project offers no longer waits on the damaged Home ledger.
     const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
     await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), { code: "actions.missing" });
-    await assert.doesNotReject(client.discover(caller));
+    await assert.doesNotReject(async () => client.discover(caller));
     const page = await request(`/projects/${one.project_id}`, { headers: { accept: "text/html" } });
     assert.equal(page.status, 200, await page.clone().text());
     assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/iu);
@@ -72,8 +71,10 @@ for (const version of [2, 1] as const) {
     assert.match(html, /data-home-plugin-unavailable/u);
     assert.match(html, /查看插件状态/u);
     assert.match(html, /Home 插件运行库不可用/u);
-    // A Home plugin's own entry (a probe: no shipped plugin runs in the Home since batch 109-1) keeps its own failure.
-    const own = await request(`/api/plugins/${probe.id}/enable`, { method: "POST", body: {} });
+    // A Home plugin's own entry keeps its own failure. Since batch 109-3 the Home runs only its own surfaces (Shelf), a platform part with
+    // no lifecycle operations, reached at `/api/platform/<name>/…` only (S-34), so its own route stands in for the probe's former `enable`.
+    const part = host.homePlugins!.registered()[0]!.manifest.plugin_id.slice("system.".length);
+    const own = await request(`/api/platform/${part}/view-revision`, { method: "POST", body: {} });
     assert.equal(own.status, 503, "the unavailable Home entry keeps its own failure");
     assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations, releases, version or schema were changed");
     assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");
@@ -86,39 +87,9 @@ for (const version of [2, 1] as const) {
   });
 }
 
-test("W3-06-F-04 Home KV survives shutdown, isolates installs and rejects an interleaved stale update from another connection", { timeout: 60_000 }, async t => {
-  const first = homeProbe("firstkv"), other = homeProbe("otherkv");
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [first.definition, other.definition] } });
-  await host.homePlugins!.ready();
-  const initial = first.contexts.at(-1)!, a = initial.services!.storage!, b = other.contexts.at(-1)!.services!.storage!;
-  a.set("draft", "未发送的原文"); b.set("draft", "另一安装的原文");
-  assert.equal(a.get("draft"), "未发送的原文"); assert.equal(b.get("draft"), "另一安装的原文");
-  const connection = new DatabaseSync(runtimePath(home));
-  try {
-    const second = new SqlitePluginPrivateStorage(connection).forPlugin(initial, first.definition.manifest);
-    assert.equal(a.compareAndSet!("revision", null, "v1"), true);
-    // Both real connections read v1 before either attempt writes. The first update wins; the interleaved stale update cannot overwrite it.
-    const fromA = a.get("revision"), fromB = second.get("revision");
-    assert.equal(a.compareAndSet!("revision", fromA, "from-a"), true);
-    assert.equal(second.compareAndSet!("revision", fromB, "from-b"), false);
-    assert.equal(second.get("revision"), "from-a");
-  } finally { connection.close(); }
-  await host.homePlugins!.close();
-  // BL-411: outside every call a handle kept after close is refused and does nothing; the restart below reads the draft unchanged.
-  assert.equal(a.set("draft", "after close"), undefined);
-  assert.equal(a.get("draft"), undefined, "it reads nothing either, though the draft is there");
-  // D0151/D0304: a closed owner refuses reads; an empty list would misreport unavailable facts as no installations.
-  assert.throws(() => host.homePlugins!.installations(), { code: "actions.plugin_unavailable", message: "Home 插件宿主已关闭" });
-  // Opening another Host is allowed only after the old execution owner has closed.
-  await host.close();
-  const restarted = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [first.definition, other.definition] } });
-  try {
-    await restarted.homePlugins!.ready();
-    assert.equal(first.contexts.at(-1)!.services!.storage!.get("draft"), "未发送的原文");
-    assert.equal(other.contexts.at(-1)!.services!.storage!.get("draft"), "另一安装的原文");
-    assert.equal(restarted.homePlugins!.installation(first.id)!.state, "running", "normal shutdown preserved enabled intent");
-  } finally { await restarted.close(); }
-});
+// "W3-06-F-04 Home KV survives shutdown, isolates installs and rejects an interleaved stale update from another connection" ran two fixture
+// plugins in the Home runtime. Batch 109-3 removed that runtime for every plugin but the Home's own surfaces, and a test can no longer
+// put a plugin there; a plugin's private values are its partition's, which the case below checks.
 
 test("W3-06-F-04 candidate preflight is read-only and failed startup restores the original Home KV", { timeout: 60_000 }, async t => {
   // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), whose private values it keeps there.

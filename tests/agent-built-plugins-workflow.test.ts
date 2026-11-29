@@ -1,10 +1,9 @@
 import { studioImageInstallation } from './fixtures/builder-workflow-design.js';
 import { openStudioChrome, dedicatedBuilderBrowser } from './fixtures/plugin-builder-browser.js';
 import { serveHomeRuntime } from './fixtures/home-runtime.js';
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
-import { verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { studioHarnessRequests, framedStudioPage, isolatedStudioHarness } from "./fixtures/studio-framed-page.js";
-import { pluginPagesFor, sendLocalWebJson, authorizeLocalWebRequest, HomeConsentLedger, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, sendLocalWebJson, authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { memoryStorage, proposal, detail, experience, finding, detailUsing, proposalsUsing, detailWithFour, composition, PROPOSALS, CAPABILITY_WORDS, COMPONENT_WORDS, GOALS_CATALOG, until } from './fixtures/builder-workflow-design.js';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
@@ -12,7 +11,7 @@ import type { BuilderAgentRecord, BuilderAgentRequest } from '@molis-ai/molis-wo
 import type { BuildCheckResult } from '@molis-ai/molis-work-contracts/platform/plugin-builder';
 import { DEMO_PROJECT_ID, LocalProjectDatabase, installHostUiText, runBackgroundWork, runWithLocale, seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
-import { AgentBuilderStore, AgentBuilderWorkflow, BUILDER_CHOOSE_CAPABILITY, BUILDER_CHOOSE_COMPONENT, BUILDER_PROMPTS, setModelRetryWaits, studioBuildDiagnostic, type AgentBuild, type AgentBuilderPorts, type AgentRelease } from '@molis-ai/molis-work-plugin-studio';
+import { AgentBuilderStore, AgentBuilderWorkflow, BUILDER_CHOOSE_CAPABILITY, BUILDER_CHOOSE_COMPONENT, BUILDER_PROMPTS, setModelRetryWaits, studioBuildDiagnostic, type AgentBuild, type AgentBuilderPorts } from '@molis-ai/molis-work-plugin-studio';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, promises as fs } from 'node:fs';
@@ -128,7 +127,7 @@ async function startStudioFixture(t: TestContext, setup: { plugins?: readonly st
     // This existing executable rejects Chrome flags; BuilderBrowser cannot fall back to a personal browser.
     browserExecutable: setup.browserExecutable ?? process.execPath,
     actions: { registry: actions, client: f.host.actionClient(project.reference), inspect: async caller => { const rows = await f.host.inspectActions(caller, project.reference); return reverseDirectory ? [...rows].reverse() : rows; }, project_id: project.project_id },
-    choice: { selectionAvailable: () => false, choose: async question => ({ choice: question.candidates[0]!.key, model: 'scripted', elapsedMs: 0 }) },
+    choice: { selectionAvailable: () => false, choose: async question => ({ choice: question.candidates[0]!.key, model: 'scripted', elapsedMs: 0, confidence: null }) },
     agents: async build => ({ close: async () => {}, records: async () => [], async run(request) {
       const task = JSON.parse(request.task);
       let output = '';

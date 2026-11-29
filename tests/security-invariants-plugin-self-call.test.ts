@@ -63,11 +63,11 @@ async function setup(t: TestContext, probes: readonly Probe[], delegating: reado
   }
   const client = served.host.actionClient(project.reference), targetRan: string[] = [], targetCallers: ActionExecutionContext[] = [];
   const dispose = served.host.actionRegistry().registerProvider({ provider: { provider_id: "self-call-targets", title: "Self call targets", kind: "system" }, definitions: [OPEN],
-    handlers: [{ ...OPEN, handle: async caller => { targetRan.push(OPEN.capability_id); targetCallers.push(caller); return "done"; } }] });
+    handlers: [{ ...OPEN, handle: async (caller: ActionExecutionContext) => { targetRan.push(OPEN.capability_id); targetCallers.push(caller); return "done"; } }] });
   t.after(dispose);
   const caller = (audience: ActionAudience): ActionCallContext => ({ actor_id: audience === "user" ? LOCAL_PERSON_ACTOR_ID : `runtime:${audience}`, audience, project_id: project.project_id,
     permissions: ["storage:private", "self_call:read"] });
-  return { ...served, project, platform, client, targetRan, targetCallers, caller, run: (probe: Probe, definition: ActionDefinition, audience: ActionAudience) => client.invoke(caller(audience), definition, {}) };
+  return { ...served, project, platform, client, targetRan, targetCallers, caller, run: (_probe: Probe, definition: ActionDefinition, audience: ActionAudience) => client.invoke(caller(audience), definition, {}) };
 }
 
 for (const audience of ["user", "agent", "mcp", "workflow"] as const) {

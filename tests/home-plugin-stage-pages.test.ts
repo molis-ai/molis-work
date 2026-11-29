@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
-import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installedStageSection } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installHostUiText, installedStageSection } from "@molis-ai/molis-work-app-local-host";
 import { CLIENT_SCRIPT, clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
@@ -20,6 +20,8 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only enabled Home packages appear with their declared icon", () => {
   const pluginId = "studio.00000000-0000-4000-8000-000000000000";
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
+  // The stage's words come from the Host's text context, as a page the Host serves has it.
+  installHostUiText();
   const stage = installedStageSection({ pluginId, surface: "app-b1", label: "Notes & <Tasks>", prefix: "/projects/p", installation });
   assert.match(stage, /data-work-surface="app-b1" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"/u);
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
@@ -98,7 +100,8 @@ test("RAC-2621.5 a Home whose plugin library breaks after it started offers no p
     const away = (from: string, to: string) => library.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
     try {
       away("plugin_runtime_installs", "plugin_runtime_installs_away");
-      assert.throws(() => homePlugins.registered(), { code: "ERR_SQLITE_ERROR", message: /no such table: plugin_runtime_installs/ }, "the library really is unreadable now");
+      // `registered()` is the Home's start list since batch 109-3 and reads no table; its installations are read from the library.
+      assert.throws(() => homePlugins.installations(), { code: "ERR_SQLITE_ERROR", message: /no such table: plugin_runtime_installs/ }, "the library really is unreadable now");
       assert.deepEqual(await packages(), []);
     } finally { away("plugin_runtime_installs_away", "plugin_runtime_installs"); library.close(); }
   } finally { await host.close(); }

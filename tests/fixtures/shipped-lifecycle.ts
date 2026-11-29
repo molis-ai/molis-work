@@ -63,7 +63,7 @@ export const titlesOf = (items: ReadonlyArray<{ title: string }>) => items.map(i
 type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>;
 /** The product's Host over the product's web server, as tests/fixtures/test-home.ts makes it, here opened again on the same Home. */
 export async function serve(home: string, host: Partial<HostOptions> = {}) {
-  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const local: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home), ...host });
   const withCatalog = local.configurePersonalPlanning(home, local.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);

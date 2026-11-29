@@ -10,7 +10,7 @@ import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/moli
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { callerPlugin, registerProbe, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
+import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 
@@ -47,7 +47,7 @@ async function openHost(t: TestContext) {
   const ids: Record<string, string> = { output: f.workspaceId, input: inputId };
   const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
   t.after(() => store.close());
-  const plugin = callerPlugin("git-writer", f.projectId, Object.fromEntries(GRANTS.map(grant => [grant, false])),
+  const plugin = callerPlugin("git-writer", "project", Object.fromEntries(GRANTS.map(grant => [grant, false])),
     [gitActions.prepareIndex.capability_id, gitActions.prepareOperation.capability_id, gitActions.inspect.capability_id]);
   await startPlugin(f.host, f.reference, store, plugin, { grants: GRANTS, dependencies: f.host.client(f.reference) });
   const actions = plugin.actions(f.projectId);

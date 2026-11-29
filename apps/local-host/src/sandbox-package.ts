@@ -16,7 +16,7 @@ import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { sandboxUiTextRefs, usesPluginFieldWords, validatePluginComponentNodes, validatePluginComponentPlans, validatePluginPresentation,
   type PluginComponentNode, type PluginComponentPlan, type PluginPresentation } from '@molis-ai/molis-work-design-system';
 import { packagedMethodBodies, readSandboxAgentBodies, sandboxAgentBodyPaths } from './sandbox-agent-bodies.js';
-import { assertPluginHomeSchema, assertPluginUpgradeSteps, assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginUpgradeSteps, assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 
 
@@ -332,7 +332,6 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
   }
   validated('清单', () => parsePluginManifest(expected));
   validated('升级段', () => assertPluginUpgradeSteps(expected));
-  if (expected.databases?.home) validated('Home 库', () => assertPluginHomeSchema(expected.databases!.home!.schema));
   return { manifest: expected, localePacks, agentBodies, contract, parts, nodes, ...(presentation ? { presentation } : {}), ...(ui ? { ui } : {}), acceptance, prompts, entrypoint, permissions };
 }
 

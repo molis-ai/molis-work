@@ -48,7 +48,7 @@ const REVIEW_FILES = [
 ] as const;
 const review = (files: ReadonlyArray<{ path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null }> = REVIEW_FILES): VcsReviewBinding => ({
   workspace_id: "out", paths: ["a.txt"],
-  document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage" } as never, files: files.map(file => ({ ...file })) },
+  document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
 });
 
 let shared: Promise<Fixture> | undefined;

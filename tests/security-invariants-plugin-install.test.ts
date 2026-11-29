@@ -169,8 +169,11 @@ test("SPC-15 S-84 an ordinary held preview is readable only by its owner, stays 
   t.mock.method(Date, "now", () => now);
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(h.service, undefined, h.home));
-  // Batch 109-3: a package runs in the projects it is added to, never as the Home's own; one that asks for the Home is not held at all.
-  await assert.rejects(actions.invoke(signPerson, signRef, localDraft("home")), refused("plugin.home_scope_unavailable"));
+  // A Skill-only content pack may be the person's own (user decision 2026-11-28): one that asks for the Home is held as the Home's, a member of
+  // every partition once confirmed. A package with code never is: this action signs content drafts only (a sandbox Manifest is
+  // `plugin.declaration_invalid`), the sandbox shapes write no scope, and the Runtime refuses one that asks for the Home (RAC-961).
+  const personal = (await actions.invoke(signPerson, signRef, localDraft("home")) as LocalPackageSignResult).preview_id;
+  assert.equal(h.service.readPreview(personal, who).runtime_scope, "home");
   const sign = async () => (await actions.invoke(signPerson, signRef, localDraft()) as LocalPackageSignResult).preview_id;
   const previewId = await sign();
   for (const different of [{ ...who, actor_id: "other" }, { ...who, project_id: "elsewhere" }]) {

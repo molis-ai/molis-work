@@ -21,6 +21,8 @@ import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import type { MolisWorkProjectCatalog } from "./project-catalog.js";
+import { projectReachStamp } from "./project-action-availability.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -44,12 +46,32 @@ export interface ProjectPluginHost {
 /** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
 const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
 
+/**
+ * Each partition's members as last read, kept while the catalog stays at the same live stamp (`projectReachStamp`): the installed plugins of a
+ * partition read them again before every prepared request (`refreshPublicActions`), and any write to the catalog, a membership change among
+ * them, changes the stamp before the next read. A catalog inside a transaction has no stamp and is read live.
+ */
+const membersRead = new WeakMap<object, Map<string, { readonly stamp: string; readonly members: PartitionMembers | null }>>();
+
+function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: string): PartitionMembers | null {
+  const before = projectReachStamp(catalog), kept = before === null ? undefined : membersRead.get(catalog)?.get(projectId);
+  if (kept && kept.stamp === before) return kept.members;
+  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
+  const members = catalogProject(catalog, projectId)
+    ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null;
+  if (before !== null && projectReachStamp(catalog) === before) {
+    let entries = membersRead.get(catalog);
+    if (!entries) membersRead.set(catalog, entries = new Map());
+    entries.set(projectId, { stamp: before, members });
+    for (const oldest of entries.keys()) { if (entries.size <= 64) break; entries.delete(oldest); }
+  }
+  return members;
+}
+
 function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembers | null>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
-  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
-  return () => runner({ homeDirectory: home }, catalog => catalogProject(catalog, projectId)
-    ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null);
+  return () => runner({ homeDirectory: home }, catalog => readPartitionMembers(catalog, projectId));
 }
 
 /**

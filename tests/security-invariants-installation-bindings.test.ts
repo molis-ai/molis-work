@@ -179,16 +179,24 @@ test("S-71 RAC-866 an identity no place has installed starts again without the b
 });
 
 
-// SKC-05: an uninstall in a project forgets only that project's Skill choices for the installation; every library is checked first.
-test("SKC-05 a project uninstall removes only its own Skill settings even when another project library is unreadable", { timeout: 120_000 }, async t => {
+// SKC-05: batch 109-3, an installation is the Home's one row and its uninstall is Home-wide, so the installation's Skill choices go in every
+// scope (the Home's own layer and every project's); another installation's choices stay, and a project library that cannot be read does not
+// stop the uninstall from forgetting them (the choices live in the Home's own store, not in the project library).
+test("SKC-05 an uninstall removes the installation's Skill settings in every scope, and only its own, even when a project library is unreadable", { timeout: 120_000 }, async t => {
   const w = await world(t, 2), id = await w.install(0), store = homeAgentDefinitions(w.home).skills;
-  const here = w.projects[0]!, elsewhere = w.projects[1]!;
-  for (const scope of ["home", here.project_id, elsewhere.project_id]) assert.equal(store.set(scope, id, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
-  const kept = [store.settings("home"), store.settings(elsewhere.project_id)];
+  const here = w.projects[0]!, elsewhere = w.projects[1]!, neighbour = id + "0";
+  for (const scope of ["home", here.project_id, elsewhere.project_id]) {
+    assert.equal(store.set(scope, id, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
+    assert.equal(store.set(scope, neighbour, "review", "manual", 0, LOCAL_PERSON_ACTOR_ID), "ok");
+  }
+  const kept = ["home", here.project_id, elsewhere.project_id].map(scope => store.settings(scope).filter(row => row.install_id === neighbour));
   renameSync(elsewhere.database_path, elsewhere.database_path + ".away");
   try { await w.uninstall(0, id, true); } finally { renameSync(elsewhere.database_path + ".away", elsewhere.database_path); }
-  assert.deepEqual(store.settings(here.project_id), []);
-  assert.deepEqual([store.settings("home"), store.settings(elsewhere.project_id)], kept);
+  for (const scope of ["home", here.project_id, elsewhere.project_id]) {
+    assert.deepEqual(store.settings(scope).filter(row => row.install_id === id), [], `the uninstalled installation's choices are gone in ${scope}`);
+  }
+  assert.deepEqual(["home", here.project_id, elsewhere.project_id].map(scope => store.settings(scope).filter(row => row.install_id === neighbour)), kept,
+    "an identity that only begins like it keeps its choices everywhere");
 });
 
 // S-71 (batch 108, specs/unified-partition-plugins §4.2 第 5 条): the installation slot is the person's own account, the same in every

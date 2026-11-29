@@ -64,7 +64,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:agent", fact: "agent.subagent.events", entries: ["agent"], state: "unavailable", reason: "child_stream_not_followed" },
   // A plugin's person-reviewed operation (`services.reviews`, batch 109-2): it is asked inside the plugin's own command action and decided
   // through the person's protected review action, each the exit's record; what it ran is the plugin's own `vcs.run` records.
-  { owner: "service:agent", fact: "review.plugin_operation", entries: ["plugin", "workbench"], state: "by_rule", reason: "kept_by_action_exit" },
+  { owner: "service:agent", fact: "agent.review.plugin_operation", entries: ["plugin", "workbench"], state: "by_rule", reason: "kept_by_action_exit" },
   // Every wakeup of a project clock, in its own operation; the action it fired is the exit's record under the same call number.
   { owner: "service:scheduler", fact: "scheduler.wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
   // Each fallen-due entry of a partition's due registry handed to its (plugin, partition) instance (batch 108): succeeded when it raised a

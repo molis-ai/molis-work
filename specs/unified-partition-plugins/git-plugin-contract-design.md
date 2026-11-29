@@ -285,7 +285,7 @@
 **观测**：`coverage-plan.ts` 加两行。
 
 - `service:vcs` 的 `vcs.run`：记程序、子命令、模式、退出码、拒绝码，不记参数内容和输出。
-- `service:agent` 的 `review.plugin_operation`。
+- `service:agent` 的 `agent.review.plugin_operation`。
 
 **合同变更登记**：在 `CONTRACT-CHANGES.md` §8 加一条，涵盖 `reviews.kinds`、`vcs`、`vcs:run`、`services.vcs`、`services.reviews`、`calling_install_id`、`dependencies[].reason_text`、文档形状改名，以及删除的 9 个动作。
 

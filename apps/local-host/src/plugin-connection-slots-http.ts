@@ -154,13 +154,14 @@ const exactly = (names: readonly string[], allowed: readonly string[]) => names.
 type Refusal = { status: number; error: string };
 
 /**
- * The installation of a plugin in the project the page names: the project's own record, else the Home's. Two live installations of the
- * same plugin there are refused rather than one picked, since the page cannot say which record it showed.
+ * The installation of a plugin in the project the page names. There is one install table, the Home's (batch 109-3), and the project's
+ * reader reads it, so the Home's own plugin host is not asked: it holds no ordinary plugin, and asking it before it has started refused
+ * the request as unavailable. Two live installations of the same plugin there are refused rather than one picked, since the page cannot
+ * say which record it showed.
  */
 async function recordSlotInstallation(host: MolisWorkLocalHost, reference: LocalHostProjectReference, plugin_id: string): Promise<string | Refusal> {
   const live = (record: PluginInstanceRecord) => record.plugin_id === plugin_id && record.state !== "uninstalled";
-  const project = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(live));
-  const found = project.length ? project : (host.homePlugins?.installations() ?? []).filter(live);
+  const found = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(live));
   if (found.length > 1) return { status: 409, error: readWorkbenchText("workbench.plugin-slots.error.duplicate-installation") };
   return found[0]?.install_id ?? { status: 404, error: readWorkbenchText("workbench.plugin-slots.error.plugin-not-installed") };
 }

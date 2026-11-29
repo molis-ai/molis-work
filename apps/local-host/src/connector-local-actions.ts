@@ -26,7 +26,7 @@ export const connectorLocalActions = {
       ] }, args: { type: "array", maxItems: 64, items: { type: "string", maxLength: 8192 } }, cwd: text,
       environment_names: { type: "array", maxItems: 32, uniqueItems: true, items: { type: "string", pattern: "^[A-Z_][A-Z0-9_]{0,99}$" } },
     }, required: ["display_name", "expected_revision", "source", "args", "cwd", "environment_names"], additionalProperties: false },
-    output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/capabilities/connections?setup={/authorization_id}" } },
+    output_schema: { type: "object" }, result_view: { summary: "本地接入方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/settings/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
   execute: { capability_id: "connectors.local.execute", version: /* @version action.connectors.local.execute */ 1, operation: "command", action: { ...metadata,
     title: "执行已准备的本地 MCP 接入", description: "按已准备且明确获准的来源、版本、目录安装并验证 MCP，成功后注册到共同目录。安装已完成但验证失败时，使用同一 id 从验证继续；只接受方案 id；需要凭据时返回本人页面，不在工具参数收密钥。更新先验证候选，失败保留原连接。不会执行业务工具。",
@@ -45,7 +45,7 @@ export function connectorLocalHandlers(home: string, remember: ConnectorMcpDirec
       await caller.beforeEffect();
       const request = prepareConnectorAuthorization(home, setup, { actor_id: caller.actor_id, project_id: caller.project_id,
         ...(caller.runtime_session_id ? { runtime_session_id: caller.runtime_session_id } : {}) });
-      return { authorization_id: request.id, status: request.status, setup, url: `/capabilities/connections?setup=${request.id}` };
+      return { authorization_id: request.id, status: request.status, setup, url: `/settings/connections?setup=${request.id}` };
     } },
     { capability_id: connectorLocalActions.execute.capability_id, version: connectorLocalActions.execute.version, handle: (caller, input) => {
       const id = (input as { authorization_id: string }).authorization_id;

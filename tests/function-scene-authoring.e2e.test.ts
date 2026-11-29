@@ -85,7 +85,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
   try {
     await mkdir(captures, { recursive: true });
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="2"]`);
     await saved(); assert.equal(record().scene_version, 2); assert.equal(record().scene_provider_id, install.install_id);
@@ -220,7 +220,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     // PFG-19 / PF-A12: ordinary one-step publish + enable locks v1, binds the single matching target without widening scope, and keeps the historical rule intact.
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     const oneStep = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "一步启用审核", function_key: "review_note_one_step" }), functions);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + oneStep.id }, sessionId));
     await waitFor(`!!document.querySelector('[data-functions-destination="${sceneId}"][data-scene-version="1"]')`);
     await click(`[data-functions-destination="${sceneId}"][data-scene-version="1"]`);
     await saved();

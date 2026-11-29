@@ -48,7 +48,7 @@ export async function installPreparedCli(home: string, id: string, control: Tool
   const { request, setup } = preparedCliRequest(home, id);
   if (!setup.cli_setup) throw connectorErrors["connector.connection.invalid"]("此请求没有 CLI 安装方案");
   await control.beforeEffect(); control.signal?.throwIfAborted();
-  if (request.installation_ready && request.status === "prepared") return { status: "needs_person", authorization_id: id, url: `/capabilities/connections?setup=${id}` };
+  if (request.installation_ready && request.status === "prepared") return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
   if (request.status === "failed") retryLocalConnectorAuthorization(home, id);
   const retained = connectorAuthorizationInstallation(home, id);
   const pending = startConnectorSetupSubmission(home, id, setup)!;
@@ -70,7 +70,7 @@ export async function installPreparedCli(home: string, id: string, control: Tool
       }
       pending.assertCurrent(); pending.installed();
     });
-    return { status: "needs_person", authorization_id: id, url: `/capabilities/connections?setup=${id}` };
+    return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
   } catch (error) { pending.fail(); throw error; }
 }
 

@@ -104,7 +104,7 @@ test("local management discovers an unknown plugin, authorizes its exact contrac
     assert.equal(entry(await read()).status, "unavailable");
     assert.equal(entry(await read()).reason, "服务未连接");
     connected = true;
-    const page = await fetch(`${origin}/capabilities/access?client=${input.client_id}&project=${input.project_id}`);
+    const page = await fetch(`${origin}/settings/runtimes?client=${input.client_id}&project=${input.project_id}`);
     assert.equal(page.status, 200);
     assert.match(await page.text(), /runtime:external/);
     changeMcpClientCredential(home, "runtime:external", "connect");
@@ -169,7 +169,7 @@ test("local management discovers an unknown plugin, authorizes its exact contrac
     const orphan = await read(never.client_id);
     assert.equal(entry(orphan).status, "missing");
     assert.equal(entry(orphan).reason, "原项目已不存在。");
-    const orphanPage = await fetch(`${origin}/capabilities/access?client=${never.client_id}&project=${never.project_id}`);
+    const orphanPage = await fetch(`${origin}/settings/runtimes?client=${never.client_id}&project=${never.project_id}`);
     assert.equal(orphanPage.status, 200);
     assert.match(await orphanPage.text(), /所选项目已不存在/);
     assert.equal((await send({ ...never, enabled: false, expected: entry(orphan).expected })).status, 200);

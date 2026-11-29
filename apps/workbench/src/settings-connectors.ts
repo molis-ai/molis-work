@@ -31,6 +31,8 @@ interface ConnectorsSettingsPrimitives {
   icon(name: "link" | "mail" | "back" | "tree"): string;
   /** Where the docs page that lists every outbound network class is read, in the interface language; no link without it. */
   networkDocHref?: string;
+  /** 网页搜索, one section of this page (batch 113), drawn by `settings-web-search.ts`. */
+  webSearch?: string;
 }
 
 /** The page's groups, by what a service is for; the directory's groups are the contract's and stay as they are. */
@@ -73,7 +75,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
     const imagesPlugin = plugins.offering("image_generation")?.id, sourcePlugin = plugins.offering("connector_sources")?.id;
     if (card.connector_id === "model-api") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
     else if (card.connector_id === "image-api" && imagesPlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-project-s-images-set-up-image"), label: uiText.text("workbench.settings-connectors.choose-project-open-images"), projectLabel: uiText.text("workbench.connectors-settings.open-images"), href: "/", plugin: imagesPlugin });
-    else if (card.connector_id === "typesafe") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-account-functions"), label: uiText.text("workbench.settings-connectors.see-functions"), href: "/capabilities/library" });
+    else if (card.connector_id === "typesafe") instructions.push({ text: uiText.text("workbench.settings-connectors.choose-account-functions"), label: uiText.text("workbench.settings-connectors.see-functions"), href: "/settings/library" });
     else if (card.uses?.includes("source_pull") && sourcePlugin) instructions.push({ text: uiText.text("workbench.settings-connectors.project-s-feed-add-source-choose-connected-api"), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-feed-add-source"), href: "/", plugin: sourcePlugin });
     else if (card.connector_id !== "mcp-bearer") instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
   }
@@ -184,6 +186,7 @@ export function renderConnectorsSettings(
         </div>
         ${useView}
       </div>
+      ${primitives.webSearch ?? ""}
       ${renderPluginSlots(view, cards, connections, { readText, escapeHtml, mark: serviceId => renderConnectorMark(serviceId, escapeHtml) })}
       ${CLIENT_TEMPLATES(primitives)}
     </div>

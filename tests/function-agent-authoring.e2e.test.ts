@@ -68,7 +68,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     assert.deepEqual(catalog.options.find(row => row.action_ref?.capability_id === write.capability_id)?.action_ref, ref(write));
     assert.equal(catalog.options.some(row => row.action_ref?.capability_id === privateAction.capability_id), false);
     await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + draft.id }, sessionId));
     await waitFor("!!document.querySelector('[data-functions-destination=\"agent.mcp\"]')");
     await click('[data-functions-destination="agent.mcp"]'); await saved();
     await click('[data-functions-step="fn"]');
@@ -176,7 +176,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await actions.invoke(functionAuthoringActions.update, { id: choice.id, expected_updated_at: await version(choice.id), patch: { scene_id: "agent.mcp", criteria: [
       { key: "molis_work_v1_legacy_tool", description: "原结果保留" }, { key: "skip", description: "无需动作" },
     ] } });
-    await navigate(() => command("Page.navigate", { url: origin + "/capabilities/rules?project=" + projectId + "&rule=" + choice.id }, sessionId));
+    await navigate(() => command("Page.navigate", { url: origin + "/settings/judgment-rules?project=" + projectId + "&rule=" + choice.id }, sessionId));
     await waitFor("!!document.querySelector('[data-map-key=molis_work_v1_legacy_tool]')");
     await click('[data-functions-step="fn"]');
     assert.equal(await evaluate("document.querySelector('[data-map-key=molis_work_v1_legacy_tool]').value"), "", "old result names are not guessed into action references");

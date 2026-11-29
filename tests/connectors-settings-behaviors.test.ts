@@ -525,11 +525,12 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       assert.match(disconnectedPage, /class="settings-connection-item" id="connector-github" data-connection-item data-open="false" data-connector-item="github"/);
       assert.match(disconnectedPage, /type="password"[^>]*data-connector-token="github"/);
       assert.doesNotMatch(disconnectedPage, new RegExp(TOKEN));
-      const mcp = await (await fetch(`${origin}/settings/mcp`)).text();
+      const mcp = await (await fetch(`${origin}/settings/runtimes`)).text();
       const mcpStart = mcp.indexOf('class="settings-content"');
       const mcpEnd = mcp.indexOf("</main>");
       const mcpDocument = mcpStart >= 0 && mcpEnd > mcpStart ? mcp.slice(mcpStart, mcpEnd) : "";
-      assert.match(mcp, /data-settings-section="mcp"/);
+      assert.match(mcp, /data-settings-section="runtimes"/);
+      assert.match(mcpDocument, /data-mcp-settings/);
       assert.doesNotMatch(mcpDocument, /data-connectors-settings|data-connector-token/);
       const emptyCatalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
         catalog: { destinations: Array<{ destination_id: string; option_ids: string[] }>; options: Array<{ option_id: string }> };

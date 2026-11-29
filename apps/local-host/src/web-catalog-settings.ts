@@ -89,11 +89,10 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       connections: listConnectorConnectionViews(homeDirectory, "typesafe"),
       selected_connection_id: selectedTypeSafeConnection(homeDirectory)?.connection_id,
     } } : {}),
+    // 网页搜索 is one section of 服务连接.
+    ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
   diagnostics: ({ ctx: { localHost, url, composition } }) => ({ ...callDiagnosticsView(localHost.callLog, url), periodic_tasks: composition.periodicTasks.list() }),
-  mcp: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, runtimeIntegrations, composition }, projects }) => homeDirectory ? {
-    mcp_access: await mcpAccessPageModel({ home: homeDirectory, host: localHost, url, clients: runtimeIntegrations.clientDescriptors(), projects: [...projects], withCatalog: composition.withCatalog }),
-  } : {},
   models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => ({ model_settings: await composition.withCatalog({ homeDirectory }, catalog => {
     const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
     const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
@@ -116,9 +115,10 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   }) }),
   prompts: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory && inLanguagePreview()
     ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(homeDirectory)?.registrations() ?? [], currentLocale() ?? undefined) } : {},
-  runtimes: async ({ ctx: { runtimeIntegrations } }) => ({ runtimes: await runtimeIntegrations.detectAll() }),
+  // 外部 AI 工具: the tools on this machine, and what each may use of Molis Work (the former 对外接入).
+  runtimes: async ({ ctx: { serverOptions: { homeDirectory }, localHost, url, runtimeIntegrations, composition }, projects }) => ({ runtimes: await runtimeIntegrations.detectAll(),
+    ...homeDirectory ? { mcp_access: await mcpAccessPageModel({ home: homeDirectory, host: localHost, url, clients: runtimeIntegrations.clientDescriptors(), projects: [...projects], withCatalog: composition.withCatalog }) } : {} }),
   update: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory ? { update: updateView(homeDirectory) } : {},
-  "web-search": async ({ ctx: { serverOptions: { homeDirectory }, localHost } }) => homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
 };
 
 interface DiscoveredDynamicSettingsPlugin extends DynamicPluginSettingsNavItem {
@@ -275,8 +275,8 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const opened = request.method === "GET" ? platformSettingsAt(url.pathname) : null;
   if (!opened) return false;
-  const { page: section, rules } = opened;
-  const capabilitySection = opened.section.root === "/capabilities/" ? opened.section.id as CapabilitySection : undefined;
+  const { page: section } = opened;
+  const capabilitySection: CapabilitySection | undefined = section === "library" || section === "history" ? section : undefined;
   // A page that is not the project list still opens while the catalog is refused for its version (U3 §2.4), with no project to pick;
   // a page whose own facts are in the catalog (the models) meets the same refusal and gets its card.
   const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
@@ -290,7 +290,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   // The view keeps every partition (a page opened from the personal space resolves and labels it); the installation counts the
   // person's projects only (S-personal-partition-reserved).
   const personProjects = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
-  if (capabilitySection && capabilitySection !== "access" && contextProjectId && !contextProject) {
+  if (capabilitySection && contextProjectId && !contextProject) {
     sendJson(response, 404, { error: "找不到所选项目，请返回能力库重新选择。" });
     return true;
   }
@@ -306,7 +306,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   });
   response.end(renderMolisWorkSettings({
     section,
-    capabilities: capabilities ? { ...capabilities, rules } : undefined,
+    capabilities,
     ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(({ section_id, plugin_id, label }) => ({ section_id, plugin_id, label })) } : {}),
     context_project: contextProject,
     enabled_plugins: membership.plugins,

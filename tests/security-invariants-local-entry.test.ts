@@ -292,7 +292,7 @@ test("S-03 a mutation outside /api/ and /projects/<id>/api/ is refused even with
   const body = "{}";
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     for (const path of ["/", "/settings", "/settings/planning", "/onboarding", "/plugins/studio.00000000-0000-0000-0000-000000000000", "/side/files/x", "/projects/p1", "/projects/p1/settings",
-      "/projects/p1/apix", "/health", "/assets/workbench.js", "/desktop/capsule", "/capabilities/rules"]) {
+      "/projects/p1/apix", "/health", "/assets/workbench.js", "/desktop/capsule", "/settings/judgment-rules"]) {
       const answer = await send(host, method, path, good(host, { "content-length": String(Buffer.byteLength(body)) }), body);
       assert.equal(answer.status, 403, `${method} ${path} answered ${answer.status}: ${answer.body}`);
       assertRefusedBody(answer, `${method} ${path}`);
@@ -495,7 +495,7 @@ test("S-06 the control token is long and random, written owner-only, and a short
 test("S-21 no answer of the host can be shown in another origin's frame: every route says SAMEORIGIN, and the pages' policy says frame-ancestors 'self'", { timeout: 60_000 }, async t => {
   const host = await startHost(t);
   const routes: Array<[string, string, Record<string, string | undefined>]> = [
-    ["GET", "/", {}], ["GET", "/onboarding", {}], ["GET", "/health", {}], ["GET", "/__ui/catalog", {}], ["GET", "/settings/running", {}], ["GET", "/settings/appearance", {}], ["GET", "/projects/personal", {}], ["GET", "/api/settings/projects", {}], ["GET", "/assets/missing.css", {}],
+    ["GET", "/", {}], ["GET", "/onboarding", {}], ["GET", "/health", {}], ["GET", "/__ui/catalog", {}], ["GET", "/settings/update", {}], ["GET", "/settings/appearance", {}], ["GET", "/projects/personal", {}], ["GET", "/api/settings/projects", {}], ["GET", "/assets/missing.css", {}],
     ["GET", "/no/such/page", {}], ["GET", "/locale?lang=en", {}],
     ["GET", "/api/spaces", {}], ["GET", "/api/sync", {}],
     // Refusals carry it as well: the header is made before any route decides.

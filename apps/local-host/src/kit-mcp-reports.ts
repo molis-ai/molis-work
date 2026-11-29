@@ -63,7 +63,7 @@ export async function agentMcpKitEntries(library: AgentMcpLibrary | undefined, r
     if (!install) return [];
     return serverEntries({ owner: "project", id: server.id, label: server.label, version: server.version, label_version: say.config(server.version), enabled: server.enabled, health: server.health,
       where: kitPluginWords(install, caller.locale).name }, server.tools.map(tool => ({ name: tool.tool, description: tool.description, live: library.live?.(tool) ?? false })),
-    { pack: `plugin:${install.record.install_id}`, scope: install.scope, manage: { href: "/capabilities/connections", label: say.connections } });
+    { pack: `plugin:${install.record.install_id}`, scope: install.scope, manage: { href: "/settings/connections", label: say.connections } });
   });
   return { entries };
 }
@@ -92,7 +92,7 @@ export async function connectorsKitEntries(home: string, source: ProjectPluginHo
     return serverEntries({ owner: "connection", id: row.connection_id, label: row.display_name, version: Number.isFinite(changed) ? Math.floor(changed / 1000) : 0,
       label_version: row.updated_at.slice(0, 10), enabled: row.enabled, health, where: row.display_name },
       (seen[row.connection_id]?.tools ?? []).map(tool => ({ name: tool.name, description: tool.description, live: true })),
-      { pack: declarer ? `plugin:${declarer.record.install_id}` : "system:builtin", scope: declarer ? declarer.scope : "home", manage: { href: "/capabilities/connections", label: say.connections } },
+      { pack: declarer ? `plugin:${declarer.record.install_id}` : "system:builtin", scope: declarer ? declarer.scope : "home", manage: { href: "/settings/connections", label: say.connections } },
       seen[row.connection_id]?.change);
   }) };
 }
@@ -117,7 +117,7 @@ export async function mcpAccessKitEntries(home: string, caller: ActionCallContex
     const known = runtime ? externalTool(runtime) as ReturnType<typeof externalTool> | undefined : undefined;
     const title = (known?.display_name ?? (clientId === "agent:prologue" ? say.prologue : clientId)).slice(0, 200);
     return { kind: "mcp", entry_id: `outbound/${clientId}`, name: `${say.server} → ${title}`.slice(0, 200), description: say.serverAbout, version: { label: PRODUCT_VERSION },
-      declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/capabilities/access?client=${encodeURIComponent(clientId)}`, label: say.access },
+      declares: NONE, scope: "home", where: [title], availability: { available: true }, usage: { kind: "none" }, manage: { href: `/settings/runtimes?client=${encodeURIComponent(clientId)}`, label: say.access },
       export: "none", ref: { part: "outbound", client_id: clientId },
       mcp: { granted_to: [{ client_id: clientId, title, ...(known ? { external_tool: known.id } : {}) }] },
       source: { kind: "outbound", title: say.server }, pack: "system:builtin" };

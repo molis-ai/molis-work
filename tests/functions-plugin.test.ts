@@ -545,7 +545,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.deepEqual(body, { has_credential: true, source: "ui" });
   assert.equal(body.api_key, undefined);
   assert.equal(JSON.stringify(body).includes("sk-live-secret"), false);
-  assert.doesNotMatch(await (await fetch(`${origin}/capabilities/connections`)).text(), /sk-live-secret/);
+  assert.doesNotMatch(await (await fetch(`${origin}/settings/connections`)).text(), /sk-live-secret/);
   assert.deepEqual(await (await fetch(`${origin}/api/functions/settings`)).json(), { has_credential: true, source: "ui" });
   const listed = await (await fetch(`${origin}/api/functions`)).json() as { functions: Array<{ function_key: string; scene_id: string | null }> };
   // A rule is written when the scene that declares it registers (RAC-484), and no project has been opened here, so no scene has.
@@ -572,7 +572,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.equal(record.status, "draft");
   const runtimes = await (await fetch(`${origin}/settings/runtimes`)).text();
   assert.match(runtimes, /data-settings-section="runtimes"/);
-  assert.match(runtimes, /href="\/capabilities\/library/);
+  assert.match(runtimes, /href="\/settings\/kit/);
   const runtimesContent = runtimes.match(/<div class="settings-content">([\s\S]*?)<\/div>\s*<\/main>/)?.[1] ?? "";
   assert.notEqual(runtimesContent, "");
   assert.doesNotMatch(runtimesContent, /data-functions-settings|class="functions-settings-document"|TypeSafe API Key/);
@@ -607,7 +607,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
     },
   });
   assert.match(settingsHtml, /data-functions-settings/);
-  assert.match(settingsHtml, /href="\/capabilities\/connections/);
+  assert.match(settingsHtml, /href="\/settings\/connections/);
 });
 
 test("config hash changes across primitives with the same instructions", () => {

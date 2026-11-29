@@ -52,16 +52,16 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}`;
     const read = async (path: string) => { const response = await fetch(base + path); assert.equal(response.status, 200, path); return response.text(); };
-    const selected = `/capabilities/library?action=${definition.capability_id}&version=7`;
+    const selected = `/settings/library?action=${definition.capability_id}&version=7`;
     const workbench = await read(`/projects/${project.project_id}/`);
     assert.doesNotMatch(workbench, /data-work-surface="functions"|data-directory-panel="functions"/);
     for (const query of ["openPlugin=functions&openItem=stable-rule", "panePlugin=functions&paneItem=stable-rule&workbenchPane=old-pane"]) {
       const redirected = await fetch(`${base}/projects/${project.project_id}/?${query}&desktop=1`, { redirect: "manual" });
       assert.equal(redirected.status, 302);
-      assert.equal(redirected.headers.get("location"), `/capabilities/rules?project=${project.project_id}&rule=stable-rule&desktop=1`);
+      assert.equal(redirected.headers.get("location"), `/settings/judgment-rules?project=${project.project_id}&rule=stable-rule&desktop=1`);
     }
-    assert.match(await read(`/capabilities/rules?project=${project.project_id}`), /functions-system-editor/);
-    assert.match(workbench, new RegExp(`href="/capabilities/library\\?project=${project.project_id}"`));
+    assert.match(await read(`/settings/judgment-rules?project=${project.project_id}`), /functions-system-editor/);
+    assert.match(workbench, new RegExp(`href="/settings/library\\?project=${project.project_id}"`));
     assert.doesNotMatch(workbench, /__SYSTEM_CAPABILITIES__/);
     const global = await read(selected);
     assert.match(global, /自定义判断 &lt;script&gt;untrusted\(\)&lt;\/script&gt;/);
@@ -74,13 +74,13 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(scoped, /已启用/);
     assert.match(scoped, /project=.*desktop=1/);
     assert.equal(calls, 0, "browsing must not execute a judgment or probe its provider");
-    assert.match(await read(`/capabilities/library?q=no-matches&project=${project.project_id}`), /没有符合条件的能力/);
-    assert.equal((await fetch(`${base}/capabilities/library?project=missing`)).status, 404, "unknown scope must not silently show Home");
+    assert.match(await read(`/settings/library?q=no-matches&project=${project.project_id}`), /没有符合条件的能力/);
+    assert.equal((await fetch(`${base}/settings/library?project=missing`)).status, 404, "unknown scope must not silently show Home");
     enabled = false;
     assert.match(await read(selected), /测试服务已断开/);
     // A call turned away because the service is disconnected is in the call history, marked as not run (not as failed), with its error code and not the reason.
     await assert.rejects(host.actionClient(reference).invoke(caller, definition, {}));
-    const turnedAway = await read(`/capabilities/history?project=${project.project_id}`);
+    const turnedAway = await read(`/settings/history?project=${project.project_id}`);
     assert.match(turnedAway, /<span class="is-unavailable">未执行<\/span>/);
     assert.match(turnedAway, /<p>错误码：test\.disconnected<\/p>/);
     assert.doesNotMatch(turnedAway, /测试服务已断开|未执行的原因/, "the reason the provider gave is not stored, so it is not shown");
@@ -89,23 +89,24 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(await read(selected), /测试服务已断开/);
     stop();
     assert.match(await read(selected), /能力已不可访问/);
-    const globalHistory = await read("/capabilities/history");
+    const globalHistory = await read("/settings/history");
     assert.match(globalHistory, /global-record/);
     assert.doesNotMatch(globalHistory, /selected-record|other-record/);
-    const projectHistory = await read(`/capabilities/history?project=${project.project_id}`);
+    const projectHistory = await read(`/settings/history?project=${project.project_id}`);
     assert.match(projectHistory, /selected-record/);
     assert.doesNotMatch(projectHistory, /global-record|other-record/);
-    assert.match(await read("/capabilities/connections"), /<h1 id="settings-title">服务连接<\/h1>/);
-    const connectionsPage = await read(`/capabilities/connections?project=${project.project_id}&desktop=1`);
+    assert.match(await read("/settings/connections"), /<h1 id="settings-title">服务连接<\/h1>/);
+    const connectionsPage = await read(`/settings/connections?project=${project.project_id}&desktop=1`);
     assert.match(connectionsPage, /data-connector-detail="typesafe"[\s\S]*data-functions-settings/);
     assert.match(connectionsPage, /<h3 id="functions-settings-title">/);
     assert.doesNotMatch(connectionsPage, /<h1 id="functions-settings-title">/);
-    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}&desktop=1`, { redirect: "manual" })).headers.get("location"), `/capabilities/connections?project=${project.project_id}&desktop=1&connector=typesafe`);
-    assert.match(await read("/capabilities/access"), /<h1 id="settings-title">对外接入<\/h1>/);
-    assert.match(await read(`/capabilities/access?project=${project.project_id}&desktop=1`), new RegExp(`href="/settings/runtimes\\?project=${project.project_id}&desktop=1"`));
-    assert.equal((await fetch(base + "/capabilities", { redirect: "manual" })).headers.get("location"), "/capabilities/library");
-    assert.equal((await fetch(`${base}/settings/connectors?desktop=1&project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/capabilities/connections?desktop=1&project=${project.project_id}`);
-    assert.equal((await fetch(base + "/settings/mcp", { redirect: "manual" })).headers.get("location"), "/capabilities/access");
+    assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}&desktop=1`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&desktop=1&connector=typesafe`);
+    // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
+    const runtimes = await read("/settings/runtimes");
+    assert.match(runtimes, /<h1 id="settings-title">外部 AI 工具<\/h1>/);
+    assert.match(runtimes, /data-mcp-settings[\s\S]*data-mcp-access/);
+    assert.match(await read(`/settings/runtimes?project=${project.project_id}&desktop=1`), /<form class="mcp-access-scope" method="get" action="\/settings\/runtimes"><input type="hidden" name="desktop" value="1">/);
+    assert.equal((await fetch(`${base}/settings/connectors?desktop=1&project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?desktop=1&project=${project.project_id}`);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });
@@ -163,18 +164,18 @@ test("capabilities library renders localized action title_text, description_text
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}`;
-    const detail = await (await fetch(`${base}/capabilities/library?action=sample.localized.read&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    const detail = await (await fetch(`${base}/settings/library?action=sample.localized.read&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
     assert.match(detail, /Localized Action Title/);
     assert.match(detail, /Localized Action Description/);
     assert.match(detail, /Localized Provider Name/);
 
     // Search filters against localized description and provider words as well as raw declarations.
-    const searched = await (await fetch(`${base}/capabilities/library?q=Localized+Provider`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    const searched = await (await fetch(`${base}/settings/library?q=Localized+Provider`, { headers: { cookie: "molis_work_locale=en" } })).text();
     assert.match(searched, /Localized Action Title/);
     assert.doesNotMatch(searched, /回退能力标题/);
 
     // Omitting *_text falls back cleanly to raw title, description, and provider title.
-    const fallback = await (await fetch(`${base}/capabilities/library?action=sample.fallback.read&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
+    const fallback = await (await fetch(`${base}/settings/library?action=sample.fallback.read&version=1`, { headers: { cookie: "molis_work_locale=en" } })).text();
     assert.match(fallback, /回退能力标题/);
     assert.match(fallback, /回退能力说明/);
     assert.match(fallback, /回退提供方/);

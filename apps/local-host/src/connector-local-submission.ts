@@ -21,7 +21,7 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
     reason: "接入因新要求暂缓；请结合最新要求，使用“按最新要求保留或取消接入”确认意图，再继续。",
   };
   if (!setup || !plan || (request?.status !== "prepared" && !(request?.status === "failed" && retained?.ready))) throw connectorErrors["connector.connection.invalid"]("本地接入请求已开始或结束，请查看当前状态");
-  if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/capabilities/connections?setup=${id}` };
+  if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/settings/connections?setup=${id}` };
   const values = localMcpEnvironment({ ...plan, executable: "" }, environment ?? {});
   await control.beforeEffect(); control.signal?.throwIfAborted();
   if (request.status === "failed") retryLocalConnectorAuthorization(home, id);

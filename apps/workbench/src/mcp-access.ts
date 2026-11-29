@@ -69,7 +69,7 @@ export function renderMcpAccess(model: McpAccessModel, projects: readonly { proj
       control: `<button type="submit" class="mw-btn mw-btn--secondary">${uiText("workbench.mcp-access.view-capabilities")}</button>` })}` });
   return `<section class="mcp-access" data-mcp-access data-client-id="${e(model.client_id ?? "")}" data-project-id="${e(model.project_id ?? "")}">
     ${model.scope_error ? `<p class="mcp-access-feedback" role="status">${e(model.scope_error)}</p>` : ""}
-    <form class="mcp-access-scope" method="get" action="/capabilities/access">${desktop ? '<input type="hidden" name="desktop" value="1">' : ""}${scope}</form>
+    <form class="mcp-access-scope" method="get" action="/settings/runtimes">${desktop ? '<input type="hidden" name="desktop" value="1">' : ""}${scope}</form>
     ${model.client_id ? `<div data-mcp-access-result>${renderSettingsSection({ title: uiText.text("workbench.mcp-access.capabilities"), id: "mcp-access-capabilities-title",
       lead: `<form class="mcp-access-search" data-mcp-access-search>${renderListToolbar({ label: uiText.text("workbench.mcp-access.search-capabilities"),
         search: `<input class="mw-input" type="search" name="q" value="${e(model.query)}" placeholder="${uiText("workbench.mcp-access.name-purpose-provider")}" aria-label="${uiText("workbench.mcp-access.search-capabilities")}">`,

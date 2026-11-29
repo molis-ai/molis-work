@@ -76,7 +76,7 @@ test("the diagnostics page lists the rows of the operation whose 诊断编号 is
     assert.match(page, /<div class="capability-history"><p role="status">找到 1 条记录<\/p><article data-call-row/, "the count sits at the head of the rows it counts");
     assert.doesNotMatch(page, /capability-count/, "the count line is not the capability index's, whose 24px side padding would set it off from the field and the rows");
     assert.match(row!, /诊断范围/, "which project it was in");
-    assert.match(row!, new RegExp(`href="/capabilities/history\\?project=${projectId}"`), "and where that project's call history is");
+    assert.match(row!, new RegExp(`href="/settings/history\\?project=${projectId}"`), "and where that project's call history is");
     assert.match(page, /value="a1b2c3d4"/, "the lookup box keeps what was asked");
     assert.match(page, /data-settings-section="diagnostics"/);
     assert.match(page, /安装状态/, "it is still the diagnostics page, with the installation under the lookup");
@@ -89,7 +89,7 @@ test("the diagnostics page lists the rows of the operation whose 诊断编号 is
     assert.match(home, /写入磁盘/);
     assert.match(home, /失败原因：磁盘已满/, "a command that ran and failed keeps the line of what went wrong");
     assert.match(home, /不属于任何项目/);
-    assert.match(home, /href="\/capabilities\/history"/);
+    assert.match(home, /href="\/settings\/history"/);
   });
 });
 
@@ -186,7 +186,7 @@ test("the lookup keeps the settings context and the desktop shell, and the insta
     assert.match(page, new RegExp(`<input type="hidden" name="project" value="${projectId}">`));
     assert.match(page, /<input type="hidden" name="desktop" value="1">/);
     const found = await read(`/settings/diagnostics?call=d4e5f607&desktop=1`);
-    assert.match(rowsOf(found)[0]!, /href="\/capabilities\/history\?desktop=1"/, "the link to a call history keeps the desktop shell");
+    assert.match(rowsOf(found)[0]!, /href="\/settings\/history\?desktop=1"/, "the link to a call history keeps the desktop shell");
     const api = await (await fetch(base + "/api/settings/diagnostics")).json() as Record<string, unknown>;
     assert.deepEqual(Object.keys(api).sort(), ["home_directory", "installation_state", "launchers", "project_count", "release_directory", "version"],
       "the page's call rows are not part of the installation diagnostics, which other readers compare field by field");
@@ -197,7 +197,7 @@ test("the call history shows the id of every row with a copy button, 未执行 f
   await withPages(async context => {
     seed(context);
     const { read, projectId } = context;
-    const history = await read(`/capabilities/history?project=${projectId}`);
+    const history = await read(`/settings/history?project=${projectId}`);
     assert.deepEqual(idsOf(history), [E3, C, B, A], "every row has its id (a folded one its newest)");
     const byId = (id: string) => rowsOf(history).find(row => row.includes(`data-molis-call-id="${id}"`))!;
     assert.match(byId(A), /<span class="is-unavailable">未执行<\/span>/);
@@ -207,7 +207,7 @@ test("the call history shows the id of every row with a copy button, 未执行 f
     assert.match(byId(B), /<span class="is-unavailable">失败<\/span>/);
     assert.match(byId(A), /诊断编号 a1b2c3d4/);
     assert.match(history, /href="\/settings\/diagnostics[^"]*"/, "and the page says where to look an id up");
-    assert.deepEqual(idsOf(await read("/capabilities/history")), [D]);
+    assert.deepEqual(idsOf(await read("/settings/history")), [D]);
   });
 });
 
@@ -230,7 +230,7 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
     record(E2, "test.fixture.sync", "保存配置", failed);
 
     // VUX-52 / VUX-56 / VUX-58: the actual HTTP entry points share the same view and expose the diagnostic copy hook.
-    for (const path of ["/settings/diagnostics", `/capabilities/history?project=${projectId}`]) {
+    for (const path of ["/settings/diagnostics", `/settings/history?project=${projectId}`]) {
       for (const locale of ["zh", "en"] as const) {
         const page = await read(path, locale);
         const byId = (id: string) => rowsOf(page).find(row => row.includes(`data-molis-call-id="${id}"`))!;

@@ -121,14 +121,14 @@ test("记忆: one toolbar with the search and two filters, the rest behind 更�
 test("对外接入: who, where and what are rows of one card; each capability is one row that opens in place (POLISH-30, POLISH-32)", () => {
   const entry = (capability_id: string, status: "ungranted" | "enabled" | "stale" | "unavailable", reason?: string) => ({ capability_id, version: 1, provider_id: "io.acme.notes", title: `<${capability_id}>`,
     provider_title: "Acme Notes", description: "整理笔记", kind: "operation", permissions: ["notes:write"], status, ...(reason ? { reason } : {}), can_enable: status !== "enabled" && status !== "unavailable", can_revoke: status === "enabled" });
-  const access = (client_id: string | null, entries: ReturnType<typeof entry>[] = []) => documentOf(page({ ...settings("mcp"),
+  const access = (client_id: string | null, entries: ReturnType<typeof entry>[] = []) => documentOf(page({ ...settings("runtimes"),
     mcp_access: { client_id, project_id: null, clients: [{ id: "runtime:codex", title: "Codex" }], entries, query: "", filter: "" } }));
   const empty = access(null);
   assert.equal((empty.match(/class="mw-settings-section__rows"/g) ?? []).length, 1, "before a client is chosen the page is one card");
   assert.equal((empty.match(/data-slot="setting-row"/g) ?? []).length, 4, "client, its identity (hidden), scope, and the row that says what to do next");
   assert.match(empty, /选择一个客户端，查看它能使用的能力/);
-  assert.doesNotMatch(empty, /capability-filters|mcp-access-context|settings-empty|data-mcp-access-result/, "no label-over-select form, no footnote, no second empty block");
-  assert.match(empty, /data-mw-help-trigger\b[^>]*data-help-topic="settings-mcp"/, "VUX-55: quiet Scheme A help trigger sits in the page header");
+  assert.doesNotMatch(empty.slice(empty.indexOf("data-mcp-settings")), /capability-filters|mcp-access-context|settings-empty|data-mcp-access-result/, "让它们用 Molis Work: no label-over-select form, no footnote, no second empty block");
+  assert.match(empty, /data-mw-help-trigger\b[^>]*data-help-topic="settings-runtimes"/, "VUX-55: quiet Scheme A help trigger sits in the page header");
   assert.equal((empty.replace(/<button\b[^>]*data-mw-help-trigger[^>]*>[\s\S]*?<\/button>/g, "").match(/<button/g) ?? []).length, 1, "one content action to press: 查看能力");
 
   const chosen = access("runtime:codex", [entry("notes.tidy", "ungranted"), entry("notes.read", "enabled"), entry("notes.sync", "stale"), entry("notes.gone", "unavailable", "服务未连接")]);
@@ -170,7 +170,7 @@ test("only the SDK writes a settings section, a setting row or an object row, an
 
 test("网页搜索: broken default keeps its fix link ready for switch-away; client serializes switches, clears stale status, and restores focus", async () => {
   const html = documentOf(page({
-    ...settings("web-search"),
+    ...settings("connectors"),
     web_search: {
       default_source: "conn-1", default_unusable: true, last_use: null,
       sources: [
@@ -181,7 +181,7 @@ test("网页搜索: broken default keeps its fix link ready for switch-away; cli
   }));
   const brokenRow = html.slice(html.indexOf('data-web-search-source="conn-1"'));
   assert.match(brokenRow, /class="[^"]*web-search-source__current[^"]*"[\s\S]*用不了/, "broken default shows 用不了 while default");
-  assert.match(brokenRow, /class="mw-btn mw-btn--ghost mw-btn--sm web-search-source__use" href="\/capabilities\/connections\?connector=tavily">去处理账号<\/a>/,
+  assert.match(brokenRow, /class="mw-btn mw-btn--ghost mw-btn--sm web-search-source__use" href="\/settings\/connections\?connector=tavily">去处理账号<\/a>/,
     "broken default carries the hidden fix link that takes over once the user switches away");
 
   // Exercise the shipped client script: busy-disables all buttons, moves focus to status when clicked button vanishes, and clears stale status before error.

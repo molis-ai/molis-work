@@ -60,7 +60,7 @@ async function openPage(t: TestContext) {
         const input = { method: request.method, url, body: Buffer.concat(chunks).toString(), response };
         if (receive) { const deliver = receive; receive = undefined; deliver(input); } else held.push(input);
       });
-    } else if (url.startsWith("/settings/connectors") || url.startsWith("/capabilities/connections")) {
+    } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
     } else if (language) {

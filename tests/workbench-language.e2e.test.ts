@@ -1420,8 +1420,8 @@ test("FSS-35 FSS-36 QEA-168 connection guides translate with the same OAuth form
     bound: ${get("[data-connectors-settings]")}?.dataset.connectorsBound })`);
   if (!await evaluate(`!!${get(input)}`)) {
     t.diagnostic(JSON.stringify(await evaluate(`(async () => {
-      const source = '/capabilities/connections?project=' + encodeURIComponent(${JSON.stringify(b.projectId)});
-      const hits = performance.getEntriesByType('resource').filter(row => row.name.includes('/capabilities/') || row.name.includes('capabilities.js')).map(row => [row.name, row.responseStatus]);
+      const source = '/settings/connections?project=' + encodeURIComponent(${JSON.stringify(b.projectId)});
+      const hits = performance.getEntriesByType('resource').filter(row => row.name.includes('/settings/connections') || row.name.includes('capabilities.js')).map(row => [row.name, row.responseStatus]);
       try { const response = await molisWorkRequest(source, { as: 'response' }); const body = await response.text();
         return [hits, response.status, response.headers.get('content-type'), body.includes('setting:site_url'), body.includes('data-connectors-settings')]; }
       catch (error) { return [hits, String(error), error.status, error.code]; }
@@ -1443,7 +1443,7 @@ test("FSS-35 FSS-36 QEA-168 connection guides translate with the same OAuth form
     window.settingsPreviews = []; window.blockEnglishPanel = true; window.holdEnglishPanel = false;
     window.molisWorkUiTransport = (url, init) => {
       const address = new URL(url), tag = init.headers['x-molis-work-ui-locale'];
-      if (tag && address.pathname === '/capabilities/connections') {
+      if (tag && address.pathname === '/settings/connections') {
         settingsPreviews.push([tag, address.searchParams.get('project')]);
         if (tag === 'en' && blockEnglishPanel) return Promise.resolve(new Response('Unavailable', { status: 503 }));
         if (tag === 'en' && holdEnglishPanel) {
@@ -1486,7 +1486,7 @@ test("FSS-35 FSS-36 QEA-168 connection guides translate with the same OAuth form
   await waitFor("typeof releasePanelPreparation === 'function'");
   await evaluate(`(() => {
     const link = document.createElement('a');
-    link.href = '/capabilities/connections?connector=cloudflare&project=' + encodeURIComponent(${JSON.stringify(b.projectId)});
+    link.href = '/settings/connections?connector=cloudflare&project=' + encodeURIComponent(${JSON.stringify(b.projectId)});
     document.querySelector('[data-settings-stage-body]').append(link); link.click(); link.remove();
   })()`);
   await waitFor("!jiraSettings.isConnected && document.querySelector('[data-connector-item=cloudflare][data-open=true]')");
@@ -1858,7 +1858,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}@1`);
   const detail = "library-detail-io.molis.work.dataset:dataset.create@1";
-  const library = `/capabilities/library?project=${encodeURIComponent(b.projectId)}`;
+  const library = `/settings/library?project=${encodeURIComponent(b.projectId)}`;
   await go(library + "&action=dataset.create&version=1");
   await b.waitFor(`!!document.getElementById(${JSON.stringify(detail)})`);
   const titles = `[...${JSON.stringify(ids)}, ${JSON.stringify(detail)}].map(id => document.getElementById(id)?.textContent)`;

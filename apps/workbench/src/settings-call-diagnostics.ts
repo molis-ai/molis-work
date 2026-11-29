@@ -9,9 +9,9 @@ type DiagnosticsPrimitives = Pick<SettingsRenderPrimitives, "readText" | "escape
 /** Where a row's project is, and the way to the call history of that project; a project deleted since has none to open. */
 function callPlace(row: CallRowView, view: MolisWorkSettingsView, p: DiagnosticsPrimitives, desktopShell: boolean): { label: string; href?: string } {
   const href = (path: string) => desktopShell ? p.withDesktopQuery(path) : path;
-  if (row.project_id === null) return { label: uiText.text("workbench.settings-call-diagnostics.not-any-project"), href: href("/capabilities/history") };
+  if (row.project_id === null) return { label: uiText.text("workbench.settings-call-diagnostics.not-any-project"), href: href("/settings/history") };
   const project = view.projects.find(item => item.project_id === row.project_id);
-  return project ? { label: project.display_name, href: href(`/capabilities/history?project=${encodeURIComponent(project.project_id)}`) } : { label: uiText.text("workbench.settings-call-diagnostics.project-that-no-longer-exists") };
+  return project ? { label: project.display_name, href: href(`/settings/history?project=${encodeURIComponent(project.project_id)}`) } : { label: uiText.text("workbench.settings-call-diagnostics.project-that-no-longer-exists") };
 }
 
 /** Look a call up by its 诊断编号, as the error that showed it gave it; or, with none asked for, the newest calls that failed or were turned away. A view the Host gave no call rows has no such section. */
@@ -86,6 +86,9 @@ export function renderDiagnosticsSettings(view: MolisWorkSettingsView, p: Diagno
   return `<section class="settings-document" aria-labelledby="settings-title">
     <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-call-diagnostics.diagnostics")}</h1></div><p>${uiText("workbench.settings-call-diagnostics.only-reads-molis-work-s-own-installation-state")}</p></header>
     ${renderCallLookup(view, p, desktopShell)}
+    ${renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.settings-sections.call-history") }, body: renderSettingRow({
+      name: uiText.text("workbench.settings-sections.call-history"), hint: uiText.text("workbench.capabilities.recent-operations-saved-judgments-only-who-called-what"),
+      control: `<a class="mw-btn mw-btn--secondary" href="${escapeHtml(desktopShell ? p.withDesktopQuery("/settings/history") : "/settings/history")}" data-call-history-link>${uiText("workbench.settings-call-diagnostics.open-call-history")}</a>` }) })}
     ${renderSettingsSection({ title: uiText.text("workbench.settings-call-diagnostics.molis-work-install"), id: "install-title", className: "settings-section", body: `
       ${renderSettingRow({ name: uiText.text("workbench.settings-call-diagnostics.install-state"),
         // An installation that is not whole says how to mend it here: 执行工具's 查看诊断 leads to this row.

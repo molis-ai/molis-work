@@ -253,7 +253,7 @@ test("SYS-15 S-47 standalone Home settings reject invalid addresses and accept t
   await b.evaluate(`(() => { const field = document.querySelector('[data-model-base-url]'); field.value = ${JSON.stringify(draft)}; field.dispatchEvent(new Event('input', {bubbles:true})); })()`);
   assert.deepEqual(await refuse(), { requests: [], open: true, address, draft, sameField: true }, "unsupported settings requests preserve the open settings draft");
   await b.click("[data-home-model-close]"); await b.waitFor("!document.querySelector('[data-home-model-settings]').open");
-  for (const href of ["/settings/connectors", "/capabilities/connections"]) {
+  for (const href of ["/settings/connectors", "/settings/connections"]) {
     await b.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', {detail:{href:${JSON.stringify(href)}}}))`);
     await b.waitFor("document.querySelector('[data-home-model-settings]').open && document.querySelector('[data-home-model-content] [data-connectors-settings]') && document.querySelector('[data-home-model-status]').hidden", 15_000);
     assert.equal(await b.evaluate("location.href"), address);

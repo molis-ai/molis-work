@@ -35,7 +35,7 @@ test("only identifiers the Host handed the model count as internal: no pattern g
 
 test("ASC-27 ASC-28: connection links stay usable and an external status value is not an internal identifier", () => {
   const id = "3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b", given = [id, "pages.create"];
-  const setup = `/capabilities/connections?setup=${id}`;
+  const setup = `/settings/connections?setup=${id}`;
   for (const text of [`[接入入口](${setup})`, `打开 \`${setup}\`。`, `[接入入口](https://example.com${setup})`]) assert.deepEqual(mentionsInternalIds(text, given), []);
   assert.deepEqual(mentionsInternalIds(`[pages.create](${setup})`, given), ["pages.create"]);
   const facts = emptyRoundFacts();

@@ -43,7 +43,7 @@ export function createRendererHelpers(ports: {
       : html;
     const resolved = prefixed
       .replaceAll('href="__PROJECT_INDEX__"', 'href="/"')
-      .replaceAll('href="__SYSTEM_CAPABILITIES__"', `href="/capabilities/library${routePrefix ? `?project=${encodeURIComponent(routePrefix.split("/")[2]!)}` : ""}"`)
+      .replaceAll('href="__SYSTEM_CAPABILITIES__"', `href="/settings/library${routePrefix ? `?project=${encodeURIComponent(routePrefix.split("/")[2]!)}` : ""}"`)
       .replaceAll('href="__WORKBENCH_CSS__"', 'href="/assets/molis-work-workbench.css"')
       .replaceAll('href="__PROJECT_SETTINGS__"', `href="${routePrefix ? `${routePrefix}/settings` : "/settings/projects"}"`)
       .replaceAll('href="__PROJECT_RULES_SETTINGS__"', `href="/settings/authorizations?view=project-rules${routePrefix ? `&amp;project=${encodeURIComponent(decodeURIComponent(routePrefix.split("/")[2]!))}` : ""}"`)

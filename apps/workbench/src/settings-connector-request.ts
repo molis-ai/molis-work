@@ -42,7 +42,7 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
         ${request.presentation?.authorization_url ? `<a class="mw-btn mw-btn--secondary" href="${e(request.presentation.authorization_url)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connector-request.reopen-official-authorization-page")}</a>` : ""}
         ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: card.title, code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
       ${prepared || pending ? `<button class="mw-btn mw-btn--ghost" data-setup-cancel>${uiText("workbench.settings-connector-request.cancel-connection-request")}</button>` : ""}
-      <a class="mw-btn mw-btn--secondary" href="/capabilities/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a>
+      <a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a>
       </div>
     </section>
   </section>`;

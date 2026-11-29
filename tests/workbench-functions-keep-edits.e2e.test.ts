@@ -62,7 +62,7 @@ const elsewhere = async (browser: AuditBrowser, id: string, patch: object) => po
 
 async function openRule(browser: AuditBrowser, name: string): Promise<JudgmentRuleRecord> {
   const rule = await post(browser, "/api/functions", { primitive: "noul", name });
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/capabilities/rules?project=" + browser.projectId + "&rule=" + rule.id }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/settings/judgment-rules?project=" + browser.projectId + "&rule=" + rule.id }, browser.sessionId));
   await browser.waitFor(`document.querySelector('[data-functions-name]')?.value === ${JSON.stringify(name)}`, 15_000);
   return rule;
 }

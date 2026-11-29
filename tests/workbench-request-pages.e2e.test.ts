@@ -12,7 +12,7 @@ test("W3-10-2-01: Functions keeps the rejected draft and exposes the Host's find
   const body: { function: { id: string; name: string; updated_at: string } } = await created.json();
   const read = async () => { const response = await fetch(browser.origin + "/api/functions/" + encodeURIComponent(body.function.id)); assert.equal(response.status, 200); return response.json(); };
   const before: unknown = await read();
-  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/capabilities/rules?project=" + browser.projectId + "&rule=" + body.function.id }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/settings/judgment-rules?project=" + browser.projectId + "&rule=" + body.function.id }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-functions-name]')?.value === '请求助手保稿'", 15_000);
   await typeField(browser, "[data-functions-name]", "");
   await browser.waitFor("Boolean(document.querySelector('[data-functions-note] [data-molis-call-id]'))", 15_000);

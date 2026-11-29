@@ -1,18 +1,15 @@
 import { renderButton, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
- * “本机目录” (PG-049, user 2026-10-25): every local directory the person let a plugin read, by plugin, with what read it lately.
- * The page is the platform's, the same for every plugin; a plugin's own settings may link here (`/settings/directories?plugin=<id>`).
+ * “本机目录” (PG-049, user 2026-10-25): every local directory the person let a plugin read, by plugin, with what read it lately. One section
+ * of 设置 › 权限与放行 since batch 113, the same for every plugin; a plugin's own settings may link here (`/settings/authorizations?plugin=<id>`).
  */
-export function renderLocalDirectorySettings({ }: { readText(text: string): string }): string {
+export function renderLocalDirectorySection(): string {
   // The card is drawn here, in the page's language; the page's program clones these and fills in the names and the rows.
   const card = (words: string, loading = false) => renderSettingsSection({ className: "settings-section", body: `<p class="mw-settings-section__note${loading ? " mw-loading" : ""}">${uiText(words)}</p>` });
   const plugin = renderSettingsSection({ title: "—", titleAttrs: { "data-local-directory-plugin-name": true }, className: "settings-section local-directory-plugin", body: "",
     action: renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.settings-local-directories.take-back-all-plugin"), attrs: { "data-local-directory-take-all": true } }) });
-  return `<section class="settings-document local-directory-settings" aria-labelledby="settings-title" data-local-directory-settings>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-local-directories.local-folders")}</h1></div>
-      <p>${uiText("workbench.settings-local-directories.folders-mac-let-plugins-read-permission-stands-until")}</p>
-      <p>${uiText("workbench.settings-local-directories.plugins-agents-scheduled-tasks-workflows-external-clients-may")}</p>
-      <p>${uiText("workbench.settings-local-directories.backups-keep-read-history-viewing-page-does-not")}</p></header>
+  return `<section class="settings-connection-section local-directory-settings" aria-labelledby="local-directories-title" data-local-directory-settings>
+    <header><div><h2 id="local-directories-title">${uiText("workbench.settings-local-directories.local-folders")}</h2></div></header>
     <div data-local-directory-list>${card("workbench.settings-local-directories.loading", true)}</div>
     <template data-local-directory-part="empty">${card("workbench.settings-local-directories.no-plugin-has-been-allowed-read-folder-mac")}</template><template data-local-directory-part="plugin">${plugin}</template>
     <p class="settings-form-error" data-local-directory-error role="alert" hidden></p>

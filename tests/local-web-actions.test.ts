@@ -185,7 +185,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     await runtime.start(installId);
     assert.equal((await read()).content, "来自插件 owner 的真实正文");
     assert.equal(reads, 1, "the granted installation's reader runs once for the person's call");
-    const directory = await (await fetch(`${origin}/capabilities/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
+    const directory = await (await fetch(`${origin}/settings/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
     assert.ok(directory.includes("原始插件标题") === false, "capability metadata does not execute the object reader");
     assert.ok(directory.includes("新插件事项")); assert.ok(directory.includes(definition.capability_id)); assert.ok(!directory.includes(imposter.capability_id));
     const local = await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS);
@@ -209,7 +209,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     runtime.grant(installId, []); await runtime.start(installId);
     await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: installId }), { code: "actions.forbidden" });
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 1);
-    const revoked = await (await fetch(`${origin}/capabilities/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
+    const revoked = await (await fetch(`${origin}/settings/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
     assert.ok(revoked.includes("引用的能力或版本已不可访问"));
     await runtime.stop(installId); await runtime.uninstall(installId);
     const previousId = installId;

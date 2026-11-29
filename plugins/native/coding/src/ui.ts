@@ -236,7 +236,7 @@ export function renderCodingWorkbench(model: CodingUiModel): string {
   // Relative global URL survives the host's project-local link prefixing.
   const up = "../".repeat(model.route_prefix.split("/").filter(Boolean).length), project = encodeURIComponent(model.route_prefix.split("/").filter(Boolean).at(-1) ?? "");
   const settingsHref = up + "settings/coding-settings?project=" + project;
-  const accessHref = up + "capabilities/access?client=agent%3Aprologue&project=" + project;
+  const accessHref = up + "settings/runtimes?client=agent%3Aprologue&project=" + project;
   const tools = model.tools.map((tool) => renderToolTab(tool, p)).join("");
   const panels = model.tools.map((tool) => renderToolPanel(tool, p)).join("");
   // The results panel is in reading order (screen-polish §6.5): what changed, what waits on a decision, the checks, the
@@ -541,7 +541,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
           <div data-mcp-http class="coding-mcp-fields" hidden>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.endpoint"))}<input class="mw-input" name="endpoint" aria-label="${p.escape(uiText.text("coding.settings.mcp.endpoint-label"))}" placeholder="https://example.com/mcp"></label>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.auth"))}<select class="mw-select" name="auth" aria-label="${p.escape(uiText.text("coding.settings.mcp.auth-label"))}"><option value="none">${p.escape(uiText.text("coding.settings.mcp.auth.none"))}</option><option value="connection">${p.escape(uiText.text("coding.settings.mcp.auth.connection"))}</option><option value="keep-existing">${p.escape(uiText.text("coding.settings.mcp.auth.keep"))}</option></select></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option></select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/capabilities/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
+            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option></select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
           </div>
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.timeout"))}<input class="mw-input" type="number" name="timeout" value="30000" min="1000" max="600000" aria-label="${p.escape(uiText.text("coding.settings.mcp.timeout-label"))}"></label>
           <label class="mw-check-row"><input class="mw-check" type="checkbox" name="enabled" checked>${p.escape(uiText.text("coding.settings.mcp.enabled"))}</label>

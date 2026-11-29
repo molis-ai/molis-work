@@ -42,5 +42,5 @@ export const PROJECT_ID_HASH_SECTION = "projects";
 export const HOME_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
   "/settings/models": PLATFORM_SETTINGS_QUERY.models!,
   "/settings/connectors": PLATFORM_SETTINGS_QUERY.connections!,
-  "/capabilities/connections": PLATFORM_SETTINGS_QUERY.connections!,
+  "/settings/connections": PLATFORM_SETTINGS_QUERY.connections!,
 };

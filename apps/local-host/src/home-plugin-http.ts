@@ -161,8 +161,8 @@ export async function handleHomePluginHttp(request: IncomingMessage, response: S
       execution,
       stop,
       readBody: async (request, maxBytes) => {
-        // The route's own limit when it declares one; otherwise bounded for image-bearing Home actions. Each plugin also validates its input.
-        try { return await readLocalWebBody(request, maxBytes ?? 12 * 1024 * 1024); }
+        // The route's own limit, or every plugin route's default (`PLUGIN_ROUTE_DEFAULT_BODY_BYTES`). Each plugin also validates its input.
+        try { return await readLocalWebBody(request, maxBytes); }
         catch (error) { if (error instanceof ActionError) throw error; throw new ActionError(error instanceof RangeError ? "actions.input_too_large" : "actions.input_invalid",
           localizeWebErrorMessage(error, "common.error.invalid")); }
       },

@@ -99,7 +99,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionCommandCompleted, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
@@ -220,7 +220,7 @@ export class MolisWorkLocalHost {
   readonly search?: SearchHost;
   readonly placement?: PlacementHost;
   readonly homePlugins?: HomePluginHost;
-  private readonly callReports = hostCallReports(this);
+  private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
 
@@ -744,14 +744,18 @@ function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
   return {canonicalHome, storageOwner: ensureHomeStorageOwner(host, canonicalHome, preflightMemoryHome)};
 }
 
-function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">): Required<CallReports> {
+function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">, home: () => string | undefined): Required<CallReports> {
   return { observed: (caller, action, observation) => host.observation?.observed(caller, action, observation), settled: (caller, action, outcome) => {
     host.callLog?.record(caller, action, outcome);
-    // Only a completed business command invalidates its views; a preparation refusal has no effect to refresh.
-    const provider = action.provider_id;
+    // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
+    // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
+    const provider = action.provider_id, projectId = caller.project_id;
     if (outcome.ok && action.operation === "command" && provider) {
-      host.search?.changed(provider, caller.project_id);
-      refreshAfterScheduledAction(caller, action, () => host.homePlugins?.invalidateView(provider));
+      host.search?.changed(provider, projectId);
+      refreshAfterScheduledAction(caller, action, () => {
+        host.homePlugins?.invalidateView(provider);
+        if (projectId) partitionCommandCompleted(home(), projectId, provider);
+      });
     }
   } };
 }

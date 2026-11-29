@@ -104,8 +104,8 @@ export interface PluginRouteDeclaration {
   /** Permission the caller's session must hold. Omitted means the Plugin's own grants suffice. */
   permission?: string;
   /**
-   * The largest request body, in bytes, the Host reads for this route (at most 96 MiB, including JSON/base64 overhead). Omitted, the Host's own default: 256 000
-   * bytes on a project instance's route, 12 MiB on a Home instance's.
+   * The largest request body, in bytes, the Host reads for this route (at most 96 MiB, including JSON/base64 overhead). Omitted, the Host's default for every
+   * plugin route: 12 MiB (batch 109, user 2026-11-28); a route may declare a smaller or a larger one.
    */
   max_body_bytes?: number;
   /**

@@ -54,7 +54,7 @@ for (const version of [2, 1] as const) {
     // so what a project offers no longer waits on the damaged Home ledger.
     const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
     await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), { code: "actions.missing" });
-    await assert.doesNotReject(client.discover(caller));
+    await assert.doesNotReject(async () => client.discover(caller));
     const page = await request(`/projects/${one.project_id}`, { headers: { accept: "text/html" } });
     assert.equal(page.status, 200, await page.clone().text());
     assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/iu);

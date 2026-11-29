@@ -602,7 +602,7 @@ function evidenceProbe() {
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
   let services: PluginHostServices | undefined, next: EvidenceUse | undefined;
-  const definition: PluginDefinition = { manifest, start(context) {
+  const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     const handle = async (caller: ActionExecutionContext): Promise<EvidenceOutcome> => {
       const use = next; next = undefined;

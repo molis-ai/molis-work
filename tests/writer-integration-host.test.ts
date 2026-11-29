@@ -97,7 +97,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   await elsewhere.start(CODING,reader,[READ],consumes);
   await assert.rejects(elsewhere.actions(CODING).invoke(gitActions.integrationRead,source),refusal("git.writer.session_foreign","git.error.writer.foreign-project"));
   await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,subagent_id:"forged"}),{code:"git.writer.unsettled"});
-  const files=view.files.map(f=>({path:f.path,revision:f.revision!}));
+  const files=view.files.map(f=>({path:[...f.path],revision:f.revision!}));
   // W5-01-CODING-46: whose session this is decides who may integrate it, by plugin and installation together, never by a plugin's name.
   const asked=composition.agentHost.reviews.list(f.projectId).length,refuse=refusal("git.writer.session_foreign","git.error.writer.foreign-installation");
   const foreign=await adapter.createSession({...owner,install_id:"another-installation-of-coding",directory,title:"owned by another installation"});
@@ -121,7 +121,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   const staleReview=composition.agentHost.reviews.get(stale.review_id)!;
   await writeFile(path.join(childRoot,"note.txt"),"changed after review\n");
   await composition.agentHost.reviews.respond({review_id:stale.review_id, version: staleReview.reference.version,decision:"approve",actor_id:"user"});assert.ok(composition.agentHost.reviews.receipt(stale.review_id)?.effect_error);assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"base\n");
-  const refreshed=await reads.invoke(gitActions.integrationRead,source),ready=await reads.invoke(gitActions.integrationPrepare,{...source,files:refreshed.files.map(f=>({path:f.path,revision:f.revision!})),operation_id:randomUUID()});
+  const refreshed=await reads.invoke(gitActions.integrationRead,source),ready=await reads.invoke(gitActions.integrationPrepare,{...source,files:refreshed.files.map(f=>({path:[...f.path],revision:f.revision!})),operation_id:randomUUID()});
   const readyReview=composition.agentHost.reviews.get(ready.review_id)!;
   const index=await readFile(path.join(root,".git/index"));await composition.agentHost.reviews.respond({review_id:ready.review_id, version: readyReview.reference.version,decision:"approve",actor_id:"user"});
   assert.equal(composition.agentHost.reviews.receipt(ready.review_id)?.effect_settled,true);assert.equal(await readFile(path.join(root,"note.txt"),"utf8"),"changed after review\n");assert.deepEqual(await readFile(path.join(root,".git/index")),index);
@@ -207,7 +207,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   elsewhere.mock.restore();
   // CODING-WORKTREE-05: what the person approves lands in the output, and the worktree stays (nothing removes it; switching the session
   // back to the output is CODING-WORKTREE-07, tests/coding-writer-assignments-http.test.ts).
-  const asked=await reads.invoke(gitActions.integrationPrepare,{...source,files:view.files.map(f=>({path:f.path,revision:f.revision!})),operation_id:randomUUID()});
+  const asked=await reads.invoke(gitActions.integrationPrepare,{...source,files:view.files.map(f=>({path:[...f.path],revision:f.revision!})),operation_id:randomUUID()});
   const askedReview=composition.agentHost.reviews.get(asked.review_id)!;
   assert.ok(askedReview.operation&&"source_run" in askedReview.operation&&askedReview.operation.source_run?.run_id===inTree.ref.run_id&&askedReview.operation.source_run.subagent_id===undefined,"the review names the round, with no child");
   await composition.agentHost.reviews.respond({review_id:asked.review_id, version: askedReview.reference.version,decision:"approve",actor_id:"user"});

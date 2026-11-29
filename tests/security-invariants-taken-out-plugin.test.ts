@@ -18,6 +18,7 @@ import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-h
  * plugin is personal (Todo, Issues, Cognia, Images and Jelly run per partition), so "hiding" one is taking it out of the project.
  */
 
+type CallRow = { capability_id: string; ok: boolean };
 const clientId = "runtime:taken-out-plugin";
 const entry = (projectPluginId: string) => {
   const found = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.project_plugin_id === projectPluginId);
@@ -46,7 +47,8 @@ async function toolNames(mcp: LocalMcpServer): Promise<string[]> {
   return listed.tools.map(tool => tool.name);
 }
 const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}__v1`;
-const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter(row => row.capability_id === capabilityId);
+// `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
+const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
 
 test("RAC-580 S-72 a plugin the project took out is reached only through a plugin the project has that embeds it", () => {
   const goals = entry("goals"), todo = entry("todo");
@@ -67,7 +69,7 @@ test("RAC-580 S-72 Shelf, a platform part, stays in reach whatever the project t
   const home = await openTestHome(t, { catalogPolicy: false });
   const project = await home.createProject("Platform part", ["goals", "todo"]);
   await hide(home, project, "todo");
-  const plugins = await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, catalog =>
+  const plugins = await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, (catalog: Parameters<Parameters<typeof withMolisWorkProjectCatalog>[1]>[0]) =>
     catalog.projectPluginMembership(project.project_id).plugins);
   assert.ok(!plugins.includes("todo"), "what the person took out is no longer the project's");
   assert.ok(!plugins.includes("shelf"), "Shelf is no project plugin, so the list never names it");
@@ -125,11 +127,11 @@ test("RAC-581 S-72 the project's MCP lists no tool of a plugin the project took 
   const result = (await mcp.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: todoListTool, arguments: {} } }))?.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(result.isError, true);
   assert.equal(JSON.parse(result.content[0]!.text).code, "actions.plugin_disabled");
-  assert.equal(callsOf(home, todoActions.list.capability_id).filter(row => row.ok).length, 0, "the refused call never ran the owner's handler");
+  assert.equal(callsOf(home, todoActions.list.capability_id).filter((row: CallRow) => row.ok).length, 0, "the refused call never ran the owner's handler");
   // The typed port the Agent and the workflow engine use asks the same availability.
   await assert.rejects(home.host.actionClient(project.reference).invoke({ ...callerIn(project.project_id), permissions: todoActions.list.action.permissions }, todoActions.list, {}),
     { code: "actions.plugin_disabled" });
-  assert.equal(callsOf(home, todoActions.list.capability_id).filter(row => row.ok).length, 0);
+  assert.equal(callsOf(home, todoActions.list.capability_id).filter((row: CallRow) => row.ok).length, 0);
 });
 
 test("RAC-582 S-72 and RAC-583 the routes of a plugin the project took out refuse at once and work again as soon as it is added back; another project is not touched", { timeout: 60_000 }, async t => {

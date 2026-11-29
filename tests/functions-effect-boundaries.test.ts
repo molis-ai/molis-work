@@ -44,9 +44,10 @@ test("AAP-06 closing before Home startup finishes never opens a late Functions c
   const home = await mkdtemp(join(tmpdir(), "functions-start-close-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disposing = Promise.withResolvers<void>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  // Home startup is slow: a test fixture no longer runs in the Home (batch 109-3), so the Home's own start is held until released.
+  // Home startup is held at the Home plugin host's start: no Home runtime runs an ordinary plugin since batch 109-3, so no slow Home
+  // fixture plugin can hold it there.
   const ready = host.homePlugins!.ready.bind(host.homePlugins);
-  t.mock.method(host.homePlugins!, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
+  t.mock.method(host.homePlugins!, "ready", async (...args: Parameters<typeof ready>) => { entered.resolve(); await release.promise; return ready(...args); });
   const services = new Set<FunctionsService>(), list = FunctionsService.prototype.list, close = FunctionsService.prototype.close;
   const reads = t.mock.method(FunctionsService.prototype, "list", function(this: FunctionsService) { services.add(this); return list.call(this); });
   t.mock.method(FunctionsService.prototype, "close", function(this: FunctionsService) { services.delete(this); return close.call(this); });
@@ -57,7 +58,7 @@ test("AAP-06 closing before Home startup finishes never opens a late Functions c
     for (const service of services) close.call(service);
     await rm(home, { recursive: true, force: true });
   });
-  const rejected = assert.rejects(host.homeActionClient().discover(owner), { code: "host.closed" });
+  const rejected = assert.rejects(async () => host.homeActionClient().discover(owner), { code: "host.closed" });
   await entered.promise;
   const closing = host.close();
   await disposing.promise;

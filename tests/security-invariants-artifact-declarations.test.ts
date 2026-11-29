@@ -213,37 +213,39 @@ test("RAC-416-R2 S-81 production restore refuses a missing exact release and an 
   } finally { installDatabaseFor(r.p.store.db).exec("ALTER TABLE unavailable_test_installs RENAME TO plugin_runtime_installs"); }
 });
 
-test("RAC-417-R1 S-82 a missing catalog project's library refuses installs and keeps another version's rule and user sample through real cleanup", async t => {
+test("RAC-417-R1 S-82 a missing catalog project's library does not make ownership uncertain: the Home's install table answers, and the last cleanup releases the rule", async t => {
   const { home, pa, pb, withCatalog } = await twoProjects(t);
   await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  await pb.supervisor.start([entry(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]))]);
+  await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   const [ia, ib] = [pa.supervisor.installation(PRODUCER)!.install_id, pb.supervisor.installation(PRODUCER)!.install_id];
-  assert.equal(ia, ib, "scope, not install_id alone, distinguishes the holders");
+  assert.equal(ia, ib, "both projects run the Home's one installation (batch 109)");
   seedSceneRules(home, { provider_id: PRODUCER, plugin_id: PRODUCER, title: "笔记", kind: "plugin" }, [declaredScene("example.pick", declaredRule("restore_rule_hold"))], DECLARED_RULE_OPTIONS);
   const rule = () => withFunctionsService(home, service => service.getByKey("restore_rule_hold"), DECLARED_RULE_OPTIONS);
-  const before = withFunctionsService(home, service => service.addSample(rule()!.id, { input: "另一版本安装的用户样例" }, service.get(rule()!.id).updated_at), DECLARED_RULE_OPTIONS);
+  const before = withFunctionsService(home, service => service.addSample(rule()!.id, { input: "安装时写下的用户样例" }, service.get(rule()!.id).updated_at), DECLARED_RULE_OPTIONS);
   const target = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(pb.projectId));
   const missing = target.database_path + ".temporarily-unavailable";
   renameSync(target.database_path, missing);
   try {
-    await t.test("RAC-417-R1 missing library refuses the actual install without saving it", () => {
-      assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.sheet"])), { ...refusal, message: /核不了|读不了/ });
-      assert.deepEqual(pa.runtime.list().map(record => record.install_id), [ia], "refused install saves no record");
+    // Who holds a name is read from the Home's one install table (batch 109): a project's library keeps no installation, so its absence leaves
+    // nothing unknown. A held name is refused for its holder, a free one installs.
+    await t.test("RAC-417-R1 missing library: the Home's install table still names the holder, and a free name installs", async () => {
+      assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ },
+        "refused for its holder, not because a project's library cannot be read");
+      const free = pa.install(plugin("com.example.free", "1.0.0", ["example.sheet"])).install;
+      await pa.runtime.uninstall(free.install_id, { retain_private_data: false });
     });
-    await t.test("RAC-417-R1 missing library keeps the rule and sample through actual non-retaining uninstall", async () => {
+    await t.test("RAC-417-R1 missing library: a disable and a retaining uninstall keep the rule and sample, and the last cleanup releases them", async () => {
+      pa.supervisor.revoke(PRODUCER);
+      assert.deepEqual(rule(), before, "a project's disable keeps the exact rule, declarer and sample");
+      await pa.runtime.uninstall(ia, { retain_private_data: true });
+      assert.deepEqual(rule(), before, "retained data continues to hold its rule");
+      pa.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"]), deployment: "local", trust: UNSIGNED_TRUST, grants: [], discard_kept_data: true });
       await pa.runtime.uninstall(ia, { retain_private_data: false });
-      assert.deepEqual(rule(), before, "uncertain ownership retains the exact rule, declarer and sample");
+      assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
   } finally { renameSync(missing, target.database_path); }
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, { scope: { kind: "project", project_id: pa.projectId }, install_id: ia }), true);
-  assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.sheet"])), refusal, "restored B's v2 Manifest still holds its extra type");
-  await pb.runtime.uninstall(ib, { retain_private_data: true });
-  assert.deepEqual(rule(), before, "retained data continues to hold its rule");
-  assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.sheet"])), refusal);
-  pb.runtime.install({ definition: plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]), deployment: "local", trust: UNSIGNED_TRUST, grants: [], discard_kept_data: true });
-  assert.equal(rule(), null, "after the file returns, the last non-retaining cleanup can release the rule");
-  await pb.runtime.uninstall(ib, { retain_private_data: false });
-  assert.doesNotThrow(() => pa.install(plugin(OTHER, "1.0.0", ["example.sheet"])), "the released type can be claimed after readable final cleanup");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds its names in no project");
+  assert.doesNotThrow(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), "the released type can be claimed");
 });
 
 test("RAC-415 the registry follows an installed Plugin's Manifest through enable, disable, upgrade and uninstall", async t => {
@@ -301,20 +303,35 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
   const { pa, pb } = await twoProjects(t);
   await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  // One installation in the Home (batch 109): its row is shared, and each project's own disable is kept in that project.
+  const homeRows = () => installRecordsOf(pa.store.db).list().filter(record => record.plugin_id === PRODUCER);
+  assert.equal(homeRows().length, 1, "both projects run the Home's one installation");
   assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "declared"), "a declared type is written");
   assert.throws(() => pa.write(PRODUCER, "example.secret", "undeclared"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.secret@1/ });
 
+  const installed = homeRows();
+  pa.supervisor.revoke(PRODUCER);
+  assert.throws(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "disabled in A though B has it enabled");
+  assert.doesNotThrow(() => pb.write(PRODUCER, "example.note", "enabled-in-b"), "A's disable does not refuse B's writes");
+  assert.deepEqual(homeRows(), installed, "a project's disable leaves the Home's installation row as it was");
+  await pa.supervisor.enable(PRODUCER);
+  assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "enabled-again"));
+  pb.supervisor.revoke(PRODUCER);
+  assert.throws(() => pb.write(PRODUCER, "example.note", "disabled-in-b"), { ...undeclared, message: /已停用或已卸载/ }, "disabled in B");
+  assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "still-enabled-in-a"), "B's disable does not refuse A's writes");
+  assert.deepEqual(homeRows(), installed, "B's disable leaves the Home's installation row as it was");
+  await pb.supervisor.enable(PRODUCER);
+
+  // A version change is the Home's one installation's: B's upgrade moves the row, and A keeps judging by the Manifest it started with until it restarts.
   await pb.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
+  assert.equal(homeRows()[0]?.version, "2.0.0", "the upgrade moves the Home's one installation");
   assert.doesNotThrow(() => pb.write(PRODUCER, "example.sheet", "v2-in-b"), "B runs v2, which declares the sheet");
   assert.throws(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.sheet@1/ }, "A still runs v1, judged by v1's Manifest");
 
-  pa.supervisor.revoke(PRODUCER);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "disabled in A though B has it enabled");
-  assert.doesNotThrow(() => pb.write(PRODUCER, "example.note", "enabled-in-b"));
-  await pa.supervisor.enable(PRODUCER);
-  assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "enabled-again"));
-  await pa.runtime.uninstall(pa.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
-  assert.throws(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "uninstalled");
+  // An uninstall is the Home's one installation's as well: it is out of effect in every project.
+  await pb.runtime.uninstall(pb.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
+  assert.throws(() => pb.write(PRODUCER, "example.note", "uninstalled-in-b"), { ...undeclared, message: /已停用或已卸载/ }, "uninstalled");
+  assert.throws(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "uninstalled from the Home, so from A too");
   assert.ok(pa.versions.artifacts.query.getArtifactVersion(pa.projectId, { artifact_id: "declared", version: 1 }), "what it wrote while it was in effect stays readable");
 });
 
@@ -365,7 +382,8 @@ test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner stil
   assert.throws(take(plugin(OTHER, "1.0.0", [], ["example.note.ref"])), { ...refusal, message: /example\.note\.ref 已由 com\.example\.notes 声明/ }, "a link kind held in another project");
   assert.throws(take(plugin(OTHER, "1.0.0", [pagesManifest.artifacts.produces[0]!.artifact_type_id])), refusal, "a type a shipped plugin owns");
   assert.throws(take(plugin(OTHER, "1.0.0", [], [goalsManifest.artifacts.links![0]!.kind])), refusal, "a link kind a shipped plugin owns");
-  assert.deepEqual(pa.runtime.list(), [], "a refused install leaves no record");
+  // A refused install leaves nothing: what A reads is only the Home's one installation, the one B started (batch 109).
+  assert.deepEqual(pa.runtime.list().map(record => record.plugin_id), [PRODUCER], "a refused install leaves no record");
 
   const installId = pb.supervisor.installation(PRODUCER)!.install_id;
   pb.supervisor.revoke(PRODUCER);
@@ -379,21 +397,23 @@ test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner stil
 
 test("RAC-417 S-82 every held installation names its own scope and install, and only that exact installation is left out of what others hold", { timeout: 180_000 }, async t => {
   const { home, pa, pb } = await twoProjects(t);
-  const definition = plugin(PRODUCER, "1.0.0", ["example.note"]);
-  await pa.supervisor.start([entry(definition)]);
+  await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   const [ia, ib] = [pa.supervisor.installation(PRODUCER)!.install_id, pb.supervisor.installation(PRODUCER)!.install_id];
+  // One installation in the Home (batch 109): it is held in the Home's scope, whichever projects run it, so its names are held for every project.
+  assert.equal(ia, ib, "both projects run the Home's one installation");
   const held = heldInstalls(home).filter(item => item.record.plugin_id === PRODUCER);
-  assert.deepEqual(held.map(item => item.scope).sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))),
-    [{ kind: "project", project_id: pa.projectId }, { kind: "project", project_id: pb.projectId }].sort((x, y) => JSON.stringify(x).localeCompare(JSON.stringify(y))), "each installation names the project it lives in");
-  assert.equal(held.find(item => item.scope.kind === "project" && item.scope.project_id === pa.projectId)!.record.install_id, ia);
+  assert.deepEqual(held.map(item => item.scope), [{ kind: "home" }], "the installation names the Home it lives in");
+  assert.equal(held[0]!.record.install_id, ia);
+  const inHome = (installId: string) => ({ scope: { kind: "home" as const }, install_id: installId });
   const as = (projectId: string, installId: string) => ({ scope: { kind: "project" as const, project_id: projectId }, install_id: installId });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, ia)), true, "the other project's installation holds");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pb.projectId, ia)), true, "an install id under another scope is not the installation asking");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome(ia)), false, "the installation asking is left out of what others hold");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, ia)), true, "an install id under another scope is not the installation asking");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pb.projectId, ia)), true, "nor under another project's");
   assert.equal(pluginHeldElsewhere(home, PRODUCER, null), true, "the Home's own activation leaves nothing out");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, inHome("another-install")), true, "an installation in the same scope that is not the one asking is not left out");
   await pb.runtime.uninstall(ib, { retain_private_data: false });
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, ia)), false, "the last installation asking holds nothing else");
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, as(pa.projectId, "another-install")), true, "an installation in the same scope that is not the one asking is not left out");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be switched on, and an unreadable installation refuses", { timeout: 180_000 }, async t => {

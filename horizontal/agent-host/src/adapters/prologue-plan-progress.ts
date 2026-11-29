@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   AgentStepBoard,
   AgentStepProgressSummary,
@@ -127,7 +128,7 @@ export function applyUnknownCommandOutcomes(
   stepBoard: AgentStepBoard,
   reconciledSteps?: ReconciledStepMap,
 ): AgentStepBoard {
-  const runEnded = ["completed", "failed", "stopped", "cancelled", "reconcile-required"].includes(view.phase);
+  const runEnded = isTerminalOrReconcilingAgentPhase(view.phase);
   const unknownCmds = view.activity.filter(item => isCommandWithUnknownOutcome(item, runEnded));
   if (!unknownCmds.length && !stepBoard.nodes.some(node => node.unknown_outcome)) return stepBoard;
 

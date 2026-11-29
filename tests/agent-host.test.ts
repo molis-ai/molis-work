@@ -16,7 +16,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 
 const BOARD = "board-agent";
@@ -399,11 +399,17 @@ test("stopping a run withdraws everything still pending for it", async () => {
   assert.equal(queue.receipt("review-5")?.status, "approved");
 });
 
-test("reconcile-required is not a terminal phase", () => {
-  assert.equal(isTerminalAgentPhase("completed"), true);
-  assert.equal(isTerminalAgentPhase("stopped"), true);
+test("AC-05: terminal phases are final, while a round needing reconciliation has stopped progressing", () => {
+  for (const phase of ["completed", "failed", "cancelled", "stopped"]) {
+    assert.equal(isTerminalAgentPhase(phase), true, phase);
+    assert.equal(isTerminalOrReconcilingAgentPhase(phase), true, phase);
+  }
   assert.equal(isTerminalAgentPhase("reconcile-required"), false);
-  assert.equal(isTerminalAgentPhase("awaiting-review"), false);
+  assert.equal(isTerminalOrReconcilingAgentPhase("reconcile-required"), true);
+  for (const phase of ["starting", "running", "awaiting-input", "awaiting-review", "paused", "compacting", "unknown"]) {
+    assert.equal(isTerminalAgentPhase(phase), false, phase);
+    assert.equal(isTerminalOrReconcilingAgentPhase(phase), false, phase);
+  }
 });
 
 test("the Prologue adapter runs a read-only role and refuses a writing one", async () => {

@@ -1,7 +1,6 @@
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escText, escapeAttr } from "./dom.js";
 import { renderBar } from "./bar.js";
-import { focusEditor } from "./edit.js";
 import { cap, childUrl, comparisonSources, fileUrl, hasFile, isEditable, itemById, stageBusy } from "./model.js";
 import { docHtml, editorHtml, idle, previewPane, welcome } from "./panes.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
@@ -9,6 +8,14 @@ import { readText } from "./request.js";
 import type { Item, ShelfPage } from "./types.js";
 
 const uiText = globalThis.t;
+
+export function focusEditor(page: ShelfPage): void {
+  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
+  if (!editor) return;
+  editor.focus();
+  const end = editor.value.length;
+  editor.setSelectionRange(end, end);
+}
 
 /** Opens the item's copy as a download in a browser, where the desktop would hand the file over. */
 export const download = (page: ShelfPage, item: Item): void => {

@@ -15,7 +15,6 @@ import { canonicalJsonText, redactSecrets } from "@molis-ai/molis-work-plugin-sd
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { getSessionAdapter } from "./adapters/index.js";
 import { canonicalEntryId, type PreparedLinkedWorkspace } from "./attribution.js";
-import { resolveLocalToolRoot } from "./discovery.js";
 import type {
   AdapterSourceContext,
   SessionAttributionSuggester,
@@ -27,7 +26,7 @@ import type {
   SessionSuggestProjectMaterial,
   SessionsPorts,
 } from "./ports.js";
-import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot } from "./runtime-view.js";
+import { isLocationActiveForTool, isSessionInScopeWithMaps, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
 import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRow } from "./store.js";
 
 const OPENING_MAX_MESSAGES = 3;

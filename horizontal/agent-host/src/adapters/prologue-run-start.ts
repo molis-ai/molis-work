@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +7,7 @@ import { STEP_TOOLS } from "../execution-plan.js";
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
 import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-ports.js";
-import { isEnded, type PrologueRunStore, type RunRecord, type SessionRecord } from "./prologue-run-store.js";
+import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
 import { RunMemoryBinding } from "./prologue-run-memory.js";
 import { runStreamState } from "./prologue-stream.js";
 import { UNMARKED_IMAGES_NOTE } from "../run-images.js";
@@ -45,7 +46,7 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
     if (!request.execution_plan) throw agentErrors.capability_unavailable("继续计划需要原确认计划");
     const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_step_board_of });
-    if (!isEnded(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
+    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
     if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("继续计划必须使用那一轮的同一版确认计划");
     if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("那一轮的计划图已经结束，请调整计划后重新开始");
   }

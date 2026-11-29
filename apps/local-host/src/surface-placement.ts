@@ -5,8 +5,8 @@ import type { SurfaceItem } from "@molis-ai/molis-work-contracts/services/surfac
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { sameReference } from "./contextual/contextual-service.js";
-import { withSurfacePlacementCall, type SurfacePlacementCall, type SurfaceReceiver } from "./placement-surface-call.js";
-import { displayedRoute, homeChanged, homeOwnsView, homeReference as ref, type HomeReadSample } from "./surface-home-display.js";
+import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-surface-call.js";
+import { availableSurfaceReceivers, displayedRoute, homeChanged, homeReference as ref, isPlacementReceiver, isSafeSurfaceReader, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
 import { offerConsequences, surfaceOfferOperation, type SurfaceOfferObject } from "./surface-offer-operation.js";
 import type { PositionChoice, PositionOfferSource } from "./surface-position-offers.js";
 import type { SurfaceProjectContext } from "./surface-project-read.js";
@@ -24,37 +24,15 @@ type ReceiverChoice = SurfaceReceiver & { original: string; current(): void };
 type PlacementBinding = PlacementSource & { receiver?: ReceiverChoice; revision: string };
 export type SurfacePlacementTarget = PlacementSource & { receivers?: readonly ReceiverChoice[] };
 
-const isReceiver = (view: Registered) => view.operation === "command" && view.action.scope === "project" && view.provider.project_id !== undefined && view.action.workflow_content?.role === "receive";
-const safeReader = (view: ActionView) => view.operation === "query" && !view.action.external && view.action.execution?.cost !== "metered"
-  && !view.action.permissions.includes("model:invoke") && (view.action.effect === undefined || view.action.effect === "read");
-
 function originalMetadata(views: readonly Registered[], source: ActionView, kind: string, receiver?: SurfaceReceiver) {
   return JSON.stringify(views.filter(view => view.action.scope === source.action.scope && isSubjectReader(view.action) && view.action.subject_kinds.includes(kind)
-    || receiver && (isReceiver(view) && view.action.workflow_content?.id === receiver.station || isSubjectReader(view.action) && view.action.scope === "project" && view.action.subject_kinds.includes(receiver.kind)))
+    || receiver && (isPlacementReceiver(view) && view.action.workflow_content?.id === receiver.station || isSubjectReader(view.action) && view.action.scope === "project" && view.action.subject_kinds.includes(receiver.kind)))
     .map(view => canonicalJsonText([ref(view), view.provider.plugin_install_id, view.action])).sort());
-}
-
-export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiver[] {
-  const installed = sample.catalog.entries.filter(entry => entry.record.state === "running" && entry.installation.scope === "project");
-  const stations = new Map<string, ActionView[]>();
-  for (const view of sample.directory) {
-    if (!view.availability.available || !isReceiver(view) || !installed.some(entry => homeOwnsView(entry, view))) continue;
-    const station = view.action.workflow_content!.id;
-    stations.set(station, [...stations.get(station) ?? [], view]);
-  }
-  const readers = sample.directory.filter(view => view.action.scope === "project" && view.provider.project_id !== undefined);
-  return [...stations].flatMap(([station, candidates]) => {
-    const [action] = candidates, kinds = action!.action.subject_kinds;
-    if (candidates.length !== 1 || kinds.length !== 1) return [];
-    const reader = findSubjectReader(readers, kinds[0]!);
-    if (reader.found !== "one" || !safeReader(reader.view) || !installed.some(entry => homeOwnsView(entry, action!) && homeOwnsView(entry, reader.view))) return [];
-    return [{ action: action!, reader: reader.view, station, kind: kinds[0]! }];
-  });
 }
 
 export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item: SurfaceItem, kind: PlacementKind, revision: string, project: string,
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
-  if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !safeReader(route.reader)) return undefined;
+  if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
   const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind);
   if (!form || original.found !== "one" || original.view !== route.reader) return undefined;

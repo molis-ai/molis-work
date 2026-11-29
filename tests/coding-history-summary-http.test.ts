@@ -99,6 +99,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding/sessions/long?window=20`)).json();
+    // AC-24: both model-written digests contribute to this session, independently of its round count.
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
     assert.equal(read.usage_total.rounds, 3, "a summary is not a round");

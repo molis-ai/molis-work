@@ -1,4 +1,4 @@
-import type { AgentRuntimeCapabilityMatrix } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunView, AgentRuntimeCapabilityMatrix } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * Pure projections behind Coding's three regions.
@@ -28,6 +28,15 @@ export type CodingSessionState =
   /** Its next round waits for another session's work in the project to finish, then starts on its own. */
   | "queued"
   | "done";
+
+export function sessionState(run: Pick<AgentRunView, "phase">): CodingSessionState {
+  if (run.phase === "completed") return "done";
+  if (run.phase === "awaiting-input") return "waiting-answer";
+  if (run.phase === "awaiting-review") return "waiting-approval";
+  if (run.phase === "paused") return "paused";
+  if (["failed", "stopped", "cancelled", "reconcile-required"].includes(run.phase)) return run.phase as CodingSessionState;
+  return "running";
+}
 
 export interface CodingSessionEntry {
   session_id: string;

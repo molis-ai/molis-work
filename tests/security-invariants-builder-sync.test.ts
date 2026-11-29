@@ -34,6 +34,7 @@ function fixture(t:TestContext){
  const storage=databases.map(db=>new SqlitePluginPrivateStorage(db).forPlugin(context,builderManifest));
  const stores=storage.map(s=>new AgentBuilderStore(s));
  const definitions=homes.map((home,index)=>builderPrivateValueReplicationOwner({home,authorize,verifyDistribution:verifySyncPluginDistribution,assertIdle(){if(index===1&&busy)throw new Error('LOCAL_PREVIEW_BUSY');}}));
+ // AC-13 uses the public journal installer on each real SQLite replica.
  const replicas=databases.map((db,index)=>{bindDatabaseSpace(db,space);db.exec(replicaSchemaSql('builder'));initializeReplica(namespacedReplicaDatabase(db,'builder'));installPrivateValueReplicationJournal(db,definitions[index]!,sql=>replicaMarkRowsSql(sql).replace(/\breplica_/g,'builder_replica_'));
   return createSqliteReplica(namespacedReplicaDatabase(db,'builder'),{...privateValueReplicaOwner(db,definitions[index]!,{spaceId:space.spaceId,projectId,title:'Builder owner',authorize}),conflictState:createSyncConflictState});});
  const create=()=>{

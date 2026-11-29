@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ObservationCleanupPreview,
@@ -28,17 +27,10 @@ export interface ManagementActionDeps {
   readonly flowOwners?: ReadonlySet<string>;
 }
 
-export function openForManagement(writer: ObservationWriter): DatabaseSync {
-  writer.flush();
-  const opened = writer.database();
-  if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
-  return opened.db;
-}
-
 export async function handleSettingsGet(deps: ManagementActionDeps, caller: ActionCallContext): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
   const readable = await resolveLiveReadableProjects(deps.env);
-  const db = openForManagement(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   const nowIso = deps.env.now().toISOString();
   return settingsViewOf(db, readStoredSettings(db), computeEvaluationHoldsSummary(db, nowIso, readable));
 }
@@ -56,7 +48,7 @@ export async function handleSettingsSet(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   // Flush queued records BEFORE applying a pause so everything that occurred prior to pausing is preserved.
-  const db = openForManagement(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   const now = deps.env.now();
   const nowIso = now.toISOString();
   const previous = readStoredSettings(db);
@@ -100,7 +92,7 @@ export async function handleSettingsSet(
 
 export function handleSpaceGet(deps: ManagementActionDeps, caller: ActionCallContext): ObservationSpaceView {
   assertPersonCaller(caller);
-  const db = openForManagement(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   return computeObservationSpace(db, deps.flowOwners);
 }
 
@@ -116,7 +108,7 @@ export async function handleCleanupPreview(
       throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
     }
   }
-  const db = openForManagement(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   return previewCleanup(db, input, deps.env.now(), deps.flowOwners);
 }
 
@@ -135,7 +127,7 @@ export async function handleCleanupApply(
   await caller.beforeEffect?.();
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
-  const db = openForManagement(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   const result = applyCleanup(db, input, deps.env.now(), deps.flowOwners);
   if (result.deleted_records > 0) deps.writer.clearFolds();
   return result;

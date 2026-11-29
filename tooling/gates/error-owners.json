@@ -115,8 +115,7 @@
         "apps/local-host/src/managed-project-*",
         "apps/local-host/src/demo-project-lifecycle.ts",
         "apps/local-host/src/project-database.ts",
-        "apps/local-host/src/project-deletion-*",
-        "apps/local-host/src/project-file-paths.ts"
+        "apps/local-host/src/project-deletion-*"
       ],
       "reason": "The project catalog: creating, binding, recovering and deleting projects (MolisWorkProjectCatalogError folds into the catalog.* codes, spec W3-02 G2). Its public module contract holds the single Catalog error declaration used by Projects and Work."
     },

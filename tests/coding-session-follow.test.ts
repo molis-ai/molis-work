@@ -17,7 +17,8 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";
 
-for (const mode of ["normal", "stop", "cancel-receipt", "revoke-receipt"] as const) test(`Coding background follower ${mode}${mode === "stop" ? " (W5-01-CODING-21: a stopped follower writes no state)" : mode.endsWith("-receipt") ? " (W5-01-CODING-19: a refused caller saves no running state)" : ""}`, { timeout: 30_000 }, async () => {
+// AC-05: a round needing reconciliation publishes one update, stops polling and admits no learning.
+for (const mode of ["normal", "reconcile-required", "stop", "cancel-receipt", "revoke-receipt"] as const) test(`Coding background follower ${mode}${mode === "stop" ? " (W5-01-CODING-21: a stopped follower writes no state)" : mode.endsWith("-receipt") ? " (W5-01-CODING-19: a refused caller saves no running state)" : ""}`, { timeout: 30_000 }, async () => {
   const stop = mode === "stop", interruptedReceipt = mode === "cancel-receipt" || mode === "revoke-receipt";
   const controller = new AbortController(); let valid = true;
   const assertCurrent = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original call revoked"); };
@@ -29,7 +30,9 @@ for (const mode of ["normal", "stop", "cancel-receipt", "revoke-receipt"] as con
     definitions: [memoryLearningActions.enqueue], handlers: [{ ...memoryLearningActions.enqueue, handle: () => { learningAdmissions++; return { outcome: "skipped", task_key: null }; } }] });
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "s", title: "会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "s", "sdk", new Date().toISOString());
-  const phases = ["running", "awaiting-review", "completed"];
+  const finalPhase = mode === "reconcile-required" ? "reconcile-required" : "completed";
+  const finalSessionState = mode === "reconcile-required" ? "reconcile-required" : "done";
+  const phases = ["running", "awaiting-review", finalPhase];
   const seenStates: string[] = [];
   let waits = 0;
   let waitSignal: AbortSignal | undefined, releaseWait: (() => void) | undefined;
@@ -110,11 +113,11 @@ for (const mode of ["normal", "stop", "cancel-receipt", "revoke-receipt"] as con
       return;
     }
     const deadline = Date.now() + 10_000;
-    while (sessions.get(DEMO_PROJECT_ID, "s").state !== "done") {
+    while (sessions.get(DEMO_PROJECT_ID, "s").state !== finalSessionState) {
       if (Date.now() > deadline) throw new Error(`still ${sessions.get(DEMO_PROJECT_ID, "s").state} after ${waits} waits`);
       await new Promise(resolve => setTimeout(resolve, 20));
     }
-    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", "waiting-approval"], "the recorded state followed the run through review to done");
+    assert.deepEqual(seenStates, [interruptedReceipt ? "idle" : "running", "running", "waiting-approval"], "the session follows the round through review to its final observed state");
     const settled = waits;
     await new Promise(resolve => setTimeout(resolve, 200));
     assert.equal(waits, settled, "a settled round is no longer followed");
@@ -122,8 +125,8 @@ for (const mode of ["normal", "stop", "cancel-receipt", "revoke-receipt"] as con
     assert.notEqual(platform.viewRevision("io.molis.work.git"), beforeGit);
     const events = platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === "io.molis.work.coding.run-updated");
     assert.equal(events.length, 1);
-    assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: "completed" });
-    assert.equal(learningAdmissions, interruptedReceipt ? 0 : 1, "MEM-V0-C2 a Run accepted without its original request receipt never admits derived learning");
+    assert.deepEqual(events[0]!.payload, { workspace_id: "work", session_id: "sdk", run_id: "r1", phase: finalPhase });
+    assert.equal(learningAdmissions, interruptedReceipt || mode === "reconcile-required" ? 0 : 1, "MEM-V0-C2 only a receipted, completed round admits learning");
   } finally { observationHeld.resolve(); stopLearning(); await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 

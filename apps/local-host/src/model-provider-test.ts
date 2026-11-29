@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -30,7 +31,7 @@ export async function testConfiguredModel(selection: ResolvedModelSelection) {
       let unsubscribe = () => {};
       const timer = setTimeout(() => { unsubscribe(); void activeAdapter.control(handle.ref, { kind: "cancel" }); reject(new Error("模型测试超时，请检查配置后重试")); }, 45_000);
       const settle = (view: Awaited<ReturnType<typeof activeAdapter.read>>) => {
-        if (!["completed", "failed", "cancelled", "stopped"].includes(view.phase)) return;
+        if (!isTerminalAgentPhase(view.phase)) return;
         clearTimeout(timer); unsubscribe(); resolve(view);
       };
       unsubscribe = activeAdapter.observe(handle.ref, settle);

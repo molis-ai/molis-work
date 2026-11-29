@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import path from "node:path";
 import type { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
@@ -38,8 +39,6 @@ export interface WriterHostActionPorts {
   /** Whether the folder is on disk: a default output directory is made the first time something writes or runs there. Absent, it always is. */
   made?(projectId: string, workspaceId: string): Promise<boolean>;
 }
-
-const ENDED = ["completed", "failed", "cancelled", "stopped"];
 
 /**
  * Parallel writers' Host side as four plugin-only actions (PG-035): a writer's worktree and bringing a child's result back each
@@ -109,7 +108,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
    */
   const worktreeRoundSource = async (project: MolisWorkProjectRuntime, session: Awaited<ReturnType<WriterRuntimePort["readSession"]>>,
     run: Awaited<ReturnType<WriterRuntimePort["read"]>>, runtime: WriterRuntimePort) => {
-    if (!ENDED.includes(run.phase) || session.latest_run && !ENDED.includes(session.latest_run.phase)) throw writerErrors.unsettled("这一轮或会话里后来的一轮仍在执行或需核对，暂不能整合");
+    if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw writerErrors.unsettled("这一轮或会话里后来的一轮仍在执行或需核对，暂不能整合");
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
     if (place?.kind !== "worktree" || !directory?.realpath_verified) throw writerErrors.source_missing("这一轮不是在宿主的独立工作树里跑的，没有可以整合的成果");
     const output = await ports.output(project.project_id);
@@ -136,7 +135,7 @@ export function registerWorkspaceGitWriters(ports: WriterHostActionPorts): () =>
     const run = await runtime.read(ref);
     if (source.subagent_id === undefined) return worktreeRoundSource(project, session, run, runtime);
     if (!runtime.subagents) throw new ActionError("actions.connection_required", "子任务成果整合执行方尚未接通");
-    if (!ENDED.includes(run.phase) || run.frozen.role_id !== "writers" || session.latest_run && !ENDED.includes(session.latest_run.phase)) throw writerErrors.unsettled("父任务仍在执行或需核对，暂不能整合");
+    if (!isTerminalAgentPhase(run.phase) || run.frozen.role_id !== "writers" || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw writerErrors.unsettled("父任务仍在执行或需核对，暂不能整合");
     const children = await runtime.subagents.list(ref), child = children.find(c => c.subagent_id === source.subagent_id);
     // Any ended child may be brought back: one that ran out of turns after writing and testing its files still did the
     // work. What lands is exactly what the person reviews file by file, re-checked at approval; unknown outcomes still block.

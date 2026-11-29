@@ -1,8 +1,9 @@
+import { readTextOrNull, statOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { promises as fs, type Stats } from "node:fs";
 import { INTEGRATION_OWNER, integrationResult } from "./runtime-integration-contract.js";
 import type { IntegrationReceipt, PreparedPlan, RuntimeIntegrationPlan, RuntimeIntegrationResult } from "./runtime-integration-contract.js";
-import { fileModeOrUndefined, replaceTextFile, restoreTextSnapshot, textWriteMatches, readTextOrNull } from "./runtime-installation-files.js";
+import { replaceTextFile, restoreTextSnapshot, textWriteMatches } from "./runtime-installation-files.js";
 import { changeMcpClientCredential } from "../mcp-client-credentials.js";
 
 // The resident host has one process; confirmations from separate service objects share this target queue.
@@ -43,14 +44,14 @@ export async function applyRuntimeIntegration(prepared: PreparedPlan, ports: App
   try {
     if (prepared.nextConfigText !== prepared.beforeConfigText) {
       if (prepared.beforeConfigText != null && plan.backup_path) {
-        const mode = await fileModeOrUndefined(configPath); current();
+        const mode = (await statOrNull(configPath))?.mode; current();
         await ports.writeBackup(prepared.beforeConfigText, mode === undefined ? undefined : mode & 0o777); current();
       }
       if (!await textWriteMatches(configPath, prepared.beforeConfigText, originalConfigIdentity)) {
         throw new Error("Runtime 配置在写入前发生了变化");
       }
       current();
-      const mode = await fileModeOrUndefined(configPath); current();
+      const mode = (await statOrNull(configPath))?.mode; current();
       configIdentity = await replaceTextFile(configPath, prepared.nextConfigText, mode, current);
       configMutated = true; current();
     } else if (prepared.nextConfigText != null) { configIdentity = await fs.lstat(configPath); current(); }

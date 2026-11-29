@@ -1,3 +1,4 @@
+import { lstatOrNull, readTextOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -7,7 +8,7 @@ import { INSTALLATION_FILE, RELEASE_FILE, isCurrentInstallManifest, isCurrentRel
 import type { TextMutation, InstallManifest } from "./home-contract.js";
 
 export async function ensureDirectory(directory: string): Promise<void> {
-  const state = await pathState(directory);
+  const state = await lstatOrNull(directory);
   if (state?.isDirectory()) return;
   if (state) {
     throw installerErrors["installer.home.not_directory"](`Molis Work 安装路径不是目录: ${directory}`);
@@ -16,7 +17,7 @@ export async function ensureDirectory(directory: string): Promise<void> {
 }
 
 export async function writeOwnedText(filePath: string, content: string, mutations: TextMutation[]): Promise<boolean> {
-  const previous = await readTextIfPresent(filePath);
+  const previous = await readTextOrNull(filePath);
   if (previous === content) return false;
   if (
     previous != null
@@ -24,7 +25,7 @@ export async function writeOwnedText(filePath: string, content: string, mutation
   ) {
     throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
   }
-  const previousMode = previous == null ? undefined : (await pathState(filePath))?.mode;
+  const previousMode = previous == null ? undefined : (await lstatOrNull(filePath))?.mode;
   mutations.push({ filePath, previous, ...(previousMode == null ? {} : { mode: previousMode & 0o777 }) });
   await writeAtomic(filePath, content, 0o755);
   return true;
@@ -36,21 +37,21 @@ export async function replaceOwnedJson(
   mutations: TextMutation[],
 ): Promise<void> {
   upgradeVersionedFileInPlace(INSTALLATION_FILE, filePath);
-  const previous = await readTextIfPresent(filePath);
+  const previous = await readTextOrNull(filePath);
   if (previous != null) {
     const parsed = parseJson(previous, filePath);
     if (!isCurrentInstallManifest(parsed)) {
       throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
     }
   }
-  const previousMode = previous == null ? undefined : (await pathState(filePath))?.mode;
+  const previousMode = previous == null ? undefined : (await lstatOrNull(filePath))?.mode;
   mutations.push({ filePath, previous, ...(previousMode == null ? {} : { mode: previousMode & 0o777 }) });
   await writeAtomic(filePath, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 export async function readOwnedJson(filePath: string): Promise<InstallManifest | null> {
   upgradeVersionedFileInPlace(INSTALLATION_FILE, filePath);
-  const text = await readTextIfPresent(filePath);
+  const text = await readTextOrNull(filePath);
   if (text == null) return null;
   const parsed = parseJson(text, filePath);
   if (!isCurrentInstallManifest(parsed)) {
@@ -83,15 +84,6 @@ export async function rollbackTextMutations(mutations: TextMutation[]): Promise<
   }
 }
 
-export async function pathState(filePath: string) {
-  try {
-    return await fs.lstat(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 export async function readText(filePath: string, code: "installer.source.asset_missing"): Promise<string> {
   try {
     return await fs.readFile(filePath, "utf8");
@@ -100,17 +92,8 @@ export async function readText(filePath: string, code: "installer.source.asset_m
   }
 }
 
-async function readTextIfPresent(filePath: string): Promise<string | null> {
-  try {
-    return await fs.readFile(filePath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 export async function readJsonIfPresent<T>(filePath: string): Promise<T | null> {
-  const text = await readTextIfPresent(filePath);
+  const text = await readTextOrNull(filePath);
   return text == null ? null : (parseJson(text, filePath) as T);
 }
 

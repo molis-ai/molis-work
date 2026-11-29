@@ -1,18 +1,10 @@
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
 import type { Dataset, DatasetPage } from "./types.js";
 
 const uiText = globalThis.t;
 
 const firstLine = (value: unknown, fallback = "") => String(value || "").trim().split("\n")[0].trim() || fallback;
-
-const whenOf = (value: string) => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), sameYear ? "month-day" : "date") });
-};
 
 /** The directory of tables: its rows, which one is open, and loading and failing to load it. */
 export function installList(page: DatasetPage): void {
@@ -48,7 +40,7 @@ export function installList(page: DatasetPage): void {
     row.append(
       leading,
       textCell("plugin-stage-fact", columns ? uiText.text("dataset.list.size", { columns, rows }) : uiText.text("dataset.list.empty-table")),
-      textCell("plugin-stage-meta", firstLine(record.description, whenOf(record.updated_at))),
+      textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
       fixedCell(record),
     );
     item.append(row);

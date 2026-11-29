@@ -1,5 +1,6 @@
+import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { firstLine, textCell, whenOf } from "./dom.js";
+import { firstLine, textCell } from "./dom.js";
 import type { Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
@@ -47,7 +48,7 @@ export function installList(page: PptPage): void {
       row.append(
         leading,
         textCell("plugin-stage-fact", uiText.text("ppt.slides.count", { count: (record.slides || []).length })),
-        textCell("plugin-stage-meta", firstLine(record.description, whenOf(record.updated_at))),
+        textCell("plugin-stage-meta", firstLine(record.description, formatDirectoryDate(record.updated_at, uiText))),
         fixedCell(page, record),
       );
       item.append(row);

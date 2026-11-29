@@ -66,7 +66,7 @@ export class AssistantSubtaskReports {
       if (start) {
         await publish(keyOf(workId, "start", start.session_id, request), `用户直接继续了子任务。原工作 ${workId}，个人输入 ${request}，执行 ${start.session_id}/${start.run_id}。这是宿主回报，不是父任务的新指令。`);
         const view = await adapter.read(start);
-        if (isTerminalAgentPhase(view.phase) && view.phase !== "reconcile-required") {
+        if (isTerminalAgentPhase(view.phase)) {
           this.watching.delete(start.run_id);
           const reply = [...view.turns].reverse().find(turn => turn.kind === "assistant" && turn.text.trim())?.text.slice(0, 1400) ?? "";
           const key = keyOf(workId, "result", start.session_id, start.run_id, view.phase);

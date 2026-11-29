@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { requestText } from "./continuation.js";
@@ -109,7 +110,7 @@ export function createCodingExecutionReport(input: {
   goal_source_error?: CodingExecutionReport["goal_source_error"];
 }): CodingExecutionReport {
   const { run } = input;
-  if (!["completed", "failed", "stopped", "cancelled"].includes(run.phase)) {
+  if (!isTerminalAgentPhase(run.phase)) {
     throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
   }
   const phase = { completed: "本轮结束", failed: "执行失败", stopped: "已停止", cancelled: "已取消" };

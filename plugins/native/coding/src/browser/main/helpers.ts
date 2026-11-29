@@ -1,4 +1,3 @@
-import { MENTIONS_MARKER, digestTask } from "../../continuation.js";
 import type { Page } from "./page.js";
 
 /** The name a session's unsent draft is kept under in this browser. */
@@ -28,12 +27,6 @@ export function following(page: Page): boolean {
 /** Draws the Host's review cards for some rounds in a container, for as long as the session stays on show. */
 export function showReviews(page: Page, container: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null, scope?: { readonly runSession: string; readonly limit: number }) {
   return page.host.showReviews?.(container, refs, sessionId, workspaceId, scope, { lifetime: page.lifetime, signal: page.s.viewSignal });
-}
-
-/** The person's own task, read out of the text a round was sent. */
-export function ownTask(text: string): string {
-  const own = digestTask(text), at = own.indexOf(MENTIONS_MARKER);
-  return at < 0 ? own : own.slice(0, at);
 }
 
 /** Forgets the rounds held for the open session, so the next read starts from the newest. */

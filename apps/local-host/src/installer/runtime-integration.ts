@@ -1,3 +1,4 @@
+import { readTextOrNull, statOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
@@ -13,7 +14,7 @@ import { applyRuntimeIntegration, serializeRuntimeConfirmation } from "./runtime
 import { RuntimeIntegrationPlanner } from "./runtime-integration-planner.js";
 import { captureRuntimeConfigBackup, runtimeConfigBackupPath } from "./runtime-config-backups.js";
 import { digest } from "./runtime-config-text.js";
-import { writeAtomic, readTextOrNull, pathState, anyPathExists, canExecute, isInside } from "./runtime-installation-files.js";
+import { writeAtomic, anyPathExists, canExecute, isInside } from "./runtime-installation-files.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { hasMcpClientCredential } from "../mcp-client-credentials.js";
 
@@ -186,7 +187,7 @@ export class RuntimeIntegrationService {
       const releasePath = path.resolve(this.homeDirectory, installed.installation.release_path);
       if (!isInside(this.homeDirectory, releasePath)) return null;
       const nextLauncher = path.join(this.homeDirectory, "bin", "molis-work-mcp");
-      if (!(await pathState(nextLauncher))?.isFile()) return null;
+      if (!(await statOrNull(nextLauncher))?.isFile()) return null;
       return { launcherPath: nextLauncher };
     } catch {
       return null;

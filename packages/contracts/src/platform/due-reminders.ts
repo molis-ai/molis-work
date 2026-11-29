@@ -1,5 +1,6 @@
 import { inputSchemaFor } from "./action-input.js";
-import { ActionError, type ActionDefinition, type ActionSubject } from "./actions.js";
+import { ActionError } from "./action-errors.js";
+import type { ActionDefinition, ActionSubject } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA } from "./action-subjects.js";
 
 /**

@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingText } from "./words.js";
 
@@ -7,8 +8,6 @@ export interface CodingFollowUpRun {
   phase: string;
   activity?: ReadonlyArray<{ name: string; state: string; target?: string | null }>;
 }
-
-const ENDED = new Set(["completed", "failed", "stopped", "cancelled", "reconcile-required"]);
 
 /**
  * A follow-up's id is the selector of the round card's control it presses, so the page presses that control and nothing
@@ -22,7 +21,7 @@ export const CODING_NEXT_STEP = {
 
 /** What follows a round on its card, as next steps beside the composer: check and continue, then its changes, in Coding's words. */
 export function codingFollowUps(run: CodingFollowUpRun, say: CodingText): InteractionNextStep[] {
-  if (!ENDED.has(run.phase)) return [];
+  if (!isTerminalOrReconcilingAgentPhase(run.phase)) return [];
   const steps: InteractionNextStep[] = [];
   if (run.phase === "reconcile-required") steps.push({ id: CODING_NEXT_STEP.recover(run.ref.run_id), label: say("coding.round.check-continue"), source: say("coding.round.reconcile") });
   // The card offers its changes when the round wrote a file, counted the way the card counts them.

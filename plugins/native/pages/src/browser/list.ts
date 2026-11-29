@@ -1,4 +1,4 @@
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
 import { closeMove } from "./menus.js";
@@ -15,14 +15,6 @@ type ActiveCell = {
   readonly column: number;
 };
 const activeCells = new WeakMap<PagesPage, ActiveCell>();
-
-function formatTime(value: string | undefined): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const sameYear = date.getFullYear() === new Date().getFullYear();
-  return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), sameYear ? "month-day" : "date") });
-}
 
 const fixedCell = (_page: PagesPage, record: PagesRecord) => {
   if (!record.publication_pending && !(record.artifact_version > 0)) return null;
@@ -65,7 +57,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   title.textContent = record.title;
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
-  meta.textContent = formatTime(record.updated_at);
+  meta.textContent = formatDirectoryDate(record.updated_at, uiText);
   row.append(leading, meta);
   const fixed = fixedCell(page, record);
   if (fixed) row.append(fixed);

@@ -1,3 +1,4 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FrameScope } from "./types.js";
 
 /** The most characters a file name saved from a plugin page may have. */
@@ -10,7 +11,7 @@ const FILE_NAME_LIMIT = 200;
  */
 function savedFileName(name: string): string {
   const extension = /\.[A-Za-z0-9]{1,10}$/u.exec(name.slice(-11))?.[0] ?? "";
-  return [...name.slice(0, name.length - extension.length).slice(0, 2 * FILE_NAME_LIMIT)].slice(0, FILE_NAME_LIMIT - extension.length).join("") + extension;
+  return cutCharacters(name.slice(0, name.length - extension.length), FILE_NAME_LIMIT - extension.length) + extension;
 }
 
 /** Downloads use the page's exact read authority. The plugin never receives the owner's blob URL. */

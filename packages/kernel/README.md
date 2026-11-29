@@ -18,7 +18,8 @@ ActionService.registerProvider 注册同一提供方的合同、处理器与消�
 
 | 文件 | 用途 |
 | --- | --- |
-| [src/index.ts](src/index.ts) | CapabilityRegistry、错误与处理器类型；包的根入口，转出核心，不转出情境排序 |
+| [src/index.ts](src/index.ts) | 包的根入口，导出动作服务、能力注册表及调用方使用的核心接口 |
+| [src/capability-registry.ts](src/capability-registry.ts) | 能力登记、撤下、查找、可用性检查与处理器调用，定义 CapabilityRegistry 及处理器类型 |
 | [src/call-scope.ts](src/call-scope.ts) | 核心：调用编号的作用域：生成、沿用、随操作结束关闭；记下「这个编号下留了调用记录」 |
 | [src/action-settlement.ts](src/action-settlement.ts) | 核心：一次调用的结算：补编号、描述被调的动作、告诉 `settled` 钩子它怎样结束 |
 | [src/action-service.ts](src/action-service.ts) | 核心：`ActionService`（注册、发现、授权、调用、`beforeEffect`、场景） |

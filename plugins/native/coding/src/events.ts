@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginEventType } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 
@@ -141,7 +142,7 @@ const codingRunUpdatedType: PluginEventType = {
   type_version: /* @version event.io.molis.work.coding.run-updated */ 1,
   validate(payload: unknown) {
     if (!isRecord(payload)) throw new Error("run-updated 不是对象");
-    if (typeof payload.phase !== "string" || !["completed", "failed", "stopped", "cancelled", "reconcile-required"].includes(payload.phase)) throw new Error("phase 不是停止或待核对状态");
+    if (typeof payload.phase !== "string" || !isTerminalOrReconcilingAgentPhase(payload.phase)) throw new Error("phase 不是停止或待核对状态");
     return { workspace_id: requireText(payload.workspace_id, "workspace_id"),
       session_id: requireText(payload.session_id, "session_id"), run_id: requireText(payload.run_id, "run_id"), phase: payload.phase };
   },

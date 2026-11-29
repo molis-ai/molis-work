@@ -1,6 +1,6 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRoundTally, type ChangeTally, type RoundNet, type RoundWrite } from "../../round-tally.js";
 import { editedPaths } from "../../timeline.js";
-import { terminal } from "./composer-state.js";
 import { api, sessionPath } from "./request.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
@@ -39,7 +39,7 @@ interface RoundStats { readonly added_lines: number; readonly removed_lines: num
  */
 export function readChangeTally(page: Page, run: RunView, redraw: () => void): void {
   const sessionId = page.s.current, runId = run.ref.run_id, own = memory(page), id = key(sessionId, runId);
-  if (!terminal(run.phase) || run.phase === "reconcile-required" || !editedPaths(run).length || own.tallies.has(id) || own.asked.has(id)) return;
+  if (!isTerminalAgentPhase(run.phase) || !editedPaths(run).length || own.tallies.has(id) || own.asked.has(id)) return;
   own.asked.add(id);
   const signal = page.s.viewSignal;
   void api<{ stats: RoundStats | null }>(page, sessionPath(sessionId, runId) + "/changeset?stats=1").then(({ stats }) => {

@@ -29,7 +29,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
-import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -643,16 +643,9 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
     if (!pid) await new Promise(resolve => setTimeout(resolve, 25));
   }
   assert.ok(pid > 0, "signed sandbox work terminal spawned a real OS process");
-  await addProjectPlugin(home.web, project.project_id, SIGNED_SANDBOX_ID);
-  const membership = await home.web.delete<{ plugins: string[] }>(`/api/settings/projects/${project.project_id}/plugins`, {
-    plugin_id: SIGNED_SANDBOX_ID, expected_revision: await projectPluginRevision(home.web, project.project_id),
-  });
-  assert.ok(!membership.plugins.includes(SIGNED_SANDBOX_ID));
-  const remaining = await projectClient.invoke(person, workTerminalActions.list, {
-    plugin_id: SIGNED_SANDBOX_ID, subject: { kind: "sandbox_card", id: "card-1" },
-  }) as { panels: Array<{ panel_id: string; running: boolean }> };
-  assert.ok(remaining.panels.some(panel => panel.panel_id === opened.panel_id && panel.running), "B2R-08: removing the Home member keeps the project installation's terminal running");
-  assert.doesNotThrow(() => process.kill(pid, 0), "the project terminal keeps its original process");
+  // B2R-08 (a Home member removed from the project kept the project installation's terminal) is gone with batch 109-3: a signed package has
+  // one installation, the Home's, run in the projects it is added to, so there is no separate Home member to take out.
+  assert.doesNotThrow(() => process.kill(pid, 0), "the project terminal's process is running");
 
   // P0-5: Revoking the pinned publisher immediately kills the live OS process.
   await home.web.post("/api/settings/plugin-publishers/revoke", { key_id: publisher.identity });

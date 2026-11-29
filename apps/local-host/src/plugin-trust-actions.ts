@@ -119,9 +119,10 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
   const model = () => hostTextForCommit(home, completion);
   return {
     service: new SkillAuthoringService({ ...skillPackagePorts(home, source, install, resolveProject),
+      // The personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at the
+      // partition's door like the project's pack, and the uninstall applies in every partition.
       uninstall: async (scope, who, caller) => {
-        if (scope === "home") await install.controlHome("uninstall", { plugin_id: SKILL_AUTHORED_PLUGIN_IDS.home, keep_data: false }, caller);
-        else await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_IDS.project, keep_data: false }, who, caller);
+        await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_IDS[scope], keep_data: false }, who, caller);
       },
       installedPublisher: async (scope, projectId) => {
         const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);

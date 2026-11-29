@@ -319,7 +319,10 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
       { runtime_scope: string; skills?: Array<{ skill_id: string; state: string }> };
     assert.equal(preview.runtime_scope, "project");
     assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the project's manual state is what the upgrade preview shows");
-    await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
-      { bundle: signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills }) }), { code: "plugin.home_scope_unavailable" });
+    // A Skill-only pack may be the person's own (user decision 2026-11-28): one that asks for the Home previews as the Home's, a member of every
+    // partition. A package with code that asks for the Home is still refused (security-invariants-skill-import, skill-catalog-runtime).
+    const personal = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
+      { bundle: signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills }) })) as { runtime_scope: string };
+    assert.equal(personal.runtime_scope, "home");
   } finally { await h.close(); }
 });

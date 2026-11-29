@@ -96,6 +96,8 @@ test("RAC-961 the Runtime a package is installed into is the one its Manifest na
   assertScopeFitsRuntime(home.manifest, PINNED, "home");
   assertScopeFitsRuntime(project.manifest, PINNED, "project");
   assertScopeFitsRuntime(home.manifest, PINNED, undefined);
+  // A personal Skill pack (content, no code) is a member of every partition (user decision 2026-11-28): its Home scope runs in a partition.
+  assertScopeFitsRuntime({ ...home.manifest, kind: "content" }, PINNED, "project");
   const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
   assert.throws(() => projectRuntime.install({ definition: home, deployment: "local", grants: [], trust: PINNED }), code("plugin.home_scope_unavailable"));
   assert.throws(() => homeRuntime.install({ definition: project, deployment: "local", grants: [], trust: PINNED }), code("plugin.home_scope_unavailable"));

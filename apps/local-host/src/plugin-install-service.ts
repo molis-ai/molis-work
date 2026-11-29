@@ -1,4 +1,4 @@
-import type { InstalledPackageRepair } from './installed-plugin-common.js';
+import { isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
@@ -318,8 +318,9 @@ export class PluginInstallService {
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
     const { manifest } = pkg, runtime_scope = scopeOf(manifest);
-    // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused.
-    if (runtime_scope === 'home') throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
+    // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
+    // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
+    if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
     if (manifest.databases?.home) await validateSandboxHomeSchema(manifest.databases.home);
     if (manifest.databases?.partition) await validateSandboxHomeSchema(manifest.databases.partition);
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
@@ -465,8 +466,9 @@ export class PluginInstallService {
     await this.assertIntegrationsFree(held.pkg.manifest);
     this.assertPublisherStanding(key_id);
     // Each scope checks its own installations. Only the installed publisher can upgrade a signed package; another publisher is refused
-    // before it can be pinned or kept. An id belonging to the Host's own plugins was already refused at preview.
-    const inHome = runtime_scope === 'home';
+    // before it can be pinned or kept. An id belonging to the Host's own plugins was already refused at preview. A personal Skill pack is
+    // installed through the partition it is confirmed in, as any package, and is then a member of every partition (user decision 2026-11-28).
+    const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
     const homeEntries = inHome ? await (this.ports.homeInstalled?.() ?? []) : [];
     const projectEntries = !inHome ? await this.ports.installed(held.project_id) : [];
     const homePresent = inHome ? checkExistingInstall(homeEntries, held.pkg.manifest, key_id, true) : undefined;

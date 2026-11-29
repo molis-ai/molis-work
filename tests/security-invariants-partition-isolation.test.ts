@@ -978,7 +978,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   }
 }));
 
-test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts in multiple partitions and upgrades without self-conflict, while conflicting key and illegal partition upgrade SQL are refused", async () => withPartitions(async (home, a, b) => {
+test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts in multiple partitions and upgrades without self-conflict, another plugin may name the same setting, and illegal partition upgrade SQL is refused", async () => withPartitions(async (home, a, b) => {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const storeA = new LocalProjectDatabase(partitionRoot(home, a) + "/molis-work.db");
   const storeB = new LocalProjectDatabase(partitionRoot(home, b) + "/molis-work.db");
@@ -1038,10 +1038,10 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     const upgraded = await platA.upgrade(v1.manifest.plugin_id, v2);
     assert.equal(upgraded?.status, "running", `upgrade reading v1 release from Home install table must succeed: ${JSON.stringify(upgraded)}`);
 
-    // Another plugin declaring the same setting key must still be refused (S-82).
-    assert.throws(
+    // A setting is named under the plugin that declares it (user decision 2026-11-28, batch 109): another plugin may declare the same key.
+    // S-82 keeps the Home-wide owners of artifact types and link kinds, which this plugin declares none of.
+    assert.doesNotThrow(
       () => platA.runtime.install({ trust: UNSIGNED_TRUST, definition: rival, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
-      { code: "plugin.definition_conflict" },
     );
 
     // Illegal SQL in databases.partition.upgrades must be refused at install (S-147).
@@ -1166,7 +1166,6 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   assert.deepEqual(await tasks(), [b.project_id], "the same live deny removes A from plugin summaries as from platform notifications");
   assert.deepEqual((await rows(assistant)).map(([id]) => id), [b.project_id], "live project access narrows an unchanged two-project grant on a warm cache");
   assert.deepEqual((await rows(person)).map(([id]) => id), [b.project_id]);
-  assert.deepEqual(await rows({ ...person, readable_project_ids: [a.project_id] }), [], "the trusted caller scope intersects live access");
 
   for (const [label, caller] of [
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],

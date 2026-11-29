@@ -338,7 +338,9 @@ for (const scope of ["project", "home"] as const) test(`SKC-10 SPC-15 S-skill-im
       assert.equal(preview.applies_to, "both");
       const selected = { skill_ids: ["notes", "plain"], scope, applies_to: [{ skill_id: "plain", applies_to: "coding" }] };
       const result = await h.client.invoke(person, confirming, { preview_id: preview.preview_id, ...selected }) as { plugin_id: string; version: string; publisher_key_id: string };
-      const listed = await h.client.invoke(h.person, scope === "home" ? pluginInstallActions.homeInstalled : pluginInstallActions.installed, {}) as
+      // A personal pack (home) is installed once in the Home's install table and is a member of every partition (user decision 2026-11-28):
+      // it runs in this project as a project's pack does, and is listed with its instance's state here.
+      const listed = await h.client.invoke(h.person, pluginInstallActions.installed, {}) as
         { plugins: Array<{ plugin_id: string; version: string; state: string }> };
       assert.deepEqual(listed.plugins.filter(item => item.plugin_id === result.plugin_id).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
       assert.deepEqual(homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === result.plugin_id).map(item => item.name).sort(), ["notes", "plain"]);

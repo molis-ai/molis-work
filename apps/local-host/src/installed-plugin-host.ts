@@ -38,7 +38,7 @@ import { pluginSecrets } from './installed-plugin-secrets.js';
 import { discardSandboxPartitionLibraries } from './plugin-sandbox-partition-library.js';
 import { createPluginModelGeneration } from './installed-plugin-model.js';
 import { APPROVED_KEY, installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext } from './installed-plugin-lifecycle.js';
-import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
+import { installedApprovals, installedCatalog, installedOffers, installedRecords, isInstalledPackage, isPersonalSkillPack, packagedReleases, installedPackageRecovery } from './installed-plugin-common.js';
 import { forgetInstallationConnections } from './plugin-installation-cleanup.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
@@ -147,7 +147,13 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   // the system made (a crash, idle) is only the instance's, in memory, and does not hold it off after a restart.
   let switchedOff: Set<string> = new Set();
   const installing = new Set<string>();
-  const isHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
+  const packages = new SandboxPackageStore(homeDirectory);
+  // A personal Skill pack is a member of every partition, later ones included (user decision 2026-11-28): installed here wherever it was installed from.
+  const personalPack = (pluginId: string) => {
+    const row = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
+    return !!row && isPersonalSkillPack(packages.installedManifest(row));
+  };
+  const isHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId) || personalPack(pluginId);
   const readHere = async () => {
     const listed = await options.membership?.();
     here = listed ? new Set(listed.plugins) : undefined;
@@ -177,13 +183,15 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   };
   const records = () => listed.records().map(own);
   const recordFor: typeof listed.recordFor = (pluginId, retryUninstall) => own(listed.recordFor(pluginId, retryUninstall));
-  const packages = new SandboxPackageStore(homeDirectory), packagedFor = packagedReleases(packages, standing);
+  const packagedFor = packagedReleases(packages, standing);
   const releaseFor = (pluginId: string): InstalledRelease | undefined => {
     const record = recordFor(pluginId);
     if (!record) return undefined;
     try { return packagedFor(record); } catch (error) { recoveryErrors.set(pluginId, error); return undefined; }
   };
-  const approvedFor = installedApprovals(storage);
+  // A personal Skill pack's approval is its installation's (install means grant): a partition it joins by itself has given it none of its own.
+  const approvalHere = installedApprovals(storage);
+  const approvedFor = (pluginId: string) => approvalHere(pluginId) ?? (personalPack(pluginId) ? releaseFor(pluginId)?.permissions ?? null : null);
   const titleOf = (pluginId: string) => releaseFor(pluginId)?.design.title ?? trials?.title(pluginId);
   const assertInstalled = (identity: Readonly<SandboxIdentity>) => {
     const record = recordFor(identity.pluginId);

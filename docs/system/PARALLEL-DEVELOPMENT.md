@@ -1,5 +1,7 @@
 # 多会话并行开发
 
+> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：`113-2` 将退役 `tooling/versions.json`、`scripts/merge-drivers/`、135 份形式主义门禁快照与 `visual-audit.yml`（改为按需工具与 `<30s` 6 项真护栏 `health:check`）。下文中涉及 `tooling/versions.json`、合并驱动与 `verify-release-versions.mjs` 的说明仅为 `113-2` 合入前的过渡期现役记录。
+
 状态：现行规范（2026-10-08 入库）。同一台机器上常有几个会话（人和 Agent）、很多个工作树、几个在途 PR 同时在改这个仓库。这份文档写它们怎样不互相踩：开工、改枢纽文件、构建与测试排时段、合并、清理。每条规则后面写了依据；还没做、还开着的在最后一节「还没做、还开着」。`AGENTS.md`「协作」一节指到这里。
 
 文中的「路线图」是 `specs/archive/repository-anti-corruption/roadmap-2026-10-07.md`，`W1-13` 这样的编号是它排出的切片，进度以 `specs/archive/repository-anti-corruption/spec.md` §10 为准；「spec」指该目录的 `spec.md`。

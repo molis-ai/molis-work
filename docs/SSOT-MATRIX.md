@@ -1,5 +1,9 @@
 # Molis Work 架构 SSOT 索引
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），离线本地免登录为一等空间，权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 下方包表仍按现役 `workspace-packages.mjs` 核对；表中涉及 `packages/plugin-sandbox`、`packages/im-ui`、`apps/server`、`horizontal/connector-host`、`horizontal/evidence`、`horizontal/home`、常驻 `horizontal/evaluation`、发布者签名与 `databases.project` 的旧职责描述均为过渡期记录，将于 `113-3`～`113-8` 随代码退场同步更新。
+
 2026-09-08 Cutover 后，现有产品实现已退出旧混合目录；正式调用链位于实际 workspace 包，当前清单以 [`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) 为准，数量由 `pnpm boundary:check` 的 `packageCount` 输出。产品启动器已归 apps/desktop/launchers；0.1.x 的根 SDK 已于 2026-10-04 删除（用户决定），根包不导出代码。历史验收证据见 [Cutover 验证](../specs/molis-work-architecture-reorganization/cutover-validation.md)，不能替代后续变更的验收。本文描述当前 owner；各阶段历史数字保留在对应验证报告，不再作为当前实现位置。
 
 空间归属由 `packages/storage` 维护不可变元数据与 Store 绑定，`apps/local-host` 按验证后的账号选择独立 Home/Host；项目模块接收 `spaceId`，项目与插件内容继承所在 Store/Home。2026-09-30 的[空间归属切片](../specs/archive/personal-space-ownership/spec.md)验证了本地与个人空间，当时团队仅预留、尚未实现云同步。此后的个人同步已有本机联调和可配置 HTTPS 端点，生产部署与真实双设备的证据在[个人同步总纲](../specs/personal-cloud-sync/spec.md)更新；团队项目交换的边界见[架构说明](system/ARCHITECTURE.md)与[存储和交换](platform/STORAGE-AND-EXCHANGE.md)。

@@ -1,5 +1,9 @@
 # 调用链
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），离线本地免登录为一等空间，权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 `packages/plugin-sandbox` 双轨、签名准入、`consumes` 校验、首页 30 分钟 TTL、多条 `/api/internal/*` 平行网关、固定轮询刷新（将由 `B-09` 单条复用 SSE 与 `S01` 统一 `refresh` 取代）及 `apps/server` 的旧链路仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步更新。
+
 状态：现行。对照 main（4d59cd4d）逐环节读码写成（2026-10-08）；链 4、5、8 此前没有逐环节记录，这次首次读码核对。凡写「已定」的，出处是 [防腐整理 spec](../../specs/archive/repository-anti-corruption/spec.md#10-42419-普查与路线2026-10-07) 里用户的决定（§1 的 10-07、10-08 各行与 §10 的 27 项决定表，下称「决定 n」）；已定而代码里还没做的，都标「目标」，并写明今天是什么样。本机的正式入口——桌面壳、浏览器页面、CLI、MCP 与助理——都直接落在常驻 Local Host，不经 `apps/server`（实验性服务端启动器，不属于 Desktop/npm 的正式产品入口）。
 
 这份文档回答一个问题：一件事从入口走到落库，中间经过谁、带着什么身份、怎样被拒绝、留下什么痕迹。八条链路来自 `docs/prompts/repository-anti-corruption.md` §4.2，每条链一张环节表：

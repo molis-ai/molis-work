@@ -1,6 +1,8 @@
 # 自审五律、实看验收与防回归门禁手册
 
-不要把视觉问题留到最后等用户挑刺。任何 UI 改动在提评审前，必须同时通过 **人工目视自审** 与 **自动化门禁**。
+不要把视觉问题留到最后等用户挑刺。任何 UI 改动在提评审前，必须同时通过 **人工目视自审** 与 **轻量化自动化检查**。
+
+> **防线前移与轻量验证原则（决定 70）**：① 色彩、暖色克制、对比度与组件秩序是**开发与构建期的工艺标准**，严禁做成运行期阻断用户保存草稿或应用自定义皮肤的硬门槛，也绝不在运行期启动无头 Chrome 考核用户主题（用户自定义只给纯数学非阻断可读性提示＋一键恢复默认）；② 样式、未定义 CSS 变量与 `window.confirm`/`alert`/`prompt` 优先靠**毫秒级静态 CSS/AST 检查**守住，浏览器 E2E 仅覆盖少数核心用户主路径（复用单个 Chrome 实例、零 `> 500ms` 硬编码 sleep），不再铺开重型多表面全站视觉 E2E。
 
 ---
 
@@ -16,9 +18,9 @@
 
 ## 2. 自动化门禁速查命令（本机多会话统一加 `--jobs 1`，先 `pnpm build`）
 
-> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。
+> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：`pnpm plugin-styles:check`、`pnpm page-assets:check`、`pnpm actions:update`、`tooling/versions.json` 及 `pnpm studio:replay` 仅作为过渡期必跑门禁适用至 `113-2`/`113-8` 退役或降级为按需工具前。
 
-### A. 设计系统、样式与边界门禁（必跑）
+### A. 设计系统、样式与边界门禁（必跑；`pnpm plugin-styles:check` 适用至 `113-2`/`113-8` 降级或退役前）
 ```bash
 pnpm health:check
 pnpm boundary:check
@@ -40,7 +42,7 @@ node scripts/run-tests.mjs \
 node scripts/gates/translations.mjs --missing
 node scripts/audit-ui-copy.mjs --strict
 
-# 静态资源体积与首屏字节（按 tooling/gates/page-asset-budgets.json 预算表验收；调高上限或把资源移出路由须先问用户）
+# 静态资源体积与首屏字节（113-2/113-8 降级为按需工具或退役前按 tooling/gates/page-asset-budgets.json 预算表验收；调高上限或把资源移出路由须先问用户）
 pnpm page-assets:check
 node scripts/gates/first-screen.mjs --base origin/main
 
@@ -62,7 +64,7 @@ node scripts/run-tests.mjs \
   tests/menu-exit-motion.e2e.test.ts \
   --jobs 1
 
-# 改了 skills/molis-plugin-dev/ 或 horizontal/plugin-studio/src/agent-prompts.ts 时必跑
+# 改了 skills/molis-plugin-dev/ 或 horizontal/plugin-studio/src/agent-prompts.ts 时必跑（113-5/113-8 退役旧 380 条回放门禁前适用）
 pnpm studio:replay
 pnpm studio:replay smoke
 ```
@@ -74,8 +76,8 @@ pnpm studio:replay smoke
 1. **静态精细度与全插件 CSS 覆盖**（`tests/soft-workbench-refinement.test.ts`）：扫描全量内置插件样式（含 JS 内嵌样式块与独立导出 HTML）及 `IM_STYLES`，按规范化 CSS 规则拦截越阶圆角、违禁上浮、非标曲线/字阶、滚动条样式与插件视口布局 `@media`。
 2. **零未定义 CSS 变量守卫**：核对所有产出 CSS 束中 `var(--*)` 均有真实定义，杜绝拼写错与幽灵变量。
 3. **独立壳完整度守卫**：校验所有独立 HTML 壳（Workbench、Settings、IM、Plugin Document、Side View、Home Plugin、Catalog 子 iframe）均带 `appearanceHead()` 与必需共享脚本。
-4. **原生失控控件零新增棘轮**：拦住新增 `window.confirm/alert/prompt`、未包裹可见 `<select>`、原生 `date/time` 输入与硬编码中文过滤。
-5. **浏览器确定性几何与反馈回归**（`visual-order.e2e` / `busy-feedback.e2e` / `save-failure.e2e`）：复用单 Chrome 实例，就绪后确定性测量 `600px` 分屏零横向溢出、`250ms` 零瞬闪与断网失败自动回滚（不用 `> 500ms` 硬编码 sleep）。
+4. **原生阻塞弹窗零新增守卫**：静态检查拦住新增 `window.confirm`/`alert`/`prompt` 与硬编码中文过滤；`.mw-select` 与统一日期控件选型由本 Skill 开发规范与人工自审把关，不靠机械棘轮门禁卡死业务交付。
+5. **精简核心主路径浏览器回归**（`visual-order.e2e` / `busy-feedback.e2e` / `save-failure.e2e`）：仅守核心用户主旅程，同夹具复用单 Chrome 实例，就绪后确定性测量 `600px` 分屏零横向溢出、`250ms` 零瞬闪与断网失败自动回滚（绝不用 `> 500ms` 硬编码 sleep，也不在运行期起无头浏览器考核自定义皮肤）。
 
 ---
 

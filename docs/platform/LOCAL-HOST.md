@@ -1,5 +1,9 @@
 # Local Host 与 Host Client
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：双宿主收敛为唯一 `PartitionPluginHost` + 单扩展进程 `ExtensionHost`（全员插件独立分区库，消除内置 vs 生成插件双标），6 条 `/api/internal/*` 网关合并为唯一内部动作网关，离线 `spaces/local/` 恢复为免登录一等空间（`BLIND-09`），`horizontal/evaluation` 默认不随常驻宿主冷启动加载（`BLIND-26`）。
+> 本文中涉及 `@1` 版本后缀、内置 vs 生成插件双标与旧多宿主装配的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步更新。
+
 ## 白话说明
 
 DV1 的项目命令不再从 `withProject` 拿 Coordinator 或 availability：管理 MCP 与命令行（`molis-work v1`）通过宿主构造的受保护审阅管理动作端口（`apps/local-host/src/management-action-client.ts` 的 `bindStandaloneReviewActions` 与 `residentManagementActions`，本机这个人、出处 management，仅放行平台审批动作 `project.approvals.request.read@1` 与 `project.approvals.request.decide@1`；原 `goal-callers.ts` 与 CLI 写死的 7 个 Goals 命令已于第 44 批删除，插件声明的管理动作 `management_actions` 已于第 44B 批删除，链路见 `docs/system/CALL-CHAINS.md` 链 8），所以一条命令在调用记录里只留一行动作记录，不再另有 typed 能力的一行。`withScope` 只保持打开 Runtime 到响应完成的资源周期，不暴露 Store，也不把整个 callback 放进串行队列；内部具名 invoke 仍按原队列执行。Host 注册动作提供方，不再登记已退役的 Goals typed 桥。DV1 已通过复核；逐项证据见 `specs/molis-work-architecture-reorganization/dv1-validation.md`。

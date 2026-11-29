@@ -1,5 +1,9 @@
 # 术语表
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），离线本地免登录为一等空间，权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 `WorkDelegationStore` 有限委托、输入只读/唯一输出项目目录、双实例插件、发布者签名、`consumes` 二次白名单、升级失败诊断号 / `home rollback` / `upgrade_compatibility` 与 `packages/im-ui` 的词条仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+
 状态：现行（2026-10-08，按 main `bf99c8cb` 的代码核对，并按同日全部 27 项用户决定修订；2026-11-15 补 §2.9 记忆四项；2026-11-17 补有限委托、人审、可信决定、受保护入口、批准来源与提交意向，并经用户批准落定 §4 U1～U7 界面统一用词及内部黑话禁用规范）。第 5 节的代码改名尚未全部执行。
 
 这份表回答「同一个东西在仓库里该叫什么」。依据是用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「术语表收敛范围」）：文档里一个概念一个名字、一个定义；代码内部标识符随之改名；用户看得见的用词变化先列清单、经用户批准再发。任务来源是 `docs/prompts/repository-anti-corruption.md` §4.15。

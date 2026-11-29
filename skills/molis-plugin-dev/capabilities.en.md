@@ -24,7 +24,7 @@ An action with the `agent` audience is also offered to generated plugins, except
 - Read trusted actor, project and installation identity from the context, never business input.
 - A write credited to a Runtime session declares `authorship: "session"`. MCP calls must carry a stable session; read authorship from `caller.audit_actor_id`.
 - Handlers that wait for a model or another service declare `scheduling: "concurrent"`. After the wait, `await caller.beforeEffect()` and commit against the version originally read.
-- Validate reads and writes against the current strict contract. Maintenance updates existing data; the schema does not accept historical values. Invalid query output is `actions.output_invalid`. When a command already committed, invalid output is `actions.output_invalid_after_effect`; callers refresh instead of repeating the write.
+- Decision 70 target (`113-3`/`113-5`): within an enabled partition, plugins invoking other enabled plugins, tools, platform services, or connected MCPs default to allow (`via: "scope_default"`) under the caller's existing authority outside Bucket C floors (no `consumes`/micro-permission allowlists); grants persist permanently under `plugin:<plugin_uuid>` across uninstall/reinstall, and runtime `output_invalid_after_effect`, `additionalProperties: false` locks, and version/fingerprint revocations are retired.
 
 ## Declare bounded delegation scope
 
@@ -44,9 +44,9 @@ Run SDK `extractActionDelegation` only after original schema validation; field p
 
 ## Invocation identity and limits
 
-A generated plugin calls as itself (`plugin:<plugin id>`), identified by plugin name in history. The Host rechecks that the installation is current and that grants have not been withdrawn before each call. Calls have rate and duration limits; models also have a per-minute limit.
+A plugin calls as itself (`plugin:<plugin_uuid>`), identified by display name in history. Grants persist permanently across uninstall/reinstall and stop immediately only on manual revocation (`C-09`), with no platform micro-caps or version-fingerprint invalidation.
 
-Published `contract.operations` register once as public actions; do not maintain a separate MCP or action list. The Host refreshes public `execution.cost` from each operation's effects and its real dependencies before discovery and invocation, including indirect cost through other generated plugins. Unknown networks or dependencies and unresolved cycles cannot be recorded as free. A cost declaration neither measures usage nor grants authority. Sandbox queueing, per-install rate and public caller limits have different meanings; do not copy values between them. Retain old action provider/version and the installation Manifest fingerprint. A new release still needs the corresponding external authorization.
+Published `contract.operations` register once as public actions; do not maintain a separate MCP or action list. The Host reflects `execution.cost` from real effects and dependencies. A cost declaration neither measures usage nor grants authority. Same-partition reads and local writes follow `scope_default` without version/fingerprint re-grants; only Bucket C external/destructive effects prompt.
 
 ## Bounded model calls and cancellation
 

@@ -3,7 +3,7 @@
 <!-- studio-quality-bar -->
 ## Quality bar (all plugins)
 
-First-party and Studio-generated plugins follow the same standard. The renderer ensures much of it for generated plugins, and design must still follow it.
+All plugins (official, Studio, and external) share one standard and one lazy-loaded `srcdoc` iframe renderer (visible split panes only). The renderer enforces much of it for generated plugins, and design must still follow it.
 
 - **Use the UI catalog only** (`/__ui/catalog`, `mw-*`). Do not invent a control or interaction. Add needed components to the catalog first.
 - **Three states**: show a centered empty state (icon, one title, useful next step and one primary action), a loading skeleton instead of a blank area, and an error that names the problem and next step while keeping input.
@@ -29,4 +29,6 @@ First-party and Studio-generated plugins follow the same standard. The renderer 
 - **Render and redact foreign text with the SDK**: for subscriptions, pages and model replies, use `renderRichText` from `@molis-ai/molis-work-plugin-sdk/rich-text` to render Markdown and allowed sanitized HTML, keeping only HTTP(S) links. Use `richPlainText` for list rows and summaries. Declare `micromark`, `micromark-extension-gfm` and `sanitize-html` as plugin dependencies for this subpath (the ranges match the SDK's `peerDependencies`); `marked` alone is not enough. Use SDK `redactSecrets` before displaying foreign text or sending it to the model. Do not make another parser, sanitizer or highlighter.
 - **Narrow layouts work**: touch targets near 44px, row actions can wrap below, and toolbar labels can collapse into icons while retaining accessible names.
 - **Hidden hover actions work with keyboard and touch**: show them under `:focus-within` and always under `@media (hover: none)`. Actions revealed by explicit row selection need no hover rule. For a control outside normal Tab order (such as closing a tab), place the equivalent shortcut in the row's `aria-keyshortcuts`.
+- **Non-interference & configurable craft (Decision 70)**: the platform does not interfere with plugin behavior, decisions, or presentation (Bucket C floors only; no forced global DOM/scrollbar hijacks or runtime style rejections), and plugins never nanny users. These guidelines are configurable in Plugin Studio **Advanced Settings** (injected into the Coding Agent Builder Prompt) and verified in the isolated sandbox—never hard gates blocking drafts, themes, or install.
+- **Plugin-owned refresh & limits**: opt into `S01..S22` via Manifest; own your `refresh` policy, `onRefresh` & scoped `invalidate(target)` (no polling/`location.reload()`), use cursor pagination + `BlobHandle`, and clip UI overflow in CSS.
 - **Truncated words can be recovered**: ellipsis or line clamp for long names, paths and summaries belongs in a control or row that can be focused or pressed. The platform hint reveals the full value on hover, keyboard focus or touch hold. Do not add `title` or private hints. Do not truncate errors, statuses or action labels without a containing control.

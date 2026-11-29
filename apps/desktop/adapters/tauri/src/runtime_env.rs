@@ -68,7 +68,9 @@ pub(crate) fn login_shell_env() -> LoginEnv {
     for name in PASSED_NAMES {
         script.push_str(&format!(r#" "${{{name}:-}}""#));
     }
-    let output = Command::new("/bin/zsh").args(["-l", "-c", &script]).output();
+    let output = Command::new("/bin/zsh")
+        .args(["-l", "-c", &script])
+        .output();
     let printed = output
         .ok()
         .filter(|result| result.status.success())
@@ -77,8 +79,13 @@ pub(crate) fn login_shell_env() -> LoginEnv {
     let mut env = parse_login_output(printed.as_deref(), &fallback, |name| {
         std::env::var_os(name).is_some()
     });
-    if !env.passed.iter().any(|(name, _)| PROXY_NAMES.contains(&name.as_str()))
-        && !PROXY_NAMES.iter().any(|name| std::env::var_os(name).is_some())
+    if !env
+        .passed
+        .iter()
+        .any(|(name, _)| PROXY_NAMES.contains(&name.as_str()))
+        && !PROXY_NAMES
+            .iter()
+            .any(|name| std::env::var_os(name).is_some())
     {
         env.passed.extend(system_proxy());
     }
@@ -118,7 +125,10 @@ fn selected_path(output: Option<&[u8]>, fallback: &str) -> String {
 /// When a proxy is passed on, the Host's own loopback calls must not go through it: the loopback
 /// names are added to `NO_PROXY` (and `no_proxy` when that one is what was passed).
 fn with_loopback_exceptions(passed: &mut Vec<(String, String)>) {
-    if !passed.iter().any(|(name, _)| PROXY_NAMES.contains(&name.as_str())) {
+    if !passed
+        .iter()
+        .any(|(name, _)| PROXY_NAMES.contains(&name.as_str()))
+    {
         return;
     }
     let mut touched = false;
@@ -297,7 +307,10 @@ mod tests {
             ]
         );
         let explicit = parse_login_output(Some(&output), "/fallback", |name| name == "OLLAMA_HOST");
-        assert!(!explicit.passed.iter().any(|(name, _)| name == "OLLAMA_HOST"));
+        assert!(!explicit
+            .passed
+            .iter()
+            .any(|(name, _)| name == "OLLAMA_HOST"));
     }
 
     // C-06 / BLIND-02: nothing outside the allow-list is passed, and the refused families stay

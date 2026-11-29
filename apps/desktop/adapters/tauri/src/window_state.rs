@@ -69,9 +69,16 @@ fn sane_zoom(zoom: f64) -> f64 {
 pub(crate) fn stepped_zoom(current: f64, up: bool) -> f64 {
     let current = sane_zoom(current);
     let next = if up {
-        ZOOM_STEPS.iter().copied().find(|step| *step > current + 0.001)
+        ZOOM_STEPS
+            .iter()
+            .copied()
+            .find(|step| *step > current + 0.001)
     } else {
-        ZOOM_STEPS.iter().rev().copied().find(|step| *step < current - 0.001)
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|step| *step < current - 0.001)
     };
     next.unwrap_or(current)
 }
@@ -317,10 +324,22 @@ mod tests {
     fn blind03_a_place_off_every_screen_falls_back_to_the_default() {
         assert!(on_a_screen(&place(100.0, 40.0), &[LAPTOP]));
         assert!(on_a_screen(&place(-1500.0, 0.0), &[LAPTOP, LEFT_MONITOR]));
-        assert!(!on_a_screen(&place(-1500.0, 0.0), &[LAPTOP]), "monitor unplugged");
-        assert!(!on_a_screen(&place(1450.0, 40.0), &[LAPTOP]), "only a sliver shows");
-        assert!(!on_a_screen(&place(100.0, -30.0), &[LAPTOP]), "title bar above the screen");
-        assert!(!on_a_screen(&place(100.0, 960.0), &[LAPTOP]), "title bar below the screen");
+        assert!(
+            !on_a_screen(&place(-1500.0, 0.0), &[LAPTOP]),
+            "monitor unplugged"
+        );
+        assert!(
+            !on_a_screen(&place(1450.0, 40.0), &[LAPTOP]),
+            "only a sliver shows"
+        );
+        assert!(
+            !on_a_screen(&place(100.0, -30.0), &[LAPTOP]),
+            "title bar above the screen"
+        );
+        assert!(
+            !on_a_screen(&place(100.0, 960.0), &[LAPTOP]),
+            "title bar below the screen"
+        );
         assert!(!on_a_screen(&place(100.0, 40.0), &[]));
     }
 

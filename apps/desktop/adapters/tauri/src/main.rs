@@ -1473,7 +1473,10 @@ mod tests {
     fn blind07_found_files_show_their_folder() {
         let home = std::path::Path::new("/Users/me");
         let parent = |file: &str| super::display_parent(std::path::Path::new(file), home);
-        assert_eq!(parent("/Users/me/Documents/Reports/plan.md"), "~/Documents/Reports");
+        assert_eq!(
+            parent("/Users/me/Documents/Reports/plan.md"),
+            "~/Documents/Reports"
+        );
         assert_eq!(parent("/Users/me/notes.md"), "~");
         assert_eq!(parent("/Volumes/Work/plan.md"), "/Volumes/Work");
         assert_eq!(parent("/Users/meadow/plan.md"), "/Users/meadow");
@@ -1482,9 +1485,18 @@ mod tests {
     // BLIND-01: the tray's 「打开日志目录」 follows the interface language in all three.
     #[test]
     fn blind01_open_logs_item_is_trilingual() {
-        assert_eq!(builtin_language("zh").unwrap().open_logs_label(), "打开日志目录");
-        assert_eq!(builtin_language("en").unwrap().open_logs_label(), "Open Logs Folder");
-        assert_eq!(builtin_language("ja").unwrap().open_logs_label(), "ログフォルダーを開く");
+        assert_eq!(
+            builtin_language("zh").unwrap().open_logs_label(),
+            "打开日志目录"
+        );
+        assert_eq!(
+            builtin_language("en").unwrap().open_logs_label(),
+            "Open Logs Folder"
+        );
+        assert_eq!(
+            builtin_language("ja").unwrap().open_logs_label(),
+            "ログフォルダーを開く"
+        );
     }
 
     #[test]

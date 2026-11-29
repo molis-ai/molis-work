@@ -87,7 +87,10 @@ fn write_keep_running(home: &Path, keep_running: bool) -> Result<(), String> {
     update_desktop_config(home, |config| config.keep_running = keep_running)
 }
 
-fn update_desktop_config(home: &Path, change: impl FnOnce(&mut DesktopConfig)) -> Result<(), String> {
+fn update_desktop_config(
+    home: &Path,
+    change: impl FnOnce(&mut DesktopConfig),
+) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let directory = home.join("config");
@@ -298,14 +301,20 @@ mod tests {
         let home = home();
         assert_eq!(saved_window(&home), None);
         write_window(&home, serde_json::json!({ "width": 900.0 })).unwrap();
-        assert!(keep_running(&home), "writing the place keeps the default switch");
+        assert!(
+            keep_running(&home),
+            "writing the place keeps the default switch"
+        );
         write_keep_running(&home, false).unwrap();
         assert_eq!(
             saved_window(&home),
             Some(serde_json::json!({ "width": 900.0 }))
         );
         write_window(&home, serde_json::json!("not a place")).unwrap();
-        assert!(!keep_running(&home), "an unreadable place never costs the switch");
+        assert!(
+            !keep_running(&home),
+            "an unreadable place never costs the switch"
+        );
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

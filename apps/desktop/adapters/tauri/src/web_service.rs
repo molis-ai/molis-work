@@ -805,7 +805,12 @@ pub(crate) fn start_molis_work_web(
         .args(["--home", home.to_str().unwrap_or_default()])
         .env("MOLIS_WORK_HOME", &home)
         .env("PATH", &login.path)
-        .envs(login.passed.iter().map(|(name, value)| (name.as_str(), value.as_str())));
+        .envs(
+            login
+                .passed
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str())),
+        );
     // BLIND-01: the Host's own output goes to `<Home>/logs/desktop-host.log`, not to nowhere.
     let (stdout, stderr) = crate::host_log::child_stdio(&home);
     crate::host_log::note(&home, &format!("starting {}", bin.display()));

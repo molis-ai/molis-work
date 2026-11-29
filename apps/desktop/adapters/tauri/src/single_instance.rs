@@ -31,7 +31,10 @@ pub(crate) enum Claim {
 fn key(home: &Path) -> String {
     let resolved = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
     let digest = Sha256::digest(resolved.as_os_str().as_encoded_bytes());
-    digest[..8].iter().map(|byte| format!("{byte:02x}")).collect()
+    digest[..8]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn lock_path(home: &Path) -> PathBuf {
@@ -190,7 +193,12 @@ mod tests {
                 counter.fetch_add(1, Ordering::SeqCst);
             })
         });
-        for refused in [&b"open /etc/passwd\n"[..], b"show", b"SHOW\n", b"show\nshow\n"] {
+        for refused in [
+            &b"open /etc/passwd\n"[..],
+            b"show",
+            b"SHOW\n",
+            b"show\nshow\n",
+        ] {
             let mut stream = UnixStream::connect(&path).unwrap();
             stream.write_all(refused).unwrap();
             drop(stream);

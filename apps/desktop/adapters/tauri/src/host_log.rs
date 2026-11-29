@@ -50,7 +50,9 @@ fn open_append(path: &Path) -> std::io::Result<File> {
 /// Moves the current file's bytes into the older file and empties the current one once it has grown
 /// past `limit`. A writer holding the current file in append mode continues at its new end.
 fn rotate_at(directory: &Path, limit: u64) -> std::io::Result<bool> {
-    let _guard = ROTATING.lock().map_err(|_| std::io::Error::other("rotation lock"))?;
+    let _guard = ROTATING
+        .lock()
+        .map_err(|_| std::io::Error::other("rotation lock"))?;
     let current = directory.join(LOG_FILE);
     let size = match std::fs::symlink_metadata(&current) {
         Ok(metadata) if metadata.is_file() => metadata.len(),
@@ -172,8 +174,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "listening\n");
         let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
-        let directory_mode =
-            std::fs::metadata(home.join("logs")).unwrap().permissions().mode() & 0o777;
+        let directory_mode = std::fs::metadata(home.join("logs"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(directory_mode, 0o700);
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -185,11 +190,17 @@ mod tests {
         let directory = ensure_directory(&home).unwrap();
         let mut writer = open_append(&directory.join(LOG_FILE)).unwrap();
         writer.write_all(&[b'a'; 64]).unwrap();
-        assert!(!rotate_at(&directory, 64).unwrap(), "not past the limit yet");
+        assert!(
+            !rotate_at(&directory, 64).unwrap(),
+            "not past the limit yet"
+        );
         writer.write_all(b"b").unwrap();
         assert!(rotate_at(&directory, 64).unwrap());
         assert_eq!(std::fs::read(directory.join(OLDER_FILE)).unwrap().len(), 65);
-        assert_eq!(std::fs::metadata(directory.join(LOG_FILE)).unwrap().len(), 0);
+        assert_eq!(
+            std::fs::metadata(directory.join(LOG_FILE)).unwrap().len(),
+            0
+        );
         writer.write_all(b"after\n").unwrap();
         assert_eq!(
             std::fs::read_to_string(directory.join(LOG_FILE)).unwrap(),
@@ -198,7 +209,10 @@ mod tests {
         writer.write_all(&[b'c'; 80]).unwrap();
         assert!(rotate_at(&directory, 64).unwrap());
         let older = std::fs::read(directory.join(OLDER_FILE)).unwrap();
-        assert!(older.starts_with(b"after\n"), "the older file is replaced, not grown");
+        assert!(
+            older.starts_with(b"after\n"),
+            "the older file is replaced, not grown"
+        );
         let names: Vec<String> = std::fs::read_dir(&directory)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())

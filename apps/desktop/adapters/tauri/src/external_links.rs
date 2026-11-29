@@ -11,9 +11,9 @@ fn mailbox(address: &str) -> bool {
     };
     let local_ok = !local.is_empty()
         && local.len() <= 64
-        && local.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || b".!#$&'*+/=?^_`{|}~-".contains(&byte)
-        });
+        && local
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".!#$&'*+/=?^_`{|}~-".contains(&byte));
     let domain_ok = !domain.is_empty()
         && domain.len() <= 253
         && domain.split('.').all(|label| {
@@ -21,7 +21,9 @@ fn mailbox(address: &str) -> bool {
                 && label.len() <= 63
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         });
     local_ok && domain_ok
 }
@@ -33,7 +35,9 @@ fn mailboxes(list: &str) -> bool {
 /// `mailto:` (BLIND-05): one or more plain addresses, and only the ordinary headers.
 fn valid_mailto(url: &Url) -> bool {
     let addresses = url.path();
-    let has_to = url.query_pairs().any(|(key, _)| key.eq_ignore_ascii_case("to"));
+    let has_to = url
+        .query_pairs()
+        .any(|(key, _)| key.eq_ignore_ascii_case("to"));
     (!addresses.is_empty() || has_to)
         && (addresses.is_empty() || mailboxes(addresses))
         && url.host_str().is_none()

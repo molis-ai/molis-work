@@ -625,7 +625,10 @@ mod tests {
             format!("http://127.0.0.1:{port}/settings/update"),
             format!("http://127.0.0.1:{port}/projects/a"),
         ] {
-            assert!(trusted_location("main", &Url::parse(&address).unwrap()), "{address}");
+            assert!(
+                trusted_location("main", &Url::parse(&address).unwrap()),
+                "{address}"
+            );
             assert!(!trusted_location("capsule", &Url::parse(&address).unwrap()));
         }
         for address in [

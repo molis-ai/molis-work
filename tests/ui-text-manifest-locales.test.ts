@@ -156,7 +156,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
       input_schema: { type: "object" },
     },
   };
-  const permission = { permission: "items:read", required: true, reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } };
+  const permission = { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } };
   const readGroup = {
     group_id: "items",
     title: "条目",
@@ -173,11 +173,11 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
 
   // actionPermissionDeclarations attaches optional reason_text cleanly.
   assert.deepEqual(actionPermissionDeclarations([query], "读取条目", undefined, { key: "declaration-rules.permission.read" }), [
-    { permission: "items:read", required: false, reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
+    { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
   ]);
 
   // Own keys require ui.locales; common.* keys and bounded single-line literals are allowed without ui.locales.
-  const rawPermission = { permission: "items:read", required: true, reason: "读取条目" };
+  const rawPermission = { permission: "items:read", reason: "读取条目" };
   assert.match(manifestProblems(declarationManifest({ permissions: [permission] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [query] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: undefined, description_text: undefined } }], read_groups: [readGroup] })), /ui\.locales/u);

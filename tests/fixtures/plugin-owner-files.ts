@@ -31,7 +31,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
   } = { read: client => client.list("documents"), write: client => client.write(writer => writer.mkdir("documents")), start: () => {}, stop: () => {} };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version, name, kind: "app",
     publisher: { publisher_id: "example", signature: `owner-files-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "Own files" })),
+    permissions: permissions.map(permission => ({ permission, reason: "Own files" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [readAction, writeAction, queryWrite, undeclared], owner_files,
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } },
     async start(context) {

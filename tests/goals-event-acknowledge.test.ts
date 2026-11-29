@@ -46,7 +46,7 @@ function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.goals-ack", version: "1.0.0",
     name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, required: true, reason: "读写目标" })),
+    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };

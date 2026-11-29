@@ -89,10 +89,11 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   const permissions = new Set<string>();
   for (const value of manifest.permissions) {
     const permission = record(value, "permission");
-    if (!text(permission.permission) || !text(permission.reason)
-      || typeof permission.required !== "boolean" || permissions.has(permission.permission)) {
-      throw pluginErrors.permission_invalid("Plugin permission 必须唯一并说明用途及是否必需");
+    if (!text(permission.permission) || !text(permission.reason) || permissions.has(permission.permission)) {
+      throw pluginErrors.permission_invalid("Plugin permission 必须唯一并说明用途");
     }
+    // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
+    if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.

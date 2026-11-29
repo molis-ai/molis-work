@@ -17,7 +17,7 @@ import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/service
 export function createSchedulePlugin(): PluginDefinition {
   let problem: string | null = null;
   return { manifest: scheduleManifest, agent_prompts: schedulePrompts, async start(context) {
-    for (const grant of scheduleManifest.permissions) if (grant.required) context.requireGrant(grant.permission);
+    for (const grant of scheduleManifest.permissions) context.requireGrant(grant.permission);
     const projectId = context.project_id, services = context.services, actions = services?.actions;
     if (!projectId || !actions?.dependencies || !services?.project_database || !services.scheduler || !services.installations || !services.notifications || !services.background) {
       throw new ActionError("actions.unredeemed", "定时任务需要公共项目库、调度、安装目录、通知与后台服务");

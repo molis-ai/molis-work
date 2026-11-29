@@ -43,12 +43,12 @@ export const pptManifest: PluginManifest = {
     { route_id: "ppt.outline_ai", method: "POST", path: "/ppt/:id/outline-ai", max_body_bytes: PPT_BODY_BYTES },
   ],
   permissions: [
-    ...PPT_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission, required: permission !== "model:invoke",
+    ...PPT_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission,
       reason: permission === "model:invoke" ? "让模型把文字整理成大纲（显式调用）" : "演示稿动作" })),
-    { permission: "actions:delegate", required: true, reason: "从项目里已安装的文档插件读取文字来生成大纲" },
-    { permission: "storage:private", required: true, reason: "本机演示稿库" },
-    { permission: "artifact:write", required: true, reason: "把演示稿存为成果" },
-    { permission: "artifact:read", required: true, reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的演示稿" },
+    { permission: "actions:delegate", reason: "从项目里已安装的文档插件读取文字来生成大纲" },
+    { permission: "storage:private", reason: "本机演示稿库" },
+    { permission: "artifact:write", reason: "把演示稿存为成果" },
+    { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的演示稿" },
   ].map(localizePermission),
   capabilities: { provides: [], consumes: [] },
   artifacts: {

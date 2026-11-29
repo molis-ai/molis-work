@@ -55,7 +55,7 @@ function consentProbe() {
   } };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
     publisher: { publisher_id: "example", signature: "consent-entry-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: true, reason: "Exercise an authorized plugin's clients" })),
+    permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
     capabilities: { provides: [], consumes: Object.values(pluginConsentActions).map(item => item.capability_id) },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: run }],
@@ -106,7 +106,7 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   const id = "com.example.consentreader", signature = "consent-reader", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
   const reader: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "Consent reader", kind: "app",
     publisher: { publisher_id: "example", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "artifact:read", required: true, reason: "Read the explicitly agreed snapshot input" }],
+    permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
   }, async start() { return { kind: "app", views: [] }; } };

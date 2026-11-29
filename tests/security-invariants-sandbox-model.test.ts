@@ -17,6 +17,7 @@ import { DEFAULT_SANDBOX_LIMITS, MODEL_DATA_CHARS, createSandboxRunner, type San
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-66 for `services.model` (PG-017 P1): a sandboxed plugin asks the Host's text model through the broker. Three gates in series: the broker (the
 // operation's declared and approved `model` effect, a command for anything that spends the model, the shape of the request), the Host's client (the
@@ -50,7 +51,7 @@ function sandboxedProbe(instructions: readonly InstructionPrompt[]) {
   const state: { behavior: Behavior; model?: PluginModelClient } = { behavior: async () => null };
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: PLUGIN_ID, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-sbxmodel" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: MODEL_INVOKE, required: false, reason: "让模型把材料压成一句话" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, execution: "sandbox", instructions,
     async start(context) {
@@ -374,7 +375,7 @@ for (const change of ["cancel", "revoke"] as const) test(`S-66 RAC-2628 ${change
   try {
     await Promise.race([entered.promise, pending.then(() => { throw new Error("action ended before commit barrier"); }, error => { throw error; })]);
     if (change === "cancel") outer.abort(new Error("original caller cancelled after RPC"));
-    else await r.platform.runtime.regrant(r.install.install_id, MODEL_INVOKE, false);
+    else await setInstallGrant(r.platform.runtime, r.install.install_id, MODEL_INVOKE, false);
   } finally { release.resolve(); }
   await rejection; await finished.promise;
   assert.deepEqual(refused, ["beforeEffect", "held result", "success write", "catch write"]);

@@ -22,16 +22,16 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 - `compatible_from_versions`：新代码可直接读写该版本的私人数据，并沿用旧 grant。项目重启可用兼容实现恢复，但已安装版本只在用户手动升级后更新。同版本修正文档可列出当前版本以继续运行，但不会改变安装指纹或显示成升级。
 - `migratable_from_versions`：允许用户手动升级。目标定义实现 `validateUpgrade({ from, context })`。签名沙箱包声明只读 `validateUpgrade` 查询，输入旧插件版本、输出布尔值。修改库结构时，同一 Manifest 带目标结构和逐版 SQL 升级段。
 - 来源必须是精确 SemVer；较高版本的来源必须早于当前 `version`，只有 `compatible_from_versions` 可列出与 Manifest 相同的版本。未声明的来源不能升级；升级不能降低版本。
-- Runtime 检查目标 Manifest 保留全部旧 grant 和必需权限，不会自动授予新权限。相同身份的普通安装仍要求指纹一致；同版本不同 Manifest 只有明确兼容声明才可用于继续运行，存储的版本与指纹保持不变。
+- Runtime 检查目标 Manifest 保留全部旧 grant；新版本多声明的权限在升级单上标「新」，本人同意升级就一并给出（安装即授权）。相同身份的普通安装仍要求指纹一致；同版本不同 Manifest 只有明确兼容声明才可用于继续运行，存储的版本与指纹保持不变。
 - `validateUpgrade` 的 Host 服务限于原安装的只读 `storage:private.get`。SQL 与安装版本一同提交。提交前失败时保留原版本、grant 和存储，受影响的库对应插件进入「暂不可用」。新版本在提交后无法激活时，宿主保留新版本和新库，现有「暂不可用」卡片说明原因。
 
-内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）不用这些声明：它随宿主版本升级，安装记录跟着提升。授权和其他插件同一规则：必需的总有，可选的按人留下的给，人关掉的可选权限升级后仍关着（项目设置的插件页对每项可选权限有开关，只有本人能开关，关掉立即生效、插件重启一次）；新 Manifest 不再声明的去掉，新声明的可选权限像新装一样默认打开（全新安装时可选的都默认打开）。所以给内置插件加一项可选权限，已装的人升级后就有；关了它，只是用到它的动作不可用。
+内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）不用这些声明：它随宿主版本升级，安装记录跟着提升。授权和其他插件同一规则：安装即授权，持有 Manifest 声明的全部；新 Manifest 不再声明的去掉，新声明的给上。没有给本人逐项开关的入口；不想让插件做某件事，就停用或卸载它。所以给内置插件加一项权限，已装的人升级后就有。
 
 完整流程和 Manifest 片段见[本地 Plugin 开发·版本升级](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
 
 ## 权限与能力
 
-`permissions[]`：`permission` + `required` + `reason`，并可同时声明可选的 `reason_text`（`TextRef`，无参单行短句，不超过 200 字，面向用户写清「读取/修改什么、用来做什么」，温和直白、无黑话；与 `read_groups[].{title_text,description_text}` 及 `actions[].action.{title_text,description_text}` 沿同一静态目录文字合同校验）。真权限 = Host grant ∩ Manifest 上限。常见：
+`permissions[]`：`permission` + `reason`（安装即授权，用户 2026-11-28：一次安装同意给出声明的全部，没有必需与可选之分；写 `required` 会被 SDK 拒绝），并可同时声明可选的 `reason_text`（`TextRef`，无参单行短句，不超过 200 字，面向用户写清「读取/修改什么、用来做什么」，温和直白、无黑话；与 `read_groups[].{title_text,description_text}` 及 `actions[].action.{title_text,description_text}` 沿同一静态目录文字合同校验）。真权限 = Host grant ∩ Manifest 上限。常见：
 
 | permission | 何时 |
 | --- | --- |

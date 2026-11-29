@@ -24,8 +24,8 @@ export const todoManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-todo-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    { permission: "storage:private", required: true, reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
-    ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, required: permission === "todo:read", reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
+    { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
+    ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
   ],
   capabilities: { provides: [], consumes: ["assistant.works.related"] },
   artifacts: { produces: [], consumes: [] },

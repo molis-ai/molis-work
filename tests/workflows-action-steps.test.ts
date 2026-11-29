@@ -47,7 +47,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     });
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.fixture.tickets", version: "1.0.0", name: "工单", kind: "app",
     publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "tickets:write", required: true, reason: "建工单" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition] }, async start() { return { kind: "app", actions: [create.handler] }; } });
   // Its release is archived as a real install keeps one: a presentation check reads every installed plugin's declared actions and
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.

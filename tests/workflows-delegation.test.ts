@@ -95,10 +95,10 @@ async function setup(t: TestContext) {
 const attempted = (instance: WorkflowInstance) => instance.steps[0]!.pending?.attempted_at;
 
 test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs, and start refuses when one of them was not granted", async () => {
-  const required = workflowsManifest.permissions.filter(item => item.required).map(item => item.permission).sort();
-  assert.deepEqual(required, ["actions:delegate", "storage:private", "workflows:read", "workflows:write"]);
-  assert.deepEqual(workflowsManifest.permissions.filter(item => !item.required).map(item => item.permission), ["model:invoke"]);
-  // The plugin holds nothing of what a station or a step needs (the one Feed shares with it, model:invoke, is its own optional grant): those belong to the caller (W5-01-WORKFLOWS-03).
+  // Installing grants every declared permission (install means grant), and start requires each of them.
+  const required = workflowsManifest.permissions.map(item => item.permission).sort();
+  assert.deepEqual(required, ["actions:delegate", "model:invoke", "storage:private", "workflows:read", "workflows:write"]);
+  // The plugin holds nothing of what a station or a step needs (the one Feed shares with it, model:invoke, is its own): those belong to the caller (W5-01-WORKFLOWS-03).
   for (const permission of [...FEED_PERMISSIONS.filter(item => item !== "model:invoke"), "projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
 
   const database: PluginDatabase = { get: () => undefined, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };

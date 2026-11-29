@@ -29,7 +29,7 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
     await probe.behavior.stop(context);
   };
   probe.definition.manifest = { ...probe.definition.manifest,
-    permissions: probe.definition.manifest.permissions.map(item => ({ ...item, required: true })),
+    permissions: probe.definition.manifest.permissions.map(item => ({ ...item })),
     actions: [...probe.definition.manifest.actions!, status, start, serial, undeclared, query],
     routes: [...probe.definition.manifest.routes!, { route_id: "background", method: "POST", path: "/background", permission: `${name}:write` }] };
   const original = probe.definition.start;

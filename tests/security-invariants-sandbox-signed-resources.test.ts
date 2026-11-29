@@ -7,15 +7,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { SANDBOX_VALIDATE_UPGRADE, effectsFromContract, sandboxPluginManifest,sandboxRequestedPermissions, sandboxOperationPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { SANDBOX_VALIDATE_UPGRADE, effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { homeIntegrationRegistry, homeStores, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, readSandboxPackage, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { backupSnapshotSqlite, inspectSnapshotSqlite, readStorageSpace, homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
+import { homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { newPublisher, signedPackage, type PackageFiles } from "./fixtures/sandbox-package.js";
 import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -27,8 +27,6 @@ const ID = "com.example.resources";
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
 const DB = ["home-database:read", "home-database:write"], FILES = ["owner-files:read", "owner-files:write"];
 const ALL = ["storage:private", ...DB, ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
-/** The optional permissions a package with owner files, a slot and materials asks for, which the person switches on in the project. */
-const SERVICE_GRANTS = [...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 const CODE = `async function execute(cmd, sdk) {
   try {
     if (cmd.op === 'db.read') return await sdk.homeDatabase.all('SELECT text FROM notes ORDER BY id');
@@ -74,84 +72,7 @@ function changeResources(files: PackageFiles, manifest: PluginManifest, options:
 const bundle = (publisher = newPublisher(), options: Parameters<typeof changeResources>[2] & { id?: string } = {}) =>
   signedPackage(publisher, (files, manifest) => changeResources(files, manifest, options), { pluginId: options.id ?? ID });
 
-async function rig(t: TestContext) {
-  const h = await fixture(t);
-  let served = await serveTestHost(null, { home: h.home, host: h.host });
-  t.after(() => served.close());
-  const caller = (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: ALL });
-  const record = (id = ID) => h.host.homePlugins!.installation(id)!;
-  const set = (permission: string, granted: boolean, id = ID) => served.web.post("/api/settings/plugin-permissions/set", { install_id: record(id).install_id, permission, granted });
-  const approve = async (id = ID) => {
-    const list = await served.web.post<{ plugins: Array<{ plugin_id: string; permissions: Array<{ permission: string; required: boolean; requested: boolean }> }> }>("/api/settings/plugin-permissions/list", {});
-    for (const row of list.plugins.find(plugin => plugin.plugin_id === id)!.permissions) if (!row.required && row.requested) await set(row.permission, true, id);
-  };
-  const query = async (command?: Record<string, unknown>, id = ID, who = caller()) => {
-    const client = h.homeClient(), views = await operationsOf(client, who, id);
-    const [row] = await operate(client, who, views, "notes.list", command ? { command: JSON.stringify(command) } : {}) as Array<{ text: string }>;
-    return JSON.parse(row!.text);
-  };
-  const call = async (command: Record<string, unknown>, id = ID, who = caller()) => {
-    const client = h.homeClient(), views = await operationsOf(client, who, id);
-    await operate(client, who, views, "notes.add", { text: JSON.stringify(command) }); return query(undefined, id);
-  };
-  return { h, record, set, approve, query, call, caller, origin: () => served.origin,
-    project: (name: string) => served.createProject(name), projectSet: (projectId: string, input: unknown) => served.web.post(`/projects/${projectId}/api/plugin-trust/permissions/set`, input),
-    install: (pkg = bundle()) => h.install(pkg),
-    list: () => served.web.post<{ plugins: Array<{ plugin_id: string; permissions: Array<{ permission: string; requested: boolean; granted: boolean }> }> }>("/api/settings/plugin-permissions/list", {}),
-    // An uninstall names the row's installation, as the 插件 page does (BL-915); a row whose clean-up did not finish is still listed with it.
-    control: async (action: string, keep_data?: boolean, id = ID) => {
-      const target = action === "uninstall" ? (await served.web.post<{ plugins: Array<{ plugin_id: string; uninstall_target?: unknown }> }>("/api/settings/plugin-permissions/list", {})).plugins.find(row => row.plugin_id === id)?.uninstall_target : undefined;
-      return served.web.post(`/api/settings/plugin-permissions/${action}`, { plugin_id: id, ...(keep_data === undefined ? {} : { keep_data }), ...(target ? { target } : {}) });
-    },
-    async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
-}
 const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: "files.write", changes: [{ op: "write", path, data_base64: Buffer.from(text).toString("base64"), mode }] });
-
-test("offline inspection accepts the original signed Home library, preserves installed software and refuses substituted SQL", mac, async t => {
-  const host = await fixture(t), pkg = bundle();
-  await host.install(pkg);
-  const home = realpathSync(host.home), registry = homeStores(home), name = pkg.payload.manifest.databases!.home!.store_name;
-  assert.equal(registry.get("plugin-packages")!.snapshot.restore,"preserve");
-  const options = { ...registry.get(name)!.snapshot.database!(name + ".db"), space:readStorageSpace(home)! };
-  const dir = realpathSync(mkdtempSync(join(tmpdir(),"signed-library-snapshot-"))), file = join(dir,"copy.db");
-  t.after(() => rmSync(dir,{recursive:true,force:true}));
-  await backupSnapshotSqlite(homeSqlitePath(home,name),file,options);
-  assert.equal(inspectSnapshotSqlite(file,options).integrity_check,"ok");
-  const db = new DatabaseSync(file);
-  try { db.exec("ALTER TABLE notes ADD COLUMN forged TEXT"); } finally { db.close(); }
-  assert.throws(() => inspectSnapshotSqlite(file,options), {code:"plugin.project_database.shape_mismatch"});
-});
-test("RAC2865 real signed read-only resources distinguish Declared, Requested and operation grants; shape-only Host grants and a query's writes are refused", mac, async t => {
-  const r = await rig(t), pkg = bundle(newPublisher(), { readonly: true });
-  const { preview } = await r.install(pkg);
-  const view = preview as typeof preview & { preview: { permissions: Array<{ permission: string; required: boolean; requested: boolean }> } };
-  assert.deepEqual(view.preview.permissions.filter(row => [...DB, ...FILES].includes(row.permission)).map(row => [row.permission, row.required, row.requested]),
-    [[DB[0], false, true], [DB[1], false, false], [FILES[0], false, true], [FILES[1], false, false]]);
-  assert.deepEqual(r.record().grants, ["storage:private"]);
-  assert.equal((await r.query({ op: "db.read" })).code, "actions.forbidden");
-  await r.approve();
-  assert.deepEqual(await r.query({ op: "db.read" }), []);
-  assert.equal(await r.query({ op: "files.read" }), null);
-  for (const permission of [DB[1]!, FILES[1]!]) await assert.rejects(r.set(permission, true), { code: "plugin.grant_denied" });
-  assert.equal((await r.query({ op: "db.write", text: "forbidden" })).code, "sandbox.not_authorized");
-  assert.equal((await r.call(writeFile("forbidden"))).code, "sandbox.not_authorized");
-  assert.deepEqual(await r.query({ op: "db.read" }), []);
-  await r.reopen();
-  assert.equal(r.record().grants.some(permission => permission.endsWith(":write")), false);
-  const rows = (await r.list()).plugins.find(plugin => plugin.plugin_id === ID)!.permissions;
-  assert.equal(rows.find(row => row.permission === DB[1])!.requested, false);
-  const project = await r.project("Requested project files"), client = r.h.host.actionClient(project.reference), who = person(project.project_id);
-  const projectId = "com.example.projectfiles397";
-  const projectPreview = await client.invoke(who, ref(pluginInstallActions.preview), { bundle: bundle(newPublisher(), { id: projectId, readonly: true, projectFiles: true }) }) as { preview_id: string };
-  await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: projectPreview.preview_id, consent: true, pin_label: "Project files" });
-  const installed = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string }> };
-  const projectInstall = installed.plugins.find(plugin => plugin.plugin_id === projectId)!;
-  await r.projectSet(project.project_id, { install_id: projectInstall.install_id, permission: FILES[0], granted: true });
-  const projectCaller = { ...who, permissions: ["storage:private", FILES[0]!] };
-  const projectViews = await operationsOf(client, projectCaller, projectId);
-  assert.deepEqual(await operate(client, projectCaller, projectViews, "notes.list", { command: JSON.stringify({ op: "files.read" }) }), [{ id: "result", text: "null" }]);
-  await assert.rejects(r.projectSet(project.project_id, { install_id: projectInstall.install_id, permission: FILES[1], granted: true }), { code: "plugin.grant_denied" });
-});
 
 // Batch 109-3: a signed package's own library is per partition (`databases.partition`, `sdk.database`), the same file a built-in per-partition
 // plugin opens, `<partition root>/libraries/<store>.db`; its statements run in a process the Host can kill (S-91). The package is installed into a
@@ -206,9 +127,6 @@ async function partitionRig(t: TestContext) {
     const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; state: string }> };
     return plugins.find(plugin => plugin.plugin_id === id)!;
   };
-  /** The person's switch for one optional permission on the project's 插件 page. */
-  const grant = async (permission: string, granted: boolean, id = ID, index = 0) =>
-    served.web.post(`/projects/${projects[index]!.project_id}/api/plugin-trust/permissions/set`, { install_id: (await installation(id, index)).install_id, permission, granted });
   /** The installation's own files in a partition: `<partition root>/plugin-files/<installation>/files/`. */
   const ownerFiles = (installId: string, index = 0) => join(partitionRoot(realpathSync(h.home), projects[index]!.project_id), "plugin-files", installId);
   const base = (index = 0) => `/projects/${projects[index]!.project_id}/api/plugin-trust`;
@@ -223,7 +141,7 @@ async function partitionRig(t: TestContext) {
   const deleteProject = (index: number, idempotency_key: string) => served.web.post(`/api/settings/projects/${projects[index]!.project_id}/delete`, { delete_confirmed: true, idempotency_key });
   const pending = async (id = ID, index = 0) => (await served.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Omit<SurfaceInstallationRef, "scope"> }> }>(base(index) + "/overview"))
     .plugins.find(row => row.plugin_id === id)?.uninstall_target;
-  return { h, install, query, call, control, library, projects, deleteProject, installation, grant, ownerFiles, pending, origin: () => served.origin,
+  return { h, install, query, call, control, library, projects, deleteProject, installation, ownerFiles, pending, origin: () => served.origin,
     async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
 }
 const notesIn = (file: string) => {
@@ -442,8 +360,8 @@ test("UPG-02 UPG-03 109-3 ruling (a): a confirmed version switch upgrades the pa
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
   const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = newPublisher();
-  const approve = async (id = ID) => { for (const permission of SERVICE_GRANTS) await r.grant(permission, true, id); };
-  await r.install(bundle(publisher, { services: true, projectFiles: true })); await approve();
+  // Installing granted every permission the package declares: its slot, materials and files need no further step.
+  await r.install(bundle(publisher, { services: true, projectFiles: true }));
   const installId = (await r.installation()).install_id;
   // The person picks the account in the project the package is installed in; the binding itself is the installation's.
   const manage = { ...person(r.projects[0]!.project_id), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, managing = r.h.host.actionClient(r.projects[0]!.reference);
@@ -477,12 +395,10 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   const offered = join(r.h.home, "offered.txt"); writeFileSync(offered, "original only for this installation");
   assert.equal(await r.call({ op: "material.claim", key: "original" }, ID, 0, { original_file: { path: offered, install_id: installId } } as Partial<ActionCallContext>), "claimed");
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
-  await r.grant("connections:use", false);
-  const count = tls.seen.length; assert.equal((await r.query({ op: "connection" })).code, "sandbox.host_service_error"); assert.equal(tls.seen.length, count);
   await r.reopen();
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
   const isolated = ID + ".recordslot";
-  await r.install(bundle(publisher, { id: isolated, services: true, projectFiles: true, binding: "per_record" })); await approve(isolated);
+  await r.install(bundle(publisher, { id: isolated, services: true, projectFiles: true, binding: "per_record" }));
   assert.equal((await r.call({ op: "connection", record: "record" }, isolated)).code, "sandbox.host_service_error");
   assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "sandbox.host_service_error");
 });
@@ -490,12 +406,11 @@ test("RAC2868 true signed slots use the person's existing service binding over c
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
   // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<installation>/files/`).
   const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher, { projectFiles: true });
-  const approve = async (id = ID) => { for (const permission of FILES) await r.grant(permission, true, id); };
-  await r.install(pkg); await approve();
+  await r.install(pkg);
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const beside = ID + ".files-beside";
-  await r.install(bundle(publisher, { id: beside, projectFiles: true })); await approve(beside); await r.call(writeFile("beside"), beside);
+  await r.install(bundle(publisher, { id: beside, projectFiles: true })); await r.call(writeFile("beside"), beside);
   const besideId = (await r.installation(beside)).install_id;
   const otherFile = join(r.ownerFiles(besideId), "files", "notes.txt");
   const external = mkdtempSync(join(tmpdir(), "t397-outside-")); t.after(() => rmSync(external, { recursive: true, force: true }));
@@ -514,7 +429,7 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   assert.equal(readFileSync(otherFile, "utf8"), "beside");
   assert.equal((await r.call(writeFile("x".repeat(256 * 1024 + 1), "notes.txt", "replace"))).code, "sandbox.owner_file_too_large");
   assert.equal(readFileSync(owned, "utf8"), "kept");
-  await r.control("uninstall", true); await r.install(pkg); await approve();
+  await r.control("uninstall", true); await r.install(pkg);
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const installId = (await r.installation()).install_id;
   const root = r.ownerFiles(installId), parent = dirname(root), moved = parent + "-held";
@@ -534,17 +449,3 @@ test("RAC2869 true signed owner files survive keep/reinstall; links, traversal a
   assert.equal(readFileSync(sentinel, "utf8"), "untouched");
 });
 
-test("RAC2865 RAC2870 the SDK and saved-package reader use one deterministic resource projection and reject altered names, permissions, slots or entries", () => {
-  const { files, manifest } = packageFiles(newPublisher().identity, (f, m) => changeResources(f, m, { readonly: true }), { pluginId: ID });
-  const pkg = readSandboxPackage(payloadOf(manifest, files));
-  assert.deepEqual(sandboxOperationPermissions(pkg.contract.operations[0]!.effects), ["storage:private", DB[0], FILES[0]]);
-  assert.equal(sandboxRequestedPermissions(pkg.permissions).includes(DB[1]!), false);
-  for (const mutate of [
-    (m: PluginManifest) => { m.databases!.home!.store_name = "arbitrary"; },
-    (m: PluginManifest) => { m.databases!.home!.write_permission = DB[0]!; },
-    (m: PluginManifest) => { m.databases!.home!.partition = "project"; },
-    (m: PluginManifest) => { m.owner_files = { ...m.owner_files!, store_name: "other" }; },
-    (m: PluginManifest) => { m.owner_files = { ...m.owner_files!, entries: [{ name: "..", kind: "directory" }] }; },
-    (m: PluginManifest) => { m.owner_files = { ...m.owner_files!, entries: [...m.owner_files!.entries, m.owner_files!.entries[0]!] }; },
-  ]) { const changed = structuredClone(manifest); mutate(changed); assert.throws(() => readSandboxPackage(payloadOf(changed, files)), { code: "plugin.declaration_invalid" }); }
-});

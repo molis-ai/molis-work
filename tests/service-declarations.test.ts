@@ -18,7 +18,7 @@ const IMAGES = { store_name: "notes", read_permission: "notes:read", write_permi
 const manifest = (extra: Record<string, unknown>, permissions = ["storage:private", "model:invoke", "notes:read", "notes:write", "notes:generate"]) => ({
   schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.notes-probe", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: permissions.map(permission => ({ permission, required: true, reason: "自己的设置" })),
+  permissions: permissions.map(permission => ({ permission, reason: "自己的设置" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
 });
 const settings = defineSettingsActions({ scope: "home",
@@ -56,7 +56,7 @@ test("RAC-312 Images' image connections are its own Manifest's declaration and n
 
 /** The same definition whose Manifest also asks for `extra`, with the `model:invoke` permission image generation needs. */
 const declaring = (definition: PluginDefinition, extra: Record<string, unknown>): PluginDefinition => ({ ...definition, manifest: { ...definition.manifest, ...extra,
-  permissions: [...definition.manifest.permissions, { permission: "model:invoke", required: false, reason: "用模型" }] } });
+  permissions: [...definition.manifest.permissions, { permission: "model:invoke", reason: "用模型" }] } });
 
 test("RAC-313 a definition that declares image connections and is not on the Host's start list is refused to start with its own code", async t => {
   const listed = ownerFilesProbe("listedset"), installed = new Set<PluginDefinition>();

@@ -452,9 +452,6 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
 
   const overview = await home.web.get<{ plugins: { plugin_id: string; install_id: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`);
   const projectInstall = overview.plugins.find(plugin => plugin.plugin_id === SIGNED_SANDBOX_ID)!;
-  for (const permission of ["artifact:read", "artifact:write", "scenes:use", "model:invoke"]) {
-    await home.web.post(`/projects/${project.project_id}/api/plugin-trust/permissions/set`, { install_id: projectInstall.install_id, permission, granted: true });
-  }
   const person = await home.host.localPersonContext(project.reference);
   const views = (await projectClient.discover(person)).filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
   const byLocal = (localId: string) => views.find(item => item.action.local_id === localId)!;

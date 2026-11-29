@@ -18,9 +18,8 @@ import { advanceReadCheckGeneration, outsidePluginAction } from "./action-scope.
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
-import { assertRecoverableState, assertRequiredGrants, cloneRecord, declaresOnly, definitionKey, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
+import { assertRecoverableState, cloneRecord, declaresOnly, definitionKey, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeErrorMessage, sameStrings, selectedEntrypoint, startedInstall, validateManifest } from "./runtime-rules.js";
 import { captureStartControl, createActivationContext, releaseRejectedActivation, releaseUnrecorded } from "./activation-context.js";
-import { regrantInstall } from "./regrant.js";
 import { assertPluginUpgradeSteps } from "./plugin-upgrade-steps.js";
 import { commitInstalledVersion, installedDatabaseChange, validateUpgradeFor, recordUpgradeActivationFailure } from "./plugin-database-version.js";
 import type { PluginContributionSource } from "./lifecycle.js";
@@ -52,15 +51,14 @@ export interface PluginInstallInput {
   deployment: PluginDeployment;
   /**
    * The evidence the Host has for this install (ac-trust): `host` for a definition of the Host's own build (an existing install is
-   * moved onto this build whatever its version, `recordToFollow`; a fresh one holds every permission its Manifest declares, an
-   * existing one keeps the optional ones the person left on, whatever `grants` says, `hostBuildGrants`), `pinned` for a verified
+   * moved onto this build whatever its version, `recordToFollow`, and holds every permission its Manifest declares whatever `grants`
+   * says, `hostBuildGrants`), `pinned` for a verified
    * signature of a publisher a person pinned, `unsigned` for everything else. Never read from a Manifest or a package.
    */
   trust: PluginTrust;
+  /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install at a compatible version replays what it holds). */
   grants?: string[];
   retain_private_data?: boolean;
-  /** With `host` trust: what the existing install's own build declared (its Manifest in the release archive), so following this build switches on only the optional permissions new to the plugin. */
-  declared_before?: readonly string[];
   /** Consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). A `host` install is recorded as agreeing to all of them by the Host. */
   consents?: readonly PluginConsentGrant[];
   /** The person agreed to drop the private data an uninstall kept, which this version cannot read; the Host deletes it. */
@@ -85,7 +83,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; declarationOwners?: DeclarationOwners; assertPresentation?: PresentationAdmission; reservedRuleKeys?(): ReadonlySet<string>;
       /** Where consents are recorded (the Home's ledger). Without one a Runtime records none, so nothing it installs has any consent in effect. */
       consents?: PluginConsentLedger;
-      /** Optional rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
+      /** Rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
       permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
       /** The Host's actual shipped `plugin_id`s; required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       hostIds: ReadonlySet<string>; scope?: "home" | "project"; inProcess?: InProcessAdmission;
@@ -141,7 +139,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.repository.get(installId);
     if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
     if (current?.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING) throw pluginErrors.uninstall_cleanup_pending("上次卸载还没有清理完：请先在设置里重试卸载，再安装");
-    if (input.definition.execution === "sandbox" && input.grants === undefined) throw pluginErrors.grant_denied("生成插件安装需要明确授权清单，且不能当作随宿主发布的插件授予全部权限");
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
     if (current && current.state !== "uninstalled" && current.publisher_trust !== trust.level) throw pluginErrors.definition_conflict("不能改变已安装插件的安装信任等级");
     const digest = pluginManifestDigest(manifest);
@@ -159,7 +156,6 @@ export class PluginRuntime implements PluginRuntimeApi {
         if (!sameStrings(current.grants, grants)) {
           throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
         }
-        assertRequiredGrants(manifest, current.grants);
         // The changed Manifest may supply the running code only when its exact
         // same-version compatibility declaration allows the existing install.
         // Keep the stored digest untouched; this is not a version upgrade.
@@ -170,7 +166,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     }
     if (follow) {
       this.register(input.definition);
-      const moved = followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now(), input.declared_before);
+      const moved = followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now());
       this.repository.save(moved);
       return this.receipt("install", moved, false);
     }
@@ -184,7 +180,6 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (!sameStrings(current.grants, grants)) {
         throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
       }
-      assertRequiredGrants(manifest, current.grants);
       // A process that still has the exact old definition can keep using it. A
       // fresh process can bind the newer implementation only because the target
       // Manifest explicitly promises compatibility with this installed version.
@@ -278,14 +273,14 @@ export class PluginRuntime implements PluginRuntimeApi {
         throw pluginErrors.upgrade_required("目标 Manifest 未声明支持从当前安装版本升级");
       }
       const ceiling = grantCeiling(this.options, input.definition), declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
-      // A projected switch (BL-701) the target no longer asks for goes with the upgrade; a Manifest row still has to be kept.
+      // A projected row (BL-701) the target no longer asks for goes with the upgrade; a Manifest row still has to be kept.
       const before = this.definitions.get(definitionKey(current)), projected = new Set(before ? grantCeiling(this.options, before).permissions.slice(before.manifest.permissions.length).map(row => row.permission) : []);
       const held = current.grants.filter(permission => declaredPermissions.has(permission) || !projected.has(permission));
       if (input.grants === undefined && !rollbackCode && held.some(permission => !declaredPermissions.has(permission))) {
         throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
       }
-      const targetGrants = normalizeGrants(ceiling, input.grants ?? (rollbackCode ? held.filter(permission => declaredPermissions.has(permission)) : held));
-      assertRequiredGrants(target, targetGrants);
+      // Install means grant: the version the person confirmed holds every permission it declares.
+      const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
       const deployment = input.deployment ?? current.deployment;
       const entrypoint = selectedEntrypoint(target, deployment);
       if (migratable && !input.definition.validateUpgrade) {
@@ -392,12 +387,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     return this.receipt("grant", updated, false);
   }
 
-  /** The person's switch for one optional permission (PG-002, S-94); the steps are in `regrant.ts`, on the lifecycle steps this class lends. */
-  regrant(installId: string, permission: string, granted: boolean): Promise<PluginLifecycleReceipt> {
-    return regrantInstall({ install: id => requireInstall(this.repository, id), manifest: record => grantCeiling(this.options, requireDefinition(this.definitions, record)), save: record => this.repository.save(record), now: () => this.now(),
-      revoke: id => this.revokeContext(id, true), locked: (id, run) => this.locks.run(id, run), stop: id => this.stopOnce(id, true), start: id => this.startOnce(id),
-      receipt: (record, replayed) => this.receipt("grant", record, replayed) }, installId, permission, granted).then(receipt => { advanceReadCheckGeneration(); return receipt; });
-  }
+
 
   start(installId: string, control?: Parameters<PluginRuntimeApi["start"]>[1]): Promise<PluginLifecycleReceipt> {
     control?.assertCurrent?.();

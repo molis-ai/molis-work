@@ -16,6 +16,8 @@ import { fixture, operate, operationsOf, person, ref } from './home-sandbox.js';
 import { newPublisher, signedPackage } from './sandbox-package.js';
 import { projectInstallation } from './signed-package-host.js';
 import { serveTestHost, type TestProject } from './test-home.js';
+import { partitionInstallation } from './home-runtime.js';
+import { setInstallGrant } from './runtime-grants.js';
 
 export const BACKGROUND_ID = 'com.example.background398';
 export const BACKGROUND_PERMISSIONS = ['storage:private', 'owner-files:read', 'owner-files:write', 'connections:use', 'materials:read', 'fixture:write'];
@@ -126,9 +128,8 @@ export async function backgroundRig(t: TestContext, options: { dependencies?: Pl
     return served.web.post(`${base}/installed/${action}`,{plugin_id:BACKGROUND_ID,...(keep_data===undefined?{}:{keep_data}),
       ...(action==='uninstall'&&target?{target}:{}),...(action==='enable'&&target?{expected_installation:projectInstallation(target)}:{})});
   };
-  /** The person's switch for one optional permission on the project's 插件 page. */
-  const set = async (permission: string,granted: boolean) => served.web.post(base+'/permissions/set',{install_id:(await installation()).install_id,permission,granted});
-  const approve = async () => {for(const row of (await installation()).permissions) if(!row.required&&row.requested) await set(row.permission,true)};
+  /** One permission taken from or given back to the installation through the Runtime's own grant(): installing granted every declared one. */
+  const set = async (permission: string,granted: boolean) => {const {platform,install}=await partitionInstallation(h.host,main,BACKGROUND_ID);await setInstallGrant(platform.runtime,install.install_id,permission,granted);};
   const call = async (id: string,input: unknown,who=caller()) => {const at=h.host.actionClient(main.reference);return operate(at,who,await operationsOf(at,who,BACKGROUND_ID),id,input)};
   const root = (project: TestProject = main) => partitionRoot(realpathSync(h.home),project.project_id);
   const dbPath = (project: TestProject = main) => join(root(project),'libraries','sbxdb-'+createHash('sha256').update(BACKGROUND_ID).digest('hex').slice(0,32)+'.db');
@@ -136,7 +137,7 @@ export async function backgroundRig(t: TestContext, options: { dependencies?: Pl
   /** One file the package wrote into its `data` directory in this partition. */
   const ownerFile = async (name: string) => join(root(),'plugin-files',(await installation()).install_id,'files','data',name);
   const until = async (check:()=>boolean|Promise<boolean>) => {const deadline=Date.now()+15000;while(!await check()){assert.ok(Date.now()<deadline,'background condition completed');await new Promise(resolve=>setTimeout(resolve,40))}};
-  return {h,main,client,caller,install,installation,control,set,approve,call,read,ownerFile,until,dbPath,project:(name:string)=>served.createProject(name),
+  return {h,main,client,caller,install,installation,control,set,call,read,ownerFile,until,dbPath,project:(name:string)=>served.createProject(name),
     deleteProject:(projectId:string)=>served.web.post(`/api/settings/projects/${projectId}/delete`,{delete_confirmed:true,idempotency_key:'background398-'+projectId}),
     launch:(job_id:string,mode='fast',who=caller(),extra={})=>call('notes.add',{text:JSON.stringify({job_id,mode,...extra})},who),
     status:(job_id:string)=>call('job.status',{job_id}) as Promise<{job_id:string;state:string;last_state:string;execution_id:string;cancelled:boolean}>,

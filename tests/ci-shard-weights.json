@@ -1774,7 +1774,6 @@
  "tests/security-invariants-plugin-projects.test.ts": 20,
  "tests/security-invariants-plugin-read-original-caller.test.ts": 27,
  "tests/security-invariants-plugin-record-slots.test.ts": 19,
- "tests/security-invariants-plugin-regrant.test.ts": 11,
  "tests/security-invariants-plugin-route-attachments.test.ts": 27,
  "tests/security-invariants-plugin-route-stream.test.ts": 19,
  "tests/security-invariants-plugin-savepoint.test.ts": 9,

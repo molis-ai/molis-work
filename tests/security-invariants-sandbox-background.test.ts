@@ -171,9 +171,9 @@ test("S-67 RAC-236 the sandbox is given the Host's background client only with a
   assert.equal(sandboxServicesFor({ storage }, { backgroundLane: lane }).background, undefined);
   const row = SANDBOX_NOT_GIVEN.find(item => item.service === "background")!;
   const manifest = (extra: object) => ({ manifest: { plugin_id: "p", permissions: [], artifacts: { produces: [], consumes: [] }, ...extra } as never });
-  assert.throws(() => assertSandboxDeclarations(manifest({ background: { jobs: [{ job: "tick" }] } }), []), code("sandbox.service_not_given"));
-  assert.ok(row.declared(manifest({ background: { jobs: [{ job: "tick" }] } }), []));
-  assert.ok(!row.declared(manifest({ actions: [{ action: { background_job: { scope: "x" } } }] }), []), "a run a command starts is given");
+  assert.throws(() => assertSandboxDeclarations(manifest({ background: { jobs: [{ job: "tick" }] } })), code("sandbox.service_not_given"));
+  assert.ok(row.declared(manifest({ background: { jobs: [{ job: "tick" }] } })));
+  assert.ok(!row.declared(manifest({ actions: [{ action: { background_job: { scope: "x" } } }] })), "a run a command starts is given");
 });
 
 // ---- Real processes -------------------------------------------------------------------------------------------------------------------------

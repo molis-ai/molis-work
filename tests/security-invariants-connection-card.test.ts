@@ -16,6 +16,7 @@ import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home
 import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
 // §13.5 C2, C3; ASC-68): the trusted shell writes through `POST /api/host/plugin-page-connection` with the outer document's page header.
@@ -40,7 +41,7 @@ function imageProbe(name: string) {
   const definition: PluginDefinition = { manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "连接卡测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
     // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
     // declared namespace in the Home's connections (they follow the person).
@@ -89,6 +90,9 @@ async function cardHome(t: TestContext) {
   await f.host.inspectActions(person([], project.project_id), project.reference);
   const installs = { records: await grant(f.host, project, recordsProbe.id, recordsProbe.permissions), whole: await grant(f.host, project, whole.id, whole.permissions),
     second: await grant(f.host, project, second.id, second.permissions), images: await grant(f.host, project, images.id, images.permissions) };
+  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones are narrowed to their private storage through
+  // the Runtime's own grant() (no person-facing switch exists) to prove the card asks the installation's grant, not only its declaration.
+  for (const probe of [ungranted, ungrantedRecords, imagesUngranted]) await grant(f.host, project, probe.id, ["storage:private"]);
   const open = async (plugin_id: string) => {
     const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id } });
     assert.equal(opened.status, 200, await opened.clone().text());
@@ -291,7 +295,7 @@ function imagePackage() {
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds under the namespace the Host derives, and only once the person granted its image write", mac, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds under the namespace the Host derives, and only while its installation holds image write", mac, async t => {
   // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
   const client = h.host.actionClient(project.reference);
@@ -309,11 +313,15 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds
   const save = (page: string, slot_id = "main") => post(PATH, { operation: "save_key", target: { kind: "image", slot_id, base_url: "https://images.example.com/v1" }, api_key: IMAGE_KEY },
     { "x-molis-context-page": page });
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), slot)?.connection_id ?? null);
-  // Installed, not yet approved: the derived write permission is declared and not granted, so no card.
+  // Install means grant: the derived image write is held from install. An installation narrowed without it (through the Runtime's own grant();
+  // no person-facing switch exists) gets no card.
+  const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
+  assert.ok(platform.runtime.get(install_id).grants.includes(SANDBOX_IMAGE_PERMISSIONS.write), "installing granted the derived image write");
+  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, false);
   const before = records(h.home);
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
-  await h.web.post(`${prefix}/api/plugin-trust/permissions/set`, { install_id, permission: SANDBOX_IMAGE_PERMISSIONS.write, granted: true });
+  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, true);
   // Closing its trusted page cancels the card and leaves the namespace unbound.
   const closed = await open();
   const closedResponse = await fetch(h.origin + prefix + "/api/host/plugin-pages/" + closed, { method: "DELETE",

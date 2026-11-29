@@ -118,7 +118,7 @@ test("SKC-02 S-content-package a plugin with only declarations that writes an en
   const publisher = newPublisher();
   const cases: Array<[string, (manifest: PluginManifest) => void]> = [
     ["an entrypoint", manifest => { manifest.entrypoints = [{ deployment: "local", entrypoint: "plugin.mjs" }]; }],
-    ["a permission", manifest => { manifest.permissions = [{ permission: "storage.read", reason: "读", required: true }] as PluginManifest["permissions"]; }],
+    ["a permission", manifest => { manifest.permissions = [{ permission: "storage.read", reason: "读" }] as PluginManifest["permissions"]; }],
     ["an action it provides", manifest => { manifest.capabilities = { provides: ["meeting.notes@1"], consumes: [] }; }],
     ["a Skill declared twice", manifest => { manifest.methods = [manifest.methods![0]!, manifest.methods![0]!]; }],
     ["a Skill that names a tool outside the allowed set", manifest => { manifest.methods![0] = { ...manifest.methods![0]!, tools: ["shell.exec"] }; }],

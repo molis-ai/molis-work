@@ -50,15 +50,17 @@ export function registerProbe(registry: ActionRegistryPort, scope: CallerScope) 
 export type CallerProbe = ReturnType<typeof registerProbe>;
 
 /**
- * A plugin fixture that consumes the probe and `consumes`. `permissions` maps each permission its Manifest declares to whether it is
- * required; a fixture is granted only what it requires. It always requires its private storage and reading the probe.
+ * A plugin fixture that consumes the probe and `consumes`. `permissions` maps each permission its Manifest declares to whether the fixture's
+ * installation starts holding it (`held`): a product install holds every declared permission, and a fixture that leaves one out checks what
+ * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
 export function callerPlugin(name: string, scope: CallerScope, permissions: Readonly<Record<string, boolean>> = {}, consumes: readonly string[] = [],
   agent?: Pick<PluginDefinition, "agent_prompts" | "agent_skills"> & { block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
   const { peek, note } = probeActions(scope);
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
-  const manifestPermissions = Object.entries(declared).map(([permission, required]) => ({ permission, required, reason: "动作网关探针" }));
+  const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
+  const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
@@ -71,7 +73,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
     assert.ok(found, `${name} has started${projectId ? ` in ${projectId}` : ""}`);
     return found;
   };
-  return { id: definition.manifest.plugin_id, definition, context, actions: (projectId?: string) => context(projectId).services!.actions! };
+  return { id: definition.manifest.plugin_id, definition, held, context, actions: (projectId?: string) => context(projectId).services!.actions! };
 }
 
 export type CallerPlugin = ReturnType<typeof callerPlugin>;
@@ -91,7 +93,7 @@ export async function startProjectPlugins(host: { inspectActions(caller: ActionC
 /**
  * Starts `plugin` in a project through the Host's public plugin executor, acting for `actorId`, its installation recorded in the
  * project's own library: for a Host that starts no plugins of its own (a bare LocalHost), or a plugin that acts as itself
- * (`plugin:<id>`, as a generated plugin does). It is granted what its Manifest requires, plus `grants`. With `dependencies` (the
+ * (`plugin:<id>`, as a generated plugin does). It is granted what the fixture holds, plus `grants`. With `dependencies` (the
  * Host's project client) its `services.actions.availability` asks the Host, as the running Host's does.
  */
 export async function startPlugin(host: { actionRegistry(reference: LocalHostProjectReference): ActionRegistryPort; actionClient(reference: LocalHostProjectReference): ActionClient;
@@ -107,8 +109,7 @@ export async function startPlugin(host: { actionRegistry(reference: LocalHostPro
   // standalone platform does (`homelessInstallDatabase`).
   const installs = homelessInstallDatabase(store.db);
   const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(installs), executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
-  const required = plugin.definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
-  const { install } = runtime.install({ trust: { level: "unsigned" }, definition: plugin.definition, deployment: "local", grants: [...required, ...(options.grants ?? [])] });
+  const { install } = runtime.install({ trust: { level: "unsigned" }, definition: plugin.definition, deployment: "local", grants: [...plugin.held, ...(options.grants ?? [])] });
   // The release a product start archives (its supervisor does), so the project's own reads of what this plugin declares find it.
   new SqlitePluginRuntimeReleaseArtifactRepository(installs).save(createPluginRuntimeReleaseArtifact(plugin.definition.manifest, "export default {};"));
   await runtime.start(install.install_id);

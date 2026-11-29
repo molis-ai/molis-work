@@ -317,8 +317,6 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
 // A plugin runs only in a partition (batch 109-3): the Home variant went with the Home runtime.
 test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and refuses a route without its installation grant", { timeout: 30_000 }, async t => {
   const probe = backgroundProbe("background-stop-project", "project"), entered = deferred(), release = deferred();
-  // The business permission is optional here so the real grant API can leave the plugin running without it.
-  probe.definition.manifest.permissions.find(item => item.permission === "background-stop-project:write")!.required = false;
   probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const project = await f.project("Stop a background action");

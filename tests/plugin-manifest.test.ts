@@ -36,9 +36,9 @@ function currentManifest(): Record<string, unknown> {
     publisher: { publisher_id: "molis", signature: "official-coding-binding" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
-      { permission: "artifact:write", required: true, reason: "保存修改集与报告" },
-      { permission: "artifact:read", required: true, reason: "读取项目与文件输入" },
-      { permission: "agent:run", required: true, reason: "执行编码任务" },
+      { permission: "artifact:write", reason: "保存修改集与报告" },
+      { permission: "artifact:read", reason: "读取项目与文件输入" },
+      { permission: "agent:run", reason: "执行编码任务" },
     ],
     capabilities: { provides: [], consumes: ["projects.read.v1"] },
     artifacts: { produces: [], consumes: [] },
@@ -231,15 +231,15 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
 test("ports must agree with the Artifact permissions and declarations they rely on", () => {
   rejects((manifest) => {
     manifest.permissions = [
-      { permission: "agent:run", required: true, reason: "执行编码任务" },
-      { permission: "artifact:read", required: true, reason: "读取输入" },
+      { permission: "agent:run", reason: "执行编码任务" },
+      { permission: "artifact:read", reason: "读取输入" },
     ];
   }, "必须声明 artifact:write 权限");
 
   rejects((manifest) => {
     manifest.permissions = [
-      { permission: "agent:run", required: true, reason: "执行编码任务" },
-      { permission: "artifact:write", required: true, reason: "保存成果" },
+      { permission: "agent:run", reason: "执行编码任务" },
+      { permission: "artifact:write", reason: "保存成果" },
     ];
   }, "必须声明 artifact:read 权限");
 
@@ -310,7 +310,7 @@ test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capita
     kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "artifact:write", required: true, reason: "share notes" }],
+    permissions: [{ permission: "artifact:write", reason: "share notes" }],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },

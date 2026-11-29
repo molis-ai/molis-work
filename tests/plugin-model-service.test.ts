@@ -47,10 +47,8 @@ interface ProbeOptions {
   signature?: string;
   /** false: the Manifest asks for no model at all. */
   declares?: boolean;
-  /** true: model:invoke is a required permission, so a plain start grants it. */
-  required?: boolean;
-  /** The model permissions the Manifest declares, in place of model:invoke alone; a required one is granted by a plain start. */
-  permissions?: ReadonlyArray<{ permission: string; required: boolean }>;
+  /** The model permissions the Manifest declares, in place of model:invoke alone; a plain start grants every one (install means grant). */
+  permissions?: ReadonlyArray<{ permission: string }>;
   /** What `ask` and `ask-serial` declare, in place of model:invoke; the Manifest must declare each. */
   asks?: string[];
   execution?: "sandbox";
@@ -62,7 +60,7 @@ interface ProbeOptions {
 
 /** A plugin that exists only for the test: three actions whose handlers do what `plugin.on.<action>` says, over the model it was started with. */
 function probe(options: ProbeOptions = {}) {
-  const { name = "modelprobe", version = "1.0.0", declares = true, required = false, execution, atStart } = options;
+  const { name = "modelprobe", version = "1.0.0", declares = true, execution, atStart } = options;
   const pluginId = options.pluginId ?? idOf(name);
   const summarize = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "summarize", version: 1, title: "摘要", purpose: "把材料压成一句话", used_by: ["探针"], body: "把下面的材料压成一句话。" });
   const tone = defineInstructionPrompt({ owner_id: pluginId, prompt_id: "tone", version: 1, title: "语气", purpose: "让回答保持平实", used_by: ["探针"], body: "回答要平实、简短。" });
@@ -79,7 +77,7 @@ function probe(options: ProbeOptions = {}) {
   const attempts: { atStart?: unknown } = {};
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: pluginId, version, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: options.signature ?? `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE, required }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
+    permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -438,11 +436,11 @@ test("PG047-01 S-15 model:read reads and never sends: a plugin that holds only m
     const model = standIn(), registered: ActionProviderRegistration[] = [];
     const item = platformIn(directory, { current: model.complete }, registered);
     // One reads and nothing more: model:read is all it declares, so none of its actions can declare model:invoke.
-    const reader = probe({ name: "reader", permissions: [{ permission: MODEL_READ, required: true }], asks: [] });
+    const reader = probe({ name: "reader", permissions: [{ permission: MODEL_READ }], asks: [] });
     // One declares both and holds only model:read: its action declares model:invoke, the installation was not given it.
-    const both = probe({ name: "both", permissions: [{ permission: MODEL_READ, required: true }, { permission: MODEL_INVOKE, required: false }] });
+    const both = probe({ name: "both", permissions: [{ permission: MODEL_READ }, { permission: MODEL_INVOKE }] });
     try {
-      await item.platform.start([{ definition: reader.definition }, { definition: both.definition }]);
+      await item.platform.start([{ definition: reader.definition, grants: [MODEL_READ] }, { definition: both.definition, grants: [MODEL_READ] }]);
       for (const plugin of [reader, both]) {
         const client = plugin.model();
         assert.deepEqual(Object.keys(client).sort(), ["availability", "choices", "complete"]);
@@ -466,12 +464,12 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
   { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete });
-    const both = probe({ name: "neither", permissions: [{ permission: MODEL_READ, required: false }, { permission: MODEL_INVOKE, required: false }] });
+    const both = probe({ name: "neither", permissions: [{ permission: MODEL_READ }, { permission: MODEL_INVOKE }] });
     const invoker = probe({ name: "invoker" });
     // model:read is declared and not given, model:invoke is held: the refused one does not end the search, the held one counts.
-    const fallback = probe({ name: "fallback", permissions: [{ permission: MODEL_READ, required: false }, { permission: MODEL_INVOKE, required: true }] });
+    const fallback = probe({ name: "fallback", permissions: [{ permission: MODEL_READ }, { permission: MODEL_INVOKE }] });
     try {
-      await item.platform.start([{ definition: both.definition }, { definition: invoker.definition }, { definition: fallback.definition }]);
+      await item.platform.start([{ definition: both.definition, grants: [] }, { definition: invoker.definition, grants: [] }, { definition: fallback.definition, grants: [MODEL_INVOKE] }]);
       for (const plugin of [both, invoker]) {
         const client = plugin.model();
         assert.throws(() => client.choices(), { code: "plugin.grant_denied" });
@@ -588,7 +586,7 @@ test("through the Host's text path: a Host given no model reaches the configured
   withDirectory(async directory => {
     const provider = await startModelStandIn("path-key-0123456789", "来自模型的回答");
     const { home, reference } = await homeWithProject(directory);
-    const plugin = probe({ required: true });
+    const plugin = probe();
     const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
     try {
       await withoutEnvironmentModel(async () => {
@@ -620,7 +618,7 @@ async function homeWithProject(directory: string) {
 test("production path: a fixture the Host is given reaches the model the Host was given from an action called through the Host's action client, with the Host's own injection and the instructions the fixture carries", { timeout: 60_000 },
   withDirectory(async directory => {
     const { home, reference } = await homeWithProject(directory);
-    const model = standIn("宿主里的回答"), plugin = probe({ required: true });
+    const model = standIn("宿主里的回答"), plugin = probe();
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: model.complete, pluginFixtures: { project: [plugin.definition] } });
     const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
     try {
@@ -682,7 +680,7 @@ test("RAC-333 PG-047 S-18 the platform checks a model answer again before the ca
   withDirectory(async directory => {
     const provider = await startModelStandIn("guard-key-0123456789", "来自模型的回答");
     const { home, reference } = await homeWithProject(directory);
-    const plugin = probe({ name: "modelguard", permissions: [{ permission: MODEL_INVOKE, required: true }, { permission: "storage:private", required: true }] });
+    const plugin = probe({ name: "modelguard", permissions: [{ permission: MODEL_INVOKE }, { permission: "storage:private" }] });
     const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", permissions: [MODEL_INVOKE] };
     const seen: Array<{ step: string; outcome: unknown }> = [];
     const attempt = async (step: string, run: () => unknown) => {

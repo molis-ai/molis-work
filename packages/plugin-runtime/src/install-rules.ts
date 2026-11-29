@@ -4,7 +4,6 @@ import type { PluginDeployment, PluginExecutor, PluginInstanceRecord, PluginMani
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
 
 import { pluginManifestDigest } from "./identity.js";
-import { assertRequiredGrants } from "./runtime-rules.js";
 
 /**
  * Why a confirmed install at another version may not reuse the private data an uninstall kept, or undefined when it
@@ -25,11 +24,16 @@ export function keptDataRefusal(previous: PluginInstanceRecord | null, manifest:
   return `卸载时保留了 ${previous.version} 的数据，${manifest.version} 没有声明能读取它：可以放弃这些数据后全新安装，或者先重新安装 ${previous.version}，再升级到 ${manifest.version}`;
 }
 
-/** Validate grants before a reinstall can remove data; existing compatible-version calls keep their original grants default. */
+/**
+ * What an install holds (install means grant, user decision 2026-11-28): the one consent a person gives when adding a plugin is
+ * permission for every permission its Manifest declares. A fresh install holds them all; a start of an existing installation at
+ * another, compatible version replays what it holds. There is no switch after installing: the person turns a plugin off by
+ * disabling or uninstalling it.
+ */
 export function installationGrants(current: PluginInstanceRecord | null, manifest: PluginManifest, host: boolean, requested?: string[]): string[] {
-  if (host) return hostBuildGrants(manifest, current?.state === "uninstalled" ? undefined : current?.grants);
+  if (host) return hostBuildGrants(manifest);
   const held = current && current.state !== "uninstalled" && current.version !== manifest.version ? current.grants : undefined;
-  return normalizeGrants(manifest, requested ?? held ?? []);
+  return normalizeGrants(manifest, requested ?? held ?? declaredPermissions(manifest));
 }
 
 /** Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. */
@@ -79,43 +83,29 @@ export function saveInstalled(repository: PluginRuntimeRepository, executor: Plu
   }
 }
 
-/**
- * What a plugin of the Host's own build (`host` trust) holds, by the rule every plugin follows (user decision 2026-10-18,
- * docs/releases/POLICY.md section 7.8): every required permission its Manifest declares, and its optional ones as the person
- * leaves them; any optional one can be switched off (`PluginRuntime.grant`, from Settings), and then only the actions that need
- * it are unavailable. A plugin of the Host's build differs only in how it starts out: a fresh install (`held` undefined) has every optional
- * permission switched on, so a built-in plugin works as it did before anyone touches its permissions.
- *
- * An installation already there (`held`, its grants), of this build or of another one being followed, keeps what it holds that
- * the Manifest still declares, gets every required permission, and gets what the Manifest declares that its own build did not
- * (`declaredBefore`, that build's Manifest from the release archive): a permission new to the plugin starts switched on like a
- * fresh install's, one the person switched off stays off. Without `declaredBefore` only the required ones are added, so nothing
- * the person may have switched off is switched back on.
- *
- * The grants a caller names are not looked at: switching a permission off is the person's, not the Host's start list. Only for
- * code the Host runs itself: `PluginRuntime.install` refuses `host` trust for a sandboxed definition, whose permissions are what the
- * person confirmed and never what its Manifest declares.
- */
-export function hostBuildGrants(manifest: PluginManifest, held?: readonly string[], declaredBefore?: readonly string[]): string[] {
-  const declared = manifest.permissions.map(permission => permission.permission);
-  if (!held) return normalizeGrants(manifest, declared);
-  const required = manifest.permissions.filter(permission => permission.required).map(permission => permission.permission);
-  const added = declaredBefore ? declared.filter(permission => !declaredBefore.includes(permission)) : [];
-  return normalizeGrants(manifest, [...required, ...held.filter(permission => declared.includes(permission)), ...added]);
+/** Every permission a Manifest declares: what one install consent covers. */
+export function declaredPermissions(manifest: PluginManifest): string[] {
+  return manifest.permissions.map(permission => permission.permission);
 }
 
 /**
- * What a start asks for when its entry names no grants, for a plugin that is not of the Host's build (one that is holds
- * `hostBuildGrants`, which no entry changes): every required permission, or what the existing installation already holds when
- * that still covers them. A permission that became optional in an upgrade stays granted, an optional one the person switched
- * on or off stays as they left it, and the next start of the same build replays it instead of looking like a silent grant change.
+ * What a plugin of the Host's own build (`host` trust) holds: every permission its Manifest declares (install means grant,
+ * user decision 2026-11-28). An installation already there that follows a new build holds what that build declares.
+ */
+export function hostBuildGrants(manifest: PluginManifest): string[] {
+  return normalizeGrants(manifest, declaredPermissions(manifest));
+}
+
+/**
+ * What a start asks for when its entry names no grants, for a plugin that is not of the Host's build: what the existing
+ * installation already holds while the Manifest still declares all of it, so the next start of the same build replays it
+ * instead of looking like a silent grant change; otherwise every declared permission.
  */
 export function defaultGrants(manifest: PluginManifest, installs: readonly PluginInstanceRecord[]): string[] {
-  const required = manifest.permissions.filter(permission => permission.required).map(permission => permission.permission);
-  const declared = new Set(manifest.permissions.map(permission => permission.permission));
+  const declared = new Set(declaredPermissions(manifest));
   const held = installs.find(record => record.plugin_id === manifest.plugin_id
     && record.publisher_signature === manifest.publisher.signature && record.state !== "uninstalled")?.grants;
-  return held && required.every(permission => held.includes(permission)) && held.every(permission => declared.has(permission)) ? [...held] : required;
+  return held && held.every(permission => declared.has(permission)) ? [...held] : [...declared];
 }
 
 /**
@@ -202,7 +192,6 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
 
 /** A start or recovery is an enable, so it rechecks ownership of the settings it will serve. */
 export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord, owners?: DeclarationOwners, onlySettings = false): void {
-  assertRequiredGrants(manifest, record.grants);
   if (manifest.settings_entries?.entries.length && pluginManifestDigest(manifest) !== record.manifest_digest) {
     throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
   }
@@ -263,19 +252,6 @@ export function assertMutable(record: PluginInstanceRecord): void {
   }
 }
 
-/**
- * The grants after the person switches one optional permission on or off (PG-002, docs/releases/POLICY.md section 7.8). It stays inside
- * what the Manifest declares, in either direction, and a required permission is not the person's to take away: the plugin could not run
- * without it, and stopping or removing the plugin is the way not to use it. Nothing here looks at who asks; the caller is the Host's
- * settings door (`PluginRuntime.regrant`).
- */
-export function toggledGrants(manifest: PluginManifest, held: readonly string[], permission: string, granted: boolean): string[] {
-  const declared = manifest.permissions.find(item => item.permission === permission);
-  if (!declared) throw pluginErrors.grant_denied(`Manifest 没有声明 ${permission}，不能改它的授权`);
-  if (!granted && declared.required) throw pluginErrors.grant_denied(`${permission} 是必需权限，不能关闭`);
-  return normalizeGrants(manifest, granted ? [...held, permission] : held.filter(item => item !== permission));
-}
-
 export function normalizeGrants(manifest: PluginManifest, requested: string[]): string[] {
   const ceiling = new Set(manifest.permissions.map((permission) => permission.permission));
   const grants = [...new Set(requested.map((permission) => permission.trim()).filter(Boolean))].sort();
@@ -288,28 +264,27 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
 /**
  * The record a plugin of the Host's build is to be moved onto, or null. A plugin of the Host's build runs the Host's build
  * whatever its install record holds (2026-10-04 for a higher version, 2026-10-08 for a lower one and for the same version with
- * another Manifest digest; docs/releases/POLICY.md section 7), and always holds that build's required permissions, so a record of
- * this very build that lacks one is moved too. A missing optional permission is not a reason: the person switched it off.
+ * another Manifest digest; docs/releases/POLICY.md section 7), and always holds every permission that build declares, so a record
+ * of this very build that holds anything else is moved too.
  * Null when the plugin is not of the Host's build, has no installation (an uninstalled row is installed afresh, under the kept-data rule),
- * or its record already is the build with its required permissions.
+ * or its record already is the build with exactly its declared permissions.
  */
 export function recordToFollow(current: PluginInstanceRecord | null, manifest: PluginManifest, digest: string, host: boolean): PluginInstanceRecord | null {
-  return host && current && current.state !== "uninstalled" && (current.version !== manifest.version || current.manifest_digest !== digest
-    || manifest.permissions.some(permission => permission.required && !current.grants.includes(permission.permission))) ? current : null;
+  if (!host || !current || current.state === "uninstalled") return null;
+  const declared = declaredPermissions(manifest);
+  return current.version !== manifest.version || current.manifest_digest !== digest || current.grants.length !== new Set(declared).size
+    || declared.some(permission => !current.grants.includes(permission)) ? current : null;
 }
 
 /**
  * The record moved onto the build's Manifest. It stays the same installation: install_id, installation generation, state,
  * install time and the retained-data choice are untouched, so private data stays attached; the deployment cannot change.
- * The grants follow `hostBuildGrants` for an installation already there: what the new Manifest no longer declares goes, its
- * required permissions are added, an optional one the person switched off stays off, and one the record's own build did not
- * declare (`declaredBefore`) starts switched on. This is the same whether the build is newer, older or the same version.
+ * It holds every permission the new Manifest declares (`hostBuildGrants`), whether the build is newer, older or the same version.
  */
-export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string,
-  declaredBefore?: readonly string[]): PluginInstanceRecord {
+export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
   if (current.deployment !== deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
   return { ...current, version: manifest.version, publisher_id: manifest.publisher.publisher_id, manifest_digest: digest, selected_entrypoint: entrypoint,
-    grants: hostBuildGrants(manifest, current.grants, declaredBefore), updated_at: at };
+    grants: hostBuildGrants(manifest), updated_at: at };
 }
 
 /**

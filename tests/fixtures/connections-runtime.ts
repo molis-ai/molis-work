@@ -24,7 +24,7 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   const definition: PluginDefinition = { execution: options.execution, manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connections-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "连接服务测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [send, query, serial, plain],
     ...(declared ? { connections: { slots: [{ slot_id: "github", service_id: options.service ?? "github", reason: "读取本人的 GitHub 通知", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}),
   }, async start(context) {

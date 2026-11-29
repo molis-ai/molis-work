@@ -69,7 +69,7 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
   });
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.review-scenes", version: "1.0.0", name: "笔记审核",
     kind: "app", publisher: { publisher_id: "example", signature: "review-scenes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, required: false, reason: "读写原笔记审核" })),
+    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "读写原笔记审核" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write], action_scenes: [scene, nextVersion, other] },
     async start() { return { kind: "app", actions: [{ ...read, handle: () => note() }, { ...write, handle: (_caller, value) => {
       store.db.prepare("UPDATE fixture_review_notes SET state = ? WHERE id = 'note-1'").run((value as { state: string }).state); return note();

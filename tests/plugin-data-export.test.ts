@@ -104,10 +104,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
 
   const prefixA = `/projects/${encodeURIComponent(projectA.project_id)}`;
   const overview = await home.web.get<{ plugins: Array<{ plugin_id: string; install_id: string }> }>(`${prefixA}/api/plugin-trust/overview`);
-  const installId = overview.plugins.find(row => row.plugin_id === THIRD_PARTY_ID)!.install_id;
-  for (const permission of ["owner-files:read", "owner-files:write"]) {
-    await home.web.post(`${prefixA}/api/plugin-trust/permissions/set`, { install_id: installId, permission, granted: true });
-  }
+  assert.ok(overview.plugins.find(row => row.plugin_id === THIRD_PARTY_ID)?.install_id, "installing granted every declared permission");
 
   const projectCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectA.project_id,

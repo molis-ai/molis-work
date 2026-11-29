@@ -43,7 +43,7 @@ let services;
 const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission, askPermission], definition: {
   manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.review-caller", version: "1.0.0", name: "Review caller", kind: "app",
     publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
-    permissions: [{ permission: askPermission, required: true, reason: "Ask" }, { permission, required: true, reason: "Write one file a person reviews first" }],
+    permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
     capabilities: { provides: [], consumes: [peek.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
     reviews: { kinds: [{ kind, document: "operation", title_text: { key: "review-caller.review.title" }, writes_workspace: true }] } },
   async start(context) {

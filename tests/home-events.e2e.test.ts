@@ -6,6 +6,7 @@ import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-wo
 import { definePlugin, defineWorkEventsAction, defineSubjectContextAction, subjectContext, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionReference, type WorkEventView, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Events HTTP routes refuse requests", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
@@ -26,7 +27,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   let fail = false, writes = 0, eventReads = 0;
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.own-home-events", version: "1.0.0", name: "自有笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "home-events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, required: false, reason: "操作原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [events, context, offers, complete] },
+    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "操作原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [events, context, offers, complete] },
     async start() { return { kind: "app", actions: [
       { ...events, handle: () => {
         eventReads++;
@@ -87,9 +88,9 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
     assert.ok(failed.issues.every(issue => !issue.includes("private provider diagnostic")));
     fail = false;
     assert.equal(ownEvent(await eventRead())?.event_id, "own-event");
-    await runtime.regrant(install.install_id, "fixture:read", false);
+    await setInstallGrant(runtime, install.install_id, "fixture:read", false);
     assert.equal(ownEvent(await eventRead()), undefined, "a trusted person's explicit permissions cannot revive withdrawn installation grants");
-    await runtime.regrant(install.install_id, "fixture:read", true);
+    await setInstallGrant(runtime, install.install_id, "fixture:read", true);
     assert.equal(ownEvent(await eventRead())?.event_id, "own-event");
     await runtime.stop(install.install_id);
     assert.equal(ownEvent(await eventRead()), undefined);

@@ -67,9 +67,7 @@ operations["notes.add"] = async (input, sdk) => {
   const installation = () => scope === "home" ? f.host.homePlugins?.installation(PACKAGE_PLUGIN_ID) : records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const installId = installation()?.install_id;
   assert.ok(installId);
-  const settings = scope === "home" ? "/api/settings/plugin-permissions/set" : prefix + "/api/plugin-trust/permissions/set";
-  const grant = await f.request(settings, { method: "POST", body: { install_id: installId, permission: "capabilities:call", granted: true } });
-  assert.equal(grant.status, 200, await grant.clone().text());
+  // Install means grant: the one consent above granted capabilities:call with every other declared permission.
   const record = installation();
   assert.ok(record?.grants.includes("capabilities:call"));
   assert.equal(record.state, "running");

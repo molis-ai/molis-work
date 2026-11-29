@@ -19,6 +19,7 @@ import { buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-103 (specs/archive/repository-anti-corruption/slices/platform-terminal-launch.md, 用户 2026-10-30 裁定): the platform's `services.terminal.open`
 // starts a local interactive terminal for a plugin the Host runs itself, in each partition it runs in (batch 109-3). Only the Manifest's
@@ -53,8 +54,8 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   const required = options.ownerFiles ? ["storage:private", files.read, files.write] : [];
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `launch-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [...required.map(permission => ({ permission, required: true, reason: "启动终端探针" })),
-      ...(options.terminal === false ? [] : [{ permission: TERMINAL, required: false, reason: "启动终端探针" }]), { permission: WORKSPACE, required: false, reason: "启动终端探针" }],
+    permissions: [...required.map(permission => ({ permission, reason: "启动终端探针" })),
+      ...(options.terminal === false ? [] : [{ permission: TERMINAL, reason: "启动终端探针" }]), { permission: WORKSPACE, reason: "启动终端探针" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: halves.flatMap(where => Object.values(actions[where])),
     // Owner files are a per-partition instance's (a library of its own in each partition, batch 108 §4.2③): such a probe declares one.
@@ -287,7 +288,7 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   const ended = (panelId: string, why: string) => until(async () => (await panelState(f, panelId)).attached === false, `${why}: the terminal kept running`);
 
   const revoked = await start("revoked");
-  await revoked.platform.runtime.regrant(revoked.install.install_id, TERMINAL, false);
+  await setInstallGrant(revoked.platform.runtime, revoked.install.install_id, TERMINAL, false);
   await ended(revoked.panelId, "revoking terminal:run");
   // Outside any action the stopped activation's handle does nothing: its promise never settles (BL-411, servicesUntilStopped).
   const outside = f.marker();
@@ -477,7 +478,7 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
     // Armed inside the handler, so the catalog read it holds is the one `open` makes.
     const pending = run(f, probe, "project", "run", own => { gate = held; return opened(own, launch(f, key, marker, { root: "workspace", workspace_id })); }, { project, caller });
     assert.equal(await Promise.race([held.entered.promise.then(() => "entered"), pending.then(answer => JSON.stringify(answer))]), "entered", `${invalidation}: the lookup reached the catalog`);
-    const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : platform.runtime.regrant(install.install_id, invalidation, false);
+    const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : setInstallGrant(platform.runtime, install.install_id, invalidation, false);
     held.release.resolve();
     const answer = await pending; await invalidated;
     // A revocation stops the instance after revoking its grant (regrant), so the check that answers is the instance's; a cancellation answers
@@ -491,14 +492,15 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
 
 test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  const manifest = (id: string, required: boolean): PluginManifest => ({ schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id.split(".").pop()!, kind: "app",
+  const manifest = (id: string): PluginManifest => ({ schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id.split(".").pop()!, kind: "app",
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "probe" }, { permission: TERMINAL, required, reason: "probe" }],
+    permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const started: string[] = [];
-  const sandboxed = (id: string, required: boolean): PluginDefinition => ({ manifest: manifest(id, required), execution: "sandbox",
+  const sandboxed = (id: string): PluginDefinition => ({ manifest: manifest(id), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
-  const asks = [["com.example.sbxtermrequired", true, ["storage:private", TERMINAL]], ["com.example.sbxtermapproved", false, ["storage:private", TERMINAL]]] as const;
+  // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
+  const asks = [["com.example.sbxtermdeclared", ["storage:private", TERMINAL]]] as const;
 
   const project = { project_id: "board", storage_key: join(home, "project.sqlite") };
   const store = new LocalProjectDatabase(project.storage_key);
@@ -514,11 +516,11 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   t.after(async () => { try { await homeHost.close(); await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
-    for (const [id, required, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(`${id}${where.toLowerCase()}`, required), deployment: "local", grants: [...grants] });
+    for (const [id, grants] of asks) {
+      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(`${id}${where.toLowerCase()}`), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
       assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
-        `${where}: ${required ? "required" : "approved optional"} terminal:run`);
+        `${where}: declared terminal:run`);
     }
   }
   assert.deepEqual(started, [], "no sandboxed package's code ran");
@@ -820,7 +822,7 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
     }, { project, caller });
     try {
       assert.equal(await Promise.race([held.entered.promise.then(() => "entered"), pending.then(answer => JSON.stringify(answer))]), "entered");
-      const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : platform.runtime.regrant(install.install_id, TERMINAL, false);
+      const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : setInstallGrant(platform.runtime, install.install_id, TERMINAL, false);
       held.release.resolve();
       const answer = await pending; await invalidated; await finished.promise;
       const expected = invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }

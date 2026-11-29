@@ -261,10 +261,10 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.match(restoredHtml, /移除后保留的目标/, "PEQ-02: Goal title restored after re-adding Goals");
 });
 
-test("PEQ-01 sibling built-in plugins keep Goals permissions optional and Inbox consumes no hardcoded goals.contract.read", () => {
+test("PEQ-01 sibling built-in plugins consume no Goals action to start and Inbox consumes no hardcoded goals.contract.read", () => {
+  // A declared goals:* permission is the plugin's own grant (install means grant); what would tie a sibling to Goals is consuming its actions.
   for (const manifest of [pagesManifest, codingManifest, feedManifest, inboxManifest]) {
-    const requiredGoals = manifest.permissions.filter(entry => entry.required && entry.permission.startsWith("goals:"));
-    assert.deepEqual(requiredGoals, [], `${manifest.plugin_id} must not require goals:* permissions`);
+    assert.deepEqual(manifest.capabilities.consumes.filter(id => id.startsWith("goals.contract")), [], `${manifest.plugin_id} consumes no Goals contract`);
   }
   assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");
   assert.equal(inboxActions.stage.action.permissions.includes("goals:read"), false, "inbox.stage.read does not require goals:read");

@@ -83,7 +83,7 @@ export class HomePluginExecutor implements PluginExecutor {
 
   async start(definition: PluginDefinition, context: PluginStartContext) {
     // Before anything is built: a package the sandbox cannot serve does not start here either (S-60).
-    refuseUngivenSandboxServices(definition, context);
+    refuseUngivenSandboxServices(definition);
     const manifest = definition.manifest, execution = definition.execution;
     if (declaresProjectHalf(manifest)) {
       throw pluginErrors.state_invalid("Home 级插件不往项目里固定成果，也不给端口和事件：需要它们的插件按分区运行");

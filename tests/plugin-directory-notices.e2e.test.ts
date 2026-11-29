@@ -16,7 +16,7 @@ test("FSS-35 FSS-70 PG049-N01 PG049-N02 PG049-N03 saved directory outcomes switc
   const plugin = "Notice <b>{origin}</b> $&", folder = "Vault <img> {plugin} $&";
   probe.permissions.push("directory:read");
   probe.definition.manifest = { ...probe.definition.manifest, name: plugin, permissions: [
-    ...probe.definition.manifest.permissions, { permission: "directory:read", required: false, reason: "Read a selected folder" },
+    ...probe.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder" },
   ] };
   let request: PluginDirectoryReadRequest = { grant_id: "missing" }, vault = "";
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read(request));

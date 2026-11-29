@@ -63,7 +63,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.ok(Object.isFrozen(platform) && Object.isFrozen(platform.ui.views![0]) && Object.isFrozen(platform.permissions), "every level of the copy is frozen");
   assert.throws(() => { (platform as { name: string }).name = "Renamed"; }, TypeError);
   assert.throws(() => { (platform.ui.views![0] as { title: string }).title = "Retitled"; }, TypeError);
-  assert.throws(() => { (platform.permissions as unknown[]).push({ permission: "storage:private", required: false, reason: "late" }); }, TypeError);
+  assert.throws(() => { (platform.permissions as unknown[]).push({ permission: "storage:private", reason: "late" }); }, TypeError);
   assert.equal(seen.self, definition, "the plugin's method ran with `this` as its own object");
 
   const owner = captureRuntimeStageOwner({ runtime, supervisor }, "project", { project_plugin_id: "frozen-probe", manifest })!;
@@ -75,7 +75,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   // The caller that handed the definition over changes its declaration in place, and then replaces it outright.
   Object.assign(manifest, { name: "Changed by the caller", version: "9.9.9" });
   (manifest.ui.views![0] as { slot: string }).slot = "island";
-  (manifest.permissions as unknown[]).push({ permission: "storage:private", required: true, reason: "late" });
+  (manifest.permissions as unknown[]).push({ permission: "storage:private", reason: "late" });
   Object.assign(definition, { manifest: { ...manifest, plugin_id: "io.molis.work.other" } });
 
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");

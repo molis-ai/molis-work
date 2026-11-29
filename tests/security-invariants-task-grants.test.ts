@@ -50,8 +50,8 @@ function taskReader() {
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: READER, version: "1.0.0", name: "Task reader", kind: "app",
     publisher: { publisher_id: "example", signature: "taskreader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // `projects:settings` is held so that a plugin's set is refused for its audience, not for a permission it lacks.
-    permissions: [{ permission: "agent:run", required: true, reason: "Run its background tasks" },
-      { permission: "projects:settings", required: true, reason: "Reach the person's settings action, to be refused it" }],
+    permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
+      { permission: "projects:settings", reason: "Reach the person's settings action, to be refused it" }],
     capabilities: { provides: [], consumes: [agentTaskGrantActions.set.capability_id, agentTaskGrantActions.clear.capability_id, agentTaskGrantActions.list.capability_id, agentHostCapabilities.listActions.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, loose, brief],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],

@@ -167,7 +167,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const stage = action("stage"), object = action("object", true), other = action("other");
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "Owner probe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-stage" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, required: true, reason: "Read this owner" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
+    permissions: [{ permission, reason: "Read this owner" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: [stage, object, other],
     ui: { contributions: [contribution, foreign], views: [{ view_id: "main", slot: "stage", title: "Owner", contribution_id: contribution,
       stage_data: { action: stage.capability_id, object_action: object.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
       { view_id: "directory", slot: "navigator", title: "Owner", icon: "note", contribution_id: contribution },
@@ -266,7 +266,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: "com.example.inbox-metadata", version: "1.0.0", name: "判断元数据",
     kind: "app", publisher: { publisher_id: "example", signature: "inbox-metadata" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "metadata-fixture:judge", required: true, reason: "执行独立判断" }],
+    permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],
   }, start() { return { kind: "app", actions: [{ ...rule, availability(caller) { views.push(caller); return { available: true }; },
     handle(caller) { views.push(caller); executions++; return { status: "ok", suggested_behavior_ids: ["inbox.verify"] }; } }] }; } };

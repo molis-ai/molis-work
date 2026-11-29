@@ -15,13 +15,13 @@ export const INBOX_PROJECT_PLUGIN_ID = "inbox";
 
 /** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
-  { permission: "attention:read", required: true, reason: "读取这个项目里的 Inbox 事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
-  { permission: "attention:write", required: true, reason: "更新这个项目里 Inbox 事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
-  { permission: "scenes:use", required: true, reason: "绑定并运行 Inbox 的下一步判断", reason_text: { key: "inbox.permission.scenes-use.reason" } },
-  { permission: "judgments:read", required: true, reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
-  { permission: "judgments:write", required: true, reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
-  { permission: "journal:project", required: true, reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
-  { permission: "actions:delegate", required: true, reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取已发布规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
+  { permission: "attention:read", reason: "读取这个项目里的 Inbox 事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
+  { permission: "attention:write", reason: "更新这个项目里 Inbox 事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
+  { permission: "scenes:use", reason: "绑定并运行 Inbox 的下一步判断", reason_text: { key: "inbox.permission.scenes-use.reason" } },
+  { permission: "judgments:read", reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
+  { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
+  { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
+  { permission: "actions:delegate", reason: "按你的权限读取 Feed 消息、请 Pages 生成文稿并读取已发布规则", reason_text: { key: "inbox.permission.actions-delegate.reason" } },
 ] as const;
 
 /**
@@ -43,9 +43,9 @@ export const inboxManifest: PluginManifest = {
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
-    .map(permission => ({ permission, required: false, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
-    { permission: "goals:read", required: false, reason: "可选：显示来自目标的待决定事项标题", reason_text: { key: "inbox.permission.goals-read.reason" } },
-    { permission: "storage:private", required: true, reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
+    .map(permission => ({ permission, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
+    { permission: "goals:read", reason: "可选：显示来自目标的待决定事项标题", reason_text: { key: "inbox.permission.goals-read.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
   actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction]),

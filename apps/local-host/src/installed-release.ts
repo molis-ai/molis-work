@@ -19,8 +19,6 @@ export interface InstalledPackageControl {
   refresh?(): Promise<void>;
   /** The owning service's synchronous commit, after every asynchronous preparation and authority check. */
   complete?(): void;
-  /** The optional permissions the person switched on in the confirmation: a first installation starts with them. */
-  optional?: readonly string[];
   /** The keys the person typed in the confirmation, each for a reference the release declares; the lifecycle seals them. */
   secrets?: readonly PackageInstallSecret[];
 }
@@ -29,7 +27,7 @@ export interface InstalledPackageControl {
 export interface PackageInstallSecret { readonly name: string; readonly header: string; readonly value: string }
 
 /** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'optional' | 'secrets' | 'expectedKeptGeneration' | 'afterInstall'>;
+export type PackageInstallChoices = Pick<InstalledPackageControl, 'secrets' | 'expectedKeptGeneration' | 'afterInstall'>;
 
 export const HOME_INSTALL_SCOPE = '~home';
 

@@ -12,7 +12,6 @@ import { setImmediate as nextTurn } from "node:timers/promises";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { answer, declared, serve, titlesOf, viewOf, walk, type Shipped } from "./fixtures/shipped-lifecycle.js";
 
 const day = new Date().toISOString().slice(0, 10);
@@ -130,33 +129,29 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     assert.deepEqual(await pagesAt.callable(), pagesCallable, 'a restart restores the same callable actions, without inventing a model');
     await noModel();
 
-    // POLICY 7.8: the Host build keeps required grants; an optional permission the person withdrew stays off across a restart.
-    assert.equal(BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_id === pages.plugin_id)!.manifest.permissions
-      .find(permission => permission.permission === "pages:read")?.required, false);
+    // POLICY 7.8, install means grant: a Host-build plugin holds every permission its Manifest declares. An installation whose record lost
+    // one (only the Runtime's own grant() can do that now) is refused that read, and the next start of the Host build puts it back.
     const narrowedGrants = pagesInstall.grants.filter(permission => permission !== "pages:read");
     const reopened = await pagesAt.platform();
     await reopened.runtime.stop(pagesInstall.install_id);
     reopened.runtime.grant(pagesInstall.install_id, narrowedGrants);
-    await served.shut();
-    served = await serve(home);
-    scheduleAt = viewOf(served, project, schedule); pagesAt = viewOf(served, project, pages);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the route's Host client refuses its withdrawn read grant before action dispatch");
-    assert.deepEqual(await pagesAt.installation(), { ...pagesInstall, state: "running", grants: narrowedGrants }, "the same installation runs without silently returning the optional grant");
+    await reopened.runtime.start(pagesInstall.install_id);
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the route's Host client refuses a read grant the installation does not hold before action dispatch");
     const person = await served.host.localPersonContext(project.reference);
     const isRead = (view: { provider: { plugin_id?: string }; capability_id: string }) => view.provider.plugin_id === pages.plugin_id && view.capability_id === "pages.list";
-    assert.equal((await served.host.actionClient(project.reference).discover(person)).some(isRead), false, "the person's actual directory hides a read that this installation no longer grants");
+    assert.equal((await served.host.actionClient(project.reference).discover(person)).some(isRead), false, "the person's actual directory hides a read that this installation does not hold");
     // Inspection keeps the same caller: Kernel visibility refuses its withdrawn action before the plugin's own availability check.
     const read = (await served.host.inspectActions(person, project.reference)).find(isRead);
     assert.ok(read);
     assert.equal(read.availability.available, false);
     assert.equal(read.availability.code, "actions.forbidden");
-    const denied = await pagesAt.platform();
-    await denied.runtime.stop(pagesInstall.install_id);
-    denied.runtime.grant(pagesInstall.install_id, pagesInstall.grants);
-    await denied.runtime.start(pagesInstall.install_id);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), 200, "Pages: explicitly returning grants restores execution");
+    await served.shut();
+    served = await serve(home);
+    scheduleAt = viewOf(served, project, schedule); pagesAt = viewOf(served, project, pages);
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), 200, "Pages: the next start holds every declared permission again");
     assert.deepEqual(await pages.titles(served.web, pagesAt.routes, pagesAt.call), ["kept through restart"], "the original content survives both restarts and the permission's return");
-    assert.deepEqual(await pagesAt.installation(), pagesInstall, "restoring permission does not replace the installation");
+    assert.deepEqual((await pagesAt.installation())?.grants, pagesInstall.grants, "the start restores the declared grants on the same installation");
+    assert.equal((await pagesAt.installation())?.install_id, pagesInstall.install_id);
     assert.deepEqual(await pagesAt.callable(), pagesCallable);
 
     // Taken out of the project and added back: the list does not install it again either.

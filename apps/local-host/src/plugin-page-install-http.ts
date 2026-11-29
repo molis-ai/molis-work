@@ -47,13 +47,11 @@ interface Sheet {
 }
 const sheets = new Map<string, Sheet>();
 
-/** One permission as the sheet draws it: what the package asks, whether it is on where the plugin is installed now, and whether this version is the first to ask. */
+/** One permission as the sheet draws it: what the package asks, and whether this version is the first to ask. Confirming grants every one (install means grant). */
 export interface PageInstallPermission {
   permission: string;
-  required: boolean;
   reason: string;
   meaning: string | null;
-  on: boolean;
   fresh: boolean;
 }
 
@@ -161,19 +159,12 @@ export async function pagePackageInstall(
       from_version: installed && installed.version !== shown.preview.version ? installed.version : null,
       runtime_scope: shown.runtime_scope,
       publisher: { label: shown.publisher.pinned_label, local, trusted },
-      permissions: shown.preview.permissions
-        .filter((row) => row.requested)
-        .map((row) => {
-          const held = installed?.permissions.find((item) => item.permission === row.permission);
-          return {
-            permission: row.permission,
-            required: row.required,
-            reason: row.reason,
-            meaning: row.meaning,
-            on: row.required || held?.granted === true,
-            fresh: Boolean(installed) && !held,
-          };
-        }),
+      permissions: shown.preview.permissions.map((row) => ({
+        permission: row.permission,
+        reason: row.reason,
+        meaning: row.meaning,
+        fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
+      })),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
       secrets: shown.secrets ?? [],
       network: [...(shown.effects.networkDomains ?? [])],
@@ -183,7 +174,7 @@ export async function pagePackageInstall(
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
     (body.discard_kept_data === undefined || typeof body.discard_kept_data === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "optional", "secrets", "discard_kept_data"].includes(key))
+    keys.every((key) => ["operation", "preview_id", "secrets", "discard_kept_data"].includes(key))
   ) {
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
@@ -192,12 +183,6 @@ export async function pagePackageInstall(
     sheets.delete(body.preview_id);
     if (!sheet.trusted)
       throw pageInstallErrors.publisher_untrusted("这个发布者还没有被你信任：请到 设置 › 插件 里导入这个安装包并确认");
-    const optional = body.optional;
-    if (
-      optional !== undefined &&
-      (!Array.isArray(optional) || optional.length > 64 || optional.some((item) => typeof item !== "string"))
-    )
-      throw invalid("可选权限的格式不对");
     const secrets = secretsOf(body.secrets, sheet.refs);
     const preview_id = body.preview_id;
     const confirm = async (action?: ActionUserAction) => {
@@ -207,7 +192,6 @@ export async function pagePackageInstall(
       return client.invoke(pluginInstallActions.confirm, {
         preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
         ...(sheet.pin ? { pin_label: sheet.pin } : {}),
-        ...(optional === undefined ? {} : { optional_permissions: optional as string[] }),
       });
     };
     const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();

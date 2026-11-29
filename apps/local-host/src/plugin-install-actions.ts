@@ -1,11 +1,11 @@
 import { ActionError, bindActionHandler, inputSchemaFor, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PLUGIN_INSTALL_WRITE, type PluginInstalledPermissionView, type PluginInstalledView, type PluginPublisherPin, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { PLUGIN_INSTALL_WRITE, type PluginInstalledView, type PluginPublisherPin, type PluginUninstallResult, type PluginUninstallTarget, type ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 export { PLUGIN_INSTALL_PROVIDER_ID };
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { SKILL_INSTALL_PREVIEW_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, skillAuthoringActions, skillDraftActions, skillImportActions, type SkillAuthoredFields } from "@molis-ai/molis-work-contracts/services/skills";
 import { PROJECT_INSTALLATION } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { assertHomePluginPermissionSettingsEntry, assertPluginConsentSettingsEntry, assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { assertPluginConsentSettingsEntry, assertPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
 import type { BundledPluginList, PluginInstallConfirmInput, PluginInstallConfirmResult, PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallService, ProjectPackageControl } from "./plugin-install-service.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { adoptDraft, type SkillAuthoringService } from "./skill-authoring.js";
@@ -29,15 +29,9 @@ const pinView = {
   properties: { key_id: text, public_key_spki_base64: text, label: text, pinned_at: text, pinned_by: text, revoked_at: { type: ["string", "null"] } },
 };
 
-const installedPermissionView = { type: "object", additionalProperties: false, required: ["permission", "required", "requested", "reason", "meaning", "granted"],
-  properties: { permission: text, required: { type: "boolean" }, requested: { type: "boolean" }, reason: text, meaning: { type: ["string", "null"] }, granted: { type: "boolean" } } };
-const permissionSwitch = {
-  input_schema: { type: "object", properties: { install_id: { type: "string", minLength: 1, maxLength: 200 }, permission: { type: "string", minLength: 1, maxLength: 200 }, granted: { type: "boolean" } },
-    required: ["install_id", "permission", "granted"], additionalProperties: false },
-  output_schema: { type: "object", additionalProperties: false, required: ["install_id", "permissions", "changed"], properties: { install_id: text, changed: { type: "boolean" },
-    permissions: { type: "array", items: installedPermissionView } } },
-} as const;
-type PermissionSwitch = ActionDefinition<{ install_id: string; permission: string; granted: boolean }, { install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }>;
+/** One permission an installation holds: every one its Manifest declares is in effect once installed (install means grant). */
+const permissionView = { type: "object", additionalProperties: false, required: ["permission", "reason", "meaning"],
+  properties: { permission: text, reason: text, meaning: { type: ["string", "null"] } } };
 const consentRow = {
   type: "object", additionalProperties: false, required: ["consent_id", "plugin_id", "publisher_signature", "kind", "subject", "manifest_digest", "granted_at", "granted_by", "revoked_at"],
   properties: { consent_id: text, plugin_id: text, publisher_signature: text, kind: { enum: ["default_wiring", "default_group", "local_directory"] }, subject: text, manifest_digest: text,
@@ -50,7 +44,7 @@ const installedView = {
   type: "object", additionalProperties: false,
   required: ["install_id", "plugin_id", "name", "version", "state", "trust", "publisher_signature", "publisher_label", "manifest_available", "permissions", "jobs", "consents", "pending_defaults", "recovery_error"],
   properties: { install_id: text, plugin_id: text, name: text, version: text, state: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text,
-    publisher_label: { type: ["string", "null"] }, manifest_available: { type: "boolean" }, permissions: { type: "array", items: installedPermissionView },
+    publisher_label: { type: ["string", "null"] }, manifest_available: { type: "boolean" }, permissions: { type: "array", items: permissionView },
     jobs: { type: "array", items: { type: "object", additionalProperties: false, required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } } } },
     consents: { type: "array", items: consentRow },
     pending_defaults: { type: "array", items: { type: "object", additionalProperties: false, required: ["port", "source_plugin_id", "source_name", "source_port"],
@@ -81,7 +75,7 @@ export const pluginInstallActions = {
       origins: { type: "array", items: { type: "object", additionalProperties: false, required: ["service_id", "title", "origins"], properties: { service_id: text, title: text, origins: { type: "array", items: text } } } },
       preview: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "trust", "publisher_signature", "publisher_pinned", "permissions", "declarations", "jobs"], properties: {
         plugin_id: text, version: text, trust: { enum: ["host", "pinned", "unsigned"] }, publisher_signature: text, publisher_pinned: { type: "boolean" },
-        permissions: { type: "array", items: { type: "object", required: ["permission", "required", "requested", "reason", "meaning"], properties: { permission: text, required: { type: "boolean" }, requested: { type: "boolean" }, reason: text, meaning: { type: ["string", "null"] } }, additionalProperties: false } },
+        permissions: { type: "array", items: permissionView },
         jobs: { type: "array", items: { type: "object", required: ["job_id", "reason", "permissions"], properties: { job_id: text, reason: text, permissions: { type: "array", items: text } }, additionalProperties: false } },
         declarations: { type: "array", items: { type: "object", required: ["kind", "subject", "summary"], properties: { kind: text, subject: text, summary: text }, additionalProperties: false } } } } } } } } as ActionDefinition<PluginInstallPreviewInput, PluginInstallPreviewResult>,
   bundled: { capability_id: "plugins.bundled.list", version: /* @version action.plugins.bundled.list */ 1, operation: "query", action: { ...metadata, scope: "home",
@@ -96,13 +90,12 @@ export const pluginInstallActions = {
         signed_here: { const: true } } } },
       refused: { type: "array", items: { type: "object", additionalProperties: false, required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
   confirm: { capability_id: "plugins.install.confirm", version: /* @version action.plugins.install.confirm */ 1, operation: "command", action: { ...metadata, scope: "project",
-    title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限；这个发布者还没被固定时，给出名称才会固定它（固定是本人对这个发布者的信任，之后它签的包都按这个信任安装）。可以同时给出装好后要开着的可选权限（`optional_permissions`，只能是预览里列为可选且请求了的）：第一次安装就带着它们启动，升级则把和现在不一样的开关改过去，没改成的在结果里列出，升级本身不受影响。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
+    title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载；这个发布者还没被固定时，给出名称才会固定它（固定是本人对这个发布者的信任，之后它签的包都按这个信任安装）。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
     kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" }, pin_label: { type: "string", minLength: 1, maxLength: 80 },
-      optional_permissions: { type: "array", maxItems: 64, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 200 } } },
+    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" }, pin_label: { type: "string", minLength: 1, maxLength: 80 } },
       required: ["preview_id", "consent"], additionalProperties: false },
     output_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "publisher_key_id"], properties: { plugin_id: text, version: text, publisher_key_id: text,
-      retained_cleanup_incomplete: { type: "boolean" }, permission_changes_failed: { type: "array", minItems: 1, items: text } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
+      retained_cleanup_incomplete: { type: "boolean" } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   publishers: { capability_id: "plugins.publishers.list", version: /* @version action.plugins.publishers.list */ 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看已固定的发布者", description: "列出本人固定过的插件发布者（含已撤销的）：公钥指纹、名称、固定与撤销的时间。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
@@ -113,17 +106,8 @@ export const pluginInstallActions = {
     kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
     input_schema: { type: "object", properties: { key_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["key_id"], additionalProperties: false },
     output_schema: { type: "object", additionalProperties: false, required: ["publisher"], properties: { publisher: pinView } } } } as ActionDefinition<{ key_id: string }, { publisher: PluginPublisherPin }>,
-  setPermission: { capability_id: "plugins.permissions.set", version: /* @version action.plugins.permissions.set */ 1, operation: "command", action: { ...metadata, scope: "project",
-    title: "开关插件的一项可选权限", description: "本人在项目设置里，为这个项目里装着的一个插件打开或关掉它的一项可选权限（必需的关不掉，没声明的开不了）。关掉的权限马上收回：插件会被停下、换上新的授权再启动，正在做的事走到下一次写入就被拒、不留业务记录；打开则在重启后生效。只有宿主的项目设置入口能调，Agent、MCP、工作流和插件都调不到。",
-    kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
-    ...permissionSwitch } } as PermissionSwitch,
-  // The same switch for the plugins that run as the Home's own instance, from the Host settings (BL-700); no project in the call.
-  setHomePermission: { capability_id: "plugins.home.permissions.set", version: /* @version action.plugins.home.permissions.set */ 1, operation: "command", action: { ...metadata, scope: "home",
-    title: "开关个人空间里插件的一项可选权限", description: "本人在宿主设置里，为运行在个人空间（所有项目共用）的一个插件打开或关掉它的一项可选权限（必需的关不掉，没声明的开不了）。关掉的权限马上收回：插件会被停下、换上新的授权再启动，正在做的事走到下一次写入就被拒、不留业务记录；打开则在重启后生效。只有宿主设置入口能调，Agent、MCP、工作流和插件都调不到。",
-    kind: "operation", effect: "write", permissions: [PLUGIN_INSTALL_WRITE],
-    ...permissionSwitch } } as PermissionSwitch,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: /* @version action.plugins.home.installed.list */ 1, operation: "query", action: { ...metadata, scope: "home",
-    title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：谁签的名、信任到哪一级、它要了哪些权限（含现在开着没有）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
+    title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：谁签的名、信任到哪一级、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     input_schema: { type: "object", properties: {}, additionalProperties: false },
     output_schema: { type: "object", additionalProperties: false, required: ["plugins"], properties: { plugins: { type: "array", items: installedView } } } } } as ActionDefinition<Record<string, never>, { plugins: PluginInstalledView[] }>,
@@ -220,7 +204,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       return { publisher: service.revokePublisher((input as { key_id: string }).key_id) };
     } },
     ...(["disable", "uninstall"] as const).map((action): ActionHandlerBinding => ({ capability_id: pluginControlActions[action].capability_id, version: pluginControlActions[action].version, handle: async (caller, input) => {
-      // Taking a plugin off is the project settings door's alone, like switching its permissions (S-94, BL-915); switching it off and on stays the person's act in the project.
+      // Taking a plugin off is the project settings door's alone (S-94, BL-915); switching it off and on stays the person's act in the project.
       if (action === "uninstall") assertPluginPermissionSettingsEntry(caller);
       const who = pluginInstallPerson(caller); await caller.beforeEffect();
       const { plugin_id, keep_data, target } = input as { plugin_id: string; keep_data?: boolean; target?: PluginUninstallTarget };
@@ -234,18 +218,6 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
       const who = pluginInstallPerson(caller);
       return { plugin_id: input.plugin_id, ...await service.control({ ...input, action: "enable", caller }, who) };
     }),
-    { capability_id: pluginInstallActions.setPermission.capability_id, version: pluginInstallActions.setPermission.version, handle: async (caller, input) => {
-      assertPluginPermissionSettingsEntry(caller);
-      await caller.beforeEffect();
-      const { install_id, permission, granted } = input as { install_id: string; permission: string; granted: boolean };
-      return await service.setPermission(caller.project_id!, install_id, permission, granted, caller.locale);
-    } },
-    { capability_id: pluginInstallActions.setHomePermission.capability_id, version: pluginInstallActions.setHomePermission.version, handle: async (caller, input) => {
-      assertHomePluginPermissionSettingsEntry(caller);
-      await caller.beforeEffect();
-      const { install_id, permission, granted } = input as { install_id: string; permission: string; granted: boolean };
-      return await service.setHomePermission(install_id, permission, granted, caller.locale);
-    } },
     { capability_id: pluginInstallActions.homeInstalled.capability_id, version: pluginInstallActions.homeInstalled.version, handle: async caller => ({ plugins: await service.homeInstalled(caller.locale) }) },
     { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version, handle: async caller => {
       if (!caller.project_id) throw new ActionError("actions.project_required", "请选择一个项目");

@@ -251,8 +251,8 @@ test("action declarations: definition problems come before scene problems, and a
 const INPUT_TYPE = { artifact_type_id: "example.input", schema_version: 1 };
 const OUTPUT_TYPE = { artifact_type_id: "example.output", schema_version: 1 };
 const ARTIFACT_PERMISSIONS = [
-  { permission: "artifact:read", required: true, reason: "Read the inputs" },
-  { permission: "artifact:write", required: true, reason: "Save the outputs" },
+  { permission: "artifact:read", reason: "Read the inputs" },
+  { permission: "artifact:write", reason: "Save the outputs" },
 ];
 // A type pinned into the 成果库 is named and has a preview action of its own plugin (W3-05-2); `OUTPUT_TYPE` itself stays the bare
 // type the ports and the process items name.
@@ -270,7 +270,7 @@ const NAMESPACE = DECLARATION_PLUGIN_ID;
 const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   // permissions the declarations use
   { rule: "an action permission the Manifest never declared", manifest: declarationManifest({ actions: [defined({ permissions: ["storage:private"] })] }), expected: "能力 example.read 使用未声明权限 storage:private" },
-  { rule: "a declared action permission", manifest: declarationManifest({ permissions: [{ permission: "storage:private", required: true, reason: "Keep notes" }], actions: [defined({ permissions: ["storage:private"] })] }), expected: "" },
+  { rule: "a declared action permission", manifest: declarationManifest({ permissions: [{ permission: "storage:private", reason: "Keep notes" }], actions: [defined({ permissions: ["storage:private"] })] }), expected: "" },
   { rule: "scene permissions the Manifest never declared", manifest: declarationManifest({ action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })] }), expected: "场景 example.review 使用未声明权限 a:one；场景 example.review 使用未声明权限 c:two" },
   // ports
   { rule: "conforming ports", manifest: withPorts(portsOf({ input_groups: [{ group_id: "only", title: "Only", ports: ["source"] }] })), expected: "" },
@@ -571,11 +571,11 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
   { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
   { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
-  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途及是否必需" },
-  { rule: "a permission whose required is not a boolean", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: "yes", reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途及是否必需" },
-  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途及是否必需" },
-  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", required: false, reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
-  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", required: false, reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
+  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
+  { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
+  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
+  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
+  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
   { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", message: "只有 surface:browser 可以列出 origins" },
   { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", message: "capabilities 必须为对象" },
   { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
@@ -618,7 +618,7 @@ for (const { rule, input, code, message } of SHAPE_RULES) {
 
 test("Manifest shape: a current Manifest with every optional block spelled out parses and comes back as the same value", () => {
   const input = declarationManifest({
-    permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", required: false, reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
+    permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
     artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW], process_items: { produces: [], consumes: [] }, ports: portsOf(),
     ui: { contributions: [], embedded_plugins: ["io.molis.work.other"] },
   });

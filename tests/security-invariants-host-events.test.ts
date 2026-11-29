@@ -30,7 +30,7 @@ const A = "com.example.hostasker", B = "com.example.hostbystander", C = "com.exa
 const W = "com.example.hostwatcher", V = "com.example.hostviewer", R = "com.example.hostreader";
 const SETTLED: PluginEventSubscribeDeclaration = { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 };
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1 };
-const READ: PluginPermissionDeclaration = { permission: "workspace:read", required: false, reason: "工作区变了就重读" };
+const READ: PluginPermissionDeclaration = { permission: "workspace:read", reason: "工作区变了就重读" };
 const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [] };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
@@ -431,7 +431,7 @@ test("X6-05 S-54 a workspace change is not kept for a stopped, disabled or reins
 test("X6-08 S-54 a workspace change goes only to a subscriber that holds workspace:read, declared and granted", async t => {
   const watching = watcher(W), switchedOff = watcher(V);
   const { running, queue, asker, ask, settled, installOf } = await platform(t, [watching, switchedOff]);
-  // The person switched the optional permission off: still declared, no longer granted.
+  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
   const off = installOf(V).install_id;
   await running.runtime.stop(off);
   running.runtime.grant(off, []);
@@ -577,7 +577,6 @@ test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare w
   const parse = (subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]) =>
     parsePluginManifest({ ...manifestFor(A, [], [], permissions), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([CHANGED], [READ]));
-  assert.doesNotThrow(() => parse([CHANGED], [{ ...READ, required: true }]));
   for (const permissions of [[], [{ ...READ, permission: "workspace:write" }]]) {
     assert.throws(() => parse([CHANGED], permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/ });
   }

@@ -298,12 +298,12 @@ export class IntegrationRegistry {
 
 /**
  * A driver of the Host's build, handed over in this process: the identity is the one the Host's build gives its plugins, its grants are the
- * permissions its Manifest requires, and they end with it.
+ * permissions its Manifest declares (install means grant), and they end with it.
  */
 async function startBuiltinDriver(definition: PluginDefinition, manifest: PluginManifest): Promise<BuiltinDriver> {
   assertTrustFitsDefinition(definition, HOST_BUILD_TRUST);
   const install_id = installIdentity(manifest), installation_generation = randomUUID();
-  const grants = Object.freeze(manifest.permissions.filter(permission => permission.required).map(permission => permission.permission));
+  const grants = Object.freeze(manifest.permissions.map(permission => permission.permission));
   let live = true;
   const context: PluginStartContext = Object.freeze({
     install_id, installation_generation, plugin_id: manifest.plugin_id, version: manifest.version, deployment: "local", grants,

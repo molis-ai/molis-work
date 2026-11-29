@@ -101,9 +101,8 @@ test('SBXN-04 installed and authoring model calls bind their own release through
   assert.equal(one.installations()[0]!.record.install_id, two.installations()[0]!.record.install_id);
   assert.deepEqual(listed(), ['new-only', 'summary']);
   assert.equal(registry.prompt(key).default_body, 'RELEASE_TWO');
-  // `generate` calls the model through a platform capability, a switch that starts off (BL-701).
-  // The project's platform also runs its built-in plugins (47-1 B): only the installed packages' switches are turned on.
-  for (const host of [one, two]) for (const { record } of host.installations()) await host.platform.runtime.regrant(record.install_id, 'capabilities:call', true);
+  // `generate` calls the model through a platform capability, a projected row the install already holds (BL-701, install means grant).
+  for (const host of [one, two]) for (const { record } of host.installations()) assert.ok(record.grants.includes('capabilities:call'), 'the install holds capabilities:call');
   // A package's actions keep one version across its versions; which release answers is the installation's, not the caller's choice.
   const invoke = (p: typeof a, prompt = 'summary') => p.service.invoke({ actor_id: 'person', audience: 'user', project_id: p.actions.project_id, permissions: [] },
     { capability_id: exposedActionId(v1, 'generate'), version: 1, provider_id: 'plugin:' + pluginId }, prompt);
@@ -142,7 +141,6 @@ test('SBXN-04 installed and authoring model calls bind their own release through
   assert.deepEqual(listed(), []);
   assert.equal(remembered(), undefined);
   await one.lifecycle('install', v1, { consent: true });
-  await one.platform.runtime.regrant(one.installations()[0]!.record.install_id, 'capabilities:call', true);
   registry.reset(key, 1, 'person');
   await one.lifecycle('upgrade', v2);
   assert.equal(registry.prompt(key).default_body, 'RELEASE_TWO');

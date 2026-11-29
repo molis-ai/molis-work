@@ -30,9 +30,9 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
   const contexts: PluginStartContext[] = [], seen: Record<string, ActionExecutionContext[]> = {}, behavior: Record<string, Behavior> = {}, started: Array<Promise<unknown>> = [];
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `self-call-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "Keep what a call returned" },
-      ...(options.delegate ? [{ permission: DELEGATE, required: false, reason: "Call other actions as the person who asked" },
-        { permission: "self_call:read", required: false, reason: "Hold what the delegated target needs" }] : [])],
+    permissions: [{ permission: "storage:private", reason: "Keep what a call returned" },
+      ...(options.delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" },
+        { permission: "self_call:read", reason: "Hold what the delegated target needs" }] : [])],
     capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions),
   }, async start(context) {
     contexts.push(context);

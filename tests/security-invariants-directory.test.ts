@@ -21,7 +21,7 @@ const vaultOf = (home: string) => join(home, "vault");
 function directoryProbe(name: string) {
   const probe = partitionProbe(name);
   probe.permissions.push("directory:read");
-  probe.definition.manifest.permissions = [...probe.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder", required: false }];
+  probe.definition.manifest.permissions = [...probe.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder" }];
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   // Offered to plugins too, so a plugin's call reaches the read and the service itself decides (RAC-663).
   probe.ask.action = { ...probe.ask.action, audiences: [...probe.ask.action.audiences, "plugin"] };
@@ -296,7 +296,7 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   job.permissions.push("directory:read");
   job.definition.manifest = { ...job.definition.manifest, actions: [...job.definition.manifest.actions!, own],
-    permissions: [...job.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder", required: false }] };
+    permissions: [...job.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder" }] };
   const start = job.definition.start;
   job.definition.start = async context => {
     const contribution = await start(context);

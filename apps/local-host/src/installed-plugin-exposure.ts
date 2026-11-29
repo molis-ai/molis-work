@@ -5,7 +5,6 @@ import type { InstalledLifecycleContext } from './installed-plugin-lifecycle.js'
 import { exposeInstalledPlugin, type InstalledPluginActions } from './installed-plugin-exposed-actions.js';
 import { installedVersion, type InstalledRelease } from './installed-release.js';
 import { followInstalledActions, rememberInstalledExposure } from './installed-action-registration.js';
-import { operationGrantAvailability } from './installed-permission-projection.js';
 import type { RecoveryErrors } from './installed-recovery-errors.js';
 
 interface ExposurePorts {
@@ -44,13 +43,7 @@ export function installedPluginExposure(c: ExposurePorts) {
         return await c.platformFor(pluginId).router().dispatch({ method: 'POST', pathname: '/api/plugins/' + id + '/call', actor_id: context.actor_id, execution, body: { operation, input } })
           ?? { status: 409, body: { error: '这个插件当前没有运行（可能已停用）' } };
       },
-        () => ready && current() ? { available: true } : { available: false, code: 'actions.plugin_unavailable', reason: '插件已停用或版本已变更' }, { install_id: record.install_id, installation_generation: record.installation_generation },
-        // Read at each call: a permission switch or Home S-48 ceiling change updates effective grants immediately (BL-701, PEQ-06).
-        id => {
-          const now = c.recordFor(pluginId);
-          const grants = now ? now.grants : [];
-          return operationGrantAvailability(release.design.contract, id, grants) ?? { available: true };
-        });
+        () => ready && current() ? { available: true } : { available: false, code: 'actions.plugin_unavailable', reason: '插件已停用或版本已变更' }, { install_id: record.install_id, installation_generation: record.installation_generation });
       const refresh = exposure.refresh;
       if (control) exposure.refresh = policies => {
         try { check(); } catch {

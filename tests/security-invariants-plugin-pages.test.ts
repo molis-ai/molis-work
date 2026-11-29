@@ -223,7 +223,7 @@ test("SYS-15 S-47 page actions use the real definition, declared dependencies an
   const source = partitionProbe("pagesource"), target = partitionProbe("pagetarget");
   target.state.action.audiences.push("plugin");
   source.definition.manifest.capabilities.consumes.push(target.state.capability_id, target.save.capability_id);
-  source.definition.manifest.permissions.push({ permission: target.permissions[1]!, required: false, reason: "读取所声明的依赖" });
+  source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "读取所声明的依赖" });
   const f = await servePartition(t, [source.definition, target.definition]);
   await f.grant(source, [...source.permissions, target.permissions[1]!]); await f.grant(target);
   await f.request(`/api/plugins/${target.id}/save`, { method: "POST", body: { text: "target-owned" } });
@@ -247,7 +247,7 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
   let block = false;
   target.state.action.audiences.push("plugin");
   source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
-  source.definition.manifest.permissions.push({ permission: target.permissions[1]!, required: false, reason: "Read declared availability" });
+  source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "Read declared availability" });
   const f = await servePartition(t, [source.definition, target.definition], {
     actionAvailability: async (_caller, view) => { if (block && view.capability_id === target.state.capability_id) { entered.resolve(); await release.promise; } return { available: true }; } });
   await f.grant(target); await f.grant(source, [...source.permissions, target.permissions[1]!]);
@@ -355,10 +355,10 @@ test("SYS-15-U8 S-47 required actions need both a consumer declaration and the c
     leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
     Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id,version:1}]});
     target.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
-    target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,required:false,reason:"读取明确的依赖"});
+    target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
     source.definition.manifest.capabilities.consumes.push(target.state.capability_id);
     if (mode !== "undeclared") source.definition.manifest.capabilities.consumes.push(leaf.state.capability_id);
-    for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,required:false,reason:"读取明确的依赖"});
+    for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
     const start = target.definition.start;
     target.definition.start = async context => {
       const contribution = await start(context); assert.equal(contribution.kind, "app");

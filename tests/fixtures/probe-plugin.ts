@@ -27,7 +27,7 @@ export function probePlugin(name = "probe", writes = false) {
   const own = Object.values(actions);
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", "artifact:read", read].map(permission => ({ permission, required: true, reason: "分区探针" })),
+    permissions: ["storage:private", "artifact:read", read].map(permission => ({ permission, reason: "分区探针" })),
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [view], views: [{ view_id: "stage", slot: "stage", title: "分区探针" }] },

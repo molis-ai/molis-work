@@ -12,7 +12,7 @@ import { LINGGUANG_INSTRUCTIONS } from "./prompts.js";
 /** One instance per partition, each with that partition's own library and the Runtime's model, material and action services. */
 export function createLingguangPlugin(): PluginDefinition {
   return { manifest: lingguangManifest, instructions: LINGGUANG_INSTRUCTIONS, async start(context) {
-    for (const permission of lingguangManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of lingguangManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供灵光库");
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");

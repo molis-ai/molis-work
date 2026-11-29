@@ -69,7 +69,7 @@ test("W5-01-CODING-14 without the declaration, without the grant, without Coding
   // It consumes another Coding action, so the client exists, but not this one.
   const undeclared = await consumer(t, home, project, { name: "undeclared", consumes: ["coding.artifacts.preview"], permissions: shelfPermission, grants: ["artifact:read"] });
   await assert.rejects(undeclared.invoke(codingResultDocument, input), refused("actions.forbidden"));
-  const ungranted = await consumer(t, home, project, { name: "ungranted", consumes: [codingResultDocument.capability_id], permissions: shelfPermission.map(row => ({ ...row, required: false })), grants: [] });
+  const ungranted = await consumer(t, home, project, { name: "ungranted", consumes: [codingResultDocument.capability_id], permissions: shelfPermission.map(row => ({ ...row })), grants: [] });
   await assert.rejects(ungranted.invoke(codingResultDocument, input), refused("plugin.grant_denied"));
   const elsewhere = await consumer(t, home, without, { name: "elsewhere", consumes: [codingResultDocument.capability_id], permissions: shelfPermission, grants: ["artifact:read"] });
   await assert.rejects(elsewhere.invoke(codingResultDocument, input), refused("actions.dependency_missing"), "a project that has not installed Coding does not offer its text");

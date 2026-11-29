@@ -56,7 +56,7 @@ test('BSH-03 S-59 a real installed project SQL child exits before the Host relea
   const definition: PluginDefinition = { execution: 'sandbox', manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: '1.0.0', name: 'Statement fixture', kind: 'app',
     publisher: { publisher_id: 'fixture', signature: 'statement-fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.mjs' }],
-    permissions: permissions.map(permission => ({ permission, required: true, reason: 'Read fixture data' })),
+    permissions: permissions.map(permission => ({ permission, reason: 'Read fixture data' })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { project: { store_name: 'fixture', version: 1, read_permission: 'fixture:read', write_permission: 'fixture:write',
       schema: 'CREATE TABLE fixture_rows (id TEXT PRIMARY KEY);' } },
@@ -249,7 +249,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
       assert.equal(record.publisher_trust, 'pinned', 'PBU-47-9 a plugin the studio made is installed from its signed package, under the publisher the person pinned');
-      await installed.platform.runtime.regrant(record.install_id, 'capabilities:call', true); // The person enables scheduling, as in the retained fixture.
+      assert.ok(record.grants.includes('capabilities:call'), 'installing granted scheduling with the rest');
     }
     await host.inspectActions(caller, ref);
     const client = host.actionClient(ref), discovered = await client.discover(caller);

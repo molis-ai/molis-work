@@ -820,12 +820,12 @@ function pinnedOrigin(context: ActionCallContext, origin: ActionReference): Exac
   return { capability_id: running.capability_id, version: running.version, provider_id: running.provider_id };
 }
 
-/** A Manifest declares every permission its actions use; these stay optional because the Host grants them per call. */
+/** A Manifest declares every permission its actions use; installing the plugin grants them with the rest (install means grant). */
 export function actionPermissionDeclarations(definitions: readonly ActionDefinition[], reason: string,
-  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; required: boolean; reason: string; reason_text?: TextRef }[] {
+  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; reason: string; reason_text?: TextRef }[] {
   const known = new Set(declared.map(item => item.permission));
   return [...new Set(definitions.flatMap(definition => definition.action.permissions))].filter(permission => !known.has(permission))
-    .map(permission => ({ permission, required: false, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
+    .map(permission => ({ permission, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
 }
 
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }

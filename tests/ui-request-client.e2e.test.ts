@@ -97,7 +97,7 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   const probe = homeProbe("directorystatus");
   probe.permissions.push("directory:read");
   probe.definition.manifest.permissions = [...probe.definition.manifest.permissions,
-    { permission: "directory:read", reason: "Read the selected test folder", required: false }];
+    { permission: "directory:read", reason: "Read the selected test folder" }];
   let chosen = "", reading = "";
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read({ grant_id: reading }));
   const browser = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined,

@@ -125,10 +125,10 @@ test("S-git-plugin-command-scope ① a sandboxed package, a package without host
   const f = await fixture();
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-    permissions: [{ permission: "vcs:run", required: true, reason: "probe" }], vcs: { programs: ["git"] },
+    permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   // A sandboxed package: the broker refuses the service when the installation starts.
-  assert.throws(() => assertSandboxDeclarations({ manifest }, ["vcs:run"]), (error: unknown) => (error as { code?: string }).code === "sandbox.service_not_given" && /asks for vcs:/u.test((error as Error).message));
+  assert.throws(() => assertSandboxDeclarations({ manifest }), (error: unknown) => (error as { code?: string }).code === "sandbox.service_not_given" && /asks for vcs:/u.test((error as Error).message));
   // A signed package, whoever signed it: refused at the install preview, before anything of the install is written.
   assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
   // An installation the Host runs but whose trust is not its own build, or a sandboxed one, is refused to start.

@@ -21,7 +21,7 @@ import { installedInstanceOperations, type InstalledRelease } from './installed-
 import { activeLocale } from './web-locale.js';
 import { sandboxTextPacks } from './ui-text-provider.js';
 import { capabilityLimits, capabilityPolicyBinding, latestCapability, slowOperations, type Lane, type CapabilityExecution } from './installed-plugin-capabilities.js';
-import { assertOperationGranted, grantedEffects, projectInstalledPermissions } from './installed-permission-projection.js';
+import { projectInstalledPermissions } from './installed-permission-projection.js';
 
 /** A sandbox error after which the process is not used again: the next call starts a new one. */
 export const GONE = new Set(['sandbox.process_exit', 'sandbox.stopped', 'sandbox.cancelled', 'sandbox.start_failed', 'sandbox.start_timeout', 'sandbox.operation_timeout', 'sandbox.memory_limit', 'sandbox.cpu_limit', 'sandbox.channel_limit', 'sandbox.channel_error', 'sandbox.protocol_error']);
@@ -125,31 +125,27 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
     async start(context) {
       context.requireGrant('storage:private');
       assertSandboxActivationScope(context.project_id, approved);
-      // What the Host built for this activation goes to the sandbox through the broker, which still checks each call against the grants.
+      // What the Host built for this activation goes to the sandbox through the broker, which checks each call against the approval.
       const identity: SandboxIdentity = { projectId: context.project_id ?? null, installationId: context.install_id, pluginId: release.pluginId, namespace: 'installed' };
-      const liveGrants = () => context.grants;
-      // The approval as this activation may use it (BL-701): an effect whose switch is off never reaches the broker.
-      const allowed = grantedEffects(approved, liveGrants());
       const backgroundServices = sandboxServicesFor(context.services, instructions ? { ...host, instructions } : host);
       const operations = installedInstanceOperations(release, context.project_id == null ? 'home' : 'project');
       background = createBackgroundLane({ contract: { ...release.design.contract, operations }, create: () => createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256,
-        contract: release.design.contract, grants: allowed, identity, services: backgroundServices, limits: SANDBOX_BACKGROUND_LIMITS, localePacks }) });
+        contract: release.design.contract, grants: approved, identity, services: backgroundServices, limits: SANDBOX_BACKGROUND_LIMITS, localePacks }) });
       const lane = background;
       const guardedBackground: SandboxBackgroundLane = { check: lane.check, stop: lane.stop, async run(operationId, input, control) {
         const operation = operations.find(item => item.id === operationId);
         if (!operation) throw new ActionError('actions.forbidden', '这个后台操作不属于当前实例');
         const effects = sandboxOperationEffects(release.design.contract, operation);
         host.assertLive?.(identity);
-        assertOperationGranted(effects, liveGrants());
         const callContext: SandboxServiceContext = { identity, operationId, signal: control.signal ?? new AbortController().signal };
-        await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity); assertOperationGranted(effects, liveGrants());
+        await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity);
         const binding = capabilityPolicyBinding(effects, effects.capabilities?.length ? await host.capabilities?.(callContext) ?? [] : []);
         const beforeEffect = async () => {
-          await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity); assertOperationGranted(effects, liveGrants());
+          await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity);
           if (effects.capabilities?.length && host.capabilities && capabilityPolicyBinding(effects, await host.capabilities(callContext)) !== binding) {
             throw new SandboxError('plugin.capability_changed', '后台依赖的提供方、版本或执行策略已变化；请核对已发生的结果');
           }
-          await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity); assertOperationGranted(effects, liveGrants());
+          await control.beforeEffect?.(); control.signal?.throwIfAborted(); host.assertLive?.(identity);
         };
         await beforeEffect();
         return lane.run(operationId, input, { ...control, beforeEffect, locale: host.backgroundLocale?.() });
@@ -166,7 +162,7 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
       const services = sandboxServicesFor(context.services, { ...host, scenes: sceneRunner, ...(instructions ? { instructions } : {}), backgroundLane: guardedBackground });
       const open = (lane: Lane) => {
         const existing = lanes.get(lane); if (existing) return existing;
-        const created = createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256, contract: release.design.contract, grants: allowed, services,
+        const created = createSandboxRunner({ bundlePath: release.bundlePath, bundleSha256: release.packaged?.entrypointSha256, contract: release.design.contract, grants: approved, services,
           identity, localePacks });
         lanes.set(lane, created); created.catch(() => { if (lanes.get(lane) === created) lanes.delete(lane); });
         return created;
@@ -174,7 +170,7 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
       // A bundle that cannot start fails the installation, not the person's first click.
       await open('quick').catch(rethrowInstalledSandboxStartup);
       const contribution: PluginAppContribution = { kind: 'app',
-        routes: [sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation, liveGrants })],
+        routes: [sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation })],
         views: [{ descriptor, render: () => installedStageFrame({ pluginId: release.pluginId, label: manifest.name,
           prefix: context.project_id ? '/projects/' + encodeURIComponent(context.project_id) : '',
           installation: { scope: context.project_id ? 'project' : 'home', install_id: context.install_id,
@@ -207,7 +203,7 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
 }
 
 /** Execute the original registered action in the correct sandbox lane, preserving its host refusal or uncertain outcome. */
-function sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation, liveGrants }: {
+function sandboxedPluginCall({ release, operations, context, host, identity, lanes, open, upgradeOperation }: {
   operations: ReturnType<typeof installedInstanceOperations>;
   release: InstalledRelease;
   context: PluginStartContext;
@@ -216,7 +212,6 @@ function sandboxedPluginCall({ release, operations, context, host, identity, lan
   lanes: Map<Lane, Promise<SandboxRunner>>;
   open(lane: Lane): Promise<SandboxRunner>;
   upgradeOperation?: string;
-  liveGrants(): readonly string[];
 }): PluginRouteBinding {
   return { route_id: 'studio.call', async handle(request) {
     let outcomeUnknown = false, refused: unknown;
@@ -232,8 +227,8 @@ function sandboxedPluginCall({ release, operations, context, host, identity, lan
       const operation = operations.find(item => item.id === call.operationId && item.id !== upgradeOperation);
       if (!operation) throw new ActionError('actions.forbidden', '这个操作不在已安装页面的合同内');
       const effects = sandboxOperationEffects(release.design.contract, operation), dependencies = effects.capabilities ?? [];
-      // Before any of its code runs, whichever door it came through (BL-701, S-48).
-      try { host.assertLive?.(identity); assertOperationGranted(effects, liveGrants()); } catch (error) { refused = error; throw error; }
+      // Before any of its code runs, whichever door it came through (S-48).
+      try { host.assertLive?.(identity); } catch (error) { refused = error; throw error; }
       const callContext: SandboxServiceContext = { identity, operationId: call.operationId, signal: request.execution?.signal ?? new AbortController().signal };
       const capabilities = dependencies.length ? await host.capabilities?.(callContext) ?? [] : [];
       if (host.capabilities) for (const id of dependencies) {
@@ -246,14 +241,12 @@ function sandboxedPluginCall({ release, operations, context, host, identity, lan
       const binding = capabilityPolicyBinding(effects, capabilities); let policyChanged = false;
       const beforeEffect = async () => {
         await request.execution?.beforeEffect(); request.execution?.signal?.throwIfAborted(); host.assertLive?.(identity);
-        assertOperationGranted(effects, liveGrants());
         if (!host.capabilities || !dependencies.length) return;
         if (capabilityPolicyBinding(effects, await host.capabilities(callContext)) !== binding) {
           policyChanged = true;
           throw new SandboxError('plugin.capability_changed', '依赖能力的提供方、版本或执行策略已变更，本次调用已停止；请检查结果后再决定是否重试');
         }
         await request.execution?.beforeEffect(); request.execution?.signal?.throwIfAborted(); host.assertLive?.(identity);
-        assertOperationGranted(effects, liveGrants());
       };
       await beforeEffect();
       // The owner's review query must stay runnable while its protected command waits at the final check.

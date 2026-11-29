@@ -6835,14 +6835,9 @@
     "workbench.settings-plugins.no-plugins-personal-space": "No plugins in your personal space",
     "workbench.settings-plugins.not-approved": "Not approved",
     "workbench.settings-plugins.not-available": "Not available",
-    "workbench.settings-plugins.not-requested-time": "Not requested this time",
     "workbench.settings-plugins.not-signed": "Not signed",
     "workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged": "Nothing was installed; the previous installation is unchanged.",
-    "workbench.settings-plugins.optional": "Optional",
     "workbench.settings-plugins.packages-name-signed-can-no-longer-be-installed": "Packages signed by {name} can no longer be installed. Installed plugins from this publisher stop immediately and are disabled; data stays and they can only be uninstalled. This cannot be undone.",
-    "workbench.settings-plugins.paused-permissions-switched-off": "Paused: {permissions} is switched off",
-    "workbench.settings-plugins.permission-turned": "{permission} turned on",
-    "workbench.settings-plugins.permission-turned-off": "{permission} turned off",
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "Could not read the permissions recorded when this plugin was installed",
     "workbench.settings-plugins.pinned-date": "Pinned on {date}",
     "workbench.settings-plugins.pinned-publisher-name": "You pinned this publisher as {name}",
@@ -6853,7 +6848,6 @@
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "{plugin} is uninstalled and its data is deleted. This cannot be undone.",
     "workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin": "{plugin} is uninstalled and its data is kept; installing the same plugin again picks it up.",
     "workbench.settings-plugins.plugin-will-no-longer-be-able-read-write": "{plugin} will no longer read or write “{project}”. Other project authorizations stay unchanged.",
-    "workbench.settings-plugins.plugin-would-use-permission-meaning": "{plugin} would use {permission}: {meaning}",
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "The plugins installed in this project: who signed them, what they asked for, what they do in the background, and the agreements you gave them.",
     "workbench.settings-plugins.plugins-personal-space": "Plugins in your personal space",
     "workbench.settings-plugins.publisher-pinned": "A publisher you pinned",
@@ -6863,7 +6857,6 @@
     "workbench.settings-plugins.read-complete": "Read the complete text",
     "workbench.settings-plugins.read-write-project": "Read and write this project",
     "workbench.settings-plugins.reads-writes-nothing": "It reads and writes nothing",
-    "workbench.settings-plugins.required": "Required",
     "workbench.settings-plugins.required-capabilities": "Required capabilities",
     "workbench.settings-plugins.resources": "Resources",
     "workbench.settings-plugins.retry-start": "The plugin could not start; retry or check diagnostics",
@@ -6885,12 +6878,10 @@
     "workbench.settings-plugins.signed-package-approval-record-could-not-be-read": "The signed package or approval record could not be read",
     "workbench.settings-plugins.switch-plugin-off": "Switch this plugin off?",
     "workbench.settings-plugins.switched-off": "switched off",
-    "workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared": "These plugins run in your personal space, one copy shared by every project; changing a permission here applies in every project.",
+    "workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared": "These plugins run in your personal space, one copy shared by every project.",
     "workbench.settings-plugins.truncated-expand": "This text is truncated. Expand it to read the complete text before confirming.",
     "workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs": "Trust in its publisher was revoked: it no longer runs and can only be uninstalled",
     "workbench.settings-plugins.trust-publisher-revoked": "Trust in this publisher revoked",
-    "workbench.settings-plugins.turn": "Turn on",
-    "workbench.settings-plugins.turn-permission": "Turn this permission on?",
     "workbench.settings-plugins.unavailable-now": "unavailable now",
     "workbench.settings-plugins.uninstall-delete-data": "Uninstall and delete data",
     "workbench.settings-plugins.uninstall-keep-data": "Uninstall, keep data",
@@ -9500,8 +9491,6 @@
     "workbench.package-install-card.work-in-background": "Work in the background",
     "workbench.package-install-card.use-connected-accounts": "Use accounts you connected",
     "workbench.package-install-card.use-your-model": "Use your model",
-    "workbench.package-install-card.required-count-optional-on-of": "{required} required · {on} of {optional} optional on",
-    "workbench.package-install-card.required-count": "{required} required",
     "workbench.package-install-card.install": "Install",
     "workbench.package-install-card.switch-to-version": "Switch to {version}",
     "workbench.package-install-card.install-in-personal-space": "Install",
@@ -9529,31 +9518,13 @@
     "workbench.package-install-card.your-data-is-kept-carry-on": "Your data is all there. Carry on.",
     "workbench.package-install-card.open-it-from-any-project": "You can open it from any project.",
     "workbench.package-install-card.open-it-in-this-project": "You can open it in this project.",
-    "workbench.package-install-card.switches-not-changed": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} permission not changed",
-        "other": "{count} permissions not changed"
-      }
-    },
-    "workbench.package-install-card.optional-still-off": "{count} optional still off",
-    "workbench.package-install-card.all-optional-on": "All optional on",
-    "workbench.package-install-card.manage-permissions": "Manage permissions",
     "workbench.package-install-card.open-name": "Open {name}",
     "workbench.package-install-card.made-by-you-this-computer": "Made by you · this computer",
     "workbench.package-install-card.from-publisher": "Publisher: {publisher}",
     "workbench.package-install-card.into-personal-space-all-projects": "Into your personal space · all projects",
     "workbench.package-install-card.into-this-project": "Into this project",
     "workbench.package-install-card.data-kept": "Data kept",
-    "workbench.package-install-card.version-asks-count-more-off-still-upgrades": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{version} asks for {count} more permission; it upgrades with it off",
-        "other": "{version} asks for {count} more permissions; it upgrades with them off"
-      }
-    },
     "workbench.package-install-card.new": "New",
-    "workbench.package-install-card.required": "Required",
     "workbench.package-install-card.one-more-step-count-keys": {
       "plural_arg": "count",
       "forms": {
@@ -9565,7 +9536,6 @@
     "workbench.package-install-card.plugin-asks-to-use-it-never-reads-it": "The plugin asks to use it and never reads it",
     "workbench.package-install-card.key": "Key",
     "workbench.package-install-card.sent-in-header": "Sent in header",
-    "workbench.package-install-card.always-needed": "Always needed",
     "workbench.package-install-card.background-count-things-first": {
       "plural_arg": "count",
       "forms": {
@@ -9574,8 +9544,6 @@
       }
     },
     "workbench.package-install-card.background-reason": "Background: {reason}",
-    "workbench.package-install-card.your-choice": "Your choice",
-    "workbench.package-install-card.change-later-in-settings": "Change later in Settings",
     "workbench.package-install-card.installing-starts-once-filled": "Installing starts once it’s filled",
     "workbench.package-install-card.back": "Back",
     "workbench.package-install-card.save-and-install": "Save and install",
@@ -9607,7 +9575,6 @@
     "workbench.package-install-specimens.molis-samples": "Molis samples",
     "workbench.package-install-specimens.first-install-into-the-project": "First install · into the project",
     "workbench.package-install-specimens.upgrade-one-more-permission-asked": "Upgrade · one more permission asked",
-    "workbench.package-install-specimens.into-the-personal-space-nothing-optional": "Into the personal space · nothing optional",
     "workbench.package-install-specimens.one-more-step-the-key": "One more step · the key",
     "workbench.package-install-specimens.installing-three-steps": "Installing · three steps",
     "workbench.package-install-specimens.installed": "Installed",
@@ -10463,6 +10430,24 @@
     "workbench.blueprints.error.draft-changed": "This draft was updated. Review it again before continuing.",
     "workbench.blueprints.error.invalid-part-selection": "Check whether any selected items are duplicated or no longer in this draft.",
     "workbench.blueprints.error.change-target-mismatch": "You can only edit the proposed value for the same setting.",
-    "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview."
+    "workbench.blueprints.error.owner-not-in-preview": "You can only choose a setting owner listed in the preview.",
+    "workbench.package-install-card.permission-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Agreeing allows {count} permission",
+        "other": "Agreeing allows {count} permissions"
+      }
+    },
+    "workbench.package-install-card.see-in-settings": "See in Settings",
+    "workbench.package-install-card.version-asks-count-more": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{version} asks for {count} more permission; upgrading allows it",
+        "other": "{version} asks for {count} more permissions; upgrading allows them"
+      }
+    },
+    "workbench.package-install-card.what-it-may-do": "Once you agree, it can",
+    "workbench.package-install-card.switch-off-or-uninstall-anytime": "Switch it off or uninstall it any time",
+    "workbench.package-install-specimens.into-the-personal-space": "Into the personal space"
   }
 }

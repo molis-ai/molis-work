@@ -7,6 +7,7 @@ import test from "node:test";
 import { AssistantStore, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-")), file = join(home, "project.db");
@@ -335,7 +336,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.ok(platform, "project platform running");
   const altInstallId = alt.installId(project);
   assert.ok(altInstallId, "Alt Coder activated in project");
-  await platform.runtime.regrant(altInstallId, "artifact:read", true);
+  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
   const altProviderId = alt.providerId(project)!;
   assert.ok(altProviderId && altProviderId !== ALT_CODER_PLUGIN_ID, "non-host fixture registers under its install_id provider");
 
@@ -487,7 +488,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(codingAfterClear.body.items.some(item => item.memory_id === codingMem.body.memory!.memory_id), true, "Coding's colliding session memory survives Alt Coder clear");
 
   // 4. Revocation (撤权): revoking Alt Coder's grant fails Alt Coder closed with ZERO fallback to Coding; Coding keeps working.
-  await platform.runtime.regrant(altInstallId, "artifact:read", false);
+  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", false);
   const revokedAlt = await f.call(project, altBase + "/overview?scope=project");
   assert.notEqual(revokedAlt.status, 200, "revoked Alt Coder session memory entry fails closed");
   const codingStillUp = await f.call<{ session_owner: { plugin_id: string } }>(project, codingBase + "/overview?scope=project");
@@ -495,7 +496,7 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   assert.equal(codingStillUp.body.session_owner.plugin_id, "io.molis.work.coding");
 
   // Re-grant then stop/disable Alt Coder installation: both session binding and runtime state fail closed while Coding stays healthy.
-  await platform.runtime.regrant(altInstallId, "artifact:read", true);
+  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
   assert.equal((await f.call(project, altBase + "/overview?scope=project")).status, 200, "re-granted Alt Coder opens again");
   await platform.runtime.stop(altInstallId);
   assert.equal(platform.runtime.get(altInstallId)?.state, "disabled");

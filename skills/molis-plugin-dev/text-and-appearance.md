@@ -275,7 +275,7 @@ Skill、方法和提示词的长正文每种语言一个文件，缺译文时用
   "kind": "integration",
   "publisher": { "publisher_id": "local-developer", "signature": "local-development-binding" },
   "entrypoints": [{ "deployment": "local", "entrypoint": "./index.mjs" }],
-  "permissions": [{ "permission": "ui:register", "required": true, "reason": "Show the greeting page" }],
+  "permissions": [{ "permission": "ui:register", "reason": "Show the greeting page" }],
   "capabilities": { "provides": [], "consumes": [] },
   "artifacts": { "produces": [], "consumes": [] },
   "ui": {

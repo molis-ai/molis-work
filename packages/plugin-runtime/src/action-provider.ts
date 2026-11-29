@@ -68,9 +68,6 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       if (!current || current.state !== "running" || !state.live()) {
         return { available: false, code: "actions.plugin_unavailable", reason: "插件未运行或已停用" };
       }
-      if (manifest.permissions.some(p => p.required && !current.grants.includes(p.permission))) {
-        return { available: false, code: "actions.plugin_permission", reason: "插件所需授权已撤销" };
-      }
       return { available: true };
     },
   };

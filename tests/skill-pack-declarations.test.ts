@@ -119,7 +119,7 @@ test("SKC-01: a key the author wrote is quoted and cut short in the reason, and 
 test("SKC-01: what a content plugin must leave empty is refused when it is not", () => {
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }] })))),
     ["只有声明的插件的 entrypoints 必须是空列表"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ permissions: [{ permission: "storage:private", required: true, reason: "x" }] })))),
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ permissions: [{ permission: "storage:private", reason: "x" }] })))),
     ["只有声明的插件的 permissions 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"], consumes: [] } })))),
     ["只有声明的插件的 capabilities.provides 必须是空列表"]);

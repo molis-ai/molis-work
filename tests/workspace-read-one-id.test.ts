@@ -63,7 +63,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
     return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-        permissions: [{ permission: "workspace:read", required: false, reason: "Reads the linked folder" }], capabilities: { provides: [], consumes },
+        permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [], consumes },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
       async start(context) { contexts.set(name, context); return { kind: "app", actions: ownAction ? [{ ...own, handle: () => ({}) }] : [], routes: [] }; } };
   };
@@ -207,7 +207,7 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     // The two plugins that call the reads list them, and hold the permission for them.
     for (const [manifest, ids] of [[gitManifest, [readGit.capability_id]], [codingManifest, [readFile.capability_id]]] as const) {
       for (const id of ids) assert.ok(manifest.capabilities.consumes.includes(id), `${manifest.plugin_id} consumes ${id}`);
-      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read" && item.required), `${manifest.plugin_id} holds workspace:read`);
+      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_id} holds workspace:read`);
     }
 
     // A caller without the permission neither sees nor runs them; with it they are available.

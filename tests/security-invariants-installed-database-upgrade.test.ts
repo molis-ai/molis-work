@@ -138,12 +138,6 @@ for (const scope of ["project", "home"] as const) {
     const project = await home.createProject("Upgrade notes");
     const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
     await install(home, project, initial);
-    if (scope === "home") {
-      const runtime = (await home.host.homePlugins!.ready()).runtime;
-      const row = home.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!;
-      await runtime.regrant(row.install_id, "home-database:read", true);
-      await runtime.regrant(row.install_id, "home-database:write", true);
-    }
     const file = scope === "home" ? (() => {
       const name = initial.payload.manifest.databases!.home!.store_name;
       return join(home.home, name, name + ".db");
@@ -265,10 +259,6 @@ async function assertPostCommitAuthority(t: TestContext, scope: Scope, mode: "ca
   const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
   const next = packageAt(publisher, scope, "1.1.0");
   await install(home, project, initial);
-  if (scope === "home") {
-    const runtime = (await home.host.homePlugins!.ready()).runtime;
-    await runtime.regrant(home.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!.install_id, "home-database:read", true);
-  }
   const controller = new AbortController(), prototype = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
   const spawnChild = prototype.spawn;
   let upgrade = false, commits = 0;

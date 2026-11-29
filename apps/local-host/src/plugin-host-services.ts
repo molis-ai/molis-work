@@ -134,7 +134,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
   const assertActive = () => { if (!active) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); };
   try {
     // Running in a sandbox is an install trust; what the package asks for that the sandbox is not given stops its start with a code (S-60).
-    refuseUngivenSandboxServices(definition, context);
+    refuseUngivenSandboxServices(definition);
     const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id);
     withdrawText = pluginTextFor(options, definition, context);
     const pluginCaller = hostPluginCaller(options, definition, context, assertActive);

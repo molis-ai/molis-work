@@ -47,8 +47,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 the 插件 page shows what an uninsta
   // A Home package with its own library, written once; a file the Host never made sits beside its database, so the library is kept and said so.
   const keep = async (pluginId: string) => {
     await h.install(libraryPackage(pluginId));
-    const install = h.host.homePlugins!.installation(pluginId)!.install_id;
-    for (const permission of ["home-database:read", "home-database:write"]) await served.web.post("/api/settings/plugin-permissions/set", { install_id: install, permission, granted: true });
+    assert.ok(h.host.homePlugins!.installation(pluginId)!.grants.includes("home-database:write"), "installing granted the library permissions");
     await operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, pluginId), "notes.add", { text: "one" });
     const library = join(h.home, "sbxdb-" + createHash("sha256").update(pluginId).digest("hex").slice(0, 32));
     writeFileSync(join(library, "notes.txt"), "not the Host's");

@@ -217,7 +217,7 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
     } finally { await shipping.close(); }
     const unsupported = probe({ pluginId: SECOND, execution: "sandbox" });
     const partitionFixture: PluginDefinition = { ...unsupported, manifest: { ...unsupported.manifest,
-      permissions: ["storage:private", "notes:read", "notes:write"].map(permission => ({ permission, required: true, reason: "访问测试笔记" })),
+      permissions: ["storage:private", "notes:read", "notes:write"].map(permission => ({ permission, reason: "访问测试笔记" })),
       databases: { partition: { store_name: "notes", version: 1,
         schema: "CREATE TABLE notes (id TEXT PRIMARY KEY);", read_permission: "notes:read", write_permission: "notes:write" } } } };
     const sandbox = fixtured(home, probe({ execution: "sandbox" }), partitionFixture);

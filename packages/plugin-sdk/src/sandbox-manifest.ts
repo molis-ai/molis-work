@@ -27,24 +27,18 @@ const FILE_READ = 'owner-files:read', FILE_WRITE = 'owner-files:write';
 
 /**
  * The Manifest's permission rows a contract's effects derive: the package writes only the effects, and the Host writes the rows (so the two never disagree).
- * Each is optional: the person approves it at installation, and a call that needs one the person did not approve is refused by the Host's client.
+ * The person's one consent at installation covers every row (install means grant, user decision 2026-11-28).
  */
 export function sandboxDerivedPermissions(effects: DerivedEffects | undefined): NonNullable<PluginManifest['permissions']> {
   if (!effects) return [];
-  return [...(effects.projects?.includes('exist') ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: '检查已持有的项目编号是否仍存在', required: false }] : []), ...serviceRows(effects, true)];
-}
-
-/** Actual requested rows, distinct from the read/write pair a resource's shape declares. Recomputed from the saved validated contract. */
-export function sandboxRequestedPermissions(effects: DerivedEffects | undefined): string[] {
-  return ['storage:private', ...(effects?.projects?.includes('exist') ? [PLUGIN_PROJECTS_EXIST_PERMISSION] : []), ...serviceRows(effects).map(row => row.permission),
-    ...projectedRows(effects).map(row => row.permission)];
+  return [...(effects.projects?.includes('exist') ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: '检查已持有的项目编号是否仍存在' }] : []), ...serviceRows(effects, true)];
 }
 
 type PermissionRow = NonNullable<PluginManifest['permissions']>[number];
 /**
- * Switches for effects a sandboxed package's signed Manifest has no row for (BL-701, user decision 2026-11-09 A). The Host projects them
+ * Rows for effects a sandboxed package's signed Manifest has no row for (BL-701, user decision 2026-11-09 A). The Host projects them
  * from the verified release onto its installation, beside the Manifest and never into it, so the signed bytes and digest stay as they are.
- * Each is optional and starts off: what the person approved at installation is the most it can reach, the switch whether it may now.
+ * The person sees them in the install preview, and the one consent at installation grants them with the Manifest's rows.
  */
 const PROJECTED_ROWS: ReadonlyArray<readonly [keyof SandboxEffects, string, string]> = [
   ['networkDomains', 'network:request', '访问这个插件安装时获准的网站'],
@@ -56,7 +50,7 @@ const PROJECTED_ROWS: ReadonlyArray<readonly [keyof SandboxEffects, string, stri
 
 function projectedRows(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined, declared: ReadonlySet<string> = new Set(['connections:use'])): PermissionRow[] {
   return PROJECTED_ROWS.filter(([key, permission]) => effects?.[key]?.length && !declared.has(permission))
-    .map(([, permission, reason]) => ({ permission, reason, required: false }));
+    .map(([, permission, reason]) => ({ permission, reason }));
 }
 
 function withPermissionReasons(rows: readonly PermissionRow[], reasons?: Readonly<Record<string, TextRef>>): PermissionRow[] {
@@ -66,7 +60,7 @@ function withPermissionReasons(rows: readonly PermissionRow[], reasons?: Readonl
 }
 
 /**
- * The installation's switches beyond its Manifest's rows, from what its verified release asks for (`effects`, the union of its operations'):
+ * The installation's rows beyond its Manifest's, from what its verified release asks for (`effects`, the union of its operations'):
  * the Host attaches them to the sandboxed definition it builds and the Runtime counts them in the grants it may hold (BL-701). An
  * integration's Manifest has no `connections:use` row, so its source connection is one of them; an app's Manifest already has it.
  */
@@ -74,20 +68,12 @@ export function sandboxProjectedPermissions(manifest: Pick<PluginManifest, 'perm
   return withPermissionReasons(projectedRows(effects, new Set(manifest.permissions.map(row => row.permission))), permissionReasons);
 }
 
-/**
- * The switches one operation needs before its code runs (BL-701). A background launcher's `effects` already hold its targets'
- * (`sandboxOperationEffects`). The Manifest's own rows are not among them: the Host's client for each service checks those at each call.
- */
-export function sandboxOperationSwitches(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined): string[] {
-  return projectedRows(effects).map(row => row.permission);
-}
-
 /** Exact per-operation service permissions. A read-only operation cannot borrow a write grant held by its installation. */
 export function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase = false): string[] {
   return [...(effects?.background?.length || effects?.database?.length || hasProjectDatabase && effects?.projectDatabase?.length || effects?.ownerFiles?.length ? ['storage:private'] : []), ...serviceRows(effects).map(row => row.permission)];
 }
 
-function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<{ permission: string; reason: string; required: false }> {
+function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<{ permission: string; reason: string }> {
   if (!effects) return [];
   const rows: Array<{ permission: string; reason: string }> = [];
   const add = (permission: string, reason: string) => { if (!rows.some(row => row.permission === permission)) rows.push({ permission, reason }); };
@@ -112,7 +98,7 @@ function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<
   for (const [effect, reason] of [['read', '读取交给这个插件的文档内容'], ['fetch', '读取本次批准的网站内容'], ['fetch_local', '读取本机页面'], ['original', '保留并读取你交给这个插件的原文件']] as const) {
     if (effects.materials?.includes(effect)) add('materials:' + effect, reason);
   }
-  return rows.map(row => ({ ...row, required: false }));
+  return rows;
 }
 
 export interface SandboxManifestInput {
@@ -281,7 +267,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     ...(input.memoryScene === undefined ? {} : { memory_scene: input.memoryScene }),
     ...(input.dependencies?.length ? { dependencies: input.dependencies.map(dependency => ({ ...dependency })) } : {}),
     ...sandboxResources(input),
-    permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(input.effects)], permissionReasons),
+    permissions: withPermissionReasons([{ permission: 'storage:private', reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(input.effects)], permissionReasons),
     ...(scenes.length ? { action_scenes: scenes } : {}),
     capabilities: { provides: [], consumes: input.presentation ? [PLUGIN_PRESENTATION_CAPABILITY.capability_id] : [] }, artifacts: { produces: products, consumes: [] },
     ...(input.presentation ? { requires: [{ ...PLUGIN_PRESENTATION_CAPABILITY, reason: '此插件需要整页组合与详情渲染器 v1' }] } : {}),
@@ -323,7 +309,7 @@ export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInpu
     entrypoints: [{ deployment: 'local', entrypoint: './plugin.mjs' }],
     ...sandboxUpgradeFields({ upgradesFrom: input.upgradesFrom }),
     ...(input.stateMachines === undefined ? {} : { state_machines: input.stateMachines }),
-    permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }], permissionReasons),
+    permissions: withPermissionReasons([{ permission: 'storage:private', reason: '保存这个插件自己的数据' }], permissionReasons),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { ...localeFields(input.pluginId, input.contract), contributions: [] },
     connection_services: input.connection_services, integrations: input.integrations,

@@ -17,7 +17,7 @@ export function snapshotSourcePlugin(options: { readonly plugin_id?: string; rea
   return {
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: options.plugin_id ?? SNAPSHOT_SOURCE.plugin_id, version: "1.0.0", name: "快照来源", kind: "app",
       publisher: { publisher_id: "molis", signature: options.signature ?? SNAPSHOT_SOURCE.signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布固定的快照与选区" }], capabilities: { provides: [], consumes: [] },
+      permissions: [{ permission: "artifact:write", reason: "发布固定的快照与选区" }], capabilities: { provides: [], consumes: [] },
       artifacts: { produces: [], consumes: [] }, process_items: { produces: [collection, snapshot, selection], consumes: [] }, ui: { contributions: [] },
       ports: { inputs: [], outputs: [{ port: "files", ...collection }, { port: "before", ...snapshot }, { port: "after", ...snapshot }, { port: "selection", ...selection }] } },
     async start() { return { kind: "app", views: [] }; },

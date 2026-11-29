@@ -51,7 +51,7 @@ function dependency() {
   const action: ActionDefinition = {capability_id:'fixture.bgwait',version:1,operation:'command',action:{title:'Held effect',description:'Controlled real dependency',kind:'operation',scope:'home',
     scheduling:'concurrent',permissions:['fixture:write'],audiences:['user','plugin'],subject_kinds:[],input_schema:{type:'string'},output_schema:{type:'string'},execution:{cost:'none',timeout_ms:60000}}};
   const definition: PluginDefinition = {manifest:{schema_version:1,host_api_version:1,plugin_id:'com.example.bgdependency398',version:'1.0.0',name:'Dependency',kind:'app',
-    publisher:{publisher_id:'fixture',signature:'fixture-background398'},entrypoints:[{deployment:'local',entrypoint:'./entry.mjs'}],permissions:[{permission:'fixture:write',required:true,reason:'Controlled fixture effect'}],
+    publisher:{publisher_id:'fixture',signature:'fixture-background398'},entrypoints:[{deployment:'local',entrypoint:'./entry.mjs'}],permissions:[{permission:'fixture:write',reason:'Controlled fixture effect'}],
     capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},actions:[action]},
     async start(){return {kind:'app',actions:[{...action,async handle(caller,input){entered.resolve();await release.promise;await caller.beforeEffect();return input}}]}}};
   return {definition,action,entered,release};
@@ -65,7 +65,7 @@ test('RAC2871 RAC2877 signed install returns a persistent job, a second process 
     if(registration.provider.plugin_id===BACKGROUND_ID) registrations.push(...registration.definitions);
     return register.call(this,registration);
   });
-  await r.install(pkg);await r.approve();
+  await r.install(pkg);
   const invoke=SandboxBroker.prototype.invoke, entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
   t.after(()=>release.resolve());
   t.mock.method(SandboxBroker.prototype,'invoke',async function(this:SandboxBroker,...args:Parameters<SandboxBroker['invoke']>){
@@ -97,9 +97,6 @@ test('RAC2871 RAC2877 signed install returns a persistent job, a second process 
 
 test('RAC2871 RAC2872 RAC2876 a quick query stays responsive during a real target, closure grants refuse before pending, and restart reports only confirmed business state',mac,async t=>{
   const r=await backgroundRig(t),observed=observeBackground(t);await r.install(signedBackgroundPackage());
-  await assert.rejects(r.launch('unapproved'));
-  assert.deepEqual(r.read('SELECT * FROM jobs'),[],'declared target resources alone do not grant admission');
-  await r.approve();
   await assert.rejects(r.launch('no-caller','fast',r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='owner-files:write')})));
   assert.deepEqual(r.read('SELECT * FROM jobs'),[]);
   const run=await r.launch('waiting','hold') as Job;
@@ -143,7 +140,7 @@ test('RAC2873 static package reconstruction rejects invalid local metadata and a
   }
   const tampered=structuredClone(pkg.payload);tampered.manifest.actions![1]!.action.background_job!.status.version=99;
   assert.throws(()=>readSandboxPackage(tampered),{code:'plugin.declaration_invalid'},'a hand-written Manifest cannot replace the SDK projection');
-  await r.install(pkg);await r.approve();
+  await r.install(pkg);
   assert.equal(await r.call('job.query-start',{job_id:'query'}),'sandbox.not_authorized');
   assert.equal(await r.call('job.query-cancel',{execution_id:'any'}),'sandbox.not_authorized');
   await assert.rejects(r.launch('bad-input','fast',r.caller(),{bad_input:7}));
@@ -153,7 +150,7 @@ test('RAC2873 static package reconstruction rejects invalid local metadata and a
 test('RAC2872 a real native dependency permission is part of the launcher, same-cost provider replacement revokes its old authority, and unrelated operations retain theirs',mac,async t=>{
   const dep=dependency();t.after(()=>dep.release.resolve());const r=await backgroundRig(t,{dependencies:[dep.definition]});
   const pkg=signedBackgroundPackage(newPublisher(),{dependency:true}),signedManifest=JSON.stringify(pkg.payload.manifest);
-  await r.install(pkg);await r.approve();
+  await r.install(pkg);
   const client=r.client(),views=await operationsOf(client,r.caller(),BACKGROUND_ID),launch=views.find(view=>view.action.local_id==='notes.add')!;
   assert.ok(launch.action.permissions.includes('fixture:write'));
   await assert.rejects(client.invoke(r.caller({permissions:BACKGROUND_PERMISSIONS.filter(permission=>permission!=='fixture:write')}),ref(launch),{text:'{"job_id":"caller-denied","mode":"dependency"}'}));
@@ -163,7 +160,7 @@ test('RAC2872 a real native dependency permission is part of the launcher, same-
     if(registration.provider.plugin_id===BACKGROUND_ID) registry=this;
     return register.call(this,registration);
   });
-  // Regrant exercises the real activation replacement that previously left refresh connected to the disposed exposure.
+  // A grant change exercises the real activation replacement that previously left refresh connected to the disposed exposure.
   await r.set('materials:read',false);await r.set('materials:read',true);
   assert.ok(registry);const token=(view:typeof launch)=>registry!.registry.registrationToken({...view,action_provider:view.provider});
   const stable=(await operationsOf(client,r.caller(),BACKGROUND_ID)).find(view=>view.action.local_id==='job.status')!, oldLaunch=token(launch),oldStatus=token(stable);
@@ -205,7 +202,7 @@ test('RAC2872 signed installation rejects a local status query whose actual depe
 
 test('RAC2874 a true signed acceptance stopped before its real handle returns cancels that late handle and leaves no terminal repair',mac,async t=>{
   const r=await backgroundRig(t),observed=observeBackground(t),entered=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();t.after(()=>release.resolve());
-  await r.install(signedBackgroundPackage());await r.approve();
+  await r.install(signedBackgroundPackage());
   observed.hooks.accepted=async()=>{entered.resolve();await release.promise};
   const launch=assert.rejects(r.launch('accept-stop','hold'));await entered.promise;
   await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='accept-stop'")[0]?.state==='running');
@@ -217,7 +214,7 @@ test('RAC2874 a true signed acceptance stopped before its real handle returns ca
 });
 
 test('RAC2874 RAC2876 actual project deletion and a fresh installation generation stop signed background processes without replaying their persistent jobs',mac,async t=>{
-  const r=await backgroundRig(t),observed=observeBackground(t),pkg=signedBackgroundPackage();await r.install(pkg);await r.approve();
+  const r=await backgroundRig(t),observed=observeBackground(t),pkg=signedBackgroundPackage();await r.install(pkg);
   const project=await r.project('Background deletion');await r.install(pkg,project);const client=r.client(project),who=r.caller({project_id:project.project_id});
   const views=await operationsOf(client,who,BACKGROUND_ID),launch=views.find(view=>view.action.local_id==='notes.add')!;
   await client.invoke(who,ref(launch),{text:'{"job_id":"project","mode":"hold"}'});
@@ -227,7 +224,7 @@ test('RAC2874 RAC2876 actual project deletion and a fresh installation generatio
   assert.ok((await observed.results[0]!).error);await r.until(()=>processGone(projectPid));
   const run=await r.launch('generation','hold') as Job;await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='generation'")[0]?.state==='running');
   const generation=(await r.installation()).installation_generation,pid=Number(r.read("SELECT pid FROM jobs WHERE job_id='generation'")[0]!.pid);
-  await r.control('uninstall',true);await r.until(()=>processGone(pid));await r.install(pkg);await r.approve();
+  await r.control('uninstall',true);await r.until(()=>processGone(pid));await r.install(pkg);
   assert.notEqual((await r.installation()).installation_generation,generation);assert.equal((await r.call('job.cancel',{job_id:'generation',execution_id:run.execution_id}) as Job).cancelled,false);
   assert.equal((await r.status('generation')).state,'待核对');assert.equal(r.read('SELECT * FROM results').length,0);
   await r.launch('independent');await r.until(async()=> (await r.status('independent')).state==='done');
@@ -236,7 +233,7 @@ test('RAC2874 RAC2876 actual project deletion and a fresh installation generatio
 // K06-01/02, ASC-53: reads have two bounded resends; a write with a lost acknowledgement is never replayed.
 for(const {mode,method,requests} of [{mode:'https-catch',method:'GET',requests:3},{mode:'https-write-catch',method:'POST',requests:1}]) {
 test(`RAC2875 a true background request whose controlled HTTPS acknowledgement is lost retains trusted unknown and the already committed DB/files (${method})`,mac,async t=>{
-  const tls=await signedResourceHttps(t),r=await backgroundRig(t),observed=observeBackground(t);await r.install(signedBackgroundPackage());await r.approve();
+  const tls=await signedResourceHttps(t),r=await backgroundRig(t),observed=observeBackground(t);await r.install(signedBackgroundPackage());
   const connection=withConnectorConnections(r.h.home,store=>store.createToken({serviceId:'github',displayName:'Lost HTTPS reply',token:'dummy-t397-resource-credential'}));
   await r.client().invoke({...person(r.main.project_id),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
     install_id:(await r.installation()).install_id,plugin_id:BACKGROUND_ID,slot_id:'github',service_id:'github',connection_id:connection.connection_id});
@@ -255,7 +252,7 @@ test(`RAC2875 a true background request whose controlled HTTPS acknowledgement i
 }
 
 test('RAC2872 RAC2874 repeated enable keeps Runtime grant admission, and regrant restores the same signed package without duplicate registrations',mac,async t=>{
-  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.approve();await r.set('owner-files:write',false);
+  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.set('owner-files:write',false);
   // A project's enable applies to a stopped installation only: a second one is refused and leaves the running one as it was.
   await r.control('disable');await r.control('enable');await assert.rejects(r.control('enable'));await assert.rejects(r.launch('grant-denied'));
   assert.deepEqual(r.read('SELECT * FROM jobs'),[],'target grant refusal precedes pending even after repeated expose');
@@ -278,7 +275,7 @@ test('RAC2872 RAC2874 a real signed launcher carries a controlled model result i
     }
     return start.call(this,definition,context);
   });
-  await r.install(signedBackgroundPackage(newPublisher(),{model:true}));await r.approve();const caller=r.caller({permissions:[...BACKGROUND_PERMISSIONS,'model:invoke']});
+  await r.install(signedBackgroundPackage(newPublisher(),{model:true}));const caller=r.caller({permissions:[...BACKGROUND_PERMISSIONS,'model:invoke']});
   await r.launch('model-valid','model-hold',caller);await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='model-valid'")[0]?.state==='running');
   await r.call('job.release',{job_id:'model-valid'});assert.equal((await observed.results[0]!).error,undefined,'a valid held result survives the natural launcher return');
   assert.equal((await r.status('model-valid')).state,'done');assert.equal(r.read("SELECT text FROM results WHERE id='model-valid:a'")[0]!.text,'controlled model answer');
@@ -290,7 +287,7 @@ test('RAC2872 RAC2874 a real signed launcher carries a controlled model result i
 });
 
 test('RAC2874 real cancellation, grant withdrawal and disable stop installed workers without late records; the next explicitly authorized run uses a new process',mac,async t=>{
-  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.approve();
+  const r=await backgroundRig(t);await r.install(signedBackgroundPackage());
   const first=await r.launch('cancel','hold') as Job;await r.until(()=>r.read("SELECT pid FROM jobs WHERE job_id='cancel'")[0]?.pid!==null);
   const pid=r.read("SELECT pid FROM jobs WHERE job_id='cancel'")[0]!.pid;
   assert.equal((await r.call('job.cancel',{job_id:'cancel',execution_id:first.execution_id}) as Job).cancelled,true);
@@ -308,7 +305,7 @@ test('RAC2874 real cancellation, grant withdrawal and disable stop installed wor
 
 test('RAC2874 cancelling or revoking only queued signed B preserves executing A, skips B and permits explicit C on the same process',mac,async t=>{
   for(const reason of ['cancel','caller-authority'] as const)await t.test(reason,async s=>{
-    const observed=observeBackground(s),r=await backgroundRig(s);await r.install(signedBackgroundPackage());await r.approve();
+    const observed=observeBackground(s),r=await backgroundRig(s);await r.install(signedBackgroundPackage());
     let authorized=true;const who=r.caller({assert_authority_current(){if(!authorized)throw new ActionError('actions.forbidden','Only B lost its retained caller authority')}});
     await r.launch('A','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='A'")[0]?.state==='running');
     const pid=Number(r.read("SELECT pid FROM jobs WHERE job_id='A'")[0]!.pid),b=await r.launch('B','fast',who) as Job;
@@ -327,7 +324,7 @@ test('RAC2874 cancelling or revoking only queued signed B preserves executing A,
 });
 
 test('RAC2875 actual background cancellation before COMMIT rolls back, explicit COMMIT failure rolls back, and lost replies retain trusted unknown through the background handle and expose',mac,async t=>{
-  const observed=observeBackground(t),r=await backgroundRig(t);await r.install(signedBackgroundPackage());await r.approve();
+  const observed=observeBackground(t),r=await backgroundRig(t);await r.install(signedBackgroundPackage());
   const emit=ChildProcess.prototype.emit,transactions=new WeakMap<ChildProcess,{job?:string;lastInsert?:number;commits:Map<number,string>}>();
   const dropped=new Set<string>();let beforeCommits=0,cancelled=false,cancelBeforeCommit:(()=>void)|undefined;
   t.mock.method(ChildProcess.prototype,'emit',function(this:ChildProcess,event:string,...args:unknown[]){
@@ -384,7 +381,7 @@ test('RAC2875 actual background cancellation before COMMIT rolls back, explicit 
 
 test('RAC2877 the signed five-service composition reaches controlled TLS and materials, then keep/restore preserves facts and discard removes owner files and the plugin-owned partition library',mac,async t=>{
   const tls=await signedResourceHttps(t),r=await backgroundRig(t);const pkg=signedBackgroundPackage();
-  const installed=await r.install(pkg);assert.equal(installed.preview.runtime_scope,'project');await r.approve();
+  const installed=await r.install(pkg);assert.equal(installed.preview.runtime_scope,'project');
   const connection=withConnectorConnections(r.h.home,store=>store.createToken({serviceId:'github',displayName:'Background TLS',token:'dummy-t397-resource-credential'}));
   await r.client().invoke({...person(r.main.project_id),permissions:[CONNECTOR_MANAGEMENT_WRITE]},ref(connectorPluginSlotActions.bind),{
     install_id:(await r.installation()).install_id,plugin_id:BACKGROUND_ID,slot_id:'github',service_id:'github',connection_id:connection.connection_id});
@@ -392,8 +389,8 @@ test('RAC2877 the signed five-service composition reaches controlled TLS and mat
   await r.launch('material','materials');await r.until(async()=> (await r.status('material')).state==='done');
   assert.match(String(r.read("SELECT text FROM results WHERE id='material:material'")[0]!.text),/Background material works/);
   const file=await r.ownerFile('tls.txt');assert.equal(readFileSync(file,'utf8'),'done');
-  await r.control('uninstall',true);await r.install(pkg);await r.approve();assert.equal((await r.status('tls')).state,'done');
+  await r.control('uninstall',true);await r.install(pkg);assert.equal((await r.status('tls')).state,'done');
   assert.equal(readFileSync(file,'utf8'),'done');await r.control('uninstall',false);assert.equal(existsSync(file),false);
   // Discarding the data takes the plugin's own partition library with it (BL-915 A, B27-UN-02): the reinstall starts from an empty one.
-  await r.install(pkg);await r.approve();assert.equal((await r.status('tls')).state,'missing');
+  await r.install(pkg);assert.equal((await r.status('tls')).state,'missing');
 });

@@ -35,12 +35,6 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     if (definition.capability_id === gitActions.writersList.capability_id) return [{ worktree_id: "writer-a", canonical_path: home + "-other", branch: "writer/a", base_commit: "abc123" }];
     throw new Error(`Unexpected action ${definition.capability_id}`);
   });
-  // Batch 109-2: Coding asks whether Git answers `git.writers.list` before it assigns parallel writers (no Git, no parallel writers), and a
-  // plugin learns that from the Host's dependency check. This stand-in Host has Git's four writer actions (`fakeWriterActions`) besides the
-  // project settings reads `withFakeAgentHost` serves, whose own check answers for everything else.
-  const provided = new Set([gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare].map(action => action.capability_id));
-  const served = () => { const ports = withFakeAgentHost(host());
-    return { ...ports, dependencyCheck: (reference: { capability_id: string }) => provided.has(reference.capability_id) ? { available: true as const } : ports.dependencyCheck(reference) }; };
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: writerActions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -62,7 +56,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), served()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const request = async (suffix = "", method = "GET", body?: unknown, id = "app") => {

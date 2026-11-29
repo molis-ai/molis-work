@@ -1,25 +1,26 @@
 import assert from "node:assert/strict";
-import { ChildProcess, fork } from "node:child_process";
-import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { ChildProcess } from "node:child_process";
+import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { createHomeSnapshot, MolisWorkLocalHost, planHomeUpgrade, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage, upgradeHomesForMaintenance, upgradeNoticeFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readSandboxPackage } from "@molis-ai/molis-work-app-local-host";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { SANDBOX_VALIDATE_UPGRADE, sandboxOperationActions, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/sandbox-package.js";
-import { openTestHome, serveTestHost, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 const schema1 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);";
 const schema2 = "CREATE TABLE upgrade_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL, format TEXT NOT NULL DEFAULT 'plain');";
 const sql = "ALTER TABLE upgrade_notes ADD COLUMN format TEXT NOT NULL DEFAULT 'plain';";
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-type Scope = "project" | "home";
+// Batch 109-3: a signed package's own tables are either in the project library (`databases.project`) or in its own library in each partition
+// it runs in (`databases.partition`, `sdk.database`); a Home library of a package no longer exists. Either way the installation is one row of
+// the Home's one install table (`plugin-runtime/plugin-runtime.db`), whichever partitions run it.
+type Scope = "project" | "partition";
 
 function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, version: string, options: {
   allow?: boolean; upgradeSql?: string; validationSource?: string; modelRead?: boolean; compatible?: boolean; from?: string;
@@ -29,20 +30,22 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
     ...(initial ? {} : { upgrades: [{ from: 1, sql: options.upgradeSql ?? sql }] }) };
   return signedPackage(publisher, (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const effect = scope === "home" ? "homeDatabase" : "projectDatabase";
-    for (const operation of contract.operations) operation.effects = { [effect]: [operation.kind === "query" ? "read" : "write"] };
+    const handle = scope === "partition" ? "database" : "projectDatabase";
+    for (const operation of contract.operations) operation.effects = scope === "partition"
+      ? { database: operation.kind === "query" ? ["read"] : ["read", "write"] }
+      : { projectDatabase: [operation.kind === "query" ? "read" : "write"] };
     if (options.modelRead) contract.operations[0]!.effects.modelSettings = ["read"];
     if (!initial) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
       effects: {}, errors: [], examples: [{ input: from, output: options.allow !== false }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = {
-      "notes.list": async (_, sdk) => (await sdk.${effect}.all("SELECT id, text FROM upgrade_notes", [])).map(row => ({...row, id: String(row.id)})),
-      "notes.add": async (input, sdk) => { await sdk.${effect}.transaction([{sql: "INSERT INTO upgrade_notes (text) VALUES (?)", parameters: [input.text]}]); return true; },
+      "notes.list": async (_, sdk) => (await sdk.${handle}.all("SELECT id, text FROM upgrade_notes", [])).map(row => ({...row, id: String(row.id)})),
+      "notes.add": async (input, sdk) => { await sdk.${handle}.transaction([{sql: "INSERT INTO upgrade_notes (text) VALUES (?)", parameters: [input.text]}]); return true; },
       ${initial ? "" : `validateUpgrade: ${options.validationSource ?? `async version => version === ${JSON.stringify(from)} && ${options.allow !== false}`},`}
     };`;
     Object.assign(manifest, sandboxPluginManifest({
       pluginId: PACKAGE_PLUGIN_ID, name: manifest.name, publisher: manifest.publisher, version, presentation: false, contract,
-      ...(scope === "home" ? { runtime: { scope: "home" }, homeDatabase: database } : { projectDatabase: database }),
+      ...(scope === "partition" ? { partitionDatabase: database } : { projectDatabase: database }),
       ...(initial ? {} : { upgradeCompatibility: { migratable_from_versions: [options.compatible ? "0.9.0" : from],
         ...(options.compatible ? { compatible_from_versions: ["1.2.0"] } : {}) } }),
       stateMachines: [{ machine_id: PACKAGE_PLUGIN_ID + ".note", version: 1, states: { active: "connected" }, initial: "active", terminal: ["active"] }],
@@ -62,46 +65,99 @@ async function install(home: TestHome, project: TestProject, bundle: PluginPacka
   return client.invoke({ ...caller, ...control }, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
 }
 
+/** The file the package's tables are in: the project library, or the package's own library in this project's partition. */
+function libraryFile(home: TestHome, project: TestProject, scope: Scope, bundle: PluginPackageBundle) {
+  if (scope === "project") return project.database_path;
+  const store = bundle.payload.manifest.databases?.partition?.store_name;
+  assert.ok(store);
+  return join(partitionRoot(realpathSync(home.home), project.project_id), "libraries", store + ".db");
+}
+
 function readDatabase(home: TestHome, project: TestProject, scope: Scope, bundle: PluginPackageBundle, query: string) {
-  const store = bundle.payload.manifest.databases?.home?.store_name;
-  const file = scope === "project" ? project.database_path : join(realpathSync(home.home), store!, store + ".db");
-  assert.ok(file);
-  const db = new DatabaseSync(file, { readOnly: true });
+  const db = new DatabaseSync(libraryFile(home, project, scope, bundle), { readOnly: true });
   try { return db.prepare(query).all().map(row => ({ ...row })); }
   finally { db.close(); }
 }
 
-async function assertUpgradeCard(home: Pick<TestHome, "origin">, path: string, scope: Scope, reason = "upgrade_failed") {
+function writeDatabase(home: TestHome, project: TestProject, scope: Scope, bundle: PluginPackageBundle, statement: string) {
+  const db = new DatabaseSync(libraryFile(home, project, scope, bundle));
+  try { db.exec(statement); db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } finally { db.close(); }
+}
+
+const columns = (home: TestHome, project: TestProject, scope: Scope, bundle: PluginPackageBundle) =>
+  readDatabase(home, project, scope, bundle, "PRAGMA table_info(upgrade_notes)").map(row => row.name);
+
+/** The installation as the Home's one install table holds it. */
+function installRow(home: TestHome, pluginId = PACKAGE_PLUGIN_ID) {
+  const db = new DatabaseSync(join(home.home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+  try {
+    const row = db.prepare("SELECT json_extract(record_json, '$.version') AS version, json_extract(record_json, '$.state') AS state, json_extract(record_json, '$.last_error_code') AS code FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(pluginId);
+    return row ? { ...row } as { version: string; state: string; code: string | null } : undefined;
+  } finally { db.close(); }
+}
+
+/** The installation as the project's 插件 list shows it there. */
+async function listed(home: TestHome, project: TestProject, pluginId = PACKAGE_PLUGIN_ID) {
+  const { plugins } = await home.host.actionClient(project.reference).invoke(person(project), pluginInstallActions.installed, {}) as { plugins: Array<{ plugin_id: string; state: string }> };
+  return plugins.find(plugin => plugin.plugin_id === pluginId);
+}
+
+/** Reads the package's notes through its own action in the project, as a person would. */
+async function notes(home: TestHome, project: TestProject) {
+  const client = home.host.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };
+  const read = (await client.discover(caller)).find(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID && view.capability_id.endsWith(".notes.list"));
+  assert.ok(read?.availability.available, "the package's read is offered in the project");
+  return client.invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: read.provider.provider_id }, {});
+}
+
+/** Version switches leave no copy of a partition library behind (`.partition-library-upgrade-*` in the Home). */
+const upgradeCopies = (home: TestHome) => readdirSync(realpathSync(home.home)).filter(name => name.startsWith(".partition-library-upgrade-"));
+
+async function assertUpgradeCard(home: Pick<TestHome, "origin">, path: string, reason = "upgrade_failed") {
   const page = await fetch(home.origin + path, { headers: { accept: "text/html" } });
   assert.equal(page.status, 200);
   const html = await page.text();
-  assert.ok(new RegExp(`data-${scope}-plugin-unavailable`).test(html), `expected the ${scope} upgrade card on ${path}`);
+  assert.ok(/data-project-plugin-unavailable/.test(html), `expected the upgrade card on ${path}`);
   assert.ok(html.includes(`data-owner-unavailable="${reason}"`), `expected upgrade reason ${reason}`);
   assert.match(html, /data-copy-value="D-[0-9A-F]{8}"/u);
 }
 
-/** Intercepts the host-only commit handshake without running another SQL implementation. */
-function interceptWorkerPublish(t: TestContext, intercept: (worker: ChildProcess) => boolean) {
+type WorkerMessage = { op?: string; upgrade?: boolean; path?: string; publishUpgrade?: boolean };
+/**
+ * Watches the Host's SQL Workers without running another SQL implementation: `send` sees what the Host asks (returning true swallows it),
+ * `reply` what a Worker answers to the request it was last sent.
+ */
+function watchWorkers(t: TestContext, hooks: { send?(worker: ChildProcess, message: WorkerMessage): boolean | void; reply?(asked: WorkerMessage, reply: { ok?: boolean }): void; sandbox?(): void }) {
   const prototype = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
   const spawnChild = prototype.spawn;
   t.mock.method(prototype, "spawn", function(this: ChildProcess, options: { args: readonly string[] }) {
     const started = Reflect.apply(spawnChild, this, [options]);
+    if (options.args[0]?.endsWith("/sandbox-exec")) hooks.sandbox?.();
     if (!options.args.some(arg => arg.endsWith("/project-statement-worker.js"))) return started;
+    let asked: WorkerMessage = {};
     const send = this.send;
     t.mock.method(this, "send", function(this: ChildProcess, ...args: Parameters<ChildProcess["send"]>) {
-      if ((args[0] as { publishUpgrade?: boolean })?.publishUpgrade && intercept(this)) return false;
+      const message = (args[0] ?? {}) as WorkerMessage;
+      if (message.op) asked = message;
+      if (hooks.send?.(this, message)) return false;
       return Reflect.apply(send, this, args);
     });
+    this.prependListener("message", message => hooks.reply?.(asked, message as { ok?: boolean }));
     return started;
   });
 }
 
+/** A partition library being moved in place (not its trial copy) by a confirmed version switch (ruling (a)). */
+const movesLiveLibrary = (message: WorkerMessage) => message.op === "initialize-partition-library" && message.upgrade === true
+  && !String(message.path).includes(".partition-library-upgrade-");
+
 test("SMP-12 UPG-09 signed package reconstruction keeps checked state and SQL declarations", () => {
   const publisher = newPublisher();
-  for (const scope of ["home", "project"] as const) {
+  for (const scope of ["partition", "project"] as const) {
     const candidate = packageAt(publisher, scope, "1.1.0");
     const parsed = readSandboxPackage(candidate.payload).manifest;
     assert.deepEqual(parsed.databases, candidate.payload.manifest.databases);
+    assert.ok(parsed.databases?.[scope], `the ${scope} library is declared`);
     assert.deepEqual(parsed.state_machines, candidate.payload.manifest.state_machines);
     assert.deepEqual(parsed.upgrade_compatibility?.migratable_from_versions, ["1.0.0"]);
   }
@@ -132,24 +188,13 @@ test("UPG-09 a same-named ordinary operation remains callable without a migratio
     .find(action => action.action.local_id === SANDBOX_VALIDATE_UPGRADE)?.capability_id, "generated.12345678.validateUpgrade");
 });
 
-for (const scope of ["project", "home"] as const) {
+for (const scope of ["project", "partition"] as const) {
   test(`UPG-02 UPG-03 UPG-09 signed ${scope} upgrade moves the installed edition and preserves data across a bounded worker commit`, mac, async t => {
     const home = await openTestHome(t);
     const project = await home.createProject("Upgrade notes");
     const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
     await install(home, project, initial);
-    if (scope === "home") {
-      const runtime = (await home.host.homePlugins!.ready()).runtime;
-      const row = home.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!;
-      await runtime.regrant(row.install_id, "home-database:read", true);
-      await runtime.regrant(row.install_id, "home-database:write", true);
-    }
-    const file = scope === "home" ? (() => {
-      const name = initial.payload.manifest.databases!.home!.store_name;
-      return join(home.home, name, name + ".db");
-    })() : project.database_path;
-    const writer = new DatabaseSync(file);
-    try { writer.exec("INSERT INTO upgrade_notes (text) VALUES ('kept')"); } finally { writer.close(); }
+    writeDatabase(home, project, scope, initial, "INSERT INTO upgrade_notes (text) VALUES ('kept')");
 
     const refused = packageAt(publisher, scope, "1.1.0", { allow: false });
     await assert.rejects(install(home, project, refused), /旧私有数据校验失败|拒绝迁移/);
@@ -160,45 +205,67 @@ for (const scope of ["project", "home"] as const) {
       plugin_id: PACKAGE_PLUGIN_ID, version: "1.2.0", publisher_key_id: publisher.identity,
     });
     assert.deepEqual(readDatabase(home, project, scope, initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept", format: "plain" }]);
-    const client = scope === "home" ? home.host.homeActionClient() : home.host.actionClient(project.reference);
-    const caller = { ...person(project), project_id: scope === "home" ? null : project.project_id,
-      permissions: ["storage:private", "home-database:read", "home-database:write"] };
+    const client = home.host.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };
     const offered = (await client.discover(caller)).filter(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID);
     const read = offered.find(view => view.capability_id.endsWith(".notes.list")), add = offered.find(view => view.capability_id.endsWith(".notes.add"));
     assert.ok(read && add, JSON.stringify(offered.map(view => view.action.local_id)));
     assert.equal(offered.some(view => view.capability_id.toLowerCase().includes("validateupgrade")), false);
-    assert.deepEqual(read.action.permissions, scope === "project" ? ["storage:private"] : ["storage:private", "home-database:read"]);
-    assert.deepEqual(add.action.permissions, scope === "project" ? ["storage:private"] : ["storage:private", "home-database:write"]);
-    assert.deepEqual(await client.invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: read.provider.provider_id }, {}),
-      [{ id: "1", text: "kept" }]);
-    const runtimedb = new DatabaseSync(scope === "home" ? join(home.home, "plugin-runtime", "plugin-runtime.db") : project.database_path, { readOnly: true });
-    try {
-      const row = runtimedb.prepare("SELECT json_extract(record_json, '$.version') AS version FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID);
-      assert.equal(row?.version, "1.2.0");
-    } finally { runtimedb.close(); }
+    assert.deepEqual(read.action.permissions, ["storage:private"]);
+    assert.deepEqual(add.action.permissions, ["storage:private"]);
+    assert.deepEqual(await notes(home, project), [{ id: "1", text: "kept" }]);
+    assert.equal(installRow(home)?.version, "1.2.0", "the Home's install table names the new edition");
+    assert.deepEqual(upgradeCopies(home), []);
     const compatible = packageAt(publisher, scope, "1.3.0", { compatible: true, allow: false });
     assert.equal((await install(home, project, compatible) as { version: string }).version, "1.3.0");
   });
 }
 
-test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema and install row", mac, async t => {
+test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema and install row (project library)", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("Interrupted upgrade");
   const publisher = newPublisher(), initial = packageAt(publisher, "project", "1.0.0");
   await install(home, project, initial);
   let interrupted = false;
-  interceptWorkerPublish(t, worker => {
+  watchWorkers(t, { send(worker, message) {
+    if (!message.publishUpgrade) return;
     interrupted = true;
     worker.kill("SIGKILL");
     return true;
-  });
+  } });
   await assert.rejects(install(home, project, packageAt(publisher, "project", "1.1.0")), /进程|升级/);
   assert.equal(interrupted, true);
-  const table = readDatabase(home, project, "project", initial, "PRAGMA table_info(upgrade_notes)");
-  assert.deepEqual(table.map(row => row.name), ["id", "text"]);
-  const records = readDatabase(home, project, "project", initial,
-    "SELECT json_extract(record_json, '$.version') AS version, json_extract(record_json, '$.state') AS state FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = 'com.example.notes'");
-  assert.deepEqual(records, [{ version: "1.0.0", state: "crashed" }]);
-  await assertUpgradeCard(home, `/projects/${project.project_id}/`, "project");
+  assert.deepEqual(columns(home, project, "project", initial), ["id", "text"]);
+  // The Home row was written at the commit gate; the tables never committed, so it is put back to the edition they have.
+  assert.equal(installRow(home)?.version, "1.0.0");
+  assert.equal((await listed(home, project))?.state, "crashed");
+  await assertUpgradeCard(home, `/projects/${project.project_id}/`);
+});
+
+test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema and install row (partition libraries, ruling (a))", mac, async t => {
+  // Two partitions run the package; the Worker moving the second library is killed after the first library has moved in place. The switch is
+  // refused, the first library is put back from its copy, and the installation stays at the earlier edition in both.
+  const home = await openTestHome(t), projects = [await home.createProject("Interrupted upgrade"), await home.createProject("Second partition")];
+  const publisher = newPublisher(), initial = packageAt(publisher, "partition", "1.0.0");
+  for (const project of projects) {
+    await install(home, project, initial);
+    writeDatabase(home, project, "partition", initial, `INSERT INTO upgrade_notes (text) VALUES ('${project.project_id}')`);
+  }
+  let live = 0, interrupted = false;
+  watchWorkers(t, { send(worker, message) {
+    if (!movesLiveLibrary(message) || ++live < 2) return;
+    interrupted = true;
+    worker.kill("SIGKILL");
+    return true;
+  } });
+  await assert.rejects(install(home, projects[0]!, packageAt(publisher, "partition", "1.1.0")), { code: "plugin.upgrade_validation_failed" });
+  assert.equal(interrupted, true, "the second library's Worker was killed after the first one moved");
+  for (const project of projects) {
+    assert.deepEqual(columns(home, project, "partition", initial), ["id", "text"], "every library is at the earlier version");
+    assert.deepEqual(readDatabase(home, project, "partition", initial, "SELECT text FROM upgrade_notes"), [{ text: project.project_id }]);
+  }
+  assert.equal(installRow(home)?.version, "1.0.0");
+  assert.deepEqual(upgradeCopies(home), []);
+  t.mock.restoreAll();
+  assert.deepEqual(await notes(home, projects[0]!), [{ id: "1", text: projects[0]!.project_id }], "the earlier edition keeps working");
 });
 
 test("UPG-04 UPG-05 an installed project library from a newer version stays untouched and shows the newer-store reason", mac, async t => {
@@ -210,7 +277,7 @@ test("UPG-04 UPG-05 an installed project library from a newer version stays unto
   finally { db.close(); }
   await assert.rejects(install(home, project, packageAt(publisher, "project", "1.1.0")), { code: "plugin.project_database.store_too_new" });
   assert.deepEqual(readDatabase(home, project, "project", initial, "SELECT version FROM plugin_project_databases WHERE plugin_id = 'com.example.notes'"), [{ version: 9 }]);
-  await assertUpgradeCard(home, `/projects/${project.project_id}/`, "project", "store_too_new");
+  await assertUpgradeCard(home, `/projects/${project.project_id}/`, "store_too_new");
 });
 
 test("UPG-03 a startup constraint and validator error leave the old library untouched and return no plugin text", mac, async t => {
@@ -226,36 +293,38 @@ test("UPG-03 a startup constraint and validator error leave the old library unto
   assert.deepEqual(table.map(row => row.name), ["id", "text"]);
 });
 
-test("UPG-04 UPG-09 switching the Home plugin off before publish keeps the original SQLite schema and edition", mac, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Withdraw at publish");
-  const publisher = newPublisher(), initial = packageAt(publisher, "home", "1.0.0");
-  await install(home, project, initial);
-  const host = home.host.homePlugins!, platform = await host.ready();
-  const installId = host.installation(PACKAGE_PLUGIN_ID)!.install_id;
-  const prototype = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
-  const spawnChild = prototype.spawn;
-  let stopped: Promise<unknown> | undefined;
-  t.mock.method(prototype, "spawn", function(this: ChildProcess, options: { args: readonly string[] }) {
-    const started = Reflect.apply(spawnChild, this, [options]);
-    if (options.args.some(arg => arg.endsWith("/project-statement-worker.js"))) this.prependListener("message", message => {
-      if (!(message as { prepared?: boolean }).prepared) return;
-      platform.supervisor.revoke(PACKAGE_PLUGIN_ID);
-      stopped = platform.runtime.stop(installId);
-    });
-    return started;
+// The partition counterpart of the Home library's publish gate: every library has moved in place, the new edition is not yet written, and the
+// person leaves (cancel) or loses the right to confirm (authority). The switch is refused and every library is put back (ruling (a)).
+test("UPG-04 UPG-09 withdrawing the switch before the edition is written keeps the original SQLite schema and edition", mac, async t => {
+  for (const mode of ["cancel", "authority"] as const) await t.test(mode, async t => {
+    const home = await openTestHome(t), project = await home.createProject("Withdraw at publish");
+    const publisher = newPublisher(), initial = packageAt(publisher, "partition", "1.0.0");
+    await install(home, project, initial);
+    writeDatabase(home, project, "partition", initial, "INSERT INTO upgrade_notes (text) VALUES ('kept')");
+    const controller = new AbortController();
+    let moved = 0;
+    watchWorkers(t, { reply(asked, reply) {
+      if (!movesLiveLibrary(asked) || reply.ok !== true) return;
+      moved++;
+      if (mode === "cancel") controller.abort();
+    } });
+    await assert.rejects(install(home, project, packageAt(publisher, "partition", "1.1.0"), {
+      signal: controller.signal,
+      assert_authority_current: () => { if (mode === "authority" && moved) throw new ActionError("actions.forbidden", "This test caller lost authority"); },
+    }), { code: mode === "cancel" ? "actions.cancelled" : "actions.forbidden" });
+    assert.equal(moved, 1, "the library had moved in place before the refusal");
+    assert.deepEqual(columns(home, project, "partition", initial), ["id", "text"]);
+    assert.deepEqual(readDatabase(home, project, "partition", initial, "SELECT text FROM upgrade_notes"), [{ text: "kept" }]);
+    assert.equal(installRow(home)?.version, "1.0.0");
+    assert.deepEqual(upgradeCopies(home), []);
+    t.mock.restoreAll();
+    assert.deepEqual(await notes(home, project), [{ id: "1", text: "kept" }]);
   });
-  await assert.rejects(install(home, project, packageAt(publisher, "home", "1.1.0")), { code: "actions.provider_replaced" });
-  assert.ok(stopped);
-  await stopped;
-  assert.equal(host.installation(PACKAGE_PLUGIN_ID)?.version, "1.0.0");
-  assert.equal(host.installation(PACKAGE_PLUGIN_ID)?.state, "disabled");
-  const table = readDatabase(home, project, "home", initial, "PRAGMA table_info(upgrade_notes)");
-  assert.deepEqual(table.map(row => row.name), ["id", "text"]);
 });
 
-// QEA-137: both scopes refuse cancelled or unauthorized replies after a real SQL commit.
+// QEA-137: both libraries refuse cancelled or unauthorized replies after a real commit, and keep what was committed.
 test("UPG-06 UPG-09 cancellation after the SQL commit preserves the new installation and its action directory", mac, async t => {
-  for (const scope of ["project", "home"] as const) {
+  for (const scope of ["project", "partition"] as const) {
     for (const mode of ["cancel", "authority"] as const) await t.test(`${scope}: ${mode}`, t => assertPostCommitAuthority(t, scope, mode));
   }
 });
@@ -265,177 +334,89 @@ async function assertPostCommitAuthority(t: TestContext, scope: Scope, mode: "ca
   const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
   const next = packageAt(publisher, scope, "1.1.0");
   await install(home, project, initial);
-  if (scope === "home") {
-    const runtime = (await home.host.homePlugins!.ready()).runtime;
-    await runtime.regrant(home.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!.install_id, "home-database:read", true);
-  }
-  const controller = new AbortController(), prototype = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
-  const spawnChild = prototype.spawn;
-  let upgrade = false, commits = 0;
-  t.mock.method(prototype, "spawn", function(this: ChildProcess, options: { args: readonly string[] }) {
-    const started = Reflect.apply(spawnChild, this, [options]);
-    if (options.args.some(arg => arg.endsWith("/project-statement-worker.js"))) {
-      const send = this.send;
-      t.mock.method(this, "send", function(this: ChildProcess, ...args: Parameters<ChildProcess["send"]>) {
-        if ((args[0] as { op?: string })?.op === `upgrade-${scope}-database`) upgrade = true;
-        return Reflect.apply(send, this, args);
-      });
-      this.prependListener("message", message => {
-        if (!upgrade || !(message as { ok?: boolean }).ok) return;
-        upgrade = false;
-        commits++;
-        if (mode === "cancel") controller.abort();
-      });
-    }
-    return started;
+  const controller = new AbortController();
+  // The project library commits in its Worker's own reply; partition libraries have committed when the new edition first starts after them.
+  let commits = 0, moved = false;
+  const committed = () => { commits++; if (mode === "cancel") controller.abort(); };
+  watchWorkers(t, {
+    reply(asked, reply) {
+      if (reply.ok !== true) return;
+      if (scope === "project" && asked.op === "upgrade-project-database") committed();
+      if (scope === "partition" && movesLiveLibrary(asked)) moved = true;
+    },
+    sandbox() { if (moved) { moved = false; committed(); } },
   });
   await assert.rejects(install(home, project, next, {
     signal: controller.signal,
     assert_authority_current: () => { if (mode === "authority" && commits) throw new ActionError("actions.forbidden", "This test caller lost authority"); },
   }), { code: mode === "cancel" ? "actions.cancelled" : "actions.forbidden" });
-  assert.equal(commits, 1, "the real SQL worker sent its success reply");
-  const caller = { ...person(project), project_id: scope === "home" ? null : project.project_id, permissions: ["storage:private", "home-database:read"] };
-  const client = scope === "home" ? home.host.homeActionClient() : home.host.actionClient(project.reference);
-  const ready = (await client.discover(caller)).find(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID && view.capability_id.endsWith(".notes.list"));
-  assert.ok(ready?.availability.available);
-  assert.deepEqual(await client.invoke(caller, { capability_id: ready.capability_id, version: ready.version, provider_id: ready.provider.provider_id }, {}), []);
-  assert.deepEqual(readDatabase(home, project, scope, initial, "PRAGMA table_info(upgrade_notes)").map(row => row.name), ["id", "text", "format"]);
-  const runtimePath = scope === "home" ? join(home.home, "plugin-runtime", "plugin-runtime.db") : project.database_path;
-  const db = new DatabaseSync(runtimePath, { readOnly: true });
-  try {
-    const row = db.prepare("SELECT json_extract(record_json, '$.version') AS version, json_extract(record_json, '$.state') AS state FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(PACKAGE_PLUGIN_ID);
-    assert.deepEqual({ ...row }, { version: "1.1.0", state: "running" });
-  } finally { db.close(); }
+  assert.equal(commits, 1, "the real SQL worker committed");
+  assert.deepEqual(await notes(home, project), []);
+  assert.deepEqual(columns(home, project, scope, initial), ["id", "text", "format"]);
+  assert.equal(installRow(home)?.version, "1.1.0");
+  assert.equal((await listed(home, project))?.state, "running");
   await assert.rejects(install(home, project, next), { code: "plugin.upgrade_required" });
   assert.equal(commits, 1, "confirming the same committed edition does not repeat the migration");
 }
 
-test("UPG-03 UPG-06 a killed Host recovers the library, approval and enabled installation before normal startup", mac, async t => {
-  for (const phase of ["prepared", "committed"] as const) await t.test(phase, t => assertInterruptedHost(t, phase));
-});
-
-async function assertInterruptedHost(t: TestContext, phase: "prepared" | "committed") {
-  const home = await openTestHome(t), project = await home.createProject("Recover Home upgrade");
-  const from = "1.0.0+" + "a".repeat(150), to = "1.1.0+" + "b".repeat(150);
-  const publisher = newPublisher(), initial = packageAt(publisher, "home", from);
-  await install(home, project, initial);
-  const original = home.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!;
-  const name = initial.payload.manifest.databases!.home!.store_name, file = join(home.home, name, name + ".db");
-  const writer = new DatabaseSync(file);
-  try {
-    writer.exec("INSERT INTO upgrade_notes (text) VALUES ('kept')");
-    writer.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-  } finally { writer.close(); }
-  await home.host.close();
-  await home.close();
-  const before = readFileSync(file), bundlePath = join(home.home, "fixture-bundle.json");
-  const upgradeSql = sql + " UPDATE upgrade_notes SET text = replace(hex(zeroblob(3000000)), '0', 'x');";
-  writeFileSync(bundlePath, JSON.stringify(packageAt(publisher, "home", to, { upgradeSql, from })));
-  const fixture = fileURLToPath(new URL("./fixtures/installed-upgrade-interrupted-host.mjs", import.meta.url));
-  const child = fork(fixture, [home.home, project.project_id, project.database_path, bundlePath, phase], { silent: true });
-  const exited = once(child, "exit");
-  let stderr = "";
-  child.stderr!.on("data", data => { stderr += String(data); });
-  t.after(async () => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); await exited; });
-  const interrupted = await Promise.race([
-    once(child, "message").then(([message]) => message as { phase: string; worker: number }),
-    exited.then(() => assert.fail(stderr)),
-  ]);
-  assert.equal(interrupted.phase, phase);
-  const record = join(home.home, "upgrade", "installed-plugin.json");
-  assert.equal(existsSync(record), true);
-  if (phase === "prepared") child.kill("SIGKILL");
-  assert.deepEqual(await exited, [null, "SIGKILL"]);
-  const until = Date.now() + 5000;
-  while (true) {
-    try { process.kill(interrupted.worker, 0); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ESRCH") break; throw error; }
-    assert.ok(Date.now() < until, "the Worker releases the journal after losing its Host");
-    await new Promise(resolve => setTimeout(resolve, 20));
-  }
-  const scratch = mkdtempSync(join(tmpdir(), "molis-pending-upgrade-"));
-  t.after(() => rmSync(scratch, { recursive: true, force: true }));
-  await assert.rejects(createHomeSnapshot({ homeDirectory: home.home, destination: join(scratch, "blocked-snapshot") }), /上一轮升级还没有做完/u);
-  if (phase === "prepared") {
-    const native = new DatabaseSync(file, { readOnly: true });
-    try { assert.throws(() => native.prepare("SELECT text FROM upgrade_notes").get(), (error: unknown) => (error as { errcode?: number }).errcode === 776); }
-    finally { native.close(); }
-  }
-  const plan = planHomeUpgrade(home.home);
-  assert.deepEqual(plan, { needed: true, homes: [realpathSync(home.home)], total: 1 });
-  const units: string[] = [];
-  upgradeHomesForMaintenance(plan.homes, message => units.push(message.kind));
-  assert.deepEqual(units, ["unit"]);
-  assert.equal(upgradeNoticeFor(home.home)?.unavailable, 0);
-  const restarted = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
-  try {
-    await restarted.homePlugins!.ready();
-    const recovered = restarted.homePlugins!.installation(PACKAGE_PLUGIN_ID);
-    assert.deepEqual([recovered?.version, recovered?.state, recovered?.grants], [phase === "prepared" ? from : to, "running", original.grants]);
-    if (phase === "prepared") {
-      assert.deepEqual(readFileSync(file), before, "the checkpointed file is restored byte for byte");
-      assert.deepEqual(readDatabase(home, project, "home", initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "kept" }]);
-    } else {
-      assert.deepEqual(readDatabase(home, project, "home", initial, "SELECT length(text) AS size, format FROM upgrade_notes"), [{ size: 6000000, format: "plain" }]);
-    }
-    assert.equal(existsSync(record), false);
-    assert.equal(readdirSync(join(home.home, "upgrade")).some(path => path.startsWith("installed-plugin-")), false);
-  } finally { await restarted.close(); }
-}
-
-test("UPG-03 UPG-04 activation failure after a committed migration retains the exact new edition and a durable reason", mac, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Activation after commit");
-  const publisher = newPublisher(), initial = packageAt(publisher, "project", "1.0.0");
-  await install(home, project, initial);
-  const candidate = packageAt(publisher, "project", "1.1.0");
-  const { spawn } = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
-  let sandboxStarts = 0;
-  t.mock.method(ChildProcess.prototype, "spawn", function(this: ChildProcess, options: { args: readonly string[] }) {
-    const result = Reflect.apply(spawn, this, [options]);
-    if (options.args[0]?.endsWith("/sandbox-exec") && ++sandboxStarts === 2) this.kill("SIGKILL");
-    return result;
+// Batch 109-3: a start that fails is the instance's state in memory, not the installation's (only a person's 停用 is kept, user decision
+// 2026-11-28); what must hold is that the installation keeps the exact new edition, the project shows why it stopped, and no restart ever
+// returns the earlier code to the new tables: the next start is the new edition's.
+test("UPG-03 UPG-04 activation failure after a committed migration retains the exact new edition and shows the reason", mac, async t => {
+  for (const scope of ["project", "partition"] as const) await t.test(scope, async t => {
+    const home = await openTestHome(t), project = await home.createProject("Activation after commit");
+    const publisher = newPublisher(), initial = packageAt(publisher, scope, "1.0.0");
+    await install(home, project, initial);
+    writeDatabase(home, project, scope, initial, "INSERT INTO upgrade_notes (text) VALUES ('kept')");
+    const candidate = packageAt(publisher, scope, "1.1.0");
+    const { spawn } = ChildProcess.prototype as ChildProcess & { spawn(options: { args: readonly string[] }): void };
+    let sandboxStarts = 0;
+    t.mock.method(ChildProcess.prototype, "spawn", function(this: ChildProcess, options: { args: readonly string[] }) {
+      const result = Reflect.apply(spawn, this, [options]);
+      if (options.args[0]?.endsWith("/sandbox-exec") && ++sandboxStarts === 2) this.kill("SIGKILL");
+      return result;
+    });
+    await assert.rejects(install(home, project, candidate), { code: "plugin.upgrade_activation_failed" });
+    assert.equal(installRow(home)?.version, "1.1.0", "the Home's install table keeps the committed edition");
+    const shown = await listed(home, project);
+    assert.deepEqual([shown?.state, (shown as { recovery_error?: string } | undefined)?.recovery_error], ["crashed", "plugin.upgrade_activation_failed"]);
+    assert.deepEqual(columns(home, project, scope, initial), ["id", "text", "format"]);
+    const path = `/projects/${project.project_id}/`;
+    await assertUpgradeCard(home, path, "upgrade_activation_failed");
+    const page = await fetch(home.origin + path, { headers: { accept: "text/html" } });
+    assert.ok((await page.text()).includes(`href="${path}settings/plugins"`));
+    t.mock.restoreAll();
+    await home.close();
+    await home.host.close();
+    const restarted = new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null });
+    try {
+      assert.equal(installRow(home)?.version, "1.1.0");
+      const client = restarted.actionClient(project.reference), caller = { ...person(project), permissions: ["storage:private"] };
+      const read = (await client.discover(caller)).find(view => view.provider.plugin_id === PACKAGE_PLUGIN_ID && view.capability_id.endsWith(".notes.list"));
+      assert.ok(read?.availability.available, "the next start is the new edition's");
+      assert.deepEqual(await client.invoke(caller, { capability_id: read.capability_id, version: read.version, provider_id: read.provider.provider_id }, {}), [{ id: "1", text: "kept" }]);
+      assert.deepEqual(columns(home, project, scope, initial), ["id", "text", "format"]);
+    } finally { await restarted.close(); }
   });
-  await assert.rejects(install(home, project, candidate), { code: "plugin.upgrade_activation_failed" });
-  const records = readDatabase(home, project, "project", initial,
-    "SELECT json_extract(record_json, '$.version') AS version, json_extract(record_json, '$.last_error_code') AS code FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = 'com.example.notes'");
-  assert.deepEqual(records, [{ version: "1.1.0", code: "plugin.upgrade_activation_failed" }]);
-  const table = readDatabase(home, project, "project", initial, "PRAGMA table_info(upgrade_notes)");
-  assert.deepEqual(table.map(row => row.name), ["id", "text", "format"]);
-  const path = `/projects/${project.project_id}/`;
-  await assertUpgradeCard(home, path, "project", "upgrade_activation_failed");
-  const page = await fetch(home.origin + path, { headers: { accept: "text/html" } });
-  assert.ok((await page.text()).includes(`href="${path}settings/plugins"`));
-  t.mock.restoreAll();
-  await home.close();
-  await home.host.close();
-  const restarted = await serveTestHost(null, { home: home.home });
-  try { await assertUpgradeCard(restarted, path, "project", "upgrade_activation_failed"); }
-  finally { await restarted.close(); }
 });
 
-test("UPG-03 UPG-04 a failed Home upgrade is restored byte for byte and leaves another plugin running", mac, async t => {
+test("UPG-03 UPG-04 a failed partition library upgrade is restored byte for byte and leaves another plugin running", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("Restore owned bytes");
-  const publisher = newPublisher(), initial = packageAt(publisher, "home", "1.0.0");
+  const publisher = newPublisher(), initial = packageAt(publisher, "partition", "1.0.0");
   await install(home, project, initial);
-  const name = initial.payload.manifest.databases!.home!.store_name, file = join(home.home, name, name + ".db");
-  const db = new DatabaseSync(file);
-  try {
-    db.exec("INSERT INTO upgrade_notes (text) VALUES ('held')");
-    db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get();
-  } finally { db.close(); }
-  const before = readFileSync(file);
-  const snapshots = join(home.home, "upgrade");
-  const oldSnapshots = existsSync(snapshots) ? readdirSync(snapshots).sort() : [];
+  writeDatabase(home, project, "partition", initial, "INSERT INTO upgrade_notes (text) VALUES ('held')");
+  const file = libraryFile(home, project, "partition", initial), before = readFileSync(file);
   const otherId = "com.example.other-notes";
   await install(home, project, signedPackage(newPublisher(), undefined, { pluginId: otherId }));
-  await assert.rejects(install(home, project, packageAt(publisher, "home", "1.1.0", {
+  // The declared step leaves the table short of the new version's column: the trial on a copy refuses it before the library is touched.
+  await assert.rejects(install(home, project, packageAt(publisher, "partition", "1.1.0", {
     upgradeSql: "UPDATE upgrade_notes SET text = 'temporary'",
-  })), { code: "plugin.project_database.upgrade_failed" });
+  })), { code: "plugin.upgrade_validation_failed" });
   assert.deepEqual(readFileSync(file), before);
-  assert.deepEqual(readdirSync(snapshots).sort(), oldSnapshots);
-  assert.deepEqual(readDatabase(home, project, "home", initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "held" }]);
-  const other = await home.host.withProject(project.reference, ({ store }) => store.db.prepare(
-    "SELECT json_extract(record_json, '$.state') AS state FROM plugin_runtime_installs WHERE json_extract(record_json, '$.plugin_id') = ?").get(otherId));
-  assert.deepEqual({ ...(other as { state: string }) }, { state: "running" });
-  await assertUpgradeCard(home, `/projects/${project.project_id}/`, "home");
+  assert.deepEqual(upgradeCopies(home), []);
+  assert.deepEqual(readDatabase(home, project, "partition", initial, "SELECT * FROM upgrade_notes"), [{ id: 1, text: "held" }]);
+  assert.equal(installRow(home)?.version, "1.0.0");
+  assert.equal((await listed(home, project, otherId))?.state, "running");
+  assert.equal((await listed(home, project))?.state, "running", "the earlier edition runs on");
+  assert.deepEqual(await notes(home, project), [{ id: "1", text: "held" }]);
 });

@@ -263,7 +263,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     installations: installations.client, record: installId => records.get(installId), invalidateView,
     localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
-    ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope, commitInstall: commitPartitionInstall(records, options.db) } : {}),
+    // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
+    commitInstall: commitPartitionInstall(records, options.db),
+    ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
     ...(options.sourcePullGit ? { sourcePullGit: options.sourcePullGit } : {}),
@@ -394,9 +396,10 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
 }
 
 /**
- * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3): the Home's install row is
- * still exactly the edition the switch started from, and becomes the new one; the approval the person gave is kept in this partition's
- * approval store (the partition's main library, where the installed-plugin host reads it).
+ * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
+ * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
+ * one; the approval the person gave, when given here, is kept in this partition's approval store (the partition's main library, where the
+ * installed-plugin host reads it). A project library's Worker keeps the approval in its own transaction instead, since it holds that library.
  */
 function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlatformOptions["db"]): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
   return ({ current, next, previous, approval }) => {
@@ -408,6 +411,11 @@ function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlat
     }
     records.save(next);
     if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0]).saveValue(approval.installId, approval.key, approval.value);
+    // Puts the row back only while it is still exactly the edition written here: a project library whose own commit did not happen (S-59).
+    return () => {
+      const now = records.get(current.install_id);
+      if (now && JSON.stringify(now) === JSON.stringify(next)) records.save(current);
+    };
   };
 }
 

@@ -37,6 +37,10 @@ function stageInstallRow(db: PluginRuntimeDatabase, { target, change }: Database
   if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0], qualifier).saveValue(approval.installId, approval.key, approval.value);
 }
 
+function stageApproval(db: PluginRuntimeDatabase, { change: { approval } }: DatabaseUpgradeCall): void {
+  if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0]).saveValue(approval.installId, approval.key, approval.value);
+}
+
 const storageRefusal = () => pluginProjectDatabaseErrors.upgrade_failed("无法证明所选存储库及其原安装归属，插件库没有升级");
 
 function assertBound(db: PluginRuntimeDatabase, home: string) {
@@ -73,7 +77,9 @@ function upgradeProject(request: ProjectCall, publish: () => void): void {
     const result = upgradePluginProjectTables(db, { ...owner, declaration }, pluginLibraryUpgradeInspector, {
       path: label,
       beforeSteps: () => { checkUpgradeInput(() => inspectPluginProjectDatabase(db, { ...owner, declaration: previous }, projectPluginSchemaInspector, label)); },
-      beforeCommit: () => { stageInstallRow(db, request); publish(); },
+      // The installation is a row of the Home's one install table (batch 109-3), which the Host writes at this gate before it lets the
+      // transaction commit; the project library holds only the approval, kept in this same transaction.
+      beforeCommit: () => { stageApproval(db, request); publish(); },
     });
     if (!result || result.from === result.to) throw storageRefusal();
   } finally { db.close(); }

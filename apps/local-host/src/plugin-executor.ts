@@ -22,6 +22,16 @@ import { commitInstalledDatabaseUpgrade, INSTALLED_UPGRADE_LIMITS } from "./plug
 import { upgradeSandboxPartitionLibraries } from "./plugin-sandbox-partition-library.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { pluginProjectTablesVersion, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+
+/** The version a project library's ledger records for one plugin's tables, read without a write lock; unreadable counts as unknown. */
+function projectTablesVersion(path: string, pluginId: string): number | undefined {
+  try {
+    const db = openSqliteConnection(path, { readonly: true, timeout: 1000 });
+    try { return pluginProjectTablesVersion(db as unknown as PluginRuntimeDatabase, pluginId); } finally { db.close(); }
+  } catch { return undefined; }
+}
 
 export interface PluginHostExecutorOptions {
   project_id: string;
@@ -86,9 +96,10 @@ export interface PluginHostExecutorOptions {
   /**
    * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table and its approval into the partition's
    * approval store, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
-   * `change.current`. Absent: a partition library's version switch is refused.
+   * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
+   * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
    */
-  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): void;
+  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
   /**
    * The pages of a running plugin read again (`PluginPlatform.invalidateView`): what a plugin's `services.ui.invalidate` reaches
    * (PG-061). Absent: nothing watches this executor's pages (a developed plugin, a bare executor in a test), and the call does nothing.
@@ -282,12 +293,24 @@ export class PluginHostExecutor implements PluginExecutor {
     if (!definition.manifest.databases?.project) {
       throw pluginErrors.upgrade_validation_failed("当前升级目标未声明项目库，不能走项目库升级通道");
     }
-    if (!home || !projectLibrary?.path) throw new ActionError("actions.service_unavailable", "项目库升级缺少当前 Home 或项目");
+    const commitInstall = this.options.commitInstall, declared = definition.manifest.databases.project.version;
+    if (!home || !projectLibrary?.path || !commitInstall) throw new ActionError("actions.service_unavailable", "项目库升级缺少当前 Home 或项目");
     const { assertCurrent, ...expected } = change;
-    await commitInstalledDatabaseUpgrade({
-      op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
-      platformVersion: PROJECT_DATABASE_BASELINE.version,
-    }, () => { assertCurrent(); home.assertStorageOwner(); });
+    // Batch 109-3: the installation is a row of the Home's one install table, not of the project library. The SQL Worker upgrades the
+    // package's tables, and keeps the approval in the same transaction (the Worker holds the library), then waits at the commit gate; only
+    // then is the Home row written, and the Worker told to commit. A
+    // Worker that never commits after that (killed, or its reply lost) is judged by the library itself: tables still at the earlier version
+    // put the row back, so the installation never names an edition its tables do not have.
+    const staged: { undo?: () => void } = {};
+    try {
+      await commitInstalledDatabaseUpgrade({
+        op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
+        platformVersion: PROJECT_DATABASE_BASELINE.version,
+      }, () => { assertCurrent(); home.assertStorageOwner(); }, INSTALLED_UPGRADE_LIMITS, () => { staged.undo = commitInstall({ ...expected, approval: undefined }); });
+    } catch (error) {
+      if (staged.undo && projectTablesVersion(projectLibrary.path, definition.manifest.plugin_id) !== declared) staged.undo();
+      throw error;
+    }
   }
 
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {

@@ -48,7 +48,7 @@
 - 视图不再写 `creates`、`start`（写了 `parsePluginManifest` 拒绝）。「从目标新建…」与项目首页的起点都读动作上的创建入口（`specs/plugin-equal-standing/contract-design.md` §2.3、§2.4）：
   - 内容站 `defineWorkflowContentActions({ …, create: { title, title_text? } })` 的空白入口（`<站>.content.create`，`accepts: []`）就是目标「材料」里「新建」的一种；新建出来的默认标题是「未命名」加 `title`（如「未命名文档」）。
   - 创建入口带 `start: { title, hint, title_text?, hint_text?, icon?, open? }` 的，是项目首页当天没有事件时给的一个起点，放在这个插件的第一个 `navigator` 或 `island` 视图上；`icon` 不写就用视图的 `icon`；`open: { view_id, panel }` 写了就在本插件的舞台上打开那张表单，不写就直接调用这个动作。概况的 `presentation.overview.start` 只写 `{ capability_id, version }`，指向带 `start` 的动作。
-  - 声明式合同插件包与创作台的包在 `contract.json` 的命令操作上写 `start: { item_kind, title, hint, title_text?, hint_text?, icon?, open? }`：SDK 把它投影成这条命令的空白创建入口，`intake_id` 是操作 id（小写字母、数字、`_ . -`，最多 50），`title` 同时是入口名称和按钮文字（最多 40 字），`hint` 是说明。只有命令能写；查询、固定读取协议上写了合同当场拒绝。
+  - 第 `113-5` 批起插件创作台与外部插件全部统一走标准 `PluginDefinition` 与 Manifest 动作创建入口（无 `@version` 后缀、无 `contract.json` 双轨）；在 `113-5` 落地前的过渡期，现役声明式合同包暂沿用在 `contract.json` 的命令操作上写 `start: { item_kind, title, hint, title_text?, hint_text?, icon?, open? }` 的投影写法（`intake_id` 为操作 id，仅限命令操作）。
 
 写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin validate` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
 
@@ -196,7 +196,7 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 ## 对象的呈现
 
-给插件已经拥有的对象写 `presentation.objects`。例如 `note` 已由本插件的对象读取动作声明，名字片显示标题，行还显示更新时间。要加操作时，`actions[].ref` 指向动作目录中的 `capability_id@version`，`input_from` 写成动作输入键到呈现字段键的映射。实际执行由位置层经动作网关核当前授权。
+给插件已经拥有的对象写 `presentation.objects`。例如 `note` 已由本插件的对象读取动作声明，名字片显示标题，行还显示更新时间。要加操作时，`actions[].ref` 指向动作目录中的 `capability_id`（`113-2` 落地前现役合同暂写作 `capability_id@version`，`113-2` 后统一去除 `@version` 后缀），`input_from` 写成动作输入键到呈现字段键的映射。实际执行由位置层经动作网关与 `UnifiedPermissionService` 核当前授权。
 
 ```json
 {
@@ -214,7 +214,7 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 **预览。** 用 SDK `/presentation` 的 `presentationFormFields` 选形态与字段，再用 `/ui` 的 `renderPresentationForm(object, form, values)` 画 `chip`、`row`、`card` 或 `peek`。`object.owner` 从可信目录或自己的 Manifest 取。第三参给 `locale`（`null` 用主人默认语言）、`ownerDisplay` 和本次读取结果 `read`。只有位置已经绑定的控件才传给 `actions` 或 `notices` 的下一步。控件 `key` 是这次渲染的局部句柄，由位置层绑定。
 
-**声明式插件包。** 在 `contract.json` 写同样的 `presentation`。需要的固定操作写 `kind: "query"` 及 `read_protocol`。对象读取用 `{ kind: "subject_context", subject_kind: "note" }`，给值用 `{ kind: "presentation_values", subject_kinds: ["note"] }`，可选概况用 `{ kind: "presentation_overview" }`。固定操作只用实际需要的本机只读效果，例如 `effects: { storage: ["read"] }`；所有插件统一按唯一 UUID（`provider_id`）与能力 ID 路由，零发布者签名哈希前缀、零多余的 `@1` 动作版本锁。
+**创作台与外部插件包。** 第 `113-5` 批起全部插件统一使用标准 `PluginDefinition` 与 Manifest `presentation` 声明（按唯一 UUID `provider_id` 与无 `@version` 的能力 ID 路由，零发布者签名哈希前缀、零 `contract.json` 双轨）；在 `113-5` 落地前的过渡期，现役声明式合同包暂沿用在 `contract.json` 中声明 `presentation` 及 `read_protocol`（`subject_context` / `presentation_values` / `presentation_overview`）。
 
 挂载位置写在实际页面贡献的 `slots` 里，例如 `{ slot_id: "related", accepts: [], accepts_forms: ["chip", "row"] }`。把一个空元素留在页内，调用 `host.view.surfaceSlot(element, { slot_id: "related", subjects })`；`subjects` 最多 50 个 `{ kind, id }` 引用。返回的 `ready` 只报告能否预留，元素高度只随声明形态及宽度变化。工作台在隔离页之外读取、绘制并接收人的操作；对象值、数量和结果不回到插件。选择变化时先 `dispose()`，再挂新元素；同元素再次挂载也会释放旧位置，页面关闭时自动释放。此 API 与嵌入整张插件页的 `embed` 各管自己的用途。
 

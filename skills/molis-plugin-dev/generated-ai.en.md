@@ -45,6 +45,6 @@ Reuse the saved request identity for retry. A fresh timestamp or random idempote
 
 Model calls in automated checks and acceptance are stand-ins. They prove wiring, structure, saving and failures only. Live Studio trial can use a configured model with the build's own instructions. Distinguish it from stand-ins, which cannot validate model quality. Use the test ports in `developer/` to check declared errors and preserved input/previous results. After installation check the person's edits, the main path and recovery.
 
-## Signed role material and methods
+## Plugin role material and methods
 
-A signed app may declare role material and methods with no execution rights (see [authoring.md](authoring.md)). Host presents them as attributed, untrusted JSON. Text cannot gain `agent:run`, directories, MCP, tools or subagents, or be placed into system/role prompts or inlineMethods. Verify normal work and malicious material with a real model separately. Stand-ins prove only the delivery and refusals they exercise.
+Any plugin (Decision 70 removes runtime signing and trust tiers; all plugins are identified by `plugin_uuid`) may declare role material and methods with no execution rights (see [authoring.md](authoring.md)). Host presents them as attributed, untrusted JSON (`C-05`), never concatenated into system/role prompts or inlineMethods. (From Batch `113-5`, Studio transitions to a specialized Coding Agent + Isolated Test Sandbox.)

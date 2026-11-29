@@ -1,5 +1,7 @@
 # 仓库系统性整理 Prompt
 
+> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：本评审 Prompt 后续必须以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与[瘦身总规范](../../specs/slimming-and-unified-permissions/spec.md)为最高准绳——只守 12 条 Bucket C 硬安全底线、严守不干涉原则、平台-插件彻底解耦（`S01..S22` Opt-In Manifest）、包/调用链/代码边界/调用关系绝对清晰零特例、零插件签名与版本号、以及 `113-2` 退役 `tooling/versions.json` / 形式主义门禁后的极简真护栏；下文涉及 `tooling/versions.json`、`WORDING_HISTORY`、运行期签名或旧门禁快照的条款仅为过渡期历史记录，评审时不得继续按旧规卡人。
+
 请对当前仓库开展一次系统性的架构、功能、实现与体验整理，完成必要修复、重构、清理、验证和开发规范沉淀。
 
 仓库已经经过多轮功能迭代。本次不仅检查“代码是否遵守现有架构”，还要判断现有架构是否合理、各功能是否完整、开发契约是否落实、测试是否仍对应当前预期，以及真实用户使用是否顺畅。

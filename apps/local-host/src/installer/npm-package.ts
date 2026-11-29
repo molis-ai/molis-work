@@ -1,8 +1,8 @@
+import { lstatOrNull } from "../file-reads.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { collectRuntimeDependencies, removedByOverrides } from "./home-dependencies.js";
 import { assertFreshRepositoryBuild } from "./home-source.js";
-import { pathState } from "./home-files.js";
 import { copyReleaseEntries, declaredReleaseFileEntries } from "./package-release-files.js";
 
 interface PackageMetadata {
@@ -24,7 +24,7 @@ export async function createMolisWorkNpmPackageDirectory(options: {
 }): Promise<{ directory: string; bundledPackages: string[] }> {
   const source = path.resolve(options.sourceDirectory);
   const destination = path.resolve(options.destinationDirectory);
-  if (await pathState(destination)) throw new Error(`npm package 输出已存在，不会覆盖: ${destination}`);
+  if (await lstatOrNull(destination)) throw new Error(`npm package 输出已存在，不会覆盖: ${destination}`);
   await assertFreshRepositoryBuild(source);
   const root = await readPackage(source);
   const dependencies = await collectRuntimeDependencies(path.join(source, "package.json"), root, await removedByOverrides(source));
@@ -114,7 +114,7 @@ async function linkAuthorSourceReferences(source: string, staged: string, revisi
     let markdown = original;
     for (const match of original.matchAll(/\[([^\]\n]+)\]\((\.\.\/[^)\s#]+)(#[^)\s]*)?\)/gu)) {
       const target = path.resolve(directory, match[2]!);
-      if (await pathState(target)) continue;
+      if (await lstatOrNull(target)) continue;
       const relative = path.relative(staged, target).split(path.sep).join("/");
       const sourceTarget = await fs.stat(path.join(source, relative));
       const urlPath = relative.split("/").map(encodeURIComponent).join("/");

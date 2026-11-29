@@ -1,4 +1,6 @@
-import { ActionError, retainActionAuthority, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "./actions.js";
+import { ActionError } from "./action-errors.js";
+import { retainActionAuthority } from "./action-client.js";
+import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ArtifactOrigin, ArtifactReference, ArtifactVersionRecord } from "../modules/artifacts.js";

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { latestMtime as computerLatestMtime } from "../apps/local-host/native/computer/build.mjs";
+import { buildIfStale } from "../apps/local-host/native/build-if-stale.mjs";
 
 // specs/archive/repository-anti-corruption §4.16 (W1-09): the checks for what is not TypeScript (scripts/gates/native-checks.mjs).
 // Each check is broken once on a scratch repository and must go red; the clean case must pass. A check whose tool is not on
@@ -320,32 +320,36 @@ test("a missing or unknown argument is exit 2", () => {
   assert.equal(spawnSync(process.execPath, [script, "rust", "--package"], { encoding: "utf8" }).status, 2);
 });
 
-test("computer native build helper tracks nested files and directory mtime on deletion", () => {
-  const dir = mkdtempSync(path.join(scratchRoot, "computer-build-"));
-  const sourcesDir = path.join(dir, "Sources");
-  const nestedDir = path.join(sourcesDir, "Nested");
-  mkdirSync(nestedDir, { recursive: true });
-  const mainFile = path.join(sourcesDir, "main.swift");
-  const removedFile = path.join(sourcesDir, "Obsolete.swift");
-  const nestedFile = path.join(nestedDir, "Extra.swift");
-  writeFileSync(mainFile, "// main\n");
-  writeFileSync(removedFile, "// obsolete\n");
-  writeFileSync(nestedFile, "// nested\n");
+test("AC-15 native builds skip current outputs and rebuild on script, nested source or directory changes", () => {
+  const dir = mkdtempSync(path.join(scratchRoot, "native build-"));
+  const script = path.join(dir, "build.sh");
+  const output = path.join(dir, "helper");
+  const sources = path.join(dir, "Sources");
+  const nested = path.join(sources, "Nested");
+  const source = path.join(nested, "Helper.swift");
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(source, "// helper");
+  writeFileSync(script, 'echo built >> "$(dirname "$0")/helper"');
+  const build = () => buildIfStale(script, output, [sources]);
+  const baseline = new Date(Date.now() - 120_000);
+  const later = new Date(baseline.getTime() + 60_000);
+  for (const file of [script, source, nested, sources]) utimesSync(file, baseline, baseline);
 
-  const baseline = new Date("2026-01-01T00:00:00.000Z");
-  const later = new Date("2026-01-02T00:00:00.000Z");
-  for (const target of [mainFile, removedFile, nestedFile, nestedDir, sourcesDir]) {
-    utimesSync(target, baseline, baseline);
-  }
-  assert.equal(computerLatestMtime([sourcesDir]), baseline.getTime());
-
-  // Nested file modification is observed recursively.
-  utimesSync(nestedFile, later, later);
-  assert.equal(computerLatestMtime([sourcesDir]), later.getTime());
-  utimesSync(nestedFile, baseline, baseline);
-  assert.equal(computerLatestMtime([sourcesDir]), baseline.getTime());
-
-  // Deleting a file updates the parent directory's mtime, which must trigger a rebuild.
-  rmSync(removedFile);
-  assert.ok(computerLatestMtime([sourcesDir]) > baseline.getTime(), "directory mtime after file deletion exceeds baseline");
+  build();
+  assert.equal(readFileSync(output, "utf8"), "built\n");
+  utimesSync(output, baseline, baseline);
+  build();
+  assert.equal(readFileSync(output, "utf8"), "built\n");
+  utimesSync(source, later, later);
+  build();
+  assert.equal(readFileSync(output, "utf8"), "built\n".repeat(2));
+  utimesSync(output, later, later);
+  rmSync(source);
+  build();
+  assert.equal(readFileSync(output, "utf8"), "built\n".repeat(3));
+  utimesSync(output, baseline, baseline);
+  utimesSync(nested, baseline, baseline);
+  utimesSync(script, later, later);
+  build();
+  assert.equal(readFileSync(output, "utf8"), "built\n".repeat(4));
 });

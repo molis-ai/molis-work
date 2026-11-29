@@ -8,7 +8,7 @@ import { isTerminalEventType, type TerminalRunState, type ExactRef, type PackToo
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
@@ -38,7 +38,7 @@ import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } fro
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
 import { placeOf, type createPrologueTaskBoards } from "./prologue-taskboard.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
-import type { PrologueEvent, PrologueUsageReceipt } from "./prologue-stream.js";
+import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
 import { prologueToolName, sameRef, stageInstructions, stageTextResource, type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
@@ -597,7 +597,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
   let pendingTerminal: TerminalRunState | undefined;
   let unsubscribe: (() => void) | undefined;
   const stopForHost = (reason: string) => {
-    if (hostStop || ["completed", "failed", "stopped", "cancelled"].includes(control.state)) return;
+    if (hostStop || isTerminalAgentPhase(prologuePhaseOf(control.state))) return;
     hostStop = reason;
     at.onAborted();
     void at.surface.release("stopped").catch(() => undefined);
@@ -680,7 +680,7 @@ function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       },
       get stopReason() { return at.hostStop(); },
       stop(reason) {
-        if (["completed", "failed", "stopped", "cancelled"].includes(control.state)) return Promise.resolve();
+        if (isTerminalAgentPhase(prologuePhaseOf(control.state))) return Promise.resolve();
         // Persist user intent before cancellation; the SDK still owns when
         // the run actually ends. Repeated clicks reuse the first request.
         return at.stopping.current ??= (async () => {

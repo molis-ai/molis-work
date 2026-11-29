@@ -7,7 +7,8 @@ import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions
 import { INBOX_PROJECT_DATABASE } from "./database.js";
 
 import { INBOX_PLUGIN_ID } from "./identity.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { inboxPresentation, inboxPresentationActions } from "./presentation.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 /** What the project database stores for this Plugin. */
@@ -48,7 +49,7 @@ export const inboxManifest: PluginManifest = {
     { permission: "storage:private", required: true, reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
-  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction]),
+  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction], ACTION_TEXT),
   action_scenes: [inboxNextScene],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "inbox", title: "来信", title_text: { key: "inbox.read-group.inbox.title" },

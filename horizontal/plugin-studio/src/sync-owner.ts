@@ -6,14 +6,12 @@ import {join,resolve,relative,sep,isAbsolute} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import type {PrivateValueReplicationOwner} from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import type {PluginSyncDeclaration} from '@molis-ai/molis-work-contracts/platform/plugin';
 import type {AgentBuild,AgentRelease} from './agent-model.js';
 import {BUILDER_SAVED_STATE_VERSION,parseBuilderState,nextBuilderRevision,type BuilderSavedState} from './agent-state.js';
 import {assertBuilderIdle,builderSyncInvalid,portableBuilderBuild,portableBuilderRelease,validateBuilderPortable,type BuilderPortableState} from './sync-shape.js';
 import {captureBuilderDirectory,stageBuilderDirectories,copyEditableBuilderDirectories,type BuilderPortableDirectory} from './sync-files.js';
 
 export const BUILDER_CONTENT_REPLICA_ID='builder_content';
-export const builderSync:PluginSyncDeclaration={protocol_version:/* @version sync.protocol */ 1,collections:[{id:'authoring',title:'插件创作与发布内容',schema_version:/* @version sync.collection.plugin-builder.authoring */ 1,requires:[]}]};
 const errors=defineErrorCodes('plugin_builder',{sync_unavailable:'unavailable'});
 const unavailable=():never=>{throw errors.sync_unavailable('完整创作内容暂不可用，原内容已保留');};
 export interface BuilderReplicationOptions {home?:string;verifyDistribution?:PluginDistributionVerifier;authorize?():void;assertIdle?(projectId:string,itemId:string):void}

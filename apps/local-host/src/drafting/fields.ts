@@ -1,4 +1,5 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
@@ -72,7 +73,7 @@ export function materialValue(schema: ActionSchema, field: string | undefined, t
   const shape = field && isRecord(schema.properties) ? schema.properties[field] : undefined;
   // The schema's maxLength is counted in characters (the kernel's Ajv counts code points), so cut in whole characters: a
   // two-unit character that fits stays whole, and the value is still within the limit.
-  const limit = (inner: unknown) => (isRecord(inner) && typeof inner.maxLength === "number" ? [...text.slice(0, inner.maxLength * 2)].slice(0, inner.maxLength).join("") : text);
+  const limit = (inner: unknown) => (isRecord(inner) && typeof inner.maxLength === "number" ? cutCharacters(text, inner.maxLength) : text);
   if (textual(shape)) return limit(innerText(shape));
   if (textList(shape)) return [limit(innerText(shape.items as Record<string, unknown>))];
   return undefined;

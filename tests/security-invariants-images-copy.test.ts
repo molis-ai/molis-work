@@ -33,7 +33,7 @@ test('S-123 image copy preserves full saved bytes with independent identities an
  f.revoke();assert.throws(()=>b.owner.apply(asset),/ACCOUNT_CHANGED/);
 });
 
-test('S-123 image copy rejects corrupted bytes before writing files and rejects closed source handles',async t=>{
+test('AC-19 S-123 image copy rejects corrupted bytes before writing files and rejects closed source handles',async t=>{
  const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original'),b=await imageCopyFixture(f.targetRuntime,f.context('target'),f.maps.project('original'));t.after(()=>{a.close();b.close();});
  const asset=a.owner.snapshot('original')[0]!,bad=structuredClone(asset);(bad.value as {images:{data_base64:string;byte_length:number}[]}).images[0]!.data_base64='eA==';(bad.value as {images:{byte_length:number}[]}).images[0]!.byte_length=1;
  assert.throws(()=>a.owner.fork(bad,f.identity));assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();assert.throws(()=>a.owner.snapshot('original'),/已关闭/);

@@ -23,6 +23,7 @@ Node 适配器类型与运行时都要求明确的绝对 `storageRoot`；缺失�
 
 ## 它拥有什么
 
+- **一次 Run 何时结束**。从 `@molis-ai/molis-work-contracts/services/agent-host` 导入 `isTerminalAgentPhase` 判断终态。轮询、通知等需要在待核对时也停下的调用方使用 `isTerminalOrReconcilingAgentPhase`。`reconcile-required` 表示仍有副作用需要裁决。两个查询对未知阶段均返回假。
 - **哪些 Runtime 可用，以及它们真实支持什么**。能力矩阵由 adapter 如实申报；不支持的能力显示为真实不可用，不伪造成功。
 - **一次 Run 允许在什么权限下开始**。角色必须是插件 Manifest 声明过的；角色需要的能力 Runtime 必须真的支持；目录必须是宿主授权且已核过 realpath 的。三条都过了才会把请求交给 Runtime。
 - **Runtime 不能自己扩权**。启动后返回的冻结角色权限若与 Manifest 不一致，该 Run 会被立刻取消。

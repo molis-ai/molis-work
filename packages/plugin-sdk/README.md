@@ -4,6 +4,8 @@
 
 包名：`@molis-ai/molis-work-plugin-sdk`。工作区内部包，通过仓库构建和 Host 装配使用。
 
+动作和权限的清单文案由插件提供。多个动作一起声明时，`localizeManifestActions(definitions, keys)` 按能力 ID 填入标题键与说明键。`localizeManifestPermissions(permissions, reasons)` 按权限名填入默认说明和语言键。对应表中使用完整的键名，供翻译检查找到它们；缺少对应项时沿用原声明。参见[实现](src/manifest-text.ts)和 [Feed 的动作对应表](../../plugins/native/feed/src/manifest-action-text.ts)。
+
 ## Home 插件服务
 
 公共 `createSyncDocument` 用原子 `SyncDocumentStorage.read/compareAndSet` 同次保存业务 JSON、变更日志和冻结上传。owner 显式给出 `authorizeKey/validate/observe/read/apply`；SDK 不遍历 Home，也不解释业务字段。`update` 是一次同步提交，不重跑 CAS 失败的回调；接收不生成回传，ACK 只结算冻结前缀。恢复保留双方并核对所见修订；缺原子存储或键授权声明须拒绝。实际 Runtime 私有 KV 可按单 key 绑定此端口，不用 get/set 模拟 CAS。它不自动注册插件或授予同步权限；完整动态接线仍以个人同步规格为准。
@@ -240,6 +242,8 @@ bindActionHandler(read, (input, caller) => load(input.id, caller.project_id), { 
 推不出来的 schema（`$ref`，没写 `type` 和 `properties` 的 `allOf`、`if/then`）推成 `unknown`：读字段时编译报错，不会悄悄变成 `any`。`allOf`、`if/then` 里的必填不参与推导，处理器读的时候还要自己判断。运行时才知道形状的动作用 `input: unknown`，原样转发。
 
 `defineAction` 收到 schema 还是字面量的定义时，处理函数的 `input` 从 schema 推，不用写 `Input`。`createActionDefinition` 的结果里 schema 已经是 `ActionSchema`，这时 `input` 是它声明的 `Input`。注意两边的参数顺序：`bindActionHandler` 的处理函数是 `(input, caller)`，`defineAction` 的是 `(context, input)`。
+
+插件在 Manifest 中给动作与权限声明语言键时，可使用 `localizeManifestActions(definitions, keys)` 和 `localizeManifestPermissions(permissions, reasons)`。动作表以能力 ID 对应标题键和说明键；权限表以权限名对应默认说明和语言键。两个函数保留声明顺序、缺少对应项的原声明及每项权限的必需标志。完整语言键留在插件源码里，便于翻译工具查找引用。
 
 ## 开发要求
 

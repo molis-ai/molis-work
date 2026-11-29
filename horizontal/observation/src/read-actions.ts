@@ -1,4 +1,3 @@
-import type { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type ObservationCoverageEntryView,
@@ -31,7 +30,6 @@ import { classifyCoverageKind, classifyRecordKind, classifyScopeGroup } from "./
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
 import { observationErrors } from "./errors.js";
 import { snapshotText } from "./evidence.js";
-import type { ObservationKeys } from "./keys.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
 import { rowsAs, type CoverageGapRow, type CoverageRow } from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
@@ -87,13 +85,6 @@ function parseQueryTimestamp(raw: string, endOfDay = false): string {
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
   return new Date(ms).toISOString();
-}
-
-function openForRead(writer: ObservationWriter): { db: DatabaseSync; keys: ObservationKeys } {
-  writer.flush();
-  const opened = writer.database();
-  if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
-  return opened;
 }
 
 function toObservationRecord(row: StoredRecordRow): ObservationRecord {
@@ -162,7 +153,7 @@ export async function handleRecordsQuery(
   caller: ActionCallContext,
   input: ObservationQueryInput,
 ): Promise<ObservationQueryOutput> {
-  const { db } = openForRead(deps.writer);
+  const { db } = deps.writer.databaseForAction();
   const stored = readStoredSettings(db);
   const effectiveUse = authorizeObservationUse(caller, input.use, stored);
   const scope = await authorizeObservationScope(deps.env, caller, input);
@@ -306,7 +297,7 @@ export async function handleEvidenceGet(
   caller: ActionCallContext,
   input: ObservationEvidenceGetInput,
 ): Promise<ObservationEvidenceGetOutput> {
-  const { db, keys } = openForRead(deps.writer);
+  const { db, keys } = deps.writer.databaseForAction();
   const stored = readStoredSettings(db);
   const effectiveUse = authorizeObservationUse(caller, input.use, stored);
   const isPerson = caller.audience === "user" && caller.actor_id === LOCAL_PERSON_ACTOR_ID && !caller.delegated_by;
@@ -436,7 +427,7 @@ export async function handleCoverageGet(
   caller: ActionCallContext,
   input: ObservationCoverageGetInput,
 ): Promise<ObservationCoverageGetOutput> {
-  const { db } = openForRead(deps.writer);
+  const { db } = deps.writer.databaseForAction();
   const stored = readStoredSettings(db);
   authorizeObservationUse(caller, input.use, stored);
   const scope = await authorizeObservationScope(deps.env, caller, input);

@@ -1,3 +1,4 @@
+import { lstatOrNull, statOrNull } from "../file-reads.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs, constants as fsConstants, type Stats } from "node:fs";
 import path from "node:path";
@@ -35,13 +36,8 @@ function sameFile(left: Stats, right: Stats): boolean {
     && left.size === right.size && left.mtimeMs === right.mtimeMs;
 }
 
-async function entryState(filePath: string): Promise<Stats | null> {
-  try { return await fs.lstat(filePath); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
-}
-
 export async function textWriteMatches(filePath: string, contents: string | null, identity: Stats | null): Promise<boolean> {
-  const state = await entryState(filePath);
+  const state = await lstatOrNull(filePath);
   if (contents === null) return !state;
   if (!state?.isFile() || !identity || !sameFile(state, identity)) return false;
   let file;
@@ -49,7 +45,7 @@ export async function textWriteMatches(filePath: string, contents: string | null
   catch (error) { if (["ENOENT", "ELOOP"].includes((error as NodeJS.ErrnoException).code ?? "")) return false; throw error; }
   try {
     if (!sameFile(await file.stat(), identity) || await file.readFile("utf8") !== contents) return false;
-    const named = await entryState(filePath);
+    const named = await lstatOrNull(filePath);
     return Boolean(named && sameFile(named, identity));
   } finally { await file.close(); }
 }
@@ -60,35 +56,8 @@ export async function restoreTextSnapshot(filePath: string, before: string | nul
   return true;
 }
 
-export async function readTextOrNull(filePath: string): Promise<string | null> {
-  try {
-    return await fs.readFile(filePath, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
-export async function fileModeOrUndefined(filePath: string): Promise<number | undefined> {
-  try {
-    return (await fs.stat(filePath)).mode;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
-}
-
-export async function pathState(filePath: string): Promise<Awaited<ReturnType<typeof fs.stat>> | null> {
-  try {
-    return await fs.stat(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
-
 export async function anyPathExists(paths: readonly string[]): Promise<boolean> {
-  const states = await Promise.all(paths.map((filePath) => pathState(filePath)));
+  const states = await Promise.all(paths.map((filePath) => statOrNull(filePath)));
   return states.some((state) => state != null);
 }
 

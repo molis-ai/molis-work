@@ -1,7 +1,7 @@
 import { agentErrors } from "../errors.js";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type {
   AgentMcpLibrary,
@@ -34,7 +34,7 @@ import { settleProloguePending } from "./prologue-stream.js";
 import { guardedCheckpoints, guardedRecovery, guardedSubagents, prologueDescriptor, PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import type { PrologueAdapterOptions, PrologueAdapterPorts, PrologueRuntimePort } from "./prologue-ports.js";
 import { applyUnknownCommandOutcomes } from "./prologue-plan-steps.js";
-import { clearNotifyTimer, isEnded, PrologueRunStore } from "./prologue-run-store.js";
+import { clearNotifyTimer, PrologueRunStore } from "./prologue-run-store.js";
 import { startPrologueRun } from "./prologue-run-start.js";
 
 export { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
@@ -119,7 +119,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const id = await this.#runtime.sessions.inputIdByKey?.(sessionId, key);
       return id ? this.inputs.read!({ session_id: sessionId, input_id: id }) : undefined;
     },
-    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isEnded(record.view.phase), control: record.control, turns: record.view.turns }; }, () => this.#runtime.queue, runId => this.#store.publish(runId)),
+    ...inputsPort(async run => { await this.read(run); const record = this.#store.requireRun(run.run_id); return { ended: isTerminalAgentPhase(record.view.phase), control: record.control, turns: record.view.turns }; }, () => this.#runtime.queue, runId => this.#store.publish(runId)),
     read: (ref: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputRef) => readSupplementaryInput(ref, {
       locate: async input => this.#runtime.sessions.locateInput?.(input.session_id, input.input_id),
       latest: async id => this.#store.sessions.get(id)?.runs.at(-1) ?? (await this.#runtime.sessions.readStatus?.(id))?.latest?.ref,
@@ -191,7 +191,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const record = await this.#store.loadSession(session.session_id);
     const latest = record.runs.at(-1), view = latest ? structuredClone(this.#store.requireRun(latest.run_id).view) : null;
     // Read only while no round is live (ended, or stopped for checking): what a live round takes is its own (specs/ai-input-receipts D31).
-    const queued = view && !isTerminalAgentPhase(view.phase) && view.phase !== "reconcile-required" ? undefined : await this.#runtime.sessions.queued?.(session.session_id);
+    const queued = view && !isTerminalOrReconcilingAgentPhase(view.phase) ? undefined : await this.#runtime.sessions.queued?.(session.session_id);
     return {
       session: { ...session }, owner: { ...record.owner }, workspace: record.workspace, title: record.title,
       runs: record.runs.map((ref) => ({ ...ref })),
@@ -268,7 +268,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       if (request.resume_answer) {
         const expected = request.resume_answer, current = await this.readSession(request.session);
         if (!expected.run_id || !expected.pending_id || !expected.queued_input_id || current.latest_run?.ref.run_id !== expected.run_id
-          || !isTerminalAgentPhase(current.latest_run.phase) || current.latest_run.phase === "reconcile-required"
+          || !isTerminalAgentPhase(current.latest_run.phase)
           || !current.queued_inputs?.some(input => input.input_id === expected.queued_input_id && input.key === `answer.${expected.pending_id}`
             && input.left_by?.run_id === expected.run_id && !input.left_by.applied)) throw agentErrors.input_not_queued("原问题的已接受答案已不在这次执行的队列中");
         request = { ...request, queued: [expected.queued_input_id] };
@@ -328,11 +328,11 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
    */
   async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number, actorId: string) {
     const current = await this.read(run);
-    if (isEnded(current.phase)) {
+    if (isTerminalAgentPhase(current.phase)) {
       const record = await this.#store.loadSession(run.session_id);
       const at = record.runs.findIndex(entry => entry.run_id === run.run_id);
       const later = record.runs.slice(at + 1).map(entry => this.#store.requireRun(entry.run_id).view);
-      if (later.some(view => view.frozen.execution_plan || !isEnded(view.phase))) throw agentErrors.session_busy("这一轮之后已有新的计划轮或仍在进行的一轮，它的计划图不再调整；请在最新的计划轮上调整");
+      if (later.some(view => view.frozen.execution_plan || !isTerminalAgentPhase(view.phase))) throw agentErrors.session_busy("这一轮之后已有新的计划轮或仍在进行的一轮，它的计划图不再调整；请在最新的计划轮上调整");
       if (!current.step_board || current.step_board.terminal) throw agentErrors.session_busy("这一轮的计划图已经结束，不再调整；请调整计划后开始新一轮");
     }
     await this.#runtime.collaboration!.revise(run, amendment, expectedVersion, actorId, () => this.#store.requireRun(run.run_id).state.turns);
@@ -366,7 +366,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           const answer = this.#answerPending;
           if (answer === undefined) throw agentErrors.capability_unavailable("没有接上回答通道，这条问题回答不了");
           const question = record.state.awaiting_input.find(item => item.pending_id === control.pending_id);
-          if (!question || isEnded(record.view.phase) || question.pending_revision !== control.pending_revision) {
+          if (!question || isTerminalAgentPhase(record.view.phase) || question.pending_revision !== control.pending_revision) {
             throw agentErrors.pending_not_open("这条问题不属于本轮当前等待，不能提交答案");
           }
           // The Run owns whether the question is closed; drop it from the view only after the execution owner accepted the

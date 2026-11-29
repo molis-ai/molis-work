@@ -1,31 +1,20 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-
-const ACTION_TEXT: Readonly<Record<string, { readonly title_text: TextRef; readonly description_text: TextRef }>> = {
-  "inbox.stage.read": { title_text: { key: "inbox.actions.stage-read.title" }, description_text: { key: "inbox.actions.stage-read.description" } },
-  "inbox.actions.prepare": { title_text: { key: "inbox.actions.actions-prepare.title" }, description_text: { key: "inbox.actions.actions-prepare.description" } },
-  "inbox.list": { title_text: { key: "inbox.actions.list.title" }, description_text: { key: "inbox.actions.list.description" } },
-  "inbox.entry.status": { title_text: { key: "inbox.actions.entry-status.title" }, description_text: { key: "inbox.actions.entry-status.description" } },
-  "inbox.pages.results": { title_text: { key: "inbox.actions.pages-results.title" }, description_text: { key: "inbox.actions.pages-results.description" } },
-  "inbox.pages.generate": { title_text: { key: "inbox.actions.pages-generate.title" }, description_text: { key: "inbox.actions.pages-generate.description" } },
-  "inbox.judgment.read": { title_text: { key: "inbox.actions.judgment-read.title" }, description_text: { key: "inbox.actions.judgment-read.description" } },
-  "inbox.judgment.recommendations": { title_text: { key: "inbox.actions.judgment-recommendations.title" }, description_text: { key: "inbox.actions.judgment-recommendations.description" } },
-  "inbox.judgment.write": { title_text: { key: "inbox.actions.judgment-write.title" }, description_text: { key: "inbox.actions.judgment-write.description" } },
-  "inbox.judgment.evaluate": { title_text: { key: "inbox.actions.judgment-evaluate.title" }, description_text: { key: "inbox.actions.judgment-evaluate.description" } },
-  "inbox.presentation.values": { title_text: { key: "inbox.actions.presentation-values.title" }, description_text: { key: "inbox.actions.presentation-values.description" } },
-  "inbox.presentation.overview": { title_text: { key: "inbox.actions.presentation-overview.title" }, description_text: { key: "inbox.actions.presentation-overview.description" } },
-  "inbox.content.list": { title_text: { key: "inbox.actions.content-list.title" }, description_text: { key: "inbox.actions.content-list.description" } },
-  "inbox.content.read": { title_text: { key: "inbox.actions.content-read.title" }, description_text: { key: "inbox.actions.content-read.description" } },
-  "inbox.content.receive": { title_text: { key: "inbox.actions.content-receive.title" }, description_text: { key: "inbox.actions.content-receive.description" } },
-  "inbox.subject.read": { title_text: { key: "inbox.actions.subject-read.title" }, description_text: { key: "inbox.actions.subject-read.description" } },
-  "inbox.search.entries": { title_text: { key: "inbox.actions.search-entries.title" }, description_text: { key: "inbox.actions.search-entries.description" } },
-  "inbox.events": { title_text: { key: "inbox.actions.events.title" }, description_text: { key: "inbox.actions.events.description" } },
-};
-
-export function localizeManifestActions(definitions: readonly ActionDefinition[]): ActionDefinition[] {
-  return definitions.map((definition) => {
-    const text = ACTION_TEXT[definition.capability_id];
-    if (!text) return definition;
-    return { ...definition, action: { ...definition.action, ...text } };
-  });
-}
+export const ACTION_TEXT = {
+  "inbox.stage.read": ["inbox.actions.stage-read.title", "inbox.actions.stage-read.description"],
+  "inbox.actions.prepare": ["inbox.actions.actions-prepare.title", "inbox.actions.actions-prepare.description"],
+  "inbox.list": ["inbox.actions.list.title", "inbox.actions.list.description"],
+  "inbox.entry.status": ["inbox.actions.entry-status.title", "inbox.actions.entry-status.description"],
+  "inbox.pages.results": ["inbox.actions.pages-results.title", "inbox.actions.pages-results.description"],
+  "inbox.pages.generate": ["inbox.actions.pages-generate.title", "inbox.actions.pages-generate.description"],
+  "inbox.judgment.read": ["inbox.actions.judgment-read.title", "inbox.actions.judgment-read.description"],
+  "inbox.judgment.recommendations": ["inbox.actions.judgment-recommendations.title", "inbox.actions.judgment-recommendations.description"],
+  "inbox.judgment.write": ["inbox.actions.judgment-write.title", "inbox.actions.judgment-write.description"],
+  "inbox.judgment.evaluate": ["inbox.actions.judgment-evaluate.title", "inbox.actions.judgment-evaluate.description"],
+  "inbox.presentation.values": ["inbox.actions.presentation-values.title", "inbox.actions.presentation-values.description"],
+  "inbox.presentation.overview": ["inbox.actions.presentation-overview.title", "inbox.actions.presentation-overview.description"],
+  "inbox.content.list": ["inbox.actions.content-list.title", "inbox.actions.content-list.description"],
+  "inbox.content.read": ["inbox.actions.content-read.title", "inbox.actions.content-read.description"],
+  "inbox.content.receive": ["inbox.actions.content-receive.title", "inbox.actions.content-receive.description"],
+  "inbox.subject.read": ["inbox.actions.subject-read.title", "inbox.actions.subject-read.description"],
+  "inbox.search.entries": ["inbox.actions.search-entries.title", "inbox.actions.search-entries.description"],
+  "inbox.events": ["inbox.actions.events.title", "inbox.actions.events.description"],
+} as const;

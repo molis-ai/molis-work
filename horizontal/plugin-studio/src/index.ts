@@ -16,7 +16,7 @@ export * from './agent-authoring.js';
 export { readStudioProposals, readStudioRework } from './agent-design-answers.js';
 export * from './agent-capabilities.js';
 export * from './agent-catalog.js';
-export {BUILDER_CONTENT_REPLICA_ID,builderSync,builderPrivateValueReplicationOwner,prepareBuilderLocalEdit} from './sync-owner.js';
+export {BUILDER_CONTENT_REPLICA_ID,builderPrivateValueReplicationOwner,prepareBuilderLocalEdit} from './sync-owner.js';
 export {builderSyncProjection} from './sync-content.js';
 
 export { freezeStudioUi, studioLocaleFiles } from "./agent-ui-text.js";

@@ -96,6 +96,11 @@ test("VUX-19 an icon-only copy button answers with a check or a cross in its own
   await page.evaluate(`void window.molisCopy(document.getElementById("copy"), "坏", { done: "已复制", failed: "复制失败" })`);
   await page.wait(`document.getElementById("copy").dataset.copy === "failed"`);
   await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "复制失败"`);
+  // AC-21: the standalone script sees a reader installed after loading and falls back when it echoes a key.
+  await page.evaluate(`window.t = { text: key => key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "Copied"`);
+  await page.evaluate(`window.t = { text: key => key === "common.request-client.copied" ? "コピーしました" : key }; void window.molisCopy(document.getElementById("copy"), "ok")`);
+  await page.wait(`document.querySelector("[role=status].mw-sr-only")?.textContent === "コピーしました"`);
 });
 
 test("VUX-08 show more: one over the limit is shown, drawn again it keeps one button, and the press reveals and focuses by keyboard", { timeout: 60_000 }, async t => {

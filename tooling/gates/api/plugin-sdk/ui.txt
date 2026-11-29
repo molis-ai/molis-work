@@ -761,6 +761,8 @@ export declare const format: UiFormatTool;
 
 export declare function formatDate(at: string, style: TextDateStyle, locale: Locale, options?: MessageFormatOptions & TextDateOptions): string;
 
+export declare function formatDirectoryDate(value: string | null | undefined, uiText: Pick<UiTextTool, "text">): string;
+
 export declare function formatMessage(message: UiMessage, args?: readonly TextArg[], locale?: string, options?: MessageFormatOptions): string;
 
 export declare function formatNumber(value: number, locale: Locale, style?: TextNumberStyle): string;

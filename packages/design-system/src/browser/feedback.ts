@@ -1,3 +1,4 @@
+import { readLocaleText } from "../ui-text-safe.js";
 import type {
   AutosaveController,
   AutosaveOptions,
@@ -24,22 +25,6 @@ const TOAST_MS = {
 
 const busyButtons = new WeakSet<HTMLElement>();
 const busyToggles = new WeakSet<HTMLElement>();
-
-function readLocaleText(key: string, fallback: string): string {
-  const reader = (globalThis as { t?: { text?: (k: string) => string } }).t?.text;
-  if (typeof reader !== "function") {
-    return fallback;
-  }
-  try {
-    const value = reader(key);
-    if (value && value !== key) {
-      return value;
-    }
-  } catch {
-    return fallback;
-  }
-  return fallback;
-}
 
 async function molisBusy<T>(
   button: HTMLButtonElement | HTMLElement,

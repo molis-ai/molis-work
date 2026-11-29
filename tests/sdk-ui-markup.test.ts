@@ -52,6 +52,30 @@ import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-l
 const TONES: readonly MwTone[] = ["neutral", "info", "success", "warning", "danger"];
 const VARIANTS: readonly MwButtonVariant[] = ["primary", "secondary", "ghost", "danger", "danger-outline", "link"];
 
+test("AC-17 directory dates use the local year and the active surface language", t => {
+  const zone = process.env.TZ;
+  t.after(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  process.env.TZ = "America/Los_Angeles";
+  t.mock.timers.enable({ apis: ["Date"], now: new Date("2026-07-01T12:00:00Z").getTime() });
+  const current = new Date("2026-01-02T12:00:00Z");
+  const previous = new Date("2026-01-01T02:00:00Z"); // Still December 31 in Los Angeles.
+  for (const locale of ["zh", "en", "ja"] as const) {
+    runWithLocale(locale, () => {
+      const surface = { text: t.mock.fn(sdkUi.t.text) };
+      assert.equal(sdkUi.formatDirectoryDate(current.toISOString(), surface), new Intl.DateTimeFormat(locale, { month: "long", day: "numeric" }).format(current));
+      assert.equal(sdkUi.formatDirectoryDate(previous.toISOString(), surface), new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(previous));
+      for (const missing of [null, undefined, "", "invalid"]) assert.equal(sdkUi.formatDirectoryDate(missing, surface), "");
+      assert.deepEqual(surface.text.mock.calls.map(call => call.arguments), [
+        ["common.generated.formatted", { value: { kind: "date", at: current.toISOString(), style: "month-day" } }],
+        ["common.generated.formatted", { value: { kind: "date", at: previous.toISOString(), style: "date" } }],
+      ]);
+    });
+  }
+});
+
 /** One sample of every part a plugin is likely to draw with, over the options that change its classes. */
 function samples(): readonly string[] {
   return [

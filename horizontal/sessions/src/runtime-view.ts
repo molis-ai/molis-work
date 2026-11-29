@@ -15,6 +15,7 @@ import {
   computeDirectorySnapshotDigest,
   evaluateDerivedDirectory,
   isSessionDirectoryAllowedByScope,
+  localLocationKey,
   matchRuntimeBindingForSession,
   prepareLinkedWorkspaces,
   resolveSessionAttribution,
@@ -23,7 +24,7 @@ import {
   type StoredAttributionDecision,
 } from "./attribution.js";
 import type { SessionDirectoryIdentity } from "./git-files.js";
-import { type DiscoveryCoordinator, resolveLocalToolRoot } from "./discovery.js";
+import type { DiscoveryCoordinator } from "./discovery.js";
 import { readSessionSourceFailure, type SessionProjectSnapshot, type SessionsPorts } from "./ports.js";
 import {
   materializeSuggestion,
@@ -69,6 +70,20 @@ export function nowIso(ports: SessionsPorts): string {
 export function toSummarySource(source: ExternalSessionSource): ExternalSessionSourceSummary {
   const { location_key: _loc, skipped_count: _skip, progress: _prog, ...summary } = source;
   return summary;
+}
+
+export function resolveLocalToolRoot(tool: ExternalToolEntry, ports: SessionsPorts): { root: string | null; exists: boolean; locationKey: string } {
+  const discover = tool.sessions.discover;
+  const pathSpec = discover.via === "local_record" ? discover.root : (tool.data_root ?? null);
+  if (!pathSpec) {
+    return { root: null, exists: true, locationKey: localLocationKey(null) };
+  }
+  const resolved = ports.files.resolveRoot(pathSpec);
+  return {
+    root: resolved.root,
+    exists: resolved.exists,
+    locationKey: localLocationKey(resolved.root),
+  };
 }
 
 export function isLocationActiveForTool(

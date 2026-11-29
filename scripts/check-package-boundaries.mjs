@@ -7,6 +7,7 @@ import { catalogText } from "./gates/catalog-entries.mjs";
 import { checkGoalsManagementWiring } from "./gates/goals-management-wiring.mjs";
 import { checkStandaloneReviewPort } from "./gates/management-review-ports.mjs";
 import { checkArtifactsPlatformUi } from "./gates/artifacts-platform-ui.mjs";
+import { actionContractCycleProblems } from "./gates/action-contract-cycle.mjs";
 import { checkPlatformNoPluginPackageImports } from "./gates/platform-plugin-imports.mjs";
 
 import {
@@ -1754,6 +1755,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...sourceImports.errors,
     ...checkPlatformNoPluginPackageImports(repositoryRoot, packages).map((message) => `[peq-03-platform-plugin-import] ${message}`),
     ...dependencyGraph.errors,
+    ...actionContractCycleProblems(repositoryRoot),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
     ...migratedFeedOwnership.errors.map((message) => `[feed-owner] ${message}`),

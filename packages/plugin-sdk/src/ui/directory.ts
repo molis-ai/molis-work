@@ -1,6 +1,8 @@
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { icon, type PluginIconName } from "./icon.js";
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
+import { dateArg } from "./text-ref.js";
 
 export type DirectoryRowDensity = "compact" | "meta";
 export type DirectoryStatusTone = MwStatusTone;
@@ -55,6 +57,15 @@ export interface DirectoryPanelOptions {
   addPlacement?: "start" | "end";
   footer?: string;
   label?: string;
+}
+
+/** A directory row's date, omitting the year for entries from this local calendar year. */
+export function formatDirectoryDate(value: string | null | undefined, uiText: Pick<UiTextTool, "text">): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const style = date.getFullYear() === new Date().getFullYear() ? "month-day" : "date";
+  return uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), style) });
 }
 
 export function renderDirectoryHeading(label: string): string {

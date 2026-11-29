@@ -8,7 +8,7 @@ import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { assertPersonCaller } from "./access.js";
 import { sweepExpiredRecords } from "./cleanup.js";
 import { observationErrors } from "./errors.js";
-import { openForManagement, type ManagementActionDeps } from "./management-actions.js";
+import type { ManagementActionDeps } from "./management-actions.js";
 import { readStoredSettings, preferenceLayer, writeStoredSettings } from "./management-state.js";
 
 export const RETENTION_KEY = "observation.retention";
@@ -46,12 +46,11 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
   const owner: SettingsOwner = {
     owner_id: OBSERVATION_PROVIDER_ID, errors: observationErrors,
     read(_scope, keys) {
-      const opened = deps.writer.database();
-      if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
+      const opened = deps.writer.databaseForAction({ flushPending: false });
       return keys.map(key => snapshot(opened.db, key));
     },
     transaction(scope, run) {
-      const db = openForManagement(deps.writer);
+      const db = deps.writer.databaseForAction().db;
       const receiptKey = ({ key, layer, request_id }: SettingsRequestIdentity) =>
         "settings.receipt:" + JSON.stringify([scope.actor_id, key, layer, request_id]);
       db.exec("BEGIN IMMEDIATE");

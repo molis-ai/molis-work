@@ -1,3 +1,4 @@
+import { lstatOrNull } from "../file-reads.js";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -56,14 +57,14 @@ const PACKAGE_BUILD_INPUTS = [
 export async function computeBuildSourceDigest(packageRoot: string): Promise<string> {
   const inputs: string[] = [...BUILD_INPUTS];
   for (const file of ROOT_BUILD_INPUTS) {
-    if (await exists(path.join(packageRoot, file))) inputs.push(file);
+    if (await lstatOrNull(path.join(packageRoot, file))) inputs.push(file);
   }
   for await (const manifest of fs.glob(WORKSPACE_MANIFESTS, { cwd: packageRoot })) {
     const directory = path.dirname(manifest);
     inputs.push(manifest);
     for (const entry of PACKAGE_BUILD_INPUTS) {
       const relative = path.join(directory, entry);
-      if (await exists(path.join(packageRoot, relative))) inputs.push(relative);
+      if (await lstatOrNull(path.join(packageRoot, relative))) inputs.push(relative);
     }
     // Native Host tools are compiled inputs too; SwiftPM caches and generated binaries are not.
     for await (const native of fs.glob(["native/**/*.swift", "native/**/*.sh", "native/**/*.mjs", "native/**/Package.resolved"], {
@@ -71,11 +72,6 @@ export async function computeBuildSourceDigest(packageRoot: string): Promise<str
     })) inputs.push(path.join(directory, native));
   }
   return digestPaths(packageRoot, [...new Set(inputs)]);
-}
-
-async function exists(file: string): Promise<boolean> {
-  try { await fs.lstat(file); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return false; throw error; }
 }
 
 export async function writeMolisWorkBuildManifest(packageRoot: string): Promise<MolisWorkBuildManifest> {

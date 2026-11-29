@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import fs from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
+import { actionContractCycleProblems } from "../scripts/gates/action-contract-cycle.mjs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { builtinCatalogText, checkArtifactsOwnership, checkMigratedFeedUiOwnership, checkMigratedGoalsCommandOwnership, checkMigratedGovernanceOwnership,
@@ -386,4 +388,28 @@ test("RAC-2296 a contributions list is read after comments are removed, on purpo
   const onlyComment = descriptors.replace(list[1], "\n    /* feedUiContribution */\n  ");
   assert.equal(hasWorkbenchUiContribution(composition, registry, "feedUiContribution", onlyComment), false, "a name only in a comment is no registration");
   assert.equal(mentionsWorkbenchUiContribution(composition, registry, "feedUiContribution", onlyComment), false, "and the plain reading does not count it either");
+});
+
+test("AC-07: an action protocol may import types from its public entry, but a static value cycle reports the path", t => {
+  const root = fs.mkdtempSync(path.join(tmpdir(), "action-contract-cycle-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const dir = path.join(root, "packages/contracts");
+  const source = path.join(dir, "src/platform");
+  fs.mkdirSync(source, { recursive: true });
+  fs.writeFileSync(path.join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { module: "NodeNext", target: "ES2022", types: [] } }));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "@example/contracts", type: "module", exports: {
+    "./platform/actions": { import: "./dist/platform/actions.js" },
+  } }));
+  fs.writeFileSync(path.join(source, "actions.ts"), 'export const identity = 1; export { read } from "./protocol.js"; export interface Context { id: string }');
+  fs.writeFileSync(path.join(source, "protocol.ts"), 'export { read } from "./reader.js"; export { Context } from "./actions.js";');
+  const reader = path.join(source, "reader.ts");
+  // An unrelated cycle reachable from the entry, a lazy import and an erased type all stay admissible.
+  fs.writeFileSync(path.join(source, "other.ts"), 'export { read } from "./reader.js";');
+  fs.writeFileSync(reader, 'import { Context } from "@example/contracts/platform/actions"; export * from "./other.js"; export const read = (v: Context) => v.id; export const later = () => import("./actions.js");');
+  assert.deepEqual(actionContractCycleProblems(root), []);
+  for (const target of ["./actions.js", "@example/contracts/platform/actions"]) {
+    fs.writeFileSync(reader, 'import { identity } from "' + target + '"; export const read = () => identity;');
+    const [error] = actionContractCycleProblems(root);
+    assert.match(error, /actions\.ts -> .*protocol\.ts -> .*reader\.ts -> .*actions\.ts$/u, target);
+  }
 });

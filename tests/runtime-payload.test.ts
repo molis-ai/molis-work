@@ -6,7 +6,7 @@ import { copyFile, lstat, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createMolisWorkRuntimePayload } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkRuntimePayload, exists } from "@molis-ai/molis-work-app-local-host";
 import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
 import { newPublisher } from "./fixtures/sandbox-package.js";
@@ -26,6 +26,28 @@ async function assertLicenseMaterials(directory: string): Promise<void> {
     assert.ok((await lstat(join(target, "LICENSE"))).isFile(), target);
   }
 }
+
+test("AC-03 payload creation preserves a dangling destination link and propagates invalid paths", async t => {
+  const root = await mkdtemp(join(tmpdir(), "payload-links-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const target = join(root, "target");
+  const link = join(root, "destination");
+  await symlink(target, link);
+  const prepare = (destinationDirectory: string) => createMolisWorkRuntimePayload({
+    sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath,
+  });
+  assert.equal(await exists(link), false);
+  await assert.rejects(prepare(link), { code: "installer.source.invalid", message: /输出已存在/ });
+  assert.ok((await lstat(link)).isSymbolicLink());
+  assert.equal(await exists(target), false);
+
+  await writeFile(target, "keep");
+  assert.equal(await exists(link), true);
+  assert.equal(await readFile(link, "utf8"), "keep");
+  const invalid = join(target, "child");
+  await assert.rejects(prepare(invalid), { code: "ENOTDIR" });
+  await assert.rejects(exists(invalid), { code: "ENOTDIR" });
+});
 
 test("real workspace payload installs offline from an unrelated directory and preserves vendor sources", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-payload-"));

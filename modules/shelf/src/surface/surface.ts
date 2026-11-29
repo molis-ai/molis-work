@@ -1,6 +1,12 @@
 import { createHomeShelfPlugin } from "./home-plugin.js";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { SHELF_PROJECT_PLUGIN_ID, shelfManifest, SHELF_CLIENT_FACTORY_SCRIPT, SHELF_SETTINGS_CLIENT_SCRIPT, SHELF_STYLES, shelfSettingsUiContribution, shelfSyncDocument, shelfUiContribution } from "./index.js";
+import { SHELF_PROJECT_PLUGIN_ID, shelfManifest } from "./manifest.js";
+import { shelfSyncDocument } from "./sync.js";
+import { shelfUiContribution } from "./ui.js";
+import { shelfSettingsUiContribution } from "./settings-ui.js";
+import { SHELF_STYLES } from "./styles.js";
+import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
+import { SHELF_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
 import { shelfBoardSpecimens } from "./board-specimens.js";
 
 /**

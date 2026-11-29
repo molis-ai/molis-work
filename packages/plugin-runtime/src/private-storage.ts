@@ -1,7 +1,8 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest, PluginPrivateStorage, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {compareAndSetPrivateValue} from './private-value.js';
-export {privateValueReplicaOwner,validatePrivateValueReplication,installPrivateValueReplicationJournal} from './private-replication.js';
+export { privateValueReplicaOwner, validatePrivateValueReplication } from './private-replication.js';
+export { installPrivateValueReplicationJournal } from './private-replication-journal.js';
 import { qualifyRuntimeTable } from "./repository.js";
 import { assertPluginActionCurrent } from "./action-scope.js";
 

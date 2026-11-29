@@ -1,10 +1,10 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { showSavedHistory, type SavedHistory } from "../saved-history.js";
 import { SESSION_WINDOW } from "../../session-window-sizes.js";
 import { errorMessage } from "../dom.js";
-import { terminal } from "./composer-state.js";
 import { boardUpdate } from "./board.js";
 import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { applyConfiguration, refreshState, retitle } from "./configuration.js";
@@ -146,7 +146,7 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   s.lastData = data;
   usageMeter.render(data, s.lastRun);
   void cooperationUi.refresh();
-  if (s.lastRun && !terminal(s.lastRun.phase)) void followLive(page, id, s.lastRun.ref.run_id);
+  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) void followLive(page, id, s.lastRun.ref.run_id);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);

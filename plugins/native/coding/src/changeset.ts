@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingFailure, codingLocalFailure } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingRoundTally } from "./round-tally.js";
@@ -52,7 +53,7 @@ type ReviewRow = { request: AgentReviewRequest; receipt: AgentReviewReceipt | nu
  * outcome, or a file that is simply gone proves nothing for this round, so none is listed.
  */
 export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[]): CodingChangeSet {
-  if (!["completed", "failed", "stopped", "cancelled"].includes(run.phase)) throw codingLocalFailure("coding.server.change-wait-turn", "请等待这一轮结束或先核对中断结果，再固定变更");
+  if (!isTerminalAgentPhase(run.phase)) throw codingLocalFailure("coding.server.change-wait-turn", "请等待这一轮结束或先核对中断结果，再固定变更");
   const seen = new Set<string>();
   const files = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
     const document = request.document;

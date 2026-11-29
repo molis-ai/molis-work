@@ -2,7 +2,6 @@ import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { readProductEnv, readStorageSpace, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
-import { runWithLocalCliLocale } from "./cli-host.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
 import {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
@@ -24,11 +23,7 @@ export interface V1CliOptions {
   signal?: AbortSignal;
 }
 
-export function runV1Cli(args: string[], options: V1CliOptions = {}): Promise<number> {
-  return runWithLocalCliLocale(options.homeDirectory, args, () => runV1CliScoped(args, options));
-}
-
-async function runV1CliScoped(args: string[], options: V1CliOptions): Promise<number> {
+export async function runV1CliScoped(args: string[], options: V1CliOptions): Promise<number> {
   const operation = args[0];
   if (!operation || operation === "--help" || operation === "-h") {
     printV1Help();

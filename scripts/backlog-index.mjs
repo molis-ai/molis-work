@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Read-only index for specs/backlog. This is not a merge gate: it only prints
-// the records that scripts/gates/backlog-rows.mjs already parses, with the
-// grouping and filters a person needs when the backlog is large.
+// the specs/backlog records, with the grouping and filters a person needs
+// when the backlog is large.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

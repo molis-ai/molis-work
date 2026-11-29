@@ -18,13 +18,12 @@
 
 ## 2. 自动化门禁速查命令（本机多会话统一加 `--jobs 1`，先 `pnpm build`）
 
-> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：`pnpm plugin-styles:check`、`pnpm page-assets:check`、`pnpm studio:replay` 仅作为过渡期必跑门禁适用至 `113-2` G2 退役或降级为按需工具前；`pnpm studio:replay` 随创作台重写（K 线）一起退役；动作快照与中央版本表已在 G1 退役。
+> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：插件样式预算已在 `113-2` G2 退役；`pnpm page-assets:check` 与首屏字节降为想查时跑的按需工具；`pnpm studio:replay` 随创作台重写（K 线）一起退役；动作快照与中央版本表已在 G1 退役。
 
-### A. 设计系统、样式与边界门禁（必跑；`pnpm plugin-styles:check` 适用至 `113-2`/`113-8` 降级或退役前）
+### A. 设计系统、样式与边界门禁（必跑）
 ```bash
 pnpm health:check
 pnpm boundary:check
-pnpm plugin-styles:check
 node scripts/run-tests.mjs \
   tests/soft-workbench-refinement.test.ts \
   tests/ui-baseline.test.ts \
@@ -42,7 +41,7 @@ node scripts/run-tests.mjs \
 node scripts/gates/translations.mjs --missing
 node scripts/audit-ui-copy.mjs --strict
 
-# 静态资源体积与首屏字节（113-2/113-8 降级为按需工具或退役前按 tooling/gates/page-asset-budgets.json 预算表验收；调高上限或把资源移出路由须先问用户）
+# 静态资源体积与首屏字节（按需工具，想查时跑；对照 tooling/gates/page-asset-budgets.json 的参考值，113-2 G2 起不卡 CI）
 pnpm page-assets:check
 node scripts/gates/first-screen.mjs --base origin/main
 

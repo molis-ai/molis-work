@@ -69,7 +69,7 @@ git log origin/main --first-parent --since=2026-09-28 --format=%H | while read m
 
 | 驱动 | 文件 | 怎么合 |
 | --- | --- | --- |
-| `molis-json` | `tooling/gates/error-owners.json`、所有 `locales/*.json`、`tests/fixtures/goals-page-golden/golden.json` | 按键三方合并：两边改的是不同的键就干净合入，同一个键两边改成不同的值才算冲突，这时退回 git 的逐行合并、照常留冲突标记。数组默认两边都改就冲突；`scripts/merge-drivers/rules.mjs` 的 `ARRAY_IDENTITIES` 写明了哪几个数组按什么认元素（错误主人的路径按元素本身），这几处两边各加各的也能合。没有重新排版：整块取自一边的值原样照抄，两边都动过的对象只按原来的空白重写，`JSON.stringify` 写的文件合完仍和它写的一样 |
+| `molis-json` | 所有 `locales/*.json`、`tests/fixtures/goals-page-golden/golden.json` | 按键三方合并：两边改的是不同的键就干净合入，同一个键两边改成不同的值才算冲突，这时退回 git 的逐行合并、照常留冲突标记。数组默认两边都改就冲突；`scripts/merge-drivers/rules.mjs` 的 `ARRAY_IDENTITIES` 写明了哪几个数组按什么认元素（错误主人的路径按元素本身），这几处两边各加各的也能合。没有重新排版：整块取自一边的值原样照抄，两边都动过的对象只按原来的空白重写，`JSON.stringify` 写的文件合完仍和它写的一样 |
 | `molis-snapshot` | `tooling/gates/api/**` | 取进来的一边让合并走完，把路径记进本工作树的待生成清单（`git rev-parse --git-path molis-merge-regenerate`，每个工作树一份），并打印一行提示。这时文件是旧的，要重新生成 |
 
 合完 main（或变基）之后跑：

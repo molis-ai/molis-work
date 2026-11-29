@@ -1,6 +1,6 @@
 {
   "note": "Recorded per-file TypeScript diagnostics for tooling/types/tsconfig.tests.json (Batch 100-2). May only shrink; update with `node scripts/gates/test-typecheck.mjs --update --base origin/main`.",
-  "total": 3966,
+  "total": 3963,
   "files": {
     "apps/workbench/src/browser/characters/action-client.ts": 8,
     "scripts/memory-evaluation/baseline.mts": 2,
@@ -365,7 +365,7 @@
     "tests/governance-provenance.test.ts": 5,
     "tests/graph-home-refinement.e2e.test.ts": 2,
     "tests/health-gates-app-import-sites.test.ts": 1,
-    "tests/health-gates-ci-conflict-records.test.ts": 4,
+    "tests/health-gates-ci-conflict-records.test.ts": 2,
     "tests/health-gates-host-lines.test.ts": 2,
     "tests/health-gates-impeccable.test.ts": 1,
     "tests/health-gates-lint.test.ts": 3,
@@ -571,7 +571,6 @@
     "tests/plugin-sandbox.test.ts": 1,
     "tests/plugin-small-ux.e2e.test.ts": 7,
     "tests/plugin-stop-timeout.test.ts": 1,
-    "tests/plugin-styles-gate.test.ts": 1,
     "tests/plugin-sync-foundation.test.ts": 1,
     "tests/plugin-sync-service.test.ts": 2,
     "tests/plugin-tab-groups-multiselect.test.ts": 2,

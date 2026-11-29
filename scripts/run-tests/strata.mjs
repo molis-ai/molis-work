@@ -60,7 +60,6 @@ const REQUIRED_GATE_RULE_FILES = [
   "tests/first-screen-report.test.mjs",
   "tests/package-inventory-gate.test.ts",
   "tests/page-assets-budget.test.ts",
-  "tests/plugin-styles-gate.test.ts",
   "tests/run-tests-pool.test.ts",
   "tests/run-tests-shard.test.ts",
   "tests/translation-check.test.ts",
@@ -86,7 +85,7 @@ export function isGateMetaTest(file) {
 
 function gateRuleGroup(file) {
   if (file.startsWith("tests/health-gates-")) return "health";
-  if (file.startsWith("tests/first-screen-") || file === "tests/page-assets-budget.test.ts" || file === "tests/plugin-styles-gate.test.ts") return "budgets";
+  if (file.startsWith("tests/first-screen-") || file === "tests/page-assets-budget.test.ts") return "budgets";
   return "source";
 }
 

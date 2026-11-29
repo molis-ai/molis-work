@@ -15,10 +15,7 @@ import path from "node:path";
  * strings, or of small records where every field is identity). Order of elements is not meaningful in any of these: each is read as
  * a set or a table by its reader.
  */
-export const ARRAY_IDENTITIES = {
-  // Path lists: "the most specific path wins" (error-owners.mjs), so each list is a set.
-  "tooling/gates/error-owners.json": { "owners.*.paths": "self", "platform.prefixes": "self" },
-};
+export const ARRAY_IDENTITIES = {};
 
 /** What to run after a merge took or merged these files, in the order of REGENERATE_STEPS. The API snapshot reads the source and needs no build. */
 export const REGENERATE_STEPS = [

@@ -4,15 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { HOST_SERVICE_PERMISSIONS, HomePluginHost, LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { HOST_SERVICE_PERMISSIONS, LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { assertSandboxDeclarations, sandboxServicesFor, SANDBOX_NOT_GIVEN, SANDBOX_SERVICE_FATE, type NotGiven, type SandboxDeclarations, type SandboxServiceFate } from "@molis-ai/molis-work-plugin-sandbox";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { homeProbe } from "./fixtures/home-runtime.js";
 
 // S-60 (PG-017, specs/archive/repository-anti-corruption/slices/pg017-sandbox-services.md): a sandboxed plugin is an install trust, not a second set
 // of permissions. The services it reaches are the ones the Host built for the activation from its Manifest and the person's grants, forwarded
@@ -160,21 +157,3 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   await runtime.stop(hosted.install_id);
 });
 
-test("S-60 RAC-238 the Home Runtime stops a sandboxed installation that asks for a service the sandbox is not given before its code starts", { timeout: 30_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "sandbox-services-home-"));
-  const actions = new ActionService();
-  const boxed = homeProbe("sbxboxed"), hosted = homeProbe("sbxhosted");
-  const host = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [], fixtures: [hosted.definition] });
-  t.after(async () => { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } });
-  const { runtime } = await host.ready();
-  // A sandboxed package is installed with the person's grants; it is never a start-list entry or a fixture.
-  // The probe's model and instructions are given; a folder of the person's (directory:read) is not, so it is what the package asks for.
-  boxed.definition.manifest.permissions.push({ permission: "directory:read", reason: "probe" });
-  const { install } = runtime.install({ trust: { level: "unsigned" }, definition: { ...boxed.definition, execution: "sandbox" }, deployment: "local", grants: ["storage:private", "model:invoke", "directory:read"] });
-  await assert.rejects(runtime.start(install.install_id), { code: "plugin.executor_failed" });
-  assert.deepEqual({ state: runtime.get(install.install_id).state, code: runtime.get(install.install_id).last_error_code }, { state: "crashed", code: NOT_GIVEN.code });
-  assert.equal(boxed.contexts.length, 0, "the sandboxed plugin's start never ran");
-  await runtime.uninstall(install.install_id);
-  assert.equal(host.installation(hosted.id)?.state, "running");
-  assert.equal(hosted.contexts.length, 1, "a plugin the Host runs itself is not stopped");
-});

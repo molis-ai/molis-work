@@ -379,7 +379,7 @@ test("the report lists each count per file, next to the merge-base's", () => {
 // list and the disk agree both ways.
 test("44C PSD-02 G1 named exceptions: an unlisted file, a stale row, a wrong count and a bad row each fail; the real list matches the tree", async () => {
   // @ts-expect-error the gate modules are plain .mjs
-  const { pluginNameExceptionProblems, PLUGIN_NAME_EXCEPTIONS_FILE } = await import("../scripts/gates/plugin-name-exceptions.mjs");
+  const { pluginNameExceptionProblems, sameWordExceptionFiles, PLUGIN_NAME_EXCEPTIONS_FILE } = await import("../scripts/gates/plugin-name-exceptions.mjs");
   const row = { count: 2, kind: "same-word", reason: "`form` 是 HTML 表单元素，不是同名插件", decided: "2026-11-25" };
   const snapshot = (files: Record<string, unknown> | null) => ({ read: (file: string) => file === PLUGIN_NAME_EXCEPTIONS_FILE && files ? JSON.stringify({ files }) : null });
   assert.deepEqual(pluginNameExceptionProblems(snapshot({ "a.ts": row }), { "a.ts": 2 }, { required: true }), []);
@@ -395,6 +395,9 @@ test("44C PSD-02 G1 named exceptions: an unlisted file, a stale row, a wrong cou
   assert.match(pluginNameExceptionProblems(snapshot(null), { "a.ts": 2 }, { required: true }).join("\n"), /is missing/);
   assert.deepEqual(pluginNameExceptionProblems(snapshot(null), { "a.ts": 2 }, { required: false }), []);
   assert.deepEqual(pluginNameExceptionProblems(snapshot(null), {}, { required: true }), [], "a tree with no plugin name needs no list");
+  // User 2026-11-28 (batch 109): only `same-word` rows leave the merge-base growth check; their count is pinned by the row instead.
+  assert.deepEqual([...sameWordExceptionFiles(snapshot({ "a.ts": row, "b.ts": { ...row, kind: "vendor-name" } }))], ["a.ts"]);
+  assert.deepEqual([...sameWordExceptionFiles(snapshot(null))], [], "no list exempts nothing");
 
   // The real list against the real tree, counted the way the gate counts.
   const root = fileURLToPath(new URL("../", import.meta.url));

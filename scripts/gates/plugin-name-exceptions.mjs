@@ -51,3 +51,19 @@ export function pluginNameExceptionProblems(snapshot, counts, { required }) {
   }
   return problems;
 }
+
+/**
+ * The files a `same-word` row covers (user 2026-11-28, batch 109: "取消这个限制"): a word spelt like a plugin's short id that is not the plugin
+ * (the `git` program, `diff` as a Git subcommand) is not held to the merge-base growth check, so a new file of the platform's own executor
+ * may start at its recorded count. The row still pins the measured count (`pluginNameExceptionProblems`), so every change shows in review.
+ */
+export function sameWordExceptionFiles(snapshot) {
+  const text = snapshot.read(PLUGIN_NAME_EXCEPTIONS_FILE);
+  if (text === null || text === undefined) return new Set();
+  try {
+    const parsed = JSON.parse(text);
+    return new Set(Object.entries(isRecord(parsed?.files) ? parsed.files : {}).filter(([, entry]) => isRecord(entry) && entry.kind === "same-word").map(([file]) => file));
+  } catch {
+    return new Set();
+  }
+}

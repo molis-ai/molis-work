@@ -85,6 +85,22 @@ function enableInPartition(source: ProjectPluginHost, projectId: string): ((plug
   });
 }
 
+/**
+ * The person's own Skill pack replaced by one for a project (user decision 2026-11-28) is in the partition it was installed into alone: every
+ * other partition the old pack was a member of leaves it.
+ */
+function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((pluginId: string) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return pluginId => runner({ homeDirectory: home }, catalog => {
+    for (const { project_id: other } of catalog.listPartitions()) {
+      if (other === projectId) continue;
+      const current = catalog.projectPluginMembershipWithRevision(other);
+      if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
+    }
+  });
+}
+
 export async function readyAgentHost(source: Pick<ProjectPluginHost, "agents">) {
   const service = source.agents();
   await service?.ready;
@@ -155,8 +171,8 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const installed = await installedPluginsOf(source, reference, runtime);
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
-    const enableHere = enableInPartition(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {} });
+    const enableHere = enableInPartition(source, projectId), onlyHere = leaveOtherPartitions(source, projectId);
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
   });
 }
 

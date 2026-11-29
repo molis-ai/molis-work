@@ -29,6 +29,7 @@ import { configuredModelChoices } from './configured-models.js';
 import { studioStorage } from './plugin-builder/storage.js';
 import { installedVersion, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { SandboxPackageStore } from './sandbox-package-store.js';
+import { isSkillPackReplacement } from './package-upgrade.js';
 import { HomeConsentLedger } from './home-plugin-store.js';
 import { publisherStanding, publisherStops } from './installed-publisher-standing.js';
 import type { CapabilityImplementations } from './installed-plugin-capabilities.js';
@@ -396,12 +397,23 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
        * stands. One the Home already has from another partition is enabled here at the version it is, under the approval given now, or
        * upgraded first when the package is newer (its partition libraries then move in every partition, ruling (a)).
        */
-      installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
-        const { enableHere, ...control } = input, pluginId = release.pluginId;
-        const elsewhere = !isHere(pluginId) ? platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled') : undefined;
+      installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
+        const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged?.manifest;
+        const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
+        // A Skill pack has no versions (user decision 2026-11-28): one that changes scope or is not a higher version replaces the installed pack.
+        const standingScope = standing && packages.installedManifest(standing)?.runtime?.scope === 'home' ? 'home' : 'project';
+        const replacing = next && standing && isSkillPackReplacement(next, { version: standing.version, scope: standingScope, here: isHere(pluginId) }) ? standing : undefined;
+        const elsewhere = !replacing && !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
         try {
-          if (elsewhere && elsewhere.version === installedVersion(release)) {
+          if (replacing && next) {
+            if (replacing.publisher_signature !== next.publisher.signature) throw pluginErrors.definition_conflict('这个插件已经由另一个发布者装了，两边不能互相替换：先卸载，再装');
+            // The installed pack comes off as an uninstall does, in every partition (BL-b47), its Skill settings with it; the new one is installed
+            // in its own scope. The person's own pack that becomes a project's is in this partition alone: the partitions it was a member of leave it.
+            await uninstallInstalledRecord(lifecycleContext, pluginId, { keepData: false, ...control.assertCurrent ? { assertCurrent: control.assertCurrent } : {} });
+            await lifecycle('install', release, { ...control, refresh: refreshPublicActions });
+            if (standingScope === 'home' && !isPersonalSkillPack(next)) await onlyHere?.(pluginId);
+          } else if (elsewhere && elsewhere.version === installedVersion(release)) {
             if (elsewhere.publisher_signature !== release.packaged?.manifest.publisher.signature) throw pluginErrors.definition_conflict('这个插件已经由另一个发布者装进别的空间');
             control.assertCurrent?.();
             storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));

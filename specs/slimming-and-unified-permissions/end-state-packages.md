@@ -16,7 +16,7 @@
 
 | 包 | 终态唯一职责 | 事实主人 | 归哪条线 | 变化 |
 | --- | --- | --- | --- | --- |
-| `apps/local-host` | 唯一本机业务装配根与唯一写入者；`/api/internal/action-service` 唯一内部网关；`PartitionPluginHost` 唯一插件装配；单条复用 SSE 推送端 | 凭据（只给引用）、本机 IO、调用记录；授权事实**移出**到统一权限服务 | 按文件分：`plugin-*` 的安装、账本、装配、渲染与装配根 X，`plugin-*` 里做授权判断的（页面授权、任务授权、同意设置、卸载清权）与权限碎片 P，`connector-*` 与不带前缀的连接、出网、资料文件 N（`public-https.ts` 待 T 补拒绝测试后才动），存储原语下沉到 `packages/storage`（S 写、X 换调用点），`agent-definitions/` A，其余 A | 6 条内部网关合 1（`D3-04`）；删 `installed-*` 重复宿主与 `HomePluginHost`；删固定成果的跨库事务（`plugin-artifact-row-*.ts`、`pinnedJournal`）；82 个 `connector-*.ts` 收成 5～8 个模块（`D5-02`）；不再自持 MCP 授权与委托账本 |
+| `apps/local-host` | 唯一本机业务装配根与唯一写入者；`/api/internal/action-service` 唯一内部网关；`PartitionPluginHost` 唯一插件装配；单条复用 SSE 推送端 | 凭据（只给引用）、本机 IO、调用记录；授权事实**移出**到统一权限服务 | 按文件分：`plugin-*` 的安装、账本、装配、渲染与装配根 X，`plugin-*` 里做授权判断的（页面授权、任务授权、同意设置、卸载清权）与权限碎片 P，`connector-*` 与不带前缀的连接、出网、资料文件 N（`public-https.ts` 待 T 补拒绝测试后才动），存储原语下沉到 `packages/storage`（S 写、X 换调用点），`agent-definitions/` U（提示词资产整片归 U），其余 A | 6 条内部网关合 1（`D3-04`）；删 `installed-*` 重复宿主与 `HomePluginHost`；删固定成果的跨库事务（`plugin-artifact-row-*.ts`、`pinnedJournal`）；82 个 `connector-*.ts` 收成 5～8 个模块（`D5-02`）；不再自持 MCP 授权与委托账本 |
 | `apps/workbench` | 本机产品界面外壳与页面组合；统一按需懒加载 `srcdoc` 插件帧；单一聊天底座 | 界面文字目录 | U | 吸收 `packages/im-ui`（`D6-04`）；Tab、图标、深链、侧栏改运行期动态目录；设置收 3 层；删 `?desktop=1` 穿透 |
 | `apps/desktop` | macOS 外壳、生命周期、原生桥、发布工具 | 无 | U | 保留首跑向导与二进制更新全屏确认页（`D-40` B）；补托盘速览；去 Home 数据升级等待态（`BLIND-08`） |
 | `apps/mcp` | MCP 工具形状与受众适配，经唯一动作网关 | 无 | `src/action-tools.ts` X（独立写手），其余 P（提议） | 去 3 路分流；工具名去 `__vN`，同名以 `__<uuid8>` 区分（已定，见设计稿第 9 节第 4 点） |

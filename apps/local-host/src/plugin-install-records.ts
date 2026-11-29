@@ -33,15 +33,15 @@ function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
  *
  * There is one install table, the Home's (`plugin-runtime.db`, specs/unified-partition-plugins §4.2 第 1 条, batch 109): a partition's library
  * has none. A reader given a partition's connection reads the Home's rows, each overlaid with the running state of the instance that runs that
- * plugin in this partition, when one does (`notePartitionInstalls`); a connection that is neither (a test's standalone library, see
- * `homelessInstallDatabase`) reads its own table.
+ * plugin in this partition, when one does (`notePartitionInstalls`); an install store reads its own table, and a library that is no
+ * Home's (a test's standalone library, a development run's) reads the store beside it (`homelessInstallDatabase`).
  */
 export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRuntimeRepository {
   const db = homeless.get(library) ?? library;
   const joined = partitionInstalls.get(db);
   const home = joined ? undefined : partitionHomeOf(db);
   if (home !== undefined) return homeRowsFor(home);
-  if (!joined) return repositoryFor(db);
+  if (!joined) return standaloneRows(db);
   // Each instance keeps its running state in memory (`plugin-platform`): while one runs a plugin here, that plugin's record is read and written
   // through it, so this partition's readers see it running; else the Home row. The Home install table is opened on the first read that needs
   // it, not when the partition opens: a Home whose table cannot be opened (too new, damaged) reads as nothing installed here, and starting
@@ -144,15 +144,59 @@ export function homelessInstallDatabase(db: PluginRuntimeDatabase): PluginRuntim
   return installs;
 }
 
+const ownInstallTable = new WeakMap<PluginRuntimeDatabase, boolean>();
+
+/** Whether this connection is an install store itself (the Home's, a homeless one): it holds the install table, where a library holds none. */
+function holdsInstallTable(db: PluginRuntimeDatabase): boolean {
+  let holds = ownInstallTable.get(db);
+  if (holds === undefined) {
+    holds = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get() !== undefined;
+    ownInstallTable.set(db, holds);
+  }
+  return holds;
+}
+
+/**
+ * Where the installations read through a connection that is no Home partition's are kept: the install store itself when given one, else the
+ * homeless store beside that library (`homelessInstallDatabase`), opened on the first read so any reader of a Home-less library, not only its
+ * platform, reads and writes the one table its platform does.
+ */
+function standaloneInstalls(db: PluginRuntimeDatabase): PluginRuntimeDatabase {
+  return homeless.get(db) ?? (holdsInstallTable(db) ? db : homelessInstallDatabase(db));
+}
+
+const standaloneRepositories = new WeakMap<PluginRuntimeDatabase, PluginRuntimeRepository>();
+
+/** The records of a connection that is no Home partition's, read from the table `standaloneInstalls` finds on each call. */
+function standaloneRows(db: PluginRuntimeDatabase): PluginRuntimeRepository {
+  const existing = standaloneRepositories.get(db);
+  if (existing) return existing;
+  const rows = () => repositoryFor(standaloneInstalls(db));
+  const repo: PluginRuntimeRepository = { get: installId => rows().get(installId), list: () => rows().list(), save: record => rows().save(record) };
+  standaloneRepositories.set(db, repo);
+  return repo;
+}
+
+/**
+ * The connection that holds the install and release tables of the installations read through `db`: the Home install table for a partition the
+ * assembly opened, the store itself or a Home-less library's own beside it; undefined for a Home partition opened outside the assembly, whose
+ * Home table is opened read-only for each read (`installedReleaseManifest`).
+ */
+export function installDatabaseOf(db: PluginRuntimeDatabase): PluginRuntimeDatabase | undefined {
+  const archive = partitionInstallDatabase(db);
+  if (archive) return archive;
+  return partitionHomeOf(db) === undefined ? standaloneInstalls(db) : undefined;
+}
+
 /**
  * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
  * partition (opened read-only for this read when the partition is not running), a homeless library's own.
  */
 export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "publisher_signature" | "version" | "manifest_digest">) {
-  const archive = partitionInstallDatabase(db);
+  const archive = installDatabaseOf(db);
   if (archive) return readPluginReleaseManifest(archive, record);
   const home = partitionHomeOf(db);
-  if (home === undefined) return readPluginReleaseManifest(homeless.get(db) ?? db, record);
+  if (home === undefined) return null;
   const store = openReadOnlyHomePluginStore(home);
   if (!store) return null;
   try { return readPluginReleaseManifest(store, record); } finally { store.close(); }

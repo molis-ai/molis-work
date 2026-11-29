@@ -1,11 +1,11 @@
 import type { AttentionWaitingDeclarations, AttentionSubjectDeclarations, AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { PluginAttentionSubjectDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { SqlitePluginRuntimeReleaseArtifactRepository, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { partitionInstallDatabase, pluginInstallRecords } from "./plugin-install-records.js";
+import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 
 /** The release archive of this partition's installations: the Home install table's (batch 109), a homeless library's own. */
 const archiveOf = (db: PluginRuntimeDatabase & PluginRuntimeReleaseArtifactDatabase) =>
-  new SqlitePluginRuntimeReleaseArtifactRepository((partitionInstallDatabase(db) ?? db) as PluginRuntimeReleaseArtifactDatabase);
+  new SqlitePluginRuntimeReleaseArtifactRepository((installDatabaseOf(db) ?? db) as PluginRuntimeReleaseArtifactDatabase);
 
 /**
  * What the person's Inbox shows besides the unassigned entries (PG-094 S12): of each running installation in this project, the kinds its

@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstallationClient, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-import { partitionInstallDatabase, pluginInstallRecords } from "./plugin-install-records.js";
+import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 import { pluginInstalledProjects } from "./plugin-installed-projects.js";
 import { PLUGINS_READ_PERMISSION } from "./plugin-service-permissions.js";
 
@@ -31,7 +31,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
 /** The Manifest an installation was installed with: a running platform's, else its stored release. */
 function declaredManifest(given: PluginRuntimeDatabase, record: PluginInstanceRecord): PluginManifest | undefined {
   // A partition keeps no installation of its own: its installations, and the builds they ran, are in the Home install table (batch 109).
-  const db = partitionInstallDatabase(given) ?? given;
+  const db = installDatabaseOf(given) ?? given;
   for (const read of readers.get(db) ?? []) { const candidate = read(record.plugin_id); if (candidate?.version === record.version) return candidate; }
   return new SqlitePluginRuntimeReleaseArtifactRepository(db).get(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest)?.manifest;
 }

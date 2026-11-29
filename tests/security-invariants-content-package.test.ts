@@ -275,15 +275,16 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
   } finally { await h.close(); }
 });
 
-test("SKC-02 S-content-package in a real Host the Skills of a Home content package are offered while its publisher stands, and not once the publisher is taken back", { timeout: 90_000 }, async () => {
+// A signed package is installed in a space since batch 109-3 (the Home takes none): the content package here is the project's.
+test("SKC-02 S-content-package in a real Host the Skills of a project's content package are offered while its publisher stands, and not once the publisher is taken back", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher();
     const skills = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === CONTENT_PLUGIN_ID).map(item => item.name);
     const installed = () => h.client.invoke(h.person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {});
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
-      { bundle: signedContentPackage(publisher, { scope: "home" }) }) as { preview_id: string; runtime_scope: string };
-    assert.equal(preview.runtime_scope, "home");
+      { bundle: signedContentPackage(publisher) }) as { preview_id: string; runtime_scope: string };
+    assert.equal(preview.runtime_scope, "project");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
     assert.deepEqual(skills(), ["meeting-notes"]);
     h.service().revokePublisher(publisher.identity);
@@ -295,22 +296,23 @@ test("SKC-02 S-content-package in a real Host the Skills of a Home content packa
   } finally { await h.close(); }
 });
 
-test("SKC-04 SKC-05 an upgrade preview reads a home pack's Skill state from the home scope, not from the project's", { timeout: 90_000 }, async () => {
+// A signed package is installed in a space since batch 109-3 (the Home takes none): the pack here is the project's, and its upgrade preview
+// reads the Skill state of the scope it is installed in.
+test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the scope it is installed in", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
-    const homePerson = { ...person, project_id: null }, homeClient = h.host.homeActionClient();
-    await h.install(signedContentPackage(publisher, { scope: "home" }));
-    const listed = (await homeClient.invoke(homePerson, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
+    await h.install(signedContentPackage(publisher));
+    const listed = (await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
       { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     const entry = listed.find(row => row.ref.skill_id === MEETING_NOTES.id);
-    assert.ok(entry, "the home install lists its Skill");
-    await homeClient.invoke(homePerson, { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version },
-      { scope: "home", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
-    const upgrade = signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }] });
+    assert.ok(entry, "the project install lists its Skill");
+    await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version },
+      { scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
+    const upgrade = signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }] });
     const preview = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: upgrade })) as
       { runtime_scope: string; skills?: Array<{ skill_id: string; state: string }> };
-    assert.equal(preview.runtime_scope, "home");
-    assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the home scope's manual state is what a home pack's upgrade preview shows");
+    assert.equal(preview.runtime_scope, "project");
+    assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the pack's own scope's manual state is what its upgrade preview shows");
   } finally { await h.close(); }
 });

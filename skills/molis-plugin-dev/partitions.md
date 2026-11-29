@@ -2,12 +2,12 @@
 
 个人空间（`personal`）和每个项目是同构的「分区」（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。一个插件装一次（Home 一张安装表），在哪个分区启用就在那个分区有自己的一份数据。本页四节写插件怎样声明；字段都在 Manifest，类型在 `@molis-ai/molis-work-contracts/platform/plugin`，由 SDK 的 `partitionDeclarationProblems` 检查（`parsePluginManifest`／`assertManifest` 与安装都会跑它，写错了装不上）。
 
-> 现状（第 108 批）：这些字段和 SDK 帮手已经可以写、会被检查；Pages、PPT、Form、Dataset、灵光、Workflows（第 107 批）与 Todo、Jelly、Issues、Cognia、Images（第 108 批）已经用 `databases.partition`，由宿主的按分区装配在每个启用它们的分区各跑一个实例（安装记录在 Home 一张安装表，运行状态按「安装 × 分区」分开记）；到期定时器随宿主起停，同步写入与恢复后标记总览待重读。个人空间总览（`overview.read@1`，本人与经本人授权的个人助理）、到期投递与随人设置已经接上（第 108 批）；推送与随启用在第 109–111 批接上。新插件照本页写，不要再用旧的「个人插件 / 项目插件」两套写法。注意：从产品入口装的签名包眼下仍由项目平台按项目装、按项目跑（第 109 批接到按分区装配）；这之前带 `databases.partition` 的签名包在项目里起不来（项目平台拒绝替它开分区库），内置插件以外先别用。
+> 现状与决定 70 统一方向：全部有状态插件（官方内置、创作台生成与外部安装，含最后 6 个原留主库的内置插件）统一使用独立分区库 `databases.partition` 与单一分区插件宿主，**无任何内置 vs 第三方或 `databases.project` 分叉**；按分区装配在每个启用的分区运行实例，到期定时器随宿主起停，个人空间总览（`overview.read@1`，本人与经本人授权的个人助理）、到期投递与随人设置统一工作。新插件一律照本页写，彻底淘汰旧的「个人插件 / 项目插件 / 主库插件」分裂写法。
 
 ## 分区存储
 
-- **分区存储与单库合并（决定 70）**：在 `databases.partition` 写一份库声明（`store_name`、`version`、`schema`、`read_permission`、`write_permission`，与 `databases.home` 同一种写法）。**内置分区插件的表统一并入当前分区的 `<分区根>/molis-work.db` 并默认开启 `WAL + synchronous=NORMAL`**，由 `tooling/gates/table-owners.json` 守住逻辑表归属、严禁跨表读写；**第三方与创作台沙箱插件**仍保持独立隔离的 `<分区根>/libraries/<store_name>.db`（守住 `C-10` 沙箱隔离）。分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。
-- **本机目录采用两层轻模型（`D-10`）**：OS 已授权的目录默认可读，项目内按目录独立设「只读 / 可读写」开关（取消单输出目录与 4 槽硬限）；插件经 `projects.directories.get@1` 读取当前项目目录。
+- **全员统一独立分区库（决定 70，零并表特例）**：所有有状态插件（官方内置、创作台与外部安装完全一致，绝不把内置插件表并回主库 `molis-work.db`）一律在 `databases.partition` 声明自己的独立 SQLite 分区库（按插件唯一 UUID 命名，开启 **`WAL + synchronous=NORMAL` + 懒打开（首次读写才 open）+ 闲置自动关闭连接**），兼顾 5–20 倍写性能与空闲插件零文件句柄、零内存占用；彻底取消 `databases.project` 与双宿主分裂。分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。
+- **本机目录采用两层轻模型（`D-10` ＋ 行为即授权）**：用户经 OS 选择器授权的本机目录默认长期可读，项目内每个关联目录各自独立开关「只读 / 可读写」（拨动开关本身即长期授权，取消唯一输出目录与 4 槽硬限，不因目录重克隆/inode 变化静默撤权）；插件经 `projects.directories.get@1` 读取当前项目目录。
 - **你拿不到别的分区**：插件实例按（插件, 分区）起，只看得到自己分区的库和 `plugin-files/<安装>/`；路径写 `..`、链接或别的分区一律被拒（`S-partition-isolation`）。不要在输入里收 `partition_id` 或 `project_id` 来决定读哪份——分区由调用上下文给。
 - **删项目与确认框**：删项目时平台把这个分区的整份库删掉，插件不跑自己的代码；确认框里这一行写在 `databases.partition.deletion`（`label` 写无参词键或一行文字，`order` 定先后），不写就是「{插件名} 在这个项目里的数据」。
 - **固定成果版本**：要把对象的某一版存进成果库（`artifacts.produces`），在 `databases.partition.pinned_rows` 写记版本的那张表（`table`、`id_column`、`version_column`、`artifact_id_column`、`artifact_version_column`、`write_columns`，可选 `pending_column`）。平台把这一行和成果库的那一版放进**同一个事务**提交，你不自己附库、不写跨库语句；附进来的只会是本分区的主库。
@@ -16,7 +16,7 @@
   - `defineObjectPutAction`：把带来的记录放进本分区。带 `target_id`（移动）就用原 id；这个 id 在本分区已有对象时，只认完全相同的一份（`sameCarriedRecord`，同一次移动的重试），不同就报冲突、绝不覆盖。不带（复制）就建新对象，同一个 `request_id` 总是同一份。
   - `defineObjectRemoveAction`：移动后去掉原来那份，只在仍是读出时的修订号时去；改过了就报冲突，平台把放进去的那份撤回。
   - 不要在动作输入里收目标项目，也不要自己去打开别的分区的库。这三个动作只给本人用（`audiences: ["user"]`）。
-- **库结构只有现行一版**：`schema` 写完整的当前结构；开发前阶段（[CONTRACT-CHANGES](../../docs/system/CONTRACT-CHANGES.md)）所有分区库固定 `version: 1`，改结构直接改 v1 `schema`、零 `upgrades`、零兼容读取，旧开发 Home 直接清空重建，不写迁移也不问是否保留旧 Home。
+- **库结构无版本链、升级视作新插件**：`schema` 写完整的当前结构，平台以幂等 `CREATE TABLE IF NOT EXISTS` 建表；彻底取消插件库版本号、`upgrades` 升级链与休眠期回滚引擎（旧开发 Home 直接清空重建，不写迁移也不问是否保留旧 Home）。插件升级即发布新 UUID 插件并获得全新独立分区库，确有迁移需求时由新插件声明前代插件 UUID 并调用平台轻量可选迁移工具（旧库原样保留作备份）。
 - **随本人走的设置不放分区库**：本人在任何分区都一样的偏好（默认服务、上次用的文件夹）声明在 `person_settings.keys`：每个键写 `key` 和 `kind`（`preference`、`secret_ref`、`connection_ref`、`local_path`）。只有 `preference` 能写 `portable: true`，跟着本人同步到他的其他设备；密钥引用、连接引用、本机路径标 `portable` 会被拒（`S-person-settings-private`）。这些设置只给本机本人和你自己的后台读写，项目 Agent、助理和别的插件都读不到。
 
 ```json
@@ -37,7 +37,7 @@
 
 个人空间要能一眼看到所有分区的待办、日程、通知和简报，又不能为此把每个项目都启动起来。做法是：**你在自己的分区库里维护一张平台定好格式的总览表，平台只读它。**
 
-1. 在 Manifest 写 `overview_projection: { kinds: [...] }`，种类只能是 `task`（待办）、`event`（日程）、`notification`（通知）、`brief`（简报）、`background_task`（还在跑的后台工作）、`scheduled_run`（定时运行）；可选 `title_text` 给总览里的显示名。不写列名映射、不写 SQL。数据留在分区主库的插件（没有 `databases.partition`）不建这张表，而是在写业务数据的同一事务里经 `services.overview.join(tx, rows => …)` 写主库里平台管的那张（写入方安装由平台盖章，第 108 批 V17，S-49）；写法同下。
+1. 在 Manifest 写 `overview_projection: { kinds: [...] }`，种类只能是 `task`（待办）、`event`（日程）、`notification`（通知）、`brief`（简报）、`background_task`（还在跑的后台工作）、`scheduled_run`（定时运行）；可选 `title_text` 给总览里的显示名。不写列名映射、不写 SQL。所有有状态插件统一在自己的独立分区库建 `molis_overview_rows` 表，无需区分主库插件与分区库插件。
 2. 从 `@molis-ai/molis-work-contracts/platform/plugin` 导入 `OVERVIEW_TABLE_SQL`（表名 `molis_overview_rows`）原样放进 `databases.partition.schema`，少了装不上。
 3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），每个种类建议控制在 `OVERVIEW_ROW_LIMIT`（500）行以内；运行期若超出条数上限，只截断保留最新摘要并记录诊断告警，**绝不因总览投影条数打断或拒绝用户正常保存业务数据**。
 
@@ -104,6 +104,6 @@ const { rows } = await globalThis.molisWorkRequest<OverviewReadResult>("/api/run
 });
 ```
 
-路由检查本人页面身份，经 `overview.read@1` 取出可读分区和当前字段。个人助理从动作目录调用同一动作，按本人授予的项目与字段读取。插件提供本分区投影，其 SDK 调用不能代读个人空间。见[工作台路由](../../apps/local-host/src/runtime-overview-http.ts)、[总览动作](../../apps/local-host/src/overview-actions.ts)和[页面使用位置](../../apps/workbench/src/browser/personal-tasks.ts)。本次休眠同步装配支持声明了 `partitionSync` 的内置分区插件；外部签名包的能力见[沙箱入口](../../apps/local-host/src/plugin-host-services.ts)。
+路由检查本人页面身份，经 `overview.read@1` 取出可读分区和当前字段。个人助理从动作目录调用同一动作，按本人授予的项目与字段读取。插件提供本分区投影，其 SDK 调用不能代读个人空间。见[工作台路由](../../apps/local-host/src/runtime-overview-http.ts)、[总览动作](../../apps/local-host/src/overview-actions.ts)和[页面使用位置](../../apps/workbench/src/browser/personal-tasks.ts)。全部有状态插件（无内置 vs 外部双轨）走同一套零唤醒只读同步发现（`110-2`）与跨库原子推送（`111-1`）路径，插件服务装配见[插件宿主服务](../../apps/local-host/src/plugin-host-services.ts)。
 
 滚动窗口在 Manifest 声明 `overview_projection.rolling_window: true`。从分区移除后再启用，若原分区库仍在，平台为该安装登记一次立即到期的窗口刷新。首次启用空库由插件按实际写入自行登记。有滚动窗口的插件可用 `services.due.register` 登记合同常量 `OVERVIEW_REFRESH_ENTRY_KEY`。即使关机超过七天，平台也只唤醒原分区的原插件来重建当前窗口。处理器在提交前调用 `beforeEffect` 并登记下次刷新。此键不产生用户通知；普通日程的漏提醒仍以七天为限。

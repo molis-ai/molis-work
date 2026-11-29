@@ -46,7 +46,7 @@
 ```text
 你在 Molis Work 仓库里推进路线书第 SRV-6 批的独立 PR `SRV-6-A`「团队身份、项目共享邀请、三档统一访问拦截与项目讨论 IM」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-6.md 的 #srv-6-item-1 为准。
 
-服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁手改 horizontal/account；合同与库变更必走 1.0.0 U5/U1 规则并过 golden-homes/1.0.0 回放。
+服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；严禁手改 horizontal/account；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
 
 原需求：specs/team-collaboration/spec.md（§2～2.3、TCO-01～10）；docs/modules/identity-team-access.md
 

@@ -255,10 +255,10 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [REL-4-1](batches/rel-4.md#rel-4-item-1) | 基于 Clean v1 起点的合同过渡 U5 与门禁切换 | C1 | 是 | A、E |
 | [REL-4-2](batches/rel-4.md#rel-4-item-2) | 秒级库级副本演练 U6 与回退衔接 | F | 是 | — |
 | [113-1](batches/113.md#batch-113-item-1) | 路线书、需求图、双仓开发规范与 Skill 防线前移同步 | 不归轨道 | 否 | 全员 |
-| [113-2](batches/113.md#batch-113-item-2) | 形式主义门禁、冗余 CI 作业与伪安全文档前置解绑 | C1 | 是 | F |
-| [113-3](batches/113.md#batch-113-item-3) | 统一轻量权限服务层收口、目录两层极简模型与全域审批松绑 | C1 | 是 | A、B、C2、C3、D |
-| [113-4](batches/113.md#batch-113-item-4) | 热路径纯提速、内置分区表并入单库 WAL 与前端懒加载瘦身 | C3 | 是 | C1、D、E、F |
-| [113-5](batches/113.md#batch-113-item-5) | 插件运行时、沙箱、SQLite、创作台松绑与官方内置同源轻渲染 | C1 | 是 | C3、D、E |
-| [113-6](batches/113.md#batch-113-item-6) | 20 插件、领域模块、横向服务、业务流与工作台/桌面全链路松绑 | A | 是 | B、C2、C3、D、E、F |
-| [113-7](batches/113.md#batch-113-item-7) | 上游 Molis Prologue 全量松绑、CI 瘦身与唯一一次换包（含窗口 A） | C2 | 是 | B |
-| [113-8](batches/113.md#batch-113-item-8) | 全仓 Zero Dead Code 终极清零、胶水瘦身、测试/E2E 革命与 C-07 补强 | 不归轨道 | 否 | 全轨按包收官 |
+| [113-2](batches/113.md#batch-113-item-2) | 形式主义门禁、版本/Schema 校验脚本与冗余 CI 前置解绑 | C1 | 是 | F |
+| [113-3](batches/113.md#batch-113-item-3) | 统一长期权限服务层、行为即授权、跨时间收口与目录两层模型 | C1 | 是 | A、B、C2、C3、D |
+| [113-4](batches/113.md#batch-113-item-4) | 全插件统一独立分库 WAL、Home 69→4 存储收敛、热路径提速与懒加载 | C3 | 是 | C1、D、E、F |
+| [113-5](batches/113.md#batch-113-item-5) | 插件彻底大一统（零签名/UUID/无版本/单扩展进程/统一懒加载 srcdoc）与去冗余切分 | C1 | 是 | C3、D、E |
+| [113-6](batches/113.md#batch-113-item-6) | 全栈业务流、聊天/首页/设置/模型大一统、12 类自有资产与工作台桌面松绑 | A | 是 | B、C2、C3、D、E、F |
+| [113-7](batches/113.md#batch-113-item-7) | 上游 Molis Prologue 全量松绑、去分类/去版本/长授权与唯一一次换包 | C2 | 是 | B |
+| [113-8](batches/113.md#batch-113-item-8) | 全仓 Zero Dead Code 终极清零、升级引擎/签名死码退场、测试革命与 C-07 补强 | 不归轨道 | 否 | 全轨按包收官 |

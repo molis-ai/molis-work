@@ -37,7 +37,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 先把目标、事实、能力和反馈给够，让模型在授权范围内自己判断；只有真实的确定性约束才写成代码。细则、正反案例与源码索引在手册第 12–16 节，这里只列动手时对照的几条：
 
-- **先分清谁管什么**：理解与选择归模型；做法归方法（Skill）；这一次的事实归材料；发生了什么归工具回执；身份、权限、版本、幂等、取消、预算、恢复归代码（手册 12.1）。固定步骤只给出错代价高、又能事先写清的部分（12.3）。
+- **先分清谁管什么**：理解与选择归模型（含同名插件与同名能力的上下文分辨——平台统一按插件 UUID 路由，并在发现或调用遇到同名时一并返回全部候选给 AI 判断）；做法归方法（Skill）；这一次的事实归材料；发生了什么归工具回执；身份、权限、幂等、取消、预算、恢复归代码（手册 12.1）。固定步骤只给出错代价高、又能事先写清的部分（12.3）。
 - **每样东西放在它的层里**：产品约束放 base 层，角色目的放角色提示词，有界调用的要求放登记的指令，会变的事实放每一轮的材料，用户这一次的话不由插件代写；同一条规则只写一层（13.1）。机器要读的输出写清形状并由代码校验，给人看的回复不套固定标题和条数。
 - **规则要有来由**：每句话给出一个事实或一个理由；说不出理由的「不要」，要么交给代码，要么删掉（13.1、15.6）。不为一次交付加关键词路由、固定子任务数、固定轮数判完成，也不在每次失败后追加一条禁令。
 - **回复语言由平台给**：一轮用哪种语言回复，由宿主在一处给模型（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里不写「用中文回复」，也不按语言分支（手册 13.1）。有界单次调用（于 `104-1` 落地）按显式 `reply_language_policy` 区分 `"follow_locale"`（人看正文）与 `"fixed_schema"`（结构化 JSON/枚举抽取，严禁盲灌回复语言）（手册 13.6）。
@@ -47,8 +47,10 @@ description: How to add or change an AI capability in Molis Work — anything th
   - 须保持 `trust: "instruction"` 守 `S-13` 的按轮条件宿主指令放入 Two-Zone `system` Dynamic 区（Zone 2，全双语、不打断点，绝不降级为 `data`）；半静态目录放 Zone 3，热态 `situation`/当前对象/动态召回记忆/永久锚定于 `userTask` 的 `start.attachments` 与即时纠正覆写层放 Zone 4；Anthropic 总断点 ≤4 且默认 `ephemeral`（禁默认 `ttl: "1h"`）。
   - **缓存默认开启且不锁跨厂商切换**：已验证模板与单次调用默认开启 `prompt_cache: "best-effort"`，同时跨协议/跨厂商切换模型按 `best-effort` 平滑降级，绝不因开启缓存而阻断切换；Coding 压缩改在约 75%–80% 窗口触发并保留检查点，废除 40%/60% 提前永久摘要锁。
   - **收尾核对与零多余模型税**：`ending_review` 仅在可写轮次回复中**显式声称完成了写入**且本轮零写工具调用时触发（普通问答 100% 零二次模型调用）；输出脱敏守卫只原地精准替换泄露 ID，绝不重跑整轮。
-  - **Prologue 运行时宽松基线（决定 70）**：不依赖写前强制全读整文件、假测试密钥正则硬拦、`.env.example` 永禁或误杀正常改测循环的过激熔断器；`probeModel` 连通性探测脱钩业务预算门、`cacheRead` 享折后计费、宽松默认阈值（`maxTurns: 20`、`maxTimeoutMs: 180_000`、`leaseWaitMs: 500`）；思考参数与结构化输出按 `best-effort` 降级、压缩偶发失败不杀 Run、HTTP 400 透出闭集零泄密 `providerReason`；纯只读子代理走轻快路径、事后观测 Hook 默认异步非阻塞；直接工具路径免去无意义的「暂停→加密→唤醒」空转仪式。
-- **方法（Skill）**：摘要说清适合什么，正文写做法、判断线索、资料、工具用法和什么算好；必须的过程写出理由；正文改了发新版本；方法不放大工具权限（13.2）。
+  - **Prologue 运行时宽松基线、长期授权与同名 AI 分辨（决定 70）**：不依赖写前强制全读整文件、假测试密钥正则硬拦、`.env.example` 永禁或误杀正常改测循环的过激熔断器；`probeModel` 连通性探测脱钩业务预算门、`cacheRead` 享折后计费、宽松默认阈值（`maxTurns: 20`、`maxTimeoutMs: 180_000`、`leaseWaitMs: 500`）；思考参数与结构化输出按 `best-effort` 降级、压缩偶发失败不杀 Run、HTTP 400 透出闭集零泄密 `providerReason`；纯只读子代理走轻快路径、事后观测 Hook 默认异步非阻塞；直接工具路径免去无意义的「暂停→加密→唤醒」空转仪式。
+  - **默认长期授权 ＋ 行为即授权 ＋ 跨时间全收口**：审批与权限均默认长期有效（取消 10 分钟/24 小时倒计时判拒，记住规则与授权目录根持久化、不随 Run 结束或插件卸载重装清空，仅显式选「仅允许本次」或用户手动撤销 `C-09` 立即中止写入）；定时/后台/工作流/Coding 等跨时间等待与权限全部经极薄回调收口至 `UnifiedPermissionService`，无私有权限表、无环境 SHA/inode 作废。
+  - **插件唯一 UUID ＋ 同名全返交 AI 判断 ＋ 去冗余版本/Schema 锁**：插件无版本号（升级 = 新 UUID 插件）、无运行期签名与信任分级；能力发现（`find-capabilities`）与调用遇到同名插件或同名能力时，**绝不截断兄弟插件或硬抛歧义错**，一并返回全部候选（含唯一 UUID、显示名、可选官方标签、摘要与能力清单）由 AI 结合上下文判断；去除 `MCP_SHAPE_DRIFTED`、`additionalProperties: false` 硬锁、16 关键字 Schema 拒收、工具永久墓碑与运行期 `output_schema` 强拦。
+- **方法（Skill）**：摘要说清适合什么，正文写做法、判断线索、资料、工具用法和什么算好；必须的过程写出理由；正文改了即时生效（无需强升无意义版本号）；方法不放大工具权限（13.2）。
 - **上下文**：给来源、版本和状态；按需取用，不预载；省略了要说出来；压缩、交接和中途补充复用已有机制（13.3）。
 - **工具**：描述写清用途、影响和常见失败；回执说真实状态和下一步，「成功」不只是收下请求；不可用要给原因和去处（13.4）。
 - **照着基础实现写**：手册第 14 节列了经源码核对的参考和证据等级；需求里的设计（场景 Skill、工作简报、子代理交互）还没实现，不当成现成代码。
@@ -112,7 +114,7 @@ AI 要人补信息、确认一步或挑一个对象时，用下面四条共用�
 
 改了这四条中的任何一条，跑 `node scripts/run-tests.mjs tests/interaction-examples.test.ts tests/agent-question-types.test.ts tests/agent-reference-questions.test.ts tests/action-cards.test.ts tests/form-draft-questions.test.ts tests/security-invariants-object-references.test.ts`。
 
-Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
+Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`（接入 `UnifiedPermissionService` 的手动撤权监听 `C-09`），不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；用户手动撤权或移除来源后，失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded（而兼容升级、增可选参数或重启绝不静默作废已授予的长期 MCP 权限）。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
 ## 验证与验收
 
@@ -143,6 +145,6 @@ Shelf（第 44B 批起收归纯平台部件 `system.shelf`）的自动 recipe �
 
 普通文字材料只带 `material_id/title/text`；只有实际固定引用才带完整 `source_artifact_id/source_version`。前者 data 头用 `{title, material_id}`，后者保留 `{title, artifact_id, version}`；正文逐字保留，头与正文合计至多 20,000 UTF-16 units，非法或半份来源派发前拒绝。冻结记录只保留实际提供的来源，不用 Work、Session、Question 或实时 Page 标识占位。
 
-初始原件与接续通过正式 `agent.run.start@1` 输入；`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1` 保留 canonical 原件，读取三口包含原 Run 分类快照；固定了其他版本的引用被拒绝。字段只表达草稿与来源引用，不能带 project/plugin/install/actor 或冻结角色。Host 校验原件证明，`readRun`、`readSession.latest_run` 与 `waitRun.view` 保留 canonical 原件；新增字段必须同步严格 Action schema 与公开快照；动作 version 依 `CONTRACT-CHANGES.md` 的现行阶段一规则保持 1。助理通用执行方的补充经所选插件精确 `run.control` Action 与当前安装转交证明，不把协议角色本身当作本人授权。
+初始原件与接续通过正式 `agent.run.start@1` 输入；`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1` 保留 canonical 原件，读取三口包含原 Run 分类快照。字段只表达草稿与来源引用，不能带 project/plugin/install/actor 或冻结角色。Host 校验原件证明，`readRun`、`readSession.latest_run` 与 `waitRun.view` 保留 canonical 原件（第 113 批起同步去除多余的动作版本后缀锁、运行期 `output_schema` 与 `additionalProperties: false` 硬锁，保留可信身份与原件证明底线）。助理通用执行方的补充经所选插件唯一 UUID 对应的 `run.control` Action 转交证明，不把协议角色本身当作本人授权。
 
 续聊时 caller task 与本人原话是两件事。AgentHost 沿 SDK493 `readOpening` 核同 Session/Run 的唯一启动事实；raw 历史照读，缺失/歧义明确拒绝，不换 digest 或新 Session 绕过。子任务模型材料只用 `continuation_task` 的 available 精确正文，raw `task` 只查看；history-projected 通过现 Run notice 告知遗漏。进程内 beforeDispatch 可返回同次同步收紧闭包，组合时必须保留原 caller/Character/父 guard/MCP 来源，交给 Node 的最后 transport fence；不能把 await 回调完成当作以后等待仍获授权，也不能用启动 invocation 代替背景权限。

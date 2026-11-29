@@ -5,7 +5,7 @@
 <!-- studio-quality-bar -->
 ## 质量线（所有插件）
 
-官方插件和插件创作台生成的插件用同一条线；生成插件由平台渲染器保证其中大部分，设计时仍要按它取舍。
+所有插件（官方内置、插件创作台与外部安装）完全一致，共用同一条质量线与按需懒加载 `srcdoc` iframe 容器（无限分屏仅挂载当前可见 N 格）；生成插件由平台渲染器保证其中大部分，设计时仍要按它取舍。
 
 - **只用 UI 目录里的组件**（组件板 `/__ui/catalog`，`mw-*`）。目录里没有的控件或交互不要自造；需要新组件先进目录。
 - **三种状态都要有**：还没有内容（空态居中：图标、一句标题、下一步能做什么、一个主操作）、正在加载（骨架，不留白）、出错（说原因和下一步，输入保留）。
@@ -24,7 +24,7 @@
 - **外来的文字用 SDK 显示和脱敏**：订阅、网页、模型回答这类不可信的文字，用 `@molis-ai/molis-work-plugin-sdk/rich-text` 的 `renderRichText` 显示成 Markdown 加白名单 HTML（结果一律清洗过，链接只留 http(s)），列表行和摘要用 `richPlainText`；这个子路径要的 `micromark`、`micromark-extension-gfm` 与 `sanitize-html` 由插件自己写进 `package.json`（范围与 SDK 的 `peerDependencies` 相同）；只装 `marked` 不够。把外来的文字交给模型或显示回屏幕之前，先过 SDK 根入口的 `redactSecrets` 遮住贴进来的密钥。不自己写第二套解析、清洗或着色。
 - **窄屏可用**：可点目标约 44px，列表行在窄屏把操作换到下一行；工具条放不下时名称收成图标（名称仍是可访问名称）。
 - **悬停才出现的操作，键盘和触控也拿得到**：行里平时藏起、指针停上去才出现的按钮，同一条规则也要写 `:focus-within`（焦点进到行里就出现），并在 `@media (hover: none)` 里一直显示；只有选中后才出现的（选中即点一下）可以不写。键盘停点之外的按钮（如标签上的关闭）在行上用 `aria-keyshortcuts` 写明等价的键。
-- **开发期工艺标准，不做运行期审美硬锁（决定 70）**：本节的颜色、排版、对比度与组件秩序是开发者和创作台在开发/构建期的工艺标准；**严禁**将视觉审美规则做成运行期阻断用户保存草稿、安装插件或应用自定义皮肤/暖色的硬门槛（用户侧自定义仅给纯数学、非阻断的可读性提示与一键恢复默认）。
+- **不干涉原则与创作台软指引（决定 70）**：平台不干涉插件的使用过程、行为、决定与表现（只守 `C-01..C-12` 硬安全底线，不盲注全局 DOM/滚动条劫持脚本、不以审美/颜色/布局/文案拒装或拒渲），插件也不替用户做判断（不拒存未完成草稿、不叠冗余弹窗）。本节工艺标准在插件创作台（特化 Coding Agent）中以用户可配的 **Advanced Settings** 注入 Builder Prompt，并经隔离测试沙箱实时预览，绝不锁死用户试装或自定义外观。
 - **被截的名字找得回来**：名称、路径、摘要可以用省略号或限定行数截短，但要放在能按下或能移到的控件或行里，平台的提示会在指针停留、键盘聚焦和触控按住时给出全文；不给被截的文字另写 `title` 或自己的提示，错误、状态与操作的标签不截在没有控件包着的地方。
 
 ## 槽：人从哪进来
@@ -48,13 +48,13 @@
 - 视图不再写 `creates`、`start`（写了 `parsePluginManifest` 拒绝）。「从目标新建…」与项目首页的起点都读动作上的创建入口（`specs/plugin-equal-standing/contract-design.md` §2.3、§2.4）：
   - 内容站 `defineWorkflowContentActions({ …, create: { title, title_text? } })` 的空白入口（`<站>.content.create`，`accepts: []`）就是目标「材料」里「新建」的一种；新建出来的默认标题是「未命名」加 `title`（如「未命名文档」）。
   - 创建入口带 `start: { title, hint, title_text?, hint_text?, icon?, open? }` 的，是项目首页当天没有事件时给的一个起点，放在这个插件的第一个 `navigator` 或 `island` 视图上；`icon` 不写就用视图的 `icon`；`open: { view_id, panel }` 写了就在本插件的舞台上打开那张表单，不写就直接调用这个动作。概况的 `presentation.overview.start` 只写 `{ capability_id, version }`，指向带 `start` 的动作。
-  - 签名 app 包与创作台的包在 `contract.json` 的命令操作上写 `start: { item_kind, title, hint, title_text?, hint_text?, icon?, open? }`：SDK 把它投影成这条命令的空白创建入口，`intake_id` 是操作 id（小写字母、数字、`_ . -`，最多 50），`title` 同时是入口名称和按钮文字（最多 40 字），`hint` 是说明。只有命令能写；查询、固定读取协议上写了合同当场拒绝。
+  - 声明式合同插件包与创作台的包在 `contract.json` 的命令操作上写 `start: { item_kind, title, hint, title_text?, hint_text?, icon?, open? }`：SDK 把它投影成这条命令的空白创建入口，`intake_id` 是操作 id（小写字母、数字、`_ . -`，最多 50），`title` 同时是入口名称和按钮文字（最多 40 字），`hint` 是说明。只有命令能写；查询、固定读取协议上写了合同当场拒绝。
 
 写错的（不认识的组、视图上写 `creates` 或 `start`、起点缺 `title` 或 `hint`、`open` 不是两项）`parsePluginManifest` 当场拒绝（`molis-work plugin validate` 同一套检查），每一种都有拒绝用例（`tests/view-placement-declarations.test.ts`）。工作台读这些声明的函数在 `apps/workbench/src/plugin-catalog.ts`。
 
-这些声明对运行时装进项目的插件和随宿主发布的插件**同样生效**：宿主每次读页面时，从项目 Runtime（与 Home 级插件）里运行中的 Manifest 现取 `ui.views` 的 `slot`、`group`、`icon`、`order`、`accepts_objects`，连同动作上的空白创建入口与起点，写进页面的插件目录（`plugin_directory`），外壳（插件切换列表、目标里的「新建」、项目首页的起点、按对象开标签）都读它。停用、卸载或撤回同意的插件下一次读页面就没有入口。插件的名称和这些视图文字是你写的文字：页面一律当文本转义显示，名称和标题只取一行（名称、标题与起点名称 80 字，创建入口名称 40 字，起点提示 200 字），视图的 `icon` 在构建期经 `molis-work plugin validate` 核对平台图标集，运行期对缺失或未知图标名优雅回退为默认 `package` 图标；`start.icon` 只认设计系统里登记的名字，URL、SVG 或别的写法都用默认图标；不是由项目的插件选择决定的插件（运行时装的），列在它 `group` 的位置或「更多」，只有「常驻 Dock」，没有添加或移除按钮。
+这些声明对所有插件**完全一致、同样生效**（运行期与安装期零签名、零官方/第三方双标，最多仅在展示层带可选官方标签）：宿主每次读页面时，从运行中的 Manifest 现取 `ui.views` 的 `slot`、`group`、`icon`、`order`、`accepts_objects`，连同动作上的空白创建入口与起点，写进页面的插件目录（`plugin_directory`），外壳（插件切换列表、目标里的「新建」、项目首页的起点、按对象开标签）都读它。停用或卸载的插件下一次读页面就没有入口（但卸载与重装绝不清理 `UnifiedPermissionService` 中已授予的长期权限）。插件的名称和这些视图文字是你写的文字：页面一律当文本转义显示，名称和标题只取一行（名称、标题与起点名称 80 字，创建入口名称 40 字，起点提示 200 字），视图的 `icon` 在构建期经 `molis-work plugin validate` 核对平台图标集，运行期对缺失或未知图标名优雅回退为默认 `package` 图标；`start.icon` 只认设计系统里登记的名字，URL、SVG 或别的写法都用默认图标。
 
-全局只有一处导航与对话入口：底部常驻栏（左侧 Dock 菜单与常驻插件，中间插件切换 + Assistant 输入，右侧 Shelf、灵光、侧栏按钮与项目）。侧栏在工作右边打开，放讨论、浏览器、文件和插件声明的 `side` 标签。插件不要再做全局侧栏、第二个对话入口或自己的顶栏导航；插件内部的目录、树、列表与详情可以分栏。
+**全员统一按需懒加载 `srcdoc` iframe 渲染（决定 70）**：官方内置插件（含迁入 `clientFactory` 后的 `goals`）、创作台生成插件与外部安装插件一律在统一的按需懒加载 `srcdoc` iframe 容器中渲染（彻底废止官方同源 vs 第三方双轨），**支持无限分屏且只挂载屏幕上当前可见的 N 个窗格**（后台/隐藏标签不预建 iframe，取消 30 分钟空闲 403 与 500ms 吞点）。 全局只有一处导航与对话入口：底部常驻栏（左侧 Dock 菜单与常驻插件，中间插件切换 + Assistant 输入，右侧 Shelf、灵光、侧栏按钮与项目）。侧栏在工作右边打开，放讨论、浏览器、文件和插件声明的 `side` 标签。插件不要再做全局侧栏、第二个对话入口或自己的顶栏导航；插件内部的目录、树、列表与详情可以分栏。
 
 Workbench HTML Slot（贡献挂载，不是 views.slot）：`workbench.directory`、`workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side`。不能往未声明 Slot 塞 HTML。舞台页照 Manifest 挂：打开舞台的那个视图（有 `stage` 视图就是它，否则是 `navigator` 入口）用 `contribution_id` 指向一个贡献，工作台把这个贡献的 `workbench` surface 挂到它声明的 `workbench.main`（`apps/workbench/src/declared-stages.ts`），model 是 `{ primitives: { escape, text } }`；没有这个 surface 就没有舞台，宿主和工作台里不另写按插件名的行。不要把内部组件实例或 Store handle 传过边界。详情里嵌别人的内容，对方必须显式开放 Slot。
 
@@ -68,10 +68,10 @@ Workbench HTML Slot（贡献挂载，不是 views.slot）：`workbench.directory
 - Home Runtime 插件的侧栏使用 `/plugins/<project_plugin_id>?side=<view_id>`，仅接受 Manifest 声明的 `side` 视图，并从正在运行的 contribution 渲染。首页和项目共用同一 Home 实例；首页侧栏只放 Home 工具。客户端同样收到 `side: true`，可决定初次进入时的内容，不决定侧栏位置。
 - 位置、宽度、打开与收起归 Host：插件不能自己定位、不能改侧栏尺寸，也不能借侧栏拿到别的权限。要让侧栏切到自己的标签，页面发 `molis:side-open { tab: "plugin", view: "<project_plugin_id>/<view_id>" }`（同源 iframe 用 `postMessage` 同名消息）。
 - 只想让侧栏的“文件”标签列出你的文件，不需要 `side` 视图：声明一个文件来源即可，见 [files.md](files.md)。
-- 插件的工作要在侧栏浏览器里打开或操作某些网站，就在 `permissions` 里声明 `{ permission: "surface:browser", required, reason, origins: ["https://shop.example.com"] }`。`origins` 必须是完整来源，不带路径、查询串或片段；其他权限不能带 `origins`。声明会出现在插件市场的卡片上（「会在侧栏浏览器里使用：…」），`molis-work plugin validate` 的输出里也会列出 `browser_sites`。插件/AI 对网站的自动化写入经平台统一轻量权限服务层按站点原地一次同意或记住放行，上传本地文件或不可逆提交仍需确认；**用户本人在侧栏浏览器里的自由浏览绝不受站点白名单或配置异常阻断**。
+- 插件的工作要在侧栏浏览器里打开或操作某些网站，就在 `permissions` 里声明 `{ permission: "surface:browser", required, reason, origins: ["https://shop.example.com"] }`。`origins` 必须是完整来源，不带路径、查询串或片段；其他权限不能带 `origins`。声明会出现在插件市场的卡片上（「会在侧栏浏览器里使用：…」），`molis-work plugin validate` 的输出里也会列出 `browser_sites`。插件/AI 对网站的自动化交互经 `UnifiedPermissionService` 按站点 origin 原地一次同意即**默认长期有效**（含滚动/悬停/拖拽、忽略 `#hash` 与标题抖动，仅显式选「仅本次」或手动撤销 `C-09` 失效；上传本地文件或不可逆提交仍需确认）；**用户本人在侧栏浏览器里的自由浏览与下载属于行为即授权，绝不受站点白名单或配置异常阻断**。
 - 门禁：`inspectManifest` 拒绝未知槽和未声明的 contribution；`tests/side-panel-platform.test.ts` 用一个未知插件只靠声明接入、停用后撤下。
 
-`settings-page` 只能挂 `workbench.settings`。动态安装插件与签名沙箱包可通过声明式 `settings_entries`（配合只读 `settings.read` 与写入 `settings.write`）接入全局设置：宿主经 `apps/local-host/src/web-catalog-settings.ts` 动态发现并渲染设置页，写入走 `/api/settings/plugin-entries/write`，内置与第三方同等可用。若需要自定义设置页 HTML 贡献，可在 `settings` view 上写 `settings_data: { action: "<本 Manifest 里只读、面向 user 的查询>" }`；宿主用一条通用路调它，连同固定的平台上下文（`SettingsPageModel`：`context` 是项目、打开设置的项目、Agent 运行时，`data` 是动作的结果）交给你的 `render`，不为某个插件写分支（自定义 `settings_data` HTML 贡献目前只覆盖内置目录，动态安装插件请走声明式 `settings_entries`）。来源账号、Inbox 列表仍是插件内容，不进全局设置。 设置分类是一张表（`apps/workbench/src/settings-sections.ts`）：`settings` view 的 `order` 决定位置（宿主 10 界面与语言、20 模型、30 助理、35 角色、40 提示词、50 AI 与执行工具、60 能力、90 诊断；不写为 100，进「插件」组）。宿主的一节自己渲染成工作面时（角色，`apps/workbench/src/characters/ui.ts`；Characters 不是插件），根元素标 `data-settings-page="<id>"`，工作台设置覆盖层直接挂载它；页面里指向 `/settings/*` 的链接一律在覆盖层里打开，不离开外壳。
+`settings-page` 只能挂 `workbench.settings`。所有插件均可通过声明式 `settings_entries`（配合只读 `settings.read` 与写入 `settings.write`）接入全局设置：宿主经 `apps/local-host/src/web-catalog-settings.ts` 动态发现并渲染设置页，写入走 `/api/settings/plugin-entries/write`，内置与外部插件同等可用。若需要自定义设置页 HTML 贡献，可在 `settings` view 上写 `settings_data: { action: "<本 Manifest 里只读、面向 user 的查询>" }`；宿主用一条通用路调它，连同固定的平台上下文（`SettingsPageModel`：`context` 是项目、打开设置的项目、Agent 运行时，`data` 是动作的结果）交给你的 `render`，不为某个插件写分支。来源账号、Inbox 列表仍是插件内容，不进全局设置。 设置分类是一张表（`apps/workbench/src/settings-sections.ts`）：`settings` view 的 `order` 决定位置（宿主 10 界面与语言、20 模型、30 助理、35 角色、40 提示词、50 AI 与执行工具、60 能力、90 诊断；不写为 100，进「插件」组）。宿主的一节自己渲染成工作面时（角色，`apps/workbench/src/characters/ui.ts`；Characters 不是插件），根元素标 `data-settings-page="<id>"`，工作台设置覆盖层直接挂载它；页面里指向 `/settings/*` 的链接一律在覆盖层里打开，不离开外壳。
 
 舞台业务事实只由声明的动作结果 `StagePageModel.data` 提供；`context` 只含平台位置与展示上下文，不再提供 `client_data` 转发其他插件事实。需要其他 owner 的内容时，由实际消费者通过公开读取合同取得，不能要求整页壳先读一遍再代传。
 
@@ -214,13 +214,11 @@ Git 的目录子树独立挂载，避免和 Coding 根节点争用同一个挂�
 
 **预览。** 用 SDK `/presentation` 的 `presentationFormFields` 选形态与字段，再用 `/ui` 的 `renderPresentationForm(object, form, values)` 画 `chip`、`row`、`card` 或 `peek`。`object.owner` 从可信目录或自己的 Manifest 取。第三参给 `locale`（`null` 用主人默认语言）、`ownerDisplay` 和本次读取结果 `read`。只有位置已经绑定的控件才传给 `actions` 或 `notices` 的下一步。控件 `key` 是这次渲染的局部句柄，由位置层绑定。
 
-**手写签名 app 包。** 在 `contract.json` 写同样的 `presentation`。需要的固定操作写 `kind: "query"` 及 `read_protocol`。对象读取用 `{ kind: "subject_context", subject_kind: "note" }`，给值用 `{ kind: "presentation_values", subject_kinds: ["note"] }`，可选概况用 `{ kind: "presentation_overview" }`。分别取上述两个定义 helper 和 `definePresentationOverviewAction` 返回的 `action.input_schema`、`action.output_schema` 原样作为操作的 `input`、`output`，并给符合合同的示例。固定操作只用实际需要的本机只读效果，例如 `effects: { storage: ["read"] }`。
-
-操作能力 id 用 SDK 的 `sandboxActionId(sandboxPackageBuildId(pluginId, publisherSignature), operationId)` 派生，`publisherSignature` 用签名包真实的公钥绑定身份。签名包动作版本为 1，写对象的操作引用时用派生后的 `capability_id@1`。完整的签验、沙箱读取和重开用例见 [签名包呈现验证](../../tests/security-invariants-sandbox-presentation.test.ts)。
+**声明式插件包。** 在 `contract.json` 写同样的 `presentation`。需要的固定操作写 `kind: "query"` 及 `read_protocol`。对象读取用 `{ kind: "subject_context", subject_kind: "note" }`，给值用 `{ kind: "presentation_values", subject_kinds: ["note"] }`，可选概况用 `{ kind: "presentation_overview" }`。固定操作只用实际需要的本机只读效果，例如 `effects: { storage: ["read"] }`；所有插件统一按唯一 UUID（`provider_id`）与能力 ID 路由，零发布者签名哈希前缀、零多余的 `@1` 动作版本锁。
 
 挂载位置写在实际页面贡献的 `slots` 里，例如 `{ slot_id: "related", accepts: [], accepts_forms: ["chip", "row"] }`。把一个空元素留在页内，调用 `host.view.surfaceSlot(element, { slot_id: "related", subjects })`；`subjects` 最多 50 个 `{ kind, id }` 引用。返回的 `ready` 只报告能否预留，元素高度只随声明形态及宽度变化。工作台在隔离页之外读取、绘制并接收人的操作；对象值、数量和结果不回到插件。选择变化时先 `dispose()`，再挂新元素；同元素再次挂载也会释放旧位置，页面关闭时自动释放。此 API 与嵌入整张插件页的 `embed` 各管自己的用途。
 
-签名 app 包与创作台使用同一能力。在 `interface.json` 的 `ui.slots` 写上述声明；在部件和节点写 `surfaceSlot: { slot_id: "related" }`，节点用 `kind: "surface-slot"`。部件的 `read` 指向现有安全查询，查询结果或 `outputPath` 必须是只含 `kind`、`id` 的引用数组。该查询不能外发、用模型、计费或充当呈现读取协议；组件不提供提交或选中输出。平台组件挂载原页面位置，保留原有安装范围和打开路径。不使用挂载位的包省略这组字段。
+外部插件包与创作台使用同一能力。在 `interface.json` 的 `ui.slots` 写上述声明；在部件和节点写 `surfaceSlot: { slot_id: "related" }`，节点用 `kind: "surface-slot"`。部件的 `read` 指向现有安全查询，查询结果或 `outputPath` 必须是只含 `kind`、`id` 的引用数组。该查询不能外发、用模型、计费或充当呈现读取协议；组件不提供提交或选中输出。平台组件挂载原页面位置，保留原有安装范围和打开路径。不使用挂载位的包省略这组字段。
 
 用 SDK `/presentation` 的 `validatePresentationDeclaration(manifest)` 自查清单，用 `presentationValuesProblems(input, output)` 检查取值。打开组件板 `/__ui/catalog#presentation-forms` 对照四种形态，自查长标题、不可读状态、操作后果和速览的键盘路径。
 

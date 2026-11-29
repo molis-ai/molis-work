@@ -44,7 +44,7 @@
 ```text
 你在 Molis Work 仓库里推进路线书第 SRV-7 批的独立 PR `SRV-7-A`「共享项目获准来源采集、本机有界形成、分歧保留融合与撤权阻断」。照 specs/post-anticorruption-roadmap/reference/batch-runbook.md 从头做到尾：本项单独一个 PR，由主会话写、派评审、入合并队列，并在合入前做收尾五问、清理和需求映射与依赖图的更新。交付、前置和边界以 specs/post-anticorruption-roadmap/reference/batches/srv-7.md 的 #srv-7-item-1 为准。
 
-服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；合同与库变更必走 1.0.0 U5/U1 规则并过 golden-homes/1.0.0 回放。
+服务端批：我没明确说开工前只做只读核查和设计（严守决定 24 与决定 70 D-56 排在个人主力打磨之后）；协同线协议演进遵守 REL-4-A 轻量跨版兼容与极简 C-12 底线。
 
 原需求：specs/team-memory/spec.md（§3、TMEM-03、TMEM-05）；specs/prologue-memory-strategy/spec.md
 

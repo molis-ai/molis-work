@@ -77,7 +77,7 @@ export interface PluginReviewsServiceOptions {
   readonly assertActive: () => void;
   readonly ports: () => PluginReviewsHostPorts | undefined;
   /**
-   * The writing executor for one execution. 109-2 wiring: plugin-vcs-service — the coordinator passes
+   * The writing executor for one execution. 109-2 wiring: plugin-vcs-service — the Host passes
    * `execution => createVcsWriteClient({ install: pluginVcsInstall(activation), signal, beforeEffect, check, review })` from
    * `apps/local-host/src/plugin-vcs-service.ts`; the service calls `close()` once `execute` settles (success, failure or cancel).
    * Absent, or answering undefined (no `vcs` declared), `execute` gets no `vcs`.

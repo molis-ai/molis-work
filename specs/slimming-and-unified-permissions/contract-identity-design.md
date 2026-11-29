@@ -47,7 +47,7 @@ export function isPluginUuid(value: unknown): value is PluginUuid;
 export function pluginSubjectKey(uuid: PluginUuid): `plugin:${string}`;
 /** 分区里插件独立库的相对路径（S 线与同步共用这一处写法）。 */
 export function pluginLibraryPath(uuid: PluginUuid): `libraries/${string}.db`;
-/** 平台服务保留前缀，永不与 UUID 冲突（从 plugin-manifest.ts 移来）。 */
+/** 平台服务保留前缀，永不与 UUID 冲突。plugin-manifest.ts 原处改为从这里转出，名字与值不变，调用方零改动（不违反「只新增」）。 */
 export const PLATFORM_ID_PREFIX = "system.";
 ```
 
@@ -302,6 +302,17 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
   - Manifest `reviews` 与权限 `review:<kind>`：属于平台定义、允许插件声明的权限，**不**进保留前缀（第 2.3 节）；Git、Coding 现在就声明它，SDK 按插件自己的 `reviews.kinds` 核对。
   - 插件密钥与提示词按 `install_id` 登记（`109-3` 设计稿 4.2⑥）：`113` 要求卸载重装不丢授权，按 `install_id` 存的东西重装后会对不上，S 与 X 在波 3 改按 `plugin_uuid`。
   - 新合同文件 `plugin-vcs.ts`、`plugin-reviews.ts`、`partition-library-declarations.ts`：合入后归合同台，列入[终态包清单](end-state-packages.md)的合同包说明。
+- **`109` 合入后本稿要跟着改的地方**（C 线 2026-11-29 合审 PR #2371 头 `47c69bae` 时对出，合入后按最终 diff 再核一次）：
+  - 第 2.1 节调用上下文：除 `calling_plugin_id` 改名外，删 `calling_install_id`；Git 插件把它存成 `caller_install_id`（`plugins/native/git/src/writers.ts`），X 波 3 删安装号时一起改键。
+  - 第 2.1 节与 W1-c M-ID：Manifest `dependencies[].plugin_id`（按反向域名指向另一个插件）也要换成 `plugin_uuid`。
+  - 第 2.1 节 `project_plugin_id` 那一行：新加的 `ProjectPluginRegistry.requires?`、`disabledPartitionPlugins`、`setPartitionPluginDisabled` 都按 `ProjectPluginId` 键，X 波 3 一起换。
+  - 第 3 节第 5 行（安装身份）补三处要改按 `plugin_uuid` 的，否则重装后对不上：`PluginReviewsClient.list` 按安装过滤（`plugin-reviews-service.ts`）、审查队列核对 `owner.install_id`、vcs 派生目录路径里的安装哈希（`.molis-work-writers/<root>/<install sha256>/`）。
+  - 第 3 节第 6 行：`modules/workspace-writers.ts` 已不存在，写手搬到 `plugins/native/git/src/writers.ts`；Coding 的 `consumes` 现在列 10 个 `git.*`。
+  - 第 3 节第 13 行补：`PluginRuntimeDeclaration` 与 `runtime.scope: "home"`（内容包与置物架还在用）、`HostSurfaceRuntime`；随沙箱包删的新名字 `SandboxEffects.database`、`SandboxSdk.database`、`SandboxManifestInput.partitionDatabase`、`PluginHostServices.database_statements`。
+  - 第 3 节第 17 行：`pinned_rows` 校验在 `plugin-sdk/src/partition-library-declarations.ts` 的 `pinnedRowsProblems`；删除说明有了自己的类型 `PluginPartitionDeletionDeclaration`（保留）。
+  - 合同台波 2 的 SDK 硬拒删除 PR 一并删：`manifest.ts` 里对已退役字段 `required` 的硬拒（与 M-AP「多出字段宽容忽略」相冲）、`PLUGIN_REVIEW_KIND_LIMIT = 16`。
+  - `services.vcs`、`services.reviews` 今天对沙箱包拒绝（`sandbox.service_not_given`）、vcs 只给「宿主构建」信任的插件；单扩展进程下两者都要一个跨进程的客户端，X 波 3 落，给法按第 9 节第 3 点。
+  - 下一条「已删」清单改正：`PluginRegistration.runtime` 没删，变成了 `never`，旧形状搬到 `HostSurfaceRegistration.runtime`（随 113 删）；另补 `109` 已删的 `PluginInstalledPermissionView`、`project_reach` 同意种类与 `approved_capability_ids`、`PluginRuntimeApi.regrant`、`home_source`、`sandboxRequestedPermissions`、`sandboxOperationSwitches`、`PLUGIN_REVIEW_KINDS`、退役的 `plugins.*` 动作。
 - **`109` 已经替 `113` 删掉的**：`project_reach`、`projects:reach`、双实例、权限 `required`、目录类插件 `runtime: { scope: "home" }`、`project_rows`、`artifact_join`。`113` 各线清单里有这些的，按 `109` 合入后的树划掉。
 
 ## 7. 各线最可能提的合同请求与提法

@@ -30,7 +30,7 @@
 | 包 | 终态唯一职责 | 事实主人 | 归哪条线 | 变化 |
 | --- | --- | --- | --- | --- |
 | `packages/contracts` | 公开类型与 schema | 无（只有类型） | C | 新增 `platform/plugin-identity`、`platform/permissions`、`platform/refresh` 子路径；删签名、信任、插件版本、安装号、`consumes`、授权委托碎片合同（设计稿第 3 节）；收进 `109-2` 的 `plugin-vcs`、`plugin-reviews` |
-| `packages/plugin-sdk` | 插件作者唯一稳定 API 与共享运行时（Manifest 校验、`/ui`、`/browser`、`host.onRefresh`、`services.ui.invalidate`） | 无 | C | 加 `mintPluginUuid`/`isPluginUuid`；删 Manifest 30 多处长度条数硬拒、`sandbox-schema`、`schema-paths`、`PLUGIN_ID` |
+| `packages/plugin-sdk` | 插件作者唯一稳定 API 与共享运行时（Manifest 校验、`/ui`、`/browser`、`host.onRefresh`、`services.ui.invalidate`） | 无 | C | 加 `mintPluginUuid`/`isPluginUuid`/`mintAssetUuid`；`109-3` 新加的 `partition-library-declarations.ts` 归合同台（其中 `pinnedRowsProblems` 随资产 UUID 第 ⑤ 步删）；删 Manifest 30 多处长度条数硬拒、`sandbox-schema`、`schema-paths`、`PLUGIN_ID` |
 | `packages/kernel` | `CapabilityRegistry` 与 `ActionService` | 无（授权事实在统一权限服务） | X | 主键改 `[provider_id, capability_id, project_id]`，同名动作全返回；删 `version-precondition`、`actionSchemaAccepts`、运行时 `output_schema` 校验 |
 | `packages/plugin-runtime` | 插件安装、启停、卸载记录与唯一 `ExtensionHost` 扩展进程（及其 RPC） | `plugin-runtime.db` 安装表与私有 KV（按 `plugin_uuid`） | X | 去签名身份、发布者、版本与升级；收进单扩展进程；卸载重装不清授权 |
 | `packages/plugin-sandbox` | — | — | X | **删除**：macOS 专用 Seatbelt 逐插件子进程（单扩展进程取代） |

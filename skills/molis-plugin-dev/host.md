@@ -286,7 +286,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 
 ### 跨分区读取与统一分区（`project_reach` 已退役）
 
-第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，原 `project_reach` 同意账本随第 109–113 批退役；跨分区总览摘要统一走 `overview_projection` + `overview.read@1` 与 `UnifiedPermissionService` 裁决（仍严守个人助理默认盲于项目、设置页一键开关读摘要、读正文按次询问的既定边界）。
+第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，原 `project_reach` 同意账本随第 109–113 批退役；跨分区总览摘要统一走 `overview_projection` + `overview.read@1` 与 `UnifiedPermissionService` 裁决（个人空间默认不跨空间；在个人空间「空间配置」勾选的空间长期双向可用、不再按次询问）。
 
 插件调自己的动作（`services.actions.invoke`）沿用外层调用的受众（S-73）：Agent 的调用经过插件的代码不会变成本人的；`start` 和定时器里没有外层调用，自调用按 `plugin` 受众，目标动作的 `audiences` 不放行 `plugin` 的就被拒。
 

@@ -13,7 +13,7 @@
 - **M1 在这一批**：M1（第一个装到开发机之外的版本）是 [REL-5](batches/rel-5.md) 的发出；合同兼容起点、读取兼容起算（`docs/system/CONTRACT-CHANGES.md`）都从这时算。服务端批要等 M1 的，等的是 REL-5。
 - **批内顺序**：REL-1 随时可办（快慢分流不卡 M1，`.p8` 公证 API 密钥＋细粒度 GitHub App）；REL-2（Apple Silicon `arm64` 单架构）、REL-3（拆 `REL-3-A`／`REL-3-B` 结清 `BL-812`）、REL-4（拆 `REL-4-A` `U5` ∥ `REL-4-B` 秒级库级 `U6`）互不等待；REL-5 排在第 [90](batches/90.md) 批非服务端全路线 Clean v1 封板及 REL-1～REL-4 之后，以 `1.0.0` 在无开发环境第二台 `arm64` Mac 验收发出并封存 `golden-homes/1.0.0`。
 - **轨道**：F（场景引导与发布）；`apps/desktop/` 与发行工作流由 F 落；改 CI 工作流、动凭据和真实账号是红线，先问用户。
-- **决定 70 补盲对齐（`SLIM-19`）**：M1 `1.0.0` 冷启动必须保障离线/本地免登录一等可用且令牌过期/断网绝不锁死本机 SQLite（`BLIND-09`／`BLIND-10`），桌面宿主日志落盘轮转不走 `Stdio::null()`（`BLIND-01`，`REL-3-A` 衔接），Desktop Rust 已于 `113-8` 清零遗留升级等待态（`BLIND-08`），生产发行包不含开发态 `/__ui/catalog` 且 `horizontal/evaluation` 默认零常驻（`BLIND-26`／`BLIND-27`）。
+- **决定 70 补盲对齐（`SLIM-19`）**：M1 `1.0.0` 首次使用仍须登录，已登录后令牌过期/断网绝不锁死本机 SQLite、只暂停同步（`BLIND-10`），桌面宿主日志落盘轮转不走 `Stdio::null()`（`BLIND-01`，`REL-3-A` 衔接），Desktop Rust 已于 `113-8` 清零遗留升级等待态（`BLIND-08`），生产发行包不含开发态 `/__ui/catalog` 且 `horizontal/evaluation` 默认零常驻（`BLIND-26`／`BLIND-27`）。
 - **原编号**：原 26-1～26-4、26-6 整项移到这里，26-5 只移 U5；原 57 的发行部分（第二台 Mac、安装、日志与诊断、U5／U6 演练、合同兼容起点）移到 REL-5；71-2 的字体分发核对移到 REL-2（原 45-2／52-3 官方包正式签名已由[决定 70](decisions.md#decision-70)取消，`REL-2-3` 仅留字体分发核对）。原文件留着编号写去处。
 
 

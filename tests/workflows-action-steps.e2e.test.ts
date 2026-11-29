@@ -1,7 +1,5 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { defineAction, definePlugin } from '@molis-ai/molis-work-plugin-sdk';
-import { PluginRuntime, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS, type WorkflowInstance } from '@molis-ai/molis-work-plugin-workflows';
 import { molisWorkHostProjectReference, runWithLocale } from '@molis-ai/molis-work-app-local-host';
@@ -10,6 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
+import { grantPartitionFixture } from './fixtures/partition-plugin-fixture-b.js';
 
 import { openTestShelfStore } from './shelf-direct-actions.js';
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -219,20 +218,6 @@ test('FSS-36 held judgments follow both language changes and keep the run, verdi
 });
 
 test('FSS-36 unknown plugin results keep their original words beside English controls after a late navigation response', { timeout: 90_000 }, async t => {
-  const b = await openGoalBrowser(t, 'seeded', undefined, null);
-  if (!b) return;
-  const child = await pluginFrameBrowser(t,b,"workflows");
-  const { command, sessionId } = b;
-  const { click, waitFor, evaluate } = child;
-  const source = createLocalFeedSourceService(b.store.db, b.projectId!).register({
-    kind: 'research_library', repository: 'molis-ai/research-library', research_source: 'long-result',
-  }).source;
-  const item = createLocalFeedApplication(b.store.db).ingestItem({ source, externalId: 'long-result', title: '长结果材料', summary: '真实工作流输入',
-    body: '真实工作流正文', occurredAt: new Date().toISOString(), attention: false }).item;
-  await command('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-  await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
-  await mkdir('/tmp/action-workflow-result-review', { recursive: true });
-
   // A new provider declares a long result without a UI/Host branch. Render a real saved execution,
   // including HTML-looking text, on the narrow screen and keep technical data folded.
   const note = '<script>原文不会执行</script>' + '无空格的长正文'.repeat(1000);
@@ -246,76 +231,85 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
+  // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
+  const b = await openGoalBrowser(t, 'seeded', undefined, null, undefined, undefined, {}, { project: [plugin] });
+  if (!b) return;
+  const child = await pluginFrameBrowser(t,b,"workflows");
+  const { command, sessionId } = b;
+  const { click, waitFor, evaluate } = child;
+  const source = createLocalFeedSourceService(b.store.db, b.projectId!).register({
+    kind: 'research_library', repository: 'molis-ai/research-library', research_source: 'long-result',
+  }).source;
+  const item = createLocalFeedApplication(b.store.db).ingestItem({ source, externalId: 'long-result', title: '长结果材料', summary: '真实工作流输入',
+    body: '真实工作流正文', occurredAt: new Date().toISOString(), attention: false }).item;
+  await command('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
+  await mkdir('/tmp/action-workflow-result-review', { recursive: true });
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(b.store.db), undefined,
-    { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: b.localHost!.actionRegistry(reference), project_id: b.projectId } });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: 'local', grants: [] }).install;
-  await runtime.start(installed.install_id);
+  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_id);
+  const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user',
+    permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
+  const { workflow, prior, instance } = await runWithLocale('en', async () => {
+    const choice = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === action.definition.capability_id)!;
+    assert.ok(choice, 'the installed provider is discovered without a Host entry');
+    const chain = { stations: [{ plugin: 'feed' }, { plugin: 'action', action: {
+      ref: choice.ref, title: choice.title, group: choice.group, mapping: {},
+    } }], links: [{ kind: 'function', title_template: '', body_template: '{正文}', instructions: '' }] };
+    const { workflow } = await actions.invoke(w.create, { title: '长正文结果验证', chain });
+    const { workflow: prior } = await actions.invoke(w.create, { title: '另一个流程', chain });
+    const { instance } = await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id });
+    await actions.invoke(w.continue, { id: instance.instance_id });
+    return { workflow, prior, instance };
+  });
+  const projectPath = `/projects/${b.projectId}/`;
+  await b.navigate(() => command('Page.navigate', { url: `${b.origin}/locale?lang=en&next=${encodeURIComponent(projectPath)}` }, sessionId));
+  await b.click('[data-plugin-strip] [data-plugin-id=workflows]');
+  await waitFor(`document.querySelector('[data-workflows=workbench]')?.dataset.wfMode === 'list' && document.querySelector('[data-wf-open="${workflow.workflow_id}"]')?.getClientRects().length > 0`);
+  const readingOld = Promise.withResolvers<void>(), releaseOld = Promise.withResolvers<void>();
+  const oldReturned = Promise.withResolvers<void>();
+  const actionClient = b.localHost!.actionClient.bind(b.localHost);
+  let holdOld = true;
+  const mock = t.mock.method(b.localHost!, 'actionClient', (...args: Parameters<typeof actionClient>) => {
+    const client = actionClient(...args);
+    return { ...client, invoke: async (caller, definition, input) => {
+      if (holdOld && definition.capability_id === w.get.capability_id && (input as { id?: string }).id === prior.workflow_id) {
+        holdOld = false; readingOld.resolve(); await releaseOld.promise;
+        try { return await client.invoke(caller, definition, input); } finally { oldReturned.resolve(); }
+      }
+      return client.invoke(caller, definition, input);
+    } } as typeof client;
+  });
   try {
-    const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user',
-      permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
-    const { workflow, prior, instance } = await runWithLocale('en', async () => {
-      const choice = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === action.definition.capability_id)!;
-      assert.ok(choice, 'the installed provider is discovered without a Host entry');
-      const chain = { stations: [{ plugin: 'feed' }, { plugin: 'action', action: {
-        ref: choice.ref, title: choice.title, group: choice.group, mapping: {},
-      } }], links: [{ kind: 'function', title_template: '', body_template: '{正文}', instructions: '' }] };
-      const { workflow } = await actions.invoke(w.create, { title: '长正文结果验证', chain });
-      const { workflow: prior } = await actions.invoke(w.create, { title: '另一个流程', chain });
-      const { instance } = await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id });
-      await actions.invoke(w.continue, { id: instance.instance_id });
-      return { workflow, prior, instance };
-    });
-    const projectPath = `/projects/${b.projectId}/`;
-    await b.navigate(() => command('Page.navigate', { url: `${b.origin}/locale?lang=en&next=${encodeURIComponent(projectPath)}` }, sessionId));
-    await b.click('[data-plugin-strip] [data-plugin-id=workflows]');
-    await waitFor(`document.querySelector('[data-workflows=workbench]')?.dataset.wfMode === 'list' && document.querySelector('[data-wf-open="${workflow.workflow_id}"]')?.getClientRects().length > 0`);
-    const readingOld = Promise.withResolvers<void>(), releaseOld = Promise.withResolvers<void>();
-    const oldReturned = Promise.withResolvers<void>();
-    const actionClient = b.localHost!.actionClient.bind(b.localHost);
-    let holdOld = true;
-    const mock = t.mock.method(b.localHost!, 'actionClient', (...args: Parameters<typeof actionClient>) => {
-      const client = actionClient(...args);
-      return { ...client, invoke: async (caller, definition, input) => {
-        if (holdOld && definition.capability_id === w.get.capability_id && (input as { id?: string }).id === prior.workflow_id) {
-          holdOld = false; readingOld.resolve(); await releaseOld.promise;
-          try { return await client.invoke(caller, definition, input); } finally { oldReturned.resolve(); }
+    await evaluate(`(() => {
+      const original = window.molisWorkRequest;
+      window.__workflowOldReadDone = false;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const answer = await original(url, init);
+        if (String(url).endsWith('/api/plugins/io.molis.work.native.workflows/workflows/${prior.workflow_id}')) {
+          requestAnimationFrame(() => requestAnimationFrame(() => { window.__workflowOldReadDone = true; }));
         }
-        return client.invoke(caller, definition, input);
-      } } as typeof client;
-    });
-    try {
-      await evaluate(`(() => {
-        const original = window.molisWorkRequest;
-        window.__workflowOldReadDone = false;
-        window.molisWorkRequest = Object.assign(async (url, init) => {
-          const answer = await original(url, init);
-          if (String(url).endsWith('/api/plugins/io.molis.work.native.workflows/workflows/${prior.workflow_id}')) {
-            requestAnimationFrame(() => requestAnimationFrame(() => { window.__workflowOldReadDone = true; }));
-          }
-          return answer;
-        }, original);
-      })()`);
-      await click(`[data-wf-open="${prior.workflow_id}"]`);
-      await readingOld.promise;
-      await click(`[data-wf-open="${workflow.workflow_id}"]`);
-      await waitFor(`document.querySelector('[data-wf-open-instance="${instance.instance_id}"]')`);
-      releaseOld.resolve(); await oldReturned.promise;
-      await waitFor("window.__workflowOldReadDone === true");
-      assert.equal(await evaluate(`document.querySelector('[data-wf-open-instance="${instance.instance_id}"]') !== null`), true, 'a late prior workflow cannot replace the user selection');
-    } finally { releaseOld.resolve(); mock.mock.restore(); }
-    assert.match(await evaluate("document.querySelector('[data-wf-action=edit-step]').textContent"), /保存长结果/);
-    await click(`[data-wf-open-instance="${instance.instance_id}"]`);
-    await waitFor("document.querySelector('[data-wf-result-summary] h3')?.textContent === '长结果已保存'");
-    assert.equal(await evaluate("document.querySelector('.wf-result-details summary').textContent"), 'Technical details');
-    assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note.slice(0, 4000));
-    assert.equal(await evaluate("document.querySelector('.wf-result-text script') !== null"), false);
-    await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await waitFor("window.innerWidth === 390");
-    assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
-    assert.equal(await evaluate("document.querySelector('.wf-result-details').open"), false);
-    assert.match(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
-    const long = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
-    await writeFile('/tmp/action-workflow-result-review/long-narrow.png', Buffer.from(long.data, 'base64'));
-  } finally { await runtime.stop(installed.install_id); }
+        return answer;
+      }, original);
+    })()`);
+    await click(`[data-wf-open="${prior.workflow_id}"]`);
+    await readingOld.promise;
+    await click(`[data-wf-open="${workflow.workflow_id}"]`);
+    await waitFor(`document.querySelector('[data-wf-open-instance="${instance.instance_id}"]')`);
+    releaseOld.resolve(); await oldReturned.promise;
+    await waitFor("window.__workflowOldReadDone === true");
+    assert.equal(await evaluate(`document.querySelector('[data-wf-open-instance="${instance.instance_id}"]') !== null`), true, 'a late prior workflow cannot replace the user selection');
+  } finally { releaseOld.resolve(); mock.mock.restore(); }
+  assert.match(await evaluate("document.querySelector('[data-wf-action=edit-step]').textContent"), /保存长结果/);
+  await click(`[data-wf-open-instance="${instance.instance_id}"]`);
+  await waitFor("document.querySelector('[data-wf-result-summary] h3')?.textContent === '长结果已保存'");
+  assert.equal(await evaluate("document.querySelector('.wf-result-details summary').textContent"), 'Technical details');
+  assert.equal(await evaluate("document.querySelector('.wf-result-text').textContent"), note.slice(0, 4000));
+  assert.equal(await evaluate("document.querySelector('.wf-result-text script') !== null"), false);
+  await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await waitFor("window.innerWidth === 390");
+  assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true);
+  assert.equal(await evaluate("document.querySelector('.wf-result-details').open"), false);
+  assert.match(await evaluate("document.querySelector('.wf-stage__result').innerText"), /Showing an excerpt\./);
+  const long = await command('Page.captureScreenshot', { format: 'png' }, sessionId) as { data: string };
+  await writeFile('/tmp/action-workflow-result-review/long-narrow.png', Buffer.from(long.data, 'base64'));
 });

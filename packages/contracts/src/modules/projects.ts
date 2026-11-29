@@ -70,6 +70,11 @@ export interface ProjectPluginRegistry {
   initial?(projectId: string): readonly ProjectPluginId[];
   /** Plugins that must be enabled together with this one. */
   companions(pluginId: ProjectPluginId): readonly ProjectPluginId[];
+  /**
+   * The companions this one cannot work without: removing one of them removes this one too. A companion it only turns on with it and works
+   * without (an `optional` dependency, V10: Coding's Git) may be removed alone. All of `companions` when absent.
+   */
+  requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
 }
 
 export interface AddProjectPluginInput {

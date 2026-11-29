@@ -150,6 +150,7 @@ export interface ProjectPluginRegistry {
     has(pluginId: ProjectPluginId): boolean;
     initial?(projectId: string): readonly ProjectPluginId[];
     companions(pluginId: ProjectPluginId): readonly ProjectPluginId[];
+    requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
 }
 
 export interface ProjectRecord {

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SqlitePluginEventsRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { NOTICES_REST, NOTICES_WAIT, PRESS_NOTICES } from "./fixtures/attention-ways.js";
@@ -23,7 +24,8 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   assert.equal(await evaluate("document.querySelector('[data-plugin-notifications]')"), null, "the title bar has no bell of its own");
   const db = openTestSqlite(databasePath), repository = new SqlitePluginEventsRepository(db);
   t.after(() => db.close());
-  const installs = new SqlitePluginRuntimeRepository(db).list();
+  // The installations are the Home's one install table (batch 109-3); a partition's library keeps none, and its reader reads the Home's rows.
+  const installs = pluginInstallRecords(db).list();
   const source = installs.find(record => record.plugin_id === "io.molis.work.coding")!;
   const subscriber = installs.find(record => record.plugin_id === "io.molis.work.git")!;
   assert.ok(source && subscriber);

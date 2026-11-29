@@ -63,7 +63,10 @@ function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: strin
     let entries = membersRead.get(catalog);
     if (!entries) membersRead.set(catalog, entries = new Map());
     entries.set(projectId, { stamp: before, members });
-    for (const oldest of entries.keys()) { if (entries.size <= 64) break; entries.delete(oldest); }
+    for (const oldest of entries.keys()) {
+      if (entries.size <= 64) break;
+      entries.delete(oldest);
+    }
   }
   return members;
 }

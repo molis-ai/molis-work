@@ -53,7 +53,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **跨模块只走公开合同。** 插件不 import 另一个插件的实现。能力注册一次，由动作目录供页面、工作流、Agent、MCP 使用，不另写名单或宿主分支；新动作输入优先用 `InferActionInput<typeof schema>` 推导（`packages/contracts` 公开合同接口除外），不再新增处理器输入 `as` 强转，错误码前缀按 `tooling/gates/error-owners.json` 归属。
 - **平台产品服务不拥有业务事实。** 记忆、放置、搜索、资料、呈现组合、能力包、主线、外观、观测、评测、外部会话、自动化建议、项目审批等平台产品服务（`docs/system/ARCHITECTURE.md` §3）只持有策略与机制记录，对象事实一律向主人读取。
 - **平台协作与治理能力不各自重造：**
-  - 可信用户决定与项目审批归 `horizontal/project-approvals`，要求/证据/逐项认可归 `modules/acceptance`；本人决定只经受保护入口并核对精确版本，证据层级只能由平台判定。
+  - 可信用户决定与项目审批归 `horizontal/project-approvals`，要求/证据/逐项认可归 `modules/acceptance`；本人决定只经受保护入口并核对精确版本；验收证据不分档，如实显示谁报的、跑了什么、结果如何（2026-11-29 用户裁决）。
   - 主线/事项线与后台任务总表（`horizontal/mainline`）按调用方权限现读提供方声明，不另存业务状态；执行命令前向提供方复核。
   - 外部 AI 会话（`horizontal/sessions`）通过统一轻量权限服务层的单开关授权读取，在 `@session` 引用时支持按需带入脱敏后的实时正文，检索支持按需扫描源文件或本机脱敏临时索引；仍严格受范围、项目 AI 许可与脱敏边界约束。
   - 工作记录/观测层（`horizontal/observation`）：新增或修改入口、动作、后台任务、触发条件、Skill 生效方式或模型上下文时，同步在 `OBSERVATION_COVERAGE_PLAN` 登记覆盖；只经三条写入路（动作出口、`ObservationSink`、`observation.report@1`）记录，不复制业务事实、不改变或拖慢业务结果（`docs/horizontal/observation.md`）。
@@ -73,7 +73,7 @@ Molis Work：本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **页面里跨模块说话用登记过的 DOM `CustomEvent`**（`packages/contracts/src/platform/dom-events.ts`），新增事件跑 `pnpm api:update`。
 - **界面文字与外观：** 全系统经 `apps/workbench/resources/languages.json` 并行支持中 / 英 / 日三语（`zh`/`en`/`ja`）并面向 N 语种扩展，**严禁新增二元 `zh`/`en` 语言分支**（如 `=== "en"`、`startsWith("zh")`、`ENGLISH: AtomicBool`）及写死区域格式（`Intl.DateTimeFormat("zh-CN")`、`.toLocaleString("en-US")`、`<html lang="zh-CN">`、`.join("、")`）。界面短句写 `t("<主人>.<位置>.<元素>", 参数)`，日期数字写 SDK `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，HTML 壳走 `htmlLang()`；存下来以后才显示的用 `OwnedTextRef` / `TextRef` 存键和参数，不存译文、不缓存译文、不裸拼接半句，也不拿译文做逻辑判断；动态视图监听 `molis-work:language-changed` 原地重绘。业务与插件抛结构化 `ActionError(code, kind, details)`，由 Host HTTP/SSE/WS 与 Prologue 出口按当前语言统一转译为 `common.error.*`，不向界面裸露原始码、路径或异语言报错。颜色、字体等值只在 `packages/design-system/resources/` 的基线里（含 `:lang(ja)` 系统日文字体栈，零新增字体字节），样式只写语义变量；给模型的回复语言由平台经 `reply-language/<lang>.md` 一处注入。插件每种语言一个 `locales/<语言>.json`，在 Manifest 的 `ui.locales` 声明。面向用户的文案遵循五条标尺（温和友好、克制不聒噪、用词精准、立场中性、克制信息暴露），去公文冷词与架构/AI 工程黑话，术语对齐 `docs/system/GLOSSARY.md`；写作准则与 SDK 写法见 `skills/molis-plugin-dev/text-and-appearance.md`，界面翻译门禁见 `apps/workbench/README.md`「界面文字」，文案巡检跑 `node scripts/audit-ui-copy.mjs`。
 - **受控 vendor 包：** `vendor/` 下每个 `.tgz` 均须带 `.sha256` 与 `.provenance.json`；`vendor/prologue-sdk/` 只放当前使用的 Prologue 包（见 `vendor/prologue-sdk/README.md`），换包须经用户确认且只取上游 `main` 具名提交。
-- **存储边界：** 一张表只由建它的包读写，有意共写的表登记在 `tooling/gates/table-owners.json`；所有库统一经 `packages/storage` 走 `node:sqlite`，禁止引入 `better-sqlite3`（`scripts/gates/project-sqlite-driver.mjs`，没有例外）。
+- **存储边界：** 每个资产（对象、固定版本、文件）一个唯一 UUID，事实只写在主人的那一个库里；别处只存「主人 `plugin_uuid` ＋ 资产 UUID ＋ 当时的信息」，不回写主人的行、不做跨库同提交；项目库只存引用、不存产物，多人共享时发布的人按 UUID 上传真实产物到服务端、其他人按 UUID 下载（2026-11-29 用户裁决）。一张表只由建它的包读写，有意共写的表登记在 `tooling/gates/table-owners.json`；所有库统一经 `packages/storage` 走 `node:sqlite`，禁止引入 `better-sqlite3`（`scripts/gates/project-sqlite-driver.mjs`，没有例外）。
 - **本机安全边界逐条登记在 `docs/system/SECURITY-INVARIANTS.md`**，每条有断言拒绝本身的测试。改边界同步改表和测试；找不到拒绝就是安全缺陷。「是不是本机地址」在 TypeScript 里只有 `@molis-ai/molis-work-contracts/platform/loopback` 一份。
 
 ## 构建与测试

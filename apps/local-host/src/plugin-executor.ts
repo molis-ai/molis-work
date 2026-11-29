@@ -274,11 +274,13 @@ export class PluginHostExecutor implements PluginExecutor {
       // and only then writes the new edition and its approval. A library that does not pass, or a row that changed meanwhile, refuses the
       // switch with every library put back. The package's instances in the other partitions were stopped first, so no library is open.
       const { assertCurrent, ...expected } = change;
-      assertCurrent(); home.assertStorageOwner();
+      assertCurrent();
+      home.assertStorageOwner();
       const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next,
         { install_id: expected.next.install_id, manifest_digest: expected.next.manifest_digest }, INSTALLED_UPGRADE_LIMITS);
       try {
-        assertCurrent(); home.assertStorageOwner();
+        assertCurrent();
+        home.assertStorageOwner();
         this.options.commitInstall(expected);
       } catch (error) {
         try { await libraries.restore(); } catch (failure) { throw new AggregateError([error, failure], "版本切换没有完成，插件库也没能全部恢复", { cause: error }); }
@@ -304,7 +306,10 @@ export class PluginHostExecutor implements PluginExecutor {
       await commitInstalledDatabaseUpgrade({
         op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
         platformVersion: PROJECT_DATABASE_BASELINE.version,
-      }, () => { assertCurrent(); home.assertStorageOwner(); }, INSTALLED_UPGRADE_LIMITS, () => {
+      }, () => {
+        assertCurrent();
+        home.assertStorageOwner();
+      }, INSTALLED_UPGRADE_LIMITS, () => {
         staged.settled = recordProjectLibraryCommit(home.directory, { path: projectLibrary.path, plugin_id: definition.manifest.plugin_id, declared,
           previous: expected.current, next: expected.next });
         staged.undo = commitInstall({ ...expected, approval: undefined });

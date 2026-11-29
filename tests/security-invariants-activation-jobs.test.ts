@@ -320,7 +320,7 @@ test("S-52 PG-038 deleting a project stops the jobs kept there, and only those",
   assert.equal(control("p1").signal.aborted, true); assert.equal(control("p2").signal.aborted, false);
   release.resolve(); await Promise.allSettled(probe.kept.map(job => job.done));
   assert.equal(await clearing, true);
-  await assert.rejects(control("p1").beforeEffect(), "the deleted project's job may write nothing");
+  await assert.rejects(control("p1").beforeEffect(), { code: "actions.expired" }, "the deleted project's job may write nothing");
   assert.equal(stored("result.p2", "p2"), "follow");
 });
 

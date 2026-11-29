@@ -216,21 +216,19 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
     assert.equal(answer.details.committed, true);
     return answer.details;
   };
+  // The instance's stop is refused while `refuseStop` holds. Since batch 109-3 a stop is the partition instance's own (the Home's one install
+  // table records installs, not stops), so the failure is put on the instance's Runtime rather than on a project library's install table.
   const stop = platform.runtime.stop.bind(platform.runtime);
   const failedStops: string[] = [];
+  let refuseStop = false;
   t.mock.method(platform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
-    try { return await stop(...args); }
-    catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
+    try {
+      if (refuseStop && args[0] === installId) throw new Error("fixture Schedule stop failed");
+      return await stop(...args);
+    } catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
   });
   const initial = await fromIndex(f, project.project_id);
-  // Schedule's stop fails where it writes its stopped record. The installation is the Home's (batch 109) and this partition's instance keeps
-  // its lifecycle in its own records, so the write refused is the instance's, not a row of the project's library.
-  let refuseScheduleStop = true;
-  const save = platform.installRecords.save.bind(platform.installRecords);
-  t.mock.method(platform.installRecords, "save", (record: Parameters<typeof save>[0]) => {
-    if (refuseScheduleStop && record.plugin_id === SCHEDULE_PLUGIN_ID && record.state === "disabled") throw new Error("fixture Schedule stop failed");
-    save(record);
-  });
+  refuseStop = true;
   let disabled: VersionedProjectPluginMembership;
   try {
     const details = await receipt(await switchSchedule("DELETE", initial.revision));
@@ -243,7 +241,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
     for (const error of failedStops) assert.match(error, /fixture Schedule stop failed/u);
     assert.equal(platform.runtime.get(installId).state, "running");
     assert.equal(platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
-  } finally { refuseScheduleStop = false; }
+  } finally { refuseStop = false; }
   assert.equal(membershipEvents(f.home, project.project_id).length, 1);
   assert.equal((await page()).status, 200);
   assert.equal(platform.runtime.get(installId).state, "disabled");

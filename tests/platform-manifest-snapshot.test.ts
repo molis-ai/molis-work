@@ -7,8 +7,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { createPluginRuntimeReleaseArtifact, MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeReleaseArtifactRepository,
   UNSIGNED_TRUST, definitionOrigin, isFrozenRegisteredManifest, platformDefinition, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { captureRuntimeStageOwner } from "@molis-ai/molis-work-app-local-host";
-import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
-import { installDatabaseFor } from "./fixtures/plugin-installations.js";
+import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
 
 /**
  * T402 stage owner fence and S-75 (SECURITY-INVARIANTS「Home 的提供方、库归属只认宿主实际定义对象」): the platform keeps a deep-frozen copy
@@ -168,9 +167,10 @@ test("BRC-06 · only a Runtime-owned Manifest skips a repeated SHA-256", t => {
 });
 
 test("BRC-06 · a Manifest decoded from a stored release is checked again after tampering", t => {
-  const db = openPluginTestDatabase(":memory:");
+  // Stored releases live in the Home's one install store (batch 109-3), not in a project library.
+  const db = openInstallTestDatabase(":memory:");
   t.after(() => db.close());
-  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(db));
+  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
   const original = createPluginRuntimeReleaseArtifact(platformDefinition(probe().definition).manifest, "export default {};");
   releases.save(original);
   const read = () => releases.get(original.plugin_id, original.publisher_signature, original.version, original.manifest_digest);

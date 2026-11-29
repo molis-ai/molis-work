@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference, runningProjectPlatform, type PluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import type { PluginRuntimeApi } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openAuditBrowser, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 
 const index = "/api/settings/project-plugins";
@@ -35,16 +36,18 @@ const retryVisible = `(() => { const button = document.querySelector('${retry}')
   return !button.hidden && box.width > 0 && box.top >= 0 && box.bottom <= innerHeight; })()`;
 
 /**
- * Schedule's stop fails where it writes its stopped record. The installation is the Home's (batch 109) and a partition's instance keeps its
- * lifecycle in its own records, so the write refused is the instance's, not a row of the project's library.
+ * Schedule's stop in this partition fails until the returned function is called. A partition instance keeps a member's stop in its own memory
+ * and the person's choice in `partition_plugins` (batch 109-3), so there is no install row for a trigger to refuse: the Runtime's stop itself fails,
+ * after the membership change committed, and the plugin keeps running until a later reconcile stops it.
  */
-function failScheduleStop(platform: PluginPlatform): () => void {
-  const records = platform.installRecords, save = records.save;
-  records.save = record => {
-    if (record.plugin_id === SCHEDULE_PLUGIN_ID && record.state === "disabled") throw new Error("fixture Schedule stop failed");
-    save.call(records, record);
-  };
-  return () => { records.save = save; };
+function failScheduleStop(t: TestContext, runtime: PluginRuntimeApi, installId: string): () => void {
+  let failing = true;
+  const stop = runtime.stop.bind(runtime);
+  t.mock.method(runtime, "stop", async (...args: Parameters<typeof stop>) => {
+    if (failing && args[0] === installId) throw new Error("fixture Schedule stop failed");
+    return stop(...args);
+  });
+  return () => { failing = false; };
 }
 
 async function capture(browser: AuditBrowser, name: string) {
@@ -72,7 +75,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
 
   await browser.setViewport(390, 844);
   const ordinaryToastLayer = await browser.evaluate("getComputedStyle(document.querySelector('[data-toast]')).zIndex");
-  const allowStop = failScheduleStop(platform);
+  const allowStop = failScheduleStop(t, platform.runtime, installation);
   try {
     await browser.click("[data-plugin-picker-toggle]");
     await browser.click("[data-plugin-toggle=schedule]");
@@ -180,6 +183,8 @@ test("SPC-C08 picker and market save from their own observations, report committ
       for (const handler of handlers) handler.call(browser.server, request, response);
     });
   });
+  // The failing stop is installed first, so the observing wrapper below sees its refusal.
+  const allowOtherStop = failScheduleStop(t, otherPlatform.runtime, otherInstall);
   const read = catalog.projectPluginMembershipWithRevision.bind(catalog), stop = otherPlatform.runtime.stop.bind(otherPlatform.runtime);
   t.mock.method(catalog, "projectPluginMembershipWithRevision", (...args: Parameters<typeof read>) => {
     if (failReadback && args[0] === other.project_id) throw new Error("fixture membership readback failed");
@@ -191,7 +196,6 @@ test("SPC-C08 picker and market save from their own observations, report committ
     catch (error) { if (args[0] === otherInstall && faultInReceipt) failReadback = true; throw error; }
   });
   await browser.setViewport(390, 844);
-  const allowOtherStop = failScheduleStop(otherPlatform);
   try {
     await browser.click(marketButton("schedule"));
     await browser.waitFor(retryVisible);

@@ -113,7 +113,7 @@ interface SandboxOperationFields {
   effects: SandboxEffects;
   /** Whether the operation sends content outside the Home. Separate from the effects it has permission to use. */
   external?: true;
-  /** Place an otherwise instance-neutral operation in the project half of a dual-instance application. */
+  /** Offer an otherwise instance-neutral operation only from an instance that runs in a project, never from a Home-scoped one. */
   project_instance?: true;
   /** Local event name announced on this installation's Workbench stage after its component command succeeds. */
   ui_event?: string;

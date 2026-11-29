@@ -207,7 +207,7 @@ test("BL-491 S-60 a signed package installed in a project keeps its own model ch
   const preference = join(realpathSync(h.home), "plugin-files", row.install_id, ".model-settings", "preference.json");
   assert.deepEqual(await run("model.view", {}), { chosen: "", models: ["p/m"] }, "it sees only the models the person enabled, and no choice yet");
   assert.equal(existsSync(preference), false, "reading writes nothing");
-  await assert.rejects(run("model.choose", { provider_id: "p", model_id: "off" }), "a model the person did not enable cannot be chosen");
+  await assert.rejects(run("model.choose", { provider_id: "p", model_id: "off" }), /Host service failed/, "a model the person did not enable cannot be chosen");
   assert.equal(existsSync(preference), false);
   assert.deepEqual(await run("model.choose", { provider_id: "p", model_id: "m" }), { chosen: "p/m", models: ["p/m"] });
   assert.equal(existsSync(preference), true, "the choice is kept for the installation in the Home");

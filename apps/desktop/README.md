@@ -37,6 +37,10 @@ CLI 的正常回答与退出码由原命令分发器负责；入口之外的意�
 
 主窗口将系统文件拖放交给 WebKit 的 HTML5 拖放处理（`dragDropEnabled: false`），由页面现有的 drop 入口接收图片与文件；不得让 Tauri 的原生拖放接管后丢弃事件。Shelf 的原生拖拽路径不变。macOS 截图浮动缩略图、Finder 图片以及保存后重开需要用实际 App 验证，浏览器用例不能替代。
 
+## 壳的日常行为（第 113 批 `BLIND-01`～`07`）
+
+- **本地服务日志（`BLIND-01`）**：桌面拉起的 `molis-work-web` 的 stdout/stderr 直接追加写入 `<Home>/logs/desktop-host.log`（目录 `0700`、文件 `0600`、`O_NOFOLLOW`），超过 5 MiB 时复制到 `desktop-host.log.1` 再清空当前文件（最多两份），服务管理命令（`service status`/`install`/`restart`）的输出也写进这里；壳自己只写固定短句、程序路径和退出状态，不写环境变量、控制令牌或任何密钥（`C-02`）。日志打不开时照常启动，不因日志拒绝启动。托盘菜单有「打开日志目录」（中/英/日）。代码见 `adapters/tauri/src/host_log.rs`。
+
 ## 本地开发
 
 以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。

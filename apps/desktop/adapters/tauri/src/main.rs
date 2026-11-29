@@ -9,6 +9,7 @@ mod drop_wheel;
 #[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
+mod host_log;
 mod host_port;
 mod native_language;
 mod page_files;
@@ -54,6 +55,7 @@ use web_service::{
 struct TrayMenuItems {
     open_molis_work: MenuItem<tauri::Wry>,
     restore_appearance: MenuItem<tauri::Wry>,
+    open_logs: MenuItem<tauri::Wry>,
     quit_molis_work: MenuItem<tauri::Wry>,
 }
 
@@ -132,6 +134,10 @@ fn update_tray_menu(
     items
         .restore_appearance
         .set_text(locale.restore_appearance_label())
+        .map_err(|error| error.to_string())?;
+    items
+        .open_logs
+        .set_text(locale.open_logs_label())
         .map_err(|error| error.to_string())?;
     items
         .quit_molis_work
@@ -494,11 +500,17 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
         .name("molis-work-web-health".into())
         .spawn(move || {
             let mut consecutive_failures = 0_u8;
+            let mut ticks = 0_u32;
             loop {
                 thread::sleep(Duration::from_secs(2));
                 let service_state = app.state::<WebServiceState>();
                 if service_state.shutting_down.load(Ordering::Acquire) {
                     break;
+                }
+                // BLIND-01: about once a minute, keep the Host's log within its two files.
+                ticks = ticks.wrapping_add(1);
+                if ticks % 30 == 0 {
+                    host_log::rotate_if_large(&web_service::molis_work_home());
                 }
                 // Going back a version stops the Host on purpose and swaps the program under it: nothing is
                 // recovered or shown as stopped until it is done (U3 §5.4).
@@ -912,6 +924,35 @@ fn apply_shelf_chords(
     Ok(shelf_hotkey_status())
 }
 
+/// The tray's 「打开日志目录」 (BLIND-01): `<Home>/logs` in the system's file manager, made first if
+/// missing. The opener is started and left to itself; the menu never waits on it.
+fn open_logs_folder() {
+    let directory = host_log::directory(&web_service::molis_work_home());
+    if std::fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let opener = "/usr/bin/open";
+    #[cfg(not(target_os = "macos"))]
+    let opener = "xdg-open";
+    match std::process::Command::new(opener)
+        .arg(&directory)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(mut child) => {
+            let _ = thread::Builder::new()
+                .name("molis-open-logs".into())
+                .spawn(move || {
+                    let _ = child.wait();
+                });
+        }
+        Err(error) => eprintln!("open logs folder error: {error}"),
+    }
+}
+
 fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
     let state = app.state::<TrayState>();
     let locale = current_tray_locale(state.inner()).unwrap_or_default();
@@ -926,6 +967,13 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let open_logs_item = MenuItem::with_id(
+        app,
+        "open_logs_folder",
+        locale.open_logs_label(),
+        true,
+        None::<&str>,
+    )?;
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit_molis_work", quit, true, None::<&str>)?;
     let menu = Menu::with_items(
@@ -933,6 +981,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         &[
             &open_molis_work_item,
             &restore_appearance_item,
+            &open_logs_item,
             &separator,
             &quit_item,
         ],
@@ -958,6 +1007,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
                 }
             }
             "restore_builtin_appearance" => show_appearance_recovery(app),
+            "open_logs_folder" => open_logs_folder(),
             "quit_molis_work" => request_quit(app),
             _ => {}
         })
@@ -966,6 +1016,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         *menu_items = Some(TrayMenuItems {
             open_molis_work: open_molis_work_item,
             restore_appearance: restore_appearance_item,
+            open_logs: open_logs_item,
             quit_molis_work: quit_item,
         });
     }
@@ -1304,6 +1355,14 @@ mod tests {
             builtin_language("zh").unwrap().tray_actions(true),
             ("打开 Molis Work", "退出 Molis Work")
         );
+    }
+
+    // BLIND-01: the tray's 「打开日志目录」 follows the interface language in all three.
+    #[test]
+    fn blind01_open_logs_item_is_trilingual() {
+        assert_eq!(builtin_language("zh").unwrap().open_logs_label(), "打开日志目录");
+        assert_eq!(builtin_language("en").unwrap().open_logs_label(), "Open Logs Folder");
+        assert_eq!(builtin_language("ja").unwrap().open_logs_label(), "ログフォルダーを開く");
     }
 
     #[test]

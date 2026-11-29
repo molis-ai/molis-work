@@ -442,6 +442,10 @@ fn install_embedded_molis_work(resource_dir: &Path, home: &Path) -> Result<(), S
     if !detail.is_empty() {
         eprintln!("Embedded installer failed: {detail}");
     }
+    crate::host_log::note(
+        home,
+        &format!("embedded installer failed ({}): {detail}", output.status),
+    );
     Err(tr(
         "Molis Work 没能完成内置组件准备，已有数据都保留着。请稍后重新打开一次，或重新下载安装。",
         "Molis Work couldn’t finish setting up its built-in components. Your data is safe — reopen or reinstall the app.",
@@ -515,7 +519,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
         .arg(home)
         .arg("--json")
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(crate::host_log::command_stderr(home))
         .output()
     else {
         return false;
@@ -534,7 +538,7 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
         .arg(home)
         .args(["--confirm", "--json"])
         .stdin(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(crate::host_log::command_stderr(home))
         .output()
     else {
         return false;
@@ -548,8 +552,8 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
             .arg(home)
             .arg("--confirm")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stdout(crate::host_log::command_stderr(home))
+            .stderr(crate::host_log::command_stderr(home))
             .status()
             .map(|status| status.success())
             .unwrap_or(false);
@@ -800,14 +804,18 @@ pub(crate) fn start_molis_work_web(
         .args(["--home", home.to_str().unwrap_or_default()])
         .env("MOLIS_WORK_HOME", &home)
         .env("PATH", &path);
+    // BLIND-01: the Host's own output goes to `<Home>/logs/desktop-host.log`, not to nowhere.
+    let (stdout, stderr) = crate::host_log::child_stdio(&home);
+    crate::host_log::note(&home, &format!("starting {}", bin.display()));
     let child = command
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(stdout)
+        .stderr(stderr)
         .process_group(0)
         .spawn()
         .map_err(|error| {
             eprintln!("Failed to spawn local service: {error}");
+            crate::host_log::note(&home, &format!("could not start the local service: {error}"));
             tr(
                 "Molis Work 没能启动本地服务，已有数据都保留着。请稍后重新打开一次。",
                 "Molis Work couldn’t start its local service. Your data is safe — try reopening the app.",

@@ -307,6 +307,16 @@ impl NativeLanguage {
         &self.words.restore_appearance
     }
 
+    /// The tray's 「打开日志目录」 (BLIND-01), in the language this projection is in.
+    pub(crate) fn open_logs_label(&self) -> &'static str {
+        tr_for(
+            BuiltinLocale::from_tag(&self.language.tag),
+            "打开日志目录",
+            "Open Logs Folder",
+            "ログフォルダーを開く",
+        )
+    }
+
     pub(crate) fn quit_confirmation(&self, kind: QuitPromptKind) -> (&str, &str, &str, &str) {
         let body = match kind {
             QuitPromptKind::OwnedIdle => &self.words.quit_confirm_body,

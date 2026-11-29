@@ -9,7 +9,7 @@
 
 ## 1. 大白话说明
 
-Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开窗口、启动本地服务、在菜单栏放一个只有「打开／退出」的图标，并在本地服务暂时不可用时恢复连接。它不判断 Goal 是否完成、不保存 Project 正式事实，也不复制 Feed、Session 或其他 Module 的业务规则。
+Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开窗口、启动本地服务、在菜单栏放一个「打开／恢复外观／打开日志目录／退出」的图标，并在本地服务暂时不可用时恢复连接。它不判断 Goal 是否完成、不保存 Project 正式事实，也不复制 Feed、Session 或其他 Module 的业务规则。
 
 例如，用户从一个声明了 `work_terminals` 的插件对象（如 Goal 或第三方插件对象）打开 Codex 终端时（第 44 批 PEQ-17）：
 

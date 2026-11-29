@@ -147,7 +147,8 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     // offered to the catalog and to Agents go, and the installation is off in this partition again, exactly as before the enable. Only this
     // enable's own activation is taken back; one that has since been replaced belongs to whoever replaced it.
     if (enable && generation !== undefined && platform.supervisor.generation(pluginId) === generation) {
-      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      c.withdraw(pluginId);
+      platform.supervisor.revoke(pluginId);
       await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
       c.registerPrompts(installed, 'disabled');
     }
@@ -383,8 +384,12 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
 async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: string, record: PluginInstanceRecord): Promise<void> {
   c.secrets.remove(record.install_id);
   await c.forget(pluginId, record.install_id);
-  if (!record.retain_private_data) { c.privateStorage.deleteInstallationData(record.install_id); c.discardPartitionLibraries?.(record); }
-  c.storage.delete(APPROVED_KEY + pluginId); c.recoveryErrors.delete(pluginId);
+  if (!record.retain_private_data) {
+    c.privateStorage.deleteInstallationData(record.install_id);
+    c.discardPartitionLibraries?.(record);
+  }
+  c.storage.delete(APPROVED_KEY + pluginId);
+  c.recoveryErrors.delete(pluginId);
 }
 
 /** Plugin Runtime writes the tombstone (`plugin.uninstall_cleanup_pending` until the clean-up is done) and runs the Host's clean-up under the installation's lock. */

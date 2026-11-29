@@ -24,7 +24,10 @@ export function openHomelessInstallStore(libraryFile: string | undefined): Sqlit
   try {
     applySqliteBaseline(db, file, HOME_PLUGIN_RUNTIME_BASELINE);
     return db;
-  } catch (error) { db.close(); throw error; }
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 // Only this store can identify its own refusals. A page must not mistake another database's version error or an arbitrary action failure for these.

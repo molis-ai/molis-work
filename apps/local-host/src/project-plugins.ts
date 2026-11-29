@@ -320,7 +320,11 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
     const platform = instancePlatform(ports, scope, installDatabase), observers = instanceObservers(platform, ports);
-    return { platform, updateObservers: observers.update, stop: () => { observers.stop(); return stopProjectPlugins(platform, ports.projectId); } };
+    const stop = () => {
+      observers.stop();
+      return stopProjectPlugins(platform, ports.projectId);
+    };
+    return { platform, updateObservers: observers.update, stop };
   }
   const [entry] = entries;
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_id !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
@@ -419,7 +423,12 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts):
     continuations.update(ports.observeContinuations);
   };
   update();
-  return { update, stop: () => { closed = true; settlements.stop(); continuations.stop(); } };
+  const stop = () => {
+    closed = true;
+    settlements.stop();
+    continuations.stop();
+  };
+  return { update, stop };
 }
 
 /**

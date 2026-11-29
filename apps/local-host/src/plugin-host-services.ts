@@ -132,7 +132,13 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         disposeArtifacts(); library?.close(); sqlClosed = projectLibrary?.close(); withdrawAgentDefinitions?.(); ui.dispose();
       } finally {
-        try { withdrawText?.(); partitionStatements?.close(); } finally { await (sqlClosed ?? projectLibrary?.close()); await partitionStatements?.exited(); }
+        try {
+          withdrawText?.();
+          partitionStatements?.close();
+        } finally {
+          await (sqlClosed ?? projectLibrary?.close());
+          await partitionStatements?.exited();
+        }
       }
     }
   };
@@ -226,7 +232,20 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       revoke: () => {
         active = false;
         settingsLifetime.abort();
-        withdrawText?.(); try { terminal?.dispose(); void vcs?.dispose(); if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id }); } finally { withdrawPages?.(); directory?.dispose(); scheduler?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.(); } }, dispose };
+        withdrawText?.();
+        try {
+          terminal?.dispose();
+          void vcs?.dispose();
+          if (options.home) disposeWorkTerminalsForOwner({ home: options.home.directory, install_id: context.install_id, project_id: options.project_id });
+        } finally {
+          withdrawPages?.();
+          directory?.dispose();
+          scheduler?.dispose();
+          agents?.dispose();
+          background?.close();
+          withdrawCaller?.();
+        }
+      }, dispose };
   } catch (error) {
     await dispose();
     throw error;
@@ -315,7 +334,10 @@ async function openSandboxPartitionStatements(options: PluginHostExecutorOptions
     throw pluginErrors.declaration_invalid(`沙箱插件 ${definition.manifest.plugin_id} 的分区作用域与它的安装不一致`);
   }
   const scope = given ?? partitionPluginScope(options.home.directory, options.project_id, definition.manifest.plugin_id, context.install_id);
-  return openSandboxPartitionLibrary(scope, options.home.directory, declaration, permission => { assertActive(); context.requireGrant(permission); }, context);
+  return openSandboxPartitionLibrary(scope, options.home.directory, declaration, permission => {
+    assertActive();
+    context.requireGrant(permission);
+  }, context);
 }
 
 /**

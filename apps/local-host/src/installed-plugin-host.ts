@@ -211,7 +211,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const recoveryErrors = new RecoveryErrors();
   // An integration package offers sources, no actions: its instance here joins the installation's sources in the Home's registry while it runs.
   const integrations = integrationAttachments(homeDirectory, projectId, pluginId => platformNow(pluginId).supervisor.contribution(pluginId), recordFor, () => closed);
-  const withdraw = (pluginId: string) => { offers.withdraw(pluginId); integrations.detach(pluginId); };
+  const withdraw = (pluginId: string) => {
+    offers.withdraw(pluginId);
+    integrations.detach(pluginId);
+  };
   const exposeActions = installedPluginExposure({ actions, platformFor: platformNow, exposed, recoveryErrors, recordFor, closed: () => closed, withdraw, changed: offers.changed, catalog });
   const expose: typeof exposeActions = (release, onFailure) => release.packaged?.manifest.kind === 'integration' ? integrations.attach(release) : exposeActions(release, onFailure);
   const connections = createCallConnectionsPort(homeDirectory);
@@ -293,7 +296,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     async suspend(pluginId: string) {
       if (closed || !owned.has(pluginId) || !recordFor(pluginId)) return;
       suspended.add(pluginId);
-      withdraw(pluginId); declared.release(pluginId);
+      withdraw(pluginId);
+      declared.release(pluginId);
       platformNow(pluginId).supervisor.revoke(pluginId);
       await partitionHost()?.stopSigned(pluginId, projectId);
     },
@@ -301,7 +305,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       suspended.delete(pluginId);
       const record = recordFor(pluginId);
       if (closed || !record || !owned.has(pluginId)) return;
-      withdraw(pluginId); declared.release(pluginId);
+      withdraw(pluginId);
+      declared.release(pluginId);
       platformNow(pluginId).supervisor.revoke(pluginId);
       await partitionHost()?.stopSigned(pluginId, projectId);
       try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
@@ -317,13 +322,16 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       // Taken out of this partition since: it stops here, and its installation stays the Home's for the partitions that still run it.
       for (const pluginId of [...owned]) {
         if (isHere(pluginId)) continue;
-        withdraw(pluginId); declared.release(pluginId); forgetInstalledMemoryScene(projectId, pluginId);
+        withdraw(pluginId);
+        declared.release(pluginId);
+        forgetInstalledMemoryScene(projectId, pluginId);
         platformNow(pluginId).supervisor.revoke(pluginId);
         await partitionHost()?.stopSigned(pluginId, projectId);
         owned.delete(pluginId);
       }
       await startNewlyHere();
-      await stops.reconcile(); if (exposed.size) await catalog();
+      await stops.reconcile();
+      if (exposed.size) await catalog();
     };
     /**
      * Installations enabled in this partition since it opened (with a package installed into it, `enable_with`, or by the person) start here.
@@ -400,14 +408,23 @@ function integrationAttachments(home: string, partitionId: string, contribution:
   return {
     async attach(release: InstalledRelease): Promise<void> {
       const pluginId = release.pluginId, record = recordFor(pluginId), manifest = release.packaged!.manifest;
-      const active = () => { const now = recordFor(pluginId); return !closed() && now?.state === 'running' && now.install_id === record?.install_id
-        && now.installation_generation === record?.installation_generation && now.version === manifest.version && now.publisher_signature === manifest.publisher.signature; };
+      const active = () => {
+        const now = recordFor(pluginId);
+        return !closed() && now?.state === 'running' && now.install_id === record?.install_id
+          && now.installation_generation === record?.installation_generation && now.version === manifest.version && now.publisher_signature === manifest.publisher.signature;
+      };
       if (!record || !active()) throw new Error('原插件安装或启用状态已变化，不能登记它的集成');
-      const prior = attached.get(pluginId), token = Symbol(); attached.set(pluginId, token);
+      const prior = attached.get(pluginId), token = Symbol();
+      attached.set(pluginId, token);
       const live = () => attached.get(pluginId) === token && active();
       const forget = () => { if (attached.get(pluginId) === token) { if (prior) attached.set(pluginId, prior); else attached.delete(pluginId); } };
-      try { if (!await (await homeIntegrationRegistry(home)).attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged!.localePacks, partitionId)) forget(); }
-      catch (error) { forget(); throw error; }
+      try {
+        const registry = await homeIntegrationRegistry(home);
+        if (!await registry.attach(manifest, record.install_id, () => contribution(pluginId), live, release.packaged!.localePacks, partitionId)) forget();
+      } catch (error) {
+        forget();
+        throw error;
+      }
     },
     detach(pluginId: string): void {
       if (!attached.delete(pluginId)) return;

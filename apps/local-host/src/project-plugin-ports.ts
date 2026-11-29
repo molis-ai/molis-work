@@ -77,7 +77,10 @@ function enableInPartition(source: ProjectPluginHost, projectId: string): ((plug
     if (!catalogProject(catalog, projectId)) return;
     const current = catalog.projectPluginMembershipWithRevision(projectId);
     // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
-    if (current.plugins.includes(pluginId)) { catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false); return; }
+    if (current.plugins.includes(pluginId)) {
+      catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+      return;
+    }
     catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
   });
 }

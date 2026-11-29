@@ -1,7 +1,7 @@
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { pluginErrors, type PartitionPluginDatabaseDeclaration, type PluginProjectStatements } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertPluginHomeSchema, upgradePluginHomeLibrary, type PluginInstance, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginHomeSchema, upgradePluginHomeLibrary, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { applySqliteBaseline, backupSnapshotSqlite, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { partitionLibraryPath, type PartitionPluginScope } from "./partition-plugin-assembly.js";
@@ -39,8 +39,14 @@ export async function openSandboxPartitionLibrary(scope: PartitionPluginScope, h
   scope.assertOwnPath(file);
   let closed = false;
   const processes = new ProjectStatementProcess(file, null, limits);
-  return { statements: isolatedProjectStatements(processes, declaration, authorize, instance, () => closed),
-    close() { closed = true; processes.dispose(); }, exited: () => processes.exited() };
+  return {
+    statements: isolatedProjectStatements(processes, declaration, authorize, instance, () => closed),
+    close() {
+      closed = true;
+      processes.dispose();
+    },
+    exited: () => processes.exited(),
+  };
 }
 
 /**
@@ -58,7 +64,7 @@ export function initializeSandboxPartitionLibrary(home: string, path: string, pl
     // Only a confirmed version switch moves a library (ruling (a), batch 109-3): a partition opened later never upgrades it on the way.
     if (found > 0 && found < declaration.version && !upgrade) throw pluginErrors.upgrade_validation_failed("这个空间里的插件库还没有升级到这个版本");
     if (found > 0 && found < declaration.version) {
-      upgradePluginHomeLibrary(db as unknown as PluginRuntimeDatabase, { plugin_id: pluginId, declaration, schema: declaration.schema }, pluginLibraryUpgradeInspector, {
+      upgradePluginHomeLibrary(db, { plugin_id: pluginId, declaration, schema: declaration.schema }, pluginLibraryUpgradeInspector, {
         path: `libraries/${basename(path)}`,
       });
     }
@@ -118,7 +124,10 @@ export async function upgradeSandboxPartitionLibraries(home: string, pluginId: s
         throw pluginErrors.upgrade_validation_failed("有一个空间里的插件库没法升级到新版本，没有切换", { cause_code: (error as { code?: unknown })?.code ?? null });
       }
     }
-  } catch (error) { close(); throw error; }
+  } catch (error) {
+    close();
+    throw error;
+  }
   return { restore: () => restoreUpTo(live.length), close };
 }
 

@@ -4,18 +4,16 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageTextScript } from "./fixtures/page-text.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const coding = "/api/plugins/io.molis.work.coding";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
@@ -146,8 +144,13 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
-  const storage = new LocalSqliteStorage(f.project.database_path), installs = installRecordsOf(storage.db);
-  try {
+  // Batch 109-3: Coding's installation is the Home's one install row, and its lifecycle in this project is the partition instance's; the
+  // source read checks that instance's current record (memory-runtime `sourceSessionAllowed`), so the case changes the record it reads.
+  const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
+  const platform = await f.host.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id));
+  assert.ok(platform, "Coding runs in its project's partition");
+  const installs = platform.installRecords;
+  {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
     for (const patch of [{ state: "disabled" as const }, { state: "uninstalled" as const }]) {
       const stopped: PluginInstanceRecord = { ...original, ...patch }; installs.save(stopped);
@@ -162,7 +165,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
     await assert.rejects(propose(), { code: "MEMORY_SCOPE_DENIED" });
     assert.equal((await grant(true)).status, 200);
     assert.deepEqual((await propose()).sources, candidate.sources);
-  } finally { storage.close(); }
+  }
 });
 
 test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 60_000 }, async t => {

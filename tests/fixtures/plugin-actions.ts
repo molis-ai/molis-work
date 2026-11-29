@@ -72,21 +72,10 @@ export function fakeWriterActions(actions: ReturnType<typeof pluginActions>, ans
   const definitions: ActionDefinition[] = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
   actions.registry.registerProvider({ provider: { provider_id: "writers-fixture", title: "并行写入", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ ...definition, handle: (_caller: ActionCallContext, input: unknown) => { seen?.push([definition.capability_id, input]); return answer(definition, input); } })) });
-  answersForGit(actions.registry, definitions);
+  for (const definition of definitions) fixturePresent(actions.registry).add(definition.capability_id);
   return actions;
 }
 const writers = new WeakSet<object>();
-
-/**
- * The Git actions a stand-in serves in a project's actions (`fakeWriterActions`, `fakeIntegrationResults`). Coding asks the Host's dependency
- * check whether Git answers before it calls (batch 109-2: no Git, no parallel writers), so `withFakeAgentHost`'s check reports these as present.
- */
-const gitAnswered = new WeakMap<object, Set<string>>();
-function answersForGit(registry: object, definitions: readonly ActionDefinition[]): void {
-  const served = gitAnswered.get(registry) ?? new Set<string>();
-  for (const definition of definitions) served.add(definition.capability_id);
-  gitAnswered.set(registry, served);
-}
 
 /**
  * Git's `git.writers.integration.results@1` as a Coding test's own list answers it (batch 109-2: a reviewed integration is Git's
@@ -98,10 +87,14 @@ export function fakeIntegrationResults(actions: ReturnType<typeof pluginActions>
   integrationResults.add(actions.registry);
   actions.registry.registerProvider({ provider: { provider_id: "integration-results-fixture", title: "成果整合", kind: "system" }, definitions: [gitActions.integrationResults],
     handlers: [{ ...gitActions.integrationResults, handle: async () => structuredClone(await answer()) }] });
-  answersForGit(actions.registry, [gitActions.integrationResults]);
+  // Coding asks whether Git answers before it reads (`gitAnswers`), so the Host port `fakeProjectSettings` returns reports this one present too.
+  fixturePresent(actions.registry).add(gitActions.integrationResults.capability_id);
   return actions;
 }
 const integrationResults = new WeakSet<object>();
+/** Actions a fixture in this file serves beyond the project settings reads, per project registry: the dependency check reports them present. */
+const presentByRegistry = new WeakMap<object, Set<string>>();
+const fixturePresent = (registry: object): Set<string> => { let present = presentByRegistry.get(registry); if (!present) presentByRegistry.set(registry, present = new Set()); return present; };
 
 /**
  * The agent Host's plugin-only actions answered by a Coding test's own fake of the agent Host, so one table answers every one of
@@ -125,17 +118,14 @@ export type FakeHostTable = { invoke(definition: ActionDefinition, input: never,
 /**
  * A Coding test's host whose own table (`agentHost`) answers the agent Host's actions and the project's folder settings
  * (`fakeProjectSettings`). The first host made for a project's actions is the one that answers; `served` are the test's own
- * agent actions, `settings` the project settings reads its table answers. The returned host has the folder ports instead of the table;
- * its dependency check reports those settings reads and the Git actions a stand-in serves in these actions (`answersForGit`) as present.
+ * agent actions, `settings` the project settings reads its table answers. The returned host has the folder ports instead of the table.
  */
 export function withFakeAgentHost<H extends { actions: ReturnType<typeof pluginActions>; agentHost: FakeHostTable }>(host: H, served: readonly ActionDefinition[] = [],
   settings: readonly ActionDefinition[] = PROJECT_FOLDER_READS): Omit<H, "agentHost"> & ProjectFolderPorts {
   const { agentHost, ...rest } = host;
   fakeAgentHostActions(host.actions, (definition, input, options) => agentHost.invoke(definition, input as never, options), served);
   withoutRoles(host.actions);
-  const folders = fakeProjectSettings(host.actions, definition => agentHost.invoke(definition, [] as never), settings);
-  const git = gitAnswered.get(host.actions.registry);
-  return { ...rest, dependencyCheck: reference => git?.has(reference.capability_id) ? { available: true } : folders.dependencyCheck(reference) };
+  return { ...rest, ...fakeProjectSettings(host.actions, definition => agentHost.invoke(definition, [] as never), settings) };
 }
 
 /**
@@ -182,7 +172,7 @@ export function fakeProjectSettings(actions: ReturnType<typeof pluginActions>, a
   }
   const present = new Set(settings.map(definition => definition.capability_id));
   return {
-    dependencyCheck: reference => present.has(reference.capability_id) ? { available: true } : { available: false, code: "fixture.missing", reason: "The fixture serves only the project settings reads" },
+    dependencyCheck: reference => present.has(reference.capability_id) || presentByRegistry.get(actions.registry)?.has(reference.capability_id) ? { available: true } : { available: false, code: "fixture.missing", reason: "The fixture serves only the project settings reads" },
   };
 }
 const settingsServed = new WeakSet<object>();

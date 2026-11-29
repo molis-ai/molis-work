@@ -175,8 +175,9 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     scheduler = pluginSchedulerFor(manifest, context, projectLibrary?.client, options.scheduler, assertActive, {
       client: options.actions.client, plugin_caller: pluginCaller, provider_id: providerId, record: () => options.record?.(context.install_id) ?? null });
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
-    // A project instance has no owner files of its own: only a sandboxed package has them here, and the sandbox is refused the terminal at start.
-    terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: undefined, assertActive }) : undefined;
+    // A per-partition instance's owner files are its own (batch 109-3: no Home instance runs an ordinary plugin), so its terminal may open in
+    // them; a sandboxed package's are not reached this way, since the sandbox is refused the terminal at start.
+    terminal = options.home ? pluginTerminalFor({ home: options.home.directory, manifest, context, ownerFiles: definition.execution === "sandbox" ? undefined : ownerFiles?.client, assertActive }) : undefined;
     // Version control only for the Host's own build (S-git-plugin-command-scope); `{source_run}` reads resolve through the same checks as a
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,

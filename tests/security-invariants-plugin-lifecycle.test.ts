@@ -137,8 +137,10 @@ test("RAC-1839 S-84 BL-623 its own publisher's package of an installed plugin th
   } finally { await h.close(); }
 });
 
+// The person's switch-off is the partition's, kept with its member row in the project catalog (batch 109-3, user decision 2026-11-28), so the
+// restart cases run in a project the catalog holds, as every project of a real Home is.
 test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off across a restart; switched on it runs again", mac, async () => {
-  const h = await installedPackageHost(), publisher = newPublisher();
+  const h = await installedPackageHost({ catalog: true }), publisher = newPublisher();
   try {
     await h.install(signedPackage(publisher, readsAndWrites));
     await add(h, "one");
@@ -156,7 +158,7 @@ test("BL623-03 S-84 a signed plugin switched off keeps its data and stays off ac
 });
 
 async function upgradeWhileOff(restart: boolean) {
-  const h = await installedPackageHost(), publisher = newPublisher();
+  const h = await installedPackageHost({ catalog: true }), publisher = newPublisher();
   try {
     await h.install(signedPackage(publisher, readsAndWrites));
     await add(h, "one");

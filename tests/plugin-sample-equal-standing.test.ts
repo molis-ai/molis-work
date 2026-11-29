@@ -721,3 +721,93 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
     }
   } finally { await browser.close(); }
 });
+
+/** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
+function partitionSettingsPackage() {
+  const pluginId = "com.example.settings", key = "greeting", title = "Shared settings";
+  const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
+  return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
+    const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
+    contract.operations.find(item => item.id === "notes.add")!.effects.storage = ["read", "write"];
+    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"] } },
+      settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }], read_operation: "settings.read", write_operation: "settings.write" },
+    } satisfies SandboxPluginContract;
+    complete.operations.push(
+      { id: "settings.read", kind: "query", action_protocol: { kind: "settings", role: "read" }, input: SETTINGS_READ_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
+        effects: { storage: ["read"] }, errors: [], examples: [{ input: { keys: [key] }, output: example }] },
+      { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
+        effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
+    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
+    files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
+      const initial = ${JSON.stringify(example)};
+      async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }
+      export const operations`).replace(/\};\s*$/u, `
+      'settings.read': async (_, sdk) => get(sdk),
+      'settings.write': async (input, sdk) => {
+        const state = await get(sdk), row = state.values[0];
+        if (input.expected_revision !== row.revision || input.key !== row.key) throw Error('stale setting');
+        row.value = input.change.set; row.revision = String(Number(row.revision) + 1);
+        await sdk.storage.set('setting', JSON.stringify(state)); return state;
+      },
+    };`);
+    return { ...sandboxPluginManifest({ pluginId, version: manifest.version, name: title, publisher: manifest.publisher, presentation: false,
+      contract: complete, effects: effectsFromContract(complete) }), summary: title };
+  }, { pluginId });
+}
+
+// 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
+// what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs
+// in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.
+test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...mac, timeout: 180_000 }, async t => {
+  let f = await serveHomeRuntime(t);
+  const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "com.example.settings", bundle = partitionSettingsPackage();
+  for (const project of projects) {
+    const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+    const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+    await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Settings owner" });
+  }
+  const page = async (index: number) => {
+    const query = "?project=" + encodeURIComponent(projects[index]!.project_id);
+    const nav = await (await f.request("/settings/appearance" + query)).text();
+    const path = nav.match(/\/settings\/com[.]example[.]settings[^"?#\s]*/u)?.[0];
+    assert.ok(path, "the project's settings list the package");
+    const response = await f.request(path + query);
+    assert.equal(response.status, 200);
+    return response.text();
+  };
+  const write = async (index: number, value: string, revision: string) => {
+    const identity = settingsInstallation(await page(index));
+    return f.request("/api/settings/plugin-entries/write", { method: "POST", body: { ...identity, plugin_id: pluginId, project_id: projects[index]!.project_id,
+      key: "greeting", layer: "project", change: { set: value }, expected_revision: revision, request_id: value } });
+  };
+  const [a, b] = [settingsInstallation(await page(0)), settingsInstallation(await page(1))];
+  assert.equal(a.plugin_install_id, b.plugin_install_id, "one installation for both projects");
+  assert.equal((await write(0, "written-in-a", "1")).status, 200);
+  assert.doesNotMatch(await page(1), /written-in-a/u, "a value written in A is not B's");
+  assert.equal((await write(1, "written-in-b", "1")).status, 200, "B's setting still has its own first revision");
+  assert.match(await page(0), /written-in-a/u); assert.doesNotMatch(await page(0), /written-in-b/u);
+  assert.match(await page(1), /written-in-b/u);
+  assert.notEqual((await write(1, "stale-in-b", "1")).status, 200, "a write naming an old revision is refused in B");
+  // The installation's own data is the partition's as well.
+  const notes = async (index: number, add?: string) => {
+    const project = projects[index]!, client = f.host.actionClient(project.reference), owner = await f.host.localPersonContext(project.reference);
+    const views = (await client.discover(owner)).filter(view => view.provider.plugin_id === pluginId);
+    const call = (operation: string, input: unknown) => { const view = views.find(row => row.action.local_id === operation); assert.ok(view, operation);
+      return client.invoke(owner, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); };
+    if (add) await call("notes.add", { text: add });
+    return (await call("notes.list", {}) as { text: string }[]).map(row => row.text);
+  };
+  assert.deepEqual(await notes(0, "only-in-a"), ["only-in-a"]);
+  assert.deepEqual(await notes(1), [], "B does not read A's notes");
+  const home = f.home;
+  await f.host.close();
+  f = await serveHomeRuntime(t, { homeDirectory: home });
+  try {
+    assert.match(await page(0), /written-in-a/u);
+    assert.match(await page(1), /written-in-b/u);
+    assert.doesNotMatch(await page(1), /written-in-a/u);
+    assert.deepEqual(await notes(1), []);
+    assert.deepEqual(await notes(0), ["only-in-a"]);
+  } finally { await f.host.close(); }
+});

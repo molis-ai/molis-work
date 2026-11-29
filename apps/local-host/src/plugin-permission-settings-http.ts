@@ -9,15 +9,13 @@ import type { WebRequestContext } from "./web-route-table.js";
 
 const DOOR: Readonly<Record<string, { capability_id: string; version: number }>> = {
   "/api/settings/plugin-permissions/list": pluginInstallActions.homeInstalled,
-  "/api/settings/plugin-permissions/set": pluginInstallActions.setHomePermission,
 };
 
 /**
- * The Host settings door for the plugins that run as the Home's own instance (BL-700, S-94), shared by every project: what they hold, and
- * switching one optional permission. A signed package is installed in a partition (batch 109-3): it is switched off, on and taken off at that
- * partition's settings door, never here. The Host settings transport has already passed the shared local control guard. The person's act has no
- * project; the credential is this door's own and is issued here, so a plugin's page, a call made for the person and the project settings
- * route's credential are none of them good for it.
+ * The Host settings door for the plugins that run as the Home's own instance (BL-700, S-94), shared by every project: what they hold. Installing
+ * is the one consent for every declared permission (install means grant), so there is nothing to switch here. A signed package is installed in a
+ * partition (batch 109-3): it is switched off, on and taken off at that partition's settings door, never here. The Host settings transport has
+ * already passed the shared local control guard. The person's act has no project, and a plugin's page is refused.
  */
 export async function handlePluginPermissionSettingsHttp({ request, response, url, localHost }: WebRequestContext): Promise<boolean> {
   const definition = Object.hasOwn(DOOR, url.pathname) ? DOOR[url.pathname] : undefined;
@@ -27,7 +25,7 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人改插件的授权");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人查看插件的授权");
     const input = await readLocalWebBody(request);
     const caller = await localWebActionContext(localHost, undefined, PLUGIN_INSTALL_PERMISSIONS, controller.signal);
     const target = { capability_id: definition.capability_id, version: definition.version, provider_id: PLUGIN_INSTALL_PROVIDER_ID };

@@ -9,11 +9,11 @@ import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { assertPermissionSwitchTarget, type InstalledPluginEntry, type PermissionSwitchTarget } from "./plugin-installed-view.js";
+import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
-import { ensureProjectPlugins, projectPluginPlatform, runningProjectPlatform, runningProjectPluginState, type ProjectPluginState } from "./project-plugins.js";
+import { ensureProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
 import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
@@ -290,46 +290,6 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
 }
 
 /**
- * Switches one optional permission through the platform that owns this project's installation: its built-in plugins or its installed
- * packages. Only that Runtime stops the activation, saves its grants and starts it again.
- */
-export async function regrantPluginInProject(source: ProjectPluginHost, projectId: string, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void> {
-  const reference = source.host.projects().find(row => row.project_id === projectId);
-  if (!reference) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
-  await ensureProjectPluginActions(source, reference);
-  await source.host.withRuntime(reference, async runtime => {
-    const state = await runningProjectPluginState(runtime.store, runtime.project_id);
-    const found = state?.platform?.runtime.list().find(row => row.install_id === installId);
-    // A plugin with a library in each partition answers on its own instance here (batch 107).
-    const platform = found && state ? projectPluginPlatform(state, found.plugin_id) : null;
-    const record = found && platform?.runtime.list().find(row => row.install_id === installId);
-    if (platform && record && !isInstalledPackage(record) && platform.supervisor.state(record.plugin_id)?.install_id === installId) {
-      assertPermissionSwitchTarget(record, expected);
-      await platform.runtime.regrant(installId, permission, granted);
-      return;
-    }
-    if (source.options.homeDirectory) {
-      const installed = await installedPluginsOf(source, reference, runtime, true);
-      await installed.reconcilePublishers();
-      const owned = installed.records().find(row => row.install_id === installId);
-      if (owned) {
-        const release = installed.releaseFor(owned.plugin_id);
-        if (!release) {
-          if (installed.recoveryErrors.code(owned.plugin_id) === "plugin.publisher_revoked") {
-            throw pluginErrors.publisher_revoked("这个插件的发布者已被撤销信任，不能修改它的权限");
-          }
-          throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-        }
-        assertPermissionSwitchTarget(owned, expected);
-        await installed.platformFor(owned.plugin_id).runtime.regrant(installId, permission, granted);
-        return;
-      }
-    }
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  });
-}
-
-/**
  * The plugins that run as the Home's own instance, each with the Manifest the Home runs it by (BL-700) and why it is not running when the Home
  * knows (BL-715). A publisher the person took back is reconciled first, as a project's list does, so the state listed is the one after it.
  */
@@ -342,20 +302,6 @@ export async function installedHomePlugins(homePlugins: HomePluginHost | undefin
 export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {
   return homePlugins.installations().filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
     .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
-}
-
-/** Switches one optional permission of a Home instance: the Home platform's supervisor runs it, so the Home platform stops it and starts it again. */
-export async function regrantHomePlugin(homePlugins: HomePluginHost | undefined, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void> {
-  const platform = await homePlugins?.ready();
-  const record = platform?.runtime.list().find(row => row.install_id === installId && row.state !== "uninstalled");
-  if (!platform || !record) {
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  if (isInstalledPackage(record) || !homePlugins?.manifest(record.plugin_id)) {
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  assertPermissionSwitchTarget(record, expected);
-  await platform.runtime.regrant(installId, permission, granted);
 }
 
 /** The project's built-in Runtime plugins (Coding, Files, Git, ...): started once per project, their actions registered. */

@@ -89,7 +89,7 @@ const WAKE_SENSITIVE = new Set([
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest, instructions: FEED_INSTRUCTIONS, async start(context) {
-    for (const permission of feedManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of feedManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");

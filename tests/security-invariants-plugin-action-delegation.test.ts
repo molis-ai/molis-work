@@ -33,9 +33,9 @@ function delegateProbe(name: string, options: { declare?: boolean; consumes?: re
   const behavior: { handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "Keep what the delegated call returned" },
-      ...(options.declare === false ? [] : [{ permission: DELEGATE, required: false, reason: "Call other actions as the person who asked" }]),
-      ...(options.permissions ?? []).map(permission => ({ permission, required: false, reason: "Use what the target needs" }))],
+    permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
+      ...(options.declare === false ? [] : [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }]),
+      ...(options.permissions ?? []).map(permission => ({ permission, reason: "Use what the target needs" }))],
     capabilities: { provides: [], consumes: [...(options.consumes ?? [])] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
@@ -405,8 +405,8 @@ function routeProbe(name: string, consumes: readonly string[] = []) {
   } };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "Keep what the delegated call returned" },
-      { permission: DELEGATE, required: true, reason: "Call other actions as the person who asked" }],
+    permissions: [{ permission: "storage:private", reason: "Keep what the delegated call returned" },
+      { permission: DELEGATE, reason: "Call other actions as the person who asked" }],
     capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
@@ -482,7 +482,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
  * page of an installation that holds `actions:delegate` calls that installation's own action as the person. An installation without it
  * keeps what it had: its own grants, and nothing the person holds.
  */
-function pageProbe(name: string, delegate: boolean, consumes: readonly string[] = [], required = true) {
+function pageProbe(name: string, delegate: boolean, consumes: readonly string[] = []) {
   const id = `com.example.${name}`, contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", scope: "project", scheduling: "concurrent",
@@ -491,8 +491,8 @@ function pageProbe(name: string, delegate: boolean, consumes: readonly string[] 
   } };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "Keep what the call returned" },
-      ...(delegate ? [{ permission: DELEGATE, required, reason: "Call other actions as the person who asked" }] : [])],
+    permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
+      ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : [])],
     capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
@@ -568,21 +568,6 @@ test("WBR-06 S-43 from the page's action gateway, a page opened in one project i
   // The same call with that project's own page goes through: the refusal was the page id, nothing else.
   assert.equal((await elsewhere.run(held)).status, 200);
   assert.deepEqual(ran, [other.project_id]);
-});
-
-test("WBR-06 S-43 from the page's action gateway, an installation that declares actions:delegate without being granted it gets nothing of the person's: the target needing the person's permission never runs", async t => {
-  const held = target("delegate.page_ungranted_target", ["user", "workflow", "plugin"], [PERSON_HOLDS]);
-  const probe = pageProbe("pagedungranted", true, [held.capability_id], false);
-  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
-  const project = await s.createProject("Page with the permission declared only", []);
-  const ran: string[] = [];
-  t.after(s.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: PERSON_HOLDS_PROVIDER, title: "Delegation targets", kind: "system" },
-    definitions: [held], handlers: [{ ...held, handle: async () => { ran.push(held.capability_id); return "done"; } }] }));
-  const page = await openedPage(s, project.project_id, probe);
-  assert.equal(probe.grants().includes(DELEGATE), false, "the optional permission was not granted");
-  const refused = await page.run(held);
-  assert.notEqual(refused.status, 200, await refused.clone().text());
-  assert.deepEqual(ran, []); assert.equal(probe.delivered(), null);
 });
 
 const TYPED: ActionDefinition = { ...OPEN, capability_id: "delegate.typed", action: { ...OPEN.action, title: "delegate.typed",

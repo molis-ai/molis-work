@@ -372,7 +372,7 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
     },
   };
   const manifest = parsePluginManifest(manifestOf({
-    permissions: [{ permission: "notes:read", required: true, reason: "读取笔记", reason_text: { key: "notes.perm.read" } }],
+    permissions: [{ permission: "notes:read", reason: "读取笔记", reason_text: { key: "notes.perm.read" } }],
     actions: [query],
     read_groups: [{
       group_id: "notes",

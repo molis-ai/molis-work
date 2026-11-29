@@ -15,7 +15,7 @@ import type {PrivateValueReplicationOwner} from '@molis-ai/molis-work-contracts/
 test('private replication refuses a false absent-row CAS instead of acknowledging newly created content',()=>{
  const db=openPluginTestDatabase(':memory:');try{const repository=new SqlitePluginPrivateStorage(db);
   const definition=createGithubIntegrationPlugin({provider:{type:'fixture',async health(){return {ok:true,status:'connected',message:'ready'};},async sync(){return {ok:true,mode:'fixture',items:[],cursor:null};}}});
-  const manifest={...definition.manifest,permissions:[...definition.manifest.permissions,{permission:'storage:private',required:true,reason:'fixture'}]};
+  const manifest={...definition.manifest,permissions:[...definition.manifest.permissions,{permission:'storage:private',reason:'fixture'}]};
   const storage=repository.forPlugin({install_id:'replica-test:project',plugin_id:manifest.plugin_id,version:manifest.version,deployment:'local',grants:['storage:private'],project_id:'project',requireGrant(){}},manifest);
   const owner:PrivateValueReplicationOwner={id:'private_test',assetKind:'private_test',namespacePrefix:'replica-test:',key:'state',journal:[{array:'items',id:'id'}],project(){return null;},validate(){},restore(){storage.set('state','{"items":[]}');return null;}};
   const port=privateValueReplicaOwner(db,owner,{spaceId:'space',projectId:'project',title:'project',authorize(){}});
@@ -38,7 +38,7 @@ test("Plugin private storage persists opaque values, isolates signatures and rej
     let storage!: PluginPrivateStorage;
     const manifest = { ...base.manifest, publisher: { ...base.manifest.publisher, signature },
       permissions: [...base.manifest.permissions,
-        { permission: "storage:private", required: false, reason: "Keep personal notes locally" }] };
+        { permission: "storage:private", reason: "Keep personal notes locally" }] };
     const definition: PluginDefinition = { manifest, async start(context) {
       storage = owner.forPlugin(context, manifest);
       return base.start(context);
@@ -96,7 +96,7 @@ test("startup never upgrades an installed version; an explicit upgrade validates
     const manifest = { ...base.manifest, version,
       ...(options.migratableFrom ? { upgrade_compatibility: { migratable_from_versions: options.migratableFrom } } : {}),
       permissions: [...base.manifest.permissions,
-        { permission: "storage:private", required: true, reason: "Save drafts" }] };
+        { permission: "storage:private", reason: "Save drafts" }] };
     return {
       manifest,
       async start(context) { storage = owner.forPlugin(context, manifest); return base.start(context); },
@@ -149,7 +149,7 @@ test("failed candidate startup restores private data and leaves the previous ins
     ...base.manifest,
     version,
     ...(compatibility ? { upgrade_compatibility: { compatible_from_versions: compatibility } } : {}),
-    permissions: [...base.manifest.permissions, { permission: "storage:private", required: true, reason: "Save drafts" }],
+    permissions: [...base.manifest.permissions, { permission: "storage:private", reason: "Save drafts" }],
   });
   const oldManifest = manifestFor("1.0.0");
   let oldStorage!: PluginPrivateStorage;
@@ -213,7 +213,7 @@ test("incompatible upgrade preflight failure leaves the old plugin available and
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   }) });
   const permissions = [...base.manifest.permissions,
-    { permission: "storage:private", required: true, reason: "Keep private drafts" }];
+    { permission: "storage:private", reason: "Keep private drafts" }];
   const oldManifest: PluginManifest = { ...base.manifest, version: "1.0.0", permissions };
   const targetManifest: PluginManifest = {
     ...base.manifest, version: "2.0.0", permissions,
@@ -319,7 +319,7 @@ test("atomic private storage rejects stale writers across connections without ov
   const firstDb = openPluginTestDatabase(file), secondDb = openTestSqlite(file);
   let permitted = true;
   const manifest = {plugin_id:"io.molis.work.storage-test",version:"1.0.0",
-    permissions:[{permission:"storage:private",required:true,reason:"test"}]} as PluginManifest;
+    permissions:[{permission:"storage:private",reason:"test"}]} as PluginManifest;
   const context = {plugin_id:manifest.plugin_id,version:manifest.version,install_id:"one",
     requireGrant(){if(!permitted)throw new Error("revoked");}} as unknown as PluginStartContext;
   try {

@@ -12,7 +12,7 @@ const code = (expected: string) => (error: unknown) => (error as { code?: string
 const manifest: PluginManifest = {
   schema_version: 1, host_api_version: 1, plugin_id: "com.example.domainsprobe", version: "1.0.0", name: "Domains probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-domains" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, required: true, reason: "probe" })),
+  permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 

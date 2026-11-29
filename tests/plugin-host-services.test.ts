@@ -78,12 +78,12 @@ function manifestFor(input: {
     publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
-      { permission: "ui:register", required: true, reason: "注册视图" },
+      { permission: "ui:register", reason: "注册视图" },
       ...((input.outputs ?? []).length > 0
-        ? [{ permission: "artifact:write", required: true, reason: "发布端口值" }]
+        ? [{ permission: "artifact:write", reason: "发布端口值" }]
         : []),
       ...((input.inputs ?? []).length > 0
-        ? [{ permission: "artifact:read", required: true, reason: "读取输入" }]
+        ? [{ permission: "artifact:read", reason: "读取输入" }]
         : []),
     ],
     capabilities: { provides: [], consumes: input.consumes ?? [] },
@@ -397,7 +397,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
   try {
     const REPORT = "demo.report";
     const producer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    producer.permissions.push({ permission: "artifact:read", required: true, reason: "读取自己的固定成果" });
+    producer.permissions.push({ permission: "artifact:read", reason: "读取自己的固定成果" });
     producer.ports!.outputs.push({ port: "report", artifact_type_id: REPORT, schema_version: 1 });
     // Each 成果 type a plugin pins is named and has a preview action of its own plugin.
     const reportPreview = artifactPreview(PRODUCER, REPORT), otherPreview = artifactPreview(PRODUCER, "other.type"), consumerPreview = artifactPreview(CONSUMER, REPORT);
@@ -409,7 +409,7 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     consumer.artifacts.consumes.push({ artifact_type_id: REPORT, schema_version: 1 });
     consumer.actions = [consumerPreview.definition];
     consumer.artifacts.produces.push(consumerPreview.type);
-    consumer.permissions.push({ permission: "artifact:write", required: true, reason: "发布自己的成果" });
+    consumer.permissions.push({ permission: "artifact:write", reason: "发布自己的成果" });
     await rig.supervisor.start([{ definition: definitionFor(rig, producer, [reportPreview.handler, otherPreview.handler]) }, { definition: definitionFor(rig, consumer, [consumerPreview.handler]) }]);
     rig.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: "report", source_plugin_id: PRODUCER, source_port: "report", origin: "user", actor_id: "tester" });
     const services = rig.services[PRODUCER]!, outputs = services.outputs!;
@@ -441,7 +441,7 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
   try {
     const REPORT = "demo.report";
     const reader = manifestFor({ id: CONSUMER, inputs: ["payload"] }), writer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    reader.permissions.push({ permission: "artifact:write", required: true, reason: "固定自己的成果" });
+    reader.permissions.push({ permission: "artifact:write", reason: "固定自己的成果" });
     const readerPreview = artifactPreview(CONSUMER, REPORT), writerPreview = artifactPreview(PRODUCER, REPORT);
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
@@ -464,7 +464,7 @@ test("W4-04-02 a plugin reads back a version it pinned itself, archived and not 
   try {
     const REPORT = "demo.report";
     const reader = manifestFor({ id: CONSUMER, inputs: ["payload"] }), writer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    reader.permissions.push({ permission: "artifact:write", required: true, reason: "固定自己的成果" });
+    reader.permissions.push({ permission: "artifact:write", reason: "固定自己的成果" });
     const readerPreview = artifactPreview(CONSUMER, REPORT), writerPreview = artifactPreview(PRODUCER, REPORT);
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
@@ -490,7 +490,7 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
   const rig = harness(() => []);
   try {
     const producer = manifestFor({ id: PRODUCER, outputs: ["payload"] });
-    producer.permissions.push({ permission: "artifact:read", required: true, reason: "读取自己的过程项" });
+    producer.permissions.push({ permission: "artifact:read", reason: "读取自己的过程项" });
     producer.process_items!.consumes.push({ artifact_type_id: TYPE, schema_version: 1 });
     await rig.supervisor.start([
       { definition: definitionFor(rig, producer) },
@@ -574,7 +574,7 @@ test("saved history refuses a foreign Runtime before selecting its session stora
   const rig = harness(() => []);
   try {
     const manifest = manifestFor({ id: PRODUCER });
-    manifest.permissions.push({ permission: "storage:private", required: true, reason: "Read owned history" });
+    manifest.permissions.push({ permission: "storage:private", reason: "Read owned history" });
     const agent = { roles: [{ role_id: "reader", version: 1, name: "Reader", workspace: "none" as const, prompts: ["reader"] }], prompts: [{ prompt_id: "reader", version: 1 }] };
     await rig.supervisor.start([{ definition: definitionFor(rig, { ...manifest, agent }) }]);
     const history = rig.services[PRODUCER]?.savedHistory;

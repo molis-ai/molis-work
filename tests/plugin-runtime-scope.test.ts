@@ -111,7 +111,7 @@ test("RAC-961 the Runtime a package is installed into is the one its Manifest na
 
 test("RAC-742 only the Host's own build can be installed with local_tools: an unsigned, pinned or generated plugin that declares them is refused before any record", () => {
   const declared = definition(manifest(undefined, {
-    permissions: [{ permission: "local-tools:read", required: true, reason: "Look for the tools it can use" }],
+    permissions: [{ permission: "local-tools:read", reason: "Look for the tools it can use" }],
     local_tools: { tools: [{ tool_id: "probe", binaries: ["probe"] }] },
   } as Partial<PluginManifest>));
   const pinned = { level: "pinned", publisher_key_id: `ed25519:sha256:${"b".repeat(64)}` } as const;

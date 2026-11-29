@@ -249,7 +249,7 @@ test("installation generations survive restart but change on same-millisecond re
   const repository = new MemoryPluginRuntimeRepository();
   let clock = new Date('2026-09-28T00:00:00.000Z');
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, now: () => clock });
-  const grants = definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
+  const grants = definition.manifest.permissions.map(item => item.permission);
   const input = { definition, deployment: 'local' as const, grants, trust: { level: 'unsigned' as const } };
   const first = runtime.install(input).install, originalGeneration = first.installation_generation;
   assert.ok(first.installation_generation);
@@ -295,7 +295,7 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
     kind: "app",
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: PROBE_PERMISSION, required: true, reason: "探针" }],
+    permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
@@ -624,7 +624,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   let routes = 0;
   const producer: PluginDefinition = {
     manifest: probeManifest(producerId, {
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布探针成果" }],
+      permissions: [{ permission: "artifact:write", reason: "发布探针成果" }],
       ports: {
         inputs: [],
         outputs: [{ port: "project", artifact_type_id: "audit.project", schema_version: 1 }],
@@ -643,7 +643,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   };
   const consumer: PluginDefinition = {
     manifest: probeManifest(consumerId, {
-      permissions: [{ permission: "artifact:read", required: true, reason: "读取探针成果" }],
+      permissions: [{ permission: "artifact:read", reason: "读取探针成果" }],
       ports: {
         inputs: [{ port: "project", artifact_type_id: "audit.project", schema_version: 1 }],
         outputs: [],

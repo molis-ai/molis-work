@@ -92,7 +92,7 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
   return { manifest: goalsManifest, async start(context) {
-    for (const permission of goalsManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of goalsManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
     const approvalRules = database?.approvalRules, approvalHistory = database?.approvalHistory;

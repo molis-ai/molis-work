@@ -21,7 +21,7 @@ import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import type { PluginInstalledPermissionView, PluginInstalledView, PluginInstallPreview, PluginPublisherPin, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import type { PluginInstalledView, PluginInstallPreview, PluginPublisherPin, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease, PackageInstallChoices, PackageInstallSecret } from './installed-release.js';
 import { consentsChanged } from './consent-revision.js';
@@ -33,8 +33,7 @@ import { HOST_PLUGIN_IDS, RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import type { PermissionSwitchTarget } from './plugin-installed-view.js';
-import { sandboxProjectedPermissions, sandboxRequestedPermissions } from '@molis-ai/molis-work-plugin-sdk';
+import { sandboxProjectedPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { validateSandboxHomeSchema } from './plugin-sandbox-home-library.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
@@ -85,11 +84,8 @@ export interface PluginInstallPorts {
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   /** Repairs exactly the installation granted by a protected settings entry. */
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string; version: string }>;
-  /** Switches one optional permission of an installation in the project and restarts it on the new grants (`PluginRuntime.regrant`); a Host that cannot leaves it out. */
-  regrant?(projectId: string, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void>;
-  /** The same two for the plugins that run as the Home's own instance (BL-700); a Host without a Home leaves them out. */
+  /** The plugins that run as the Home's own instance (BL-700); a Host without a Home leaves it out. */
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
-  homeRegrant?(installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void>;
   /** Switches a signed package installed in the Home off or on, or takes it off (BL-715); answers its state afterwards. A Host without a Home leaves it out. */
   homeControl?(pluginId: string, action: 'disable' | 'enable' | 'uninstall', input: { keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome>;
   /** The release's folder of the packages it ships uninstalled (`bundledPackagesDirectory`); a Host without one ships none. */
@@ -174,19 +170,13 @@ interface Held extends PreviewOwner {
   expires: number;
 }
 
-/** What confirming answers: the installed plugin, and the optional switches of an upgrade that could not be moved (the upgrade itself stands). */
-export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; permission_changes_failed?: string[]; retained_cleanup_incomplete?: boolean }
+/** What confirming answers: the installed plugin. */
+export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; retained_cleanup_incomplete?: boolean }
 export interface PluginInstallConfirmInput {
   discard_kept_data?: boolean;
   preview_id: string;
   consent: boolean;
   pin_label?: string;
-  /**
-   * The optional permissions that are to be on once this is installed, of those the preview listed as optional and requested. A first
-   * installation starts with them; an upgrade moves each switch that differs from the installation's. Absent: a first installation
-   * holds only what is required, an upgrade keeps its switches.
-   */
-  optional_permissions?: string[];
 }
 
 /**
@@ -379,7 +369,6 @@ export class PluginInstallService {
       preview: { plugin_id: manifest.plugin_id, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: pin !== undefined,
         permissions: permissionViews(
           manifest,
-          manifest.kind === 'app' ? sandboxRequestedPermissions(pkg.permissions) : undefined,
           sandboxProjectedPermissions(manifest, pkg.permissions, 'contract' in pkg ? pkg.contract.permission_reasons : undefined),
           resolve,
         ), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) },
@@ -453,24 +442,22 @@ export class PluginInstallService {
     if (input.discard_kept_data === true) {
       if (!held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
     } else if (held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
-    const chosen = this.chosen(held, input.optional_permissions, secrets);
+    const chosen = this.chosen(held, secrets);
     return this.confirmHeld(held, input.pin_label, who.actor_id, chosen, caller, undefined, complete);
   }
 
   /**
-   * What the person chose besides agreeing, checked against what the preview showed: a switch only for a permission the preview listed
-   * as optional and requested, a key only for a reference the package names. Anything else is refused before the publisher is pinned or
-   * the package kept.
+   * What the person typed besides agreeing, checked against what the preview showed: a key only for a reference the package names.
+   * Anything else is refused before the publisher is pinned or the package kept. The agreement itself covers every permission the
+   * preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
    */
-  private chosen(held: Held, optional: readonly string[] | undefined, secrets: readonly PackageInstallSecret[]): { optional?: string[]; secrets: readonly PackageInstallSecret[] } {
-    const offered = held.view.preview.permissions.filter(row => !row.required && row.requested).map(row => row.permission);
-    if (optional?.some(permission => !offered.includes(permission))) throw pluginErrors.grant_denied('这个包没有请求这项可选权限，不能在安装时打开');
+  private chosen(held: Held, secrets: readonly PackageInstallSecret[]): { secrets: readonly PackageInstallSecret[] } {
     const refs = held.pkg.permissions.secretRefs ?? [];
     if (secrets.some(secret => !refs.includes(secret.name)) || new Set(secrets.map(secret => secret.name)).size !== secrets.length) throw new ActionError('actions.input_invalid', '密钥和这个包声明的不一致');
-    return { ...(optional ? { optional: [...new Set(optional)] } : {}), secrets };
+    return { secrets };
   }
 
-  private async confirmHeld(held: Held, pinLabel: string | undefined, actorId: string, chosen: { optional?: string[]; secrets: readonly PackageInstallSecret[] }, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
+  private async confirmHeld(held: Held, pinLabel: string | undefined, actorId: string, chosen: { secrets: readonly PackageInstallSecret[] }, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
     const { runtime_scope, publisher: { key_id } } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
@@ -517,12 +504,10 @@ export class PluginInstallService {
       const directory = this.ports.packages.save(held.bundle, held.pkg);
       const release = packagedRelease(held.pkg, directory, this.now());
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
-      const present = inHome ? homePresent : projectPresent;
-      // A first installation starts with the switches the person chose; an upgrade keeps its own and moves the ones that differ afterwards.
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
       const sharedSecrets = chosen.secrets.length ? { secrets: chosen.secrets } : {};
-      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets, ...(!present && chosen.optional?.length ? { optional: chosen.optional } : {}) };
+      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets };
       const discardScopes: InstallScope[] = [
         ...(held.kept.home ? [{ kind: 'home' as const }] : []),
         ...(held.kept.project ? [{ kind: 'project' as const, project_id: held.project_id }] : []),
@@ -545,18 +530,7 @@ export class PluginInstallService {
           installed.retained_cleanup_incomplete = true;
         }
       }
-      if (!present || !chosen.optional) return installed;
-      // The upgrade stands whatever happens to a switch: each one that differs is moved as the settings move it, and one that fails is named.
-      const failed: string[] = [], held_now = new Set(present.record.grants), wanted = new Set(chosen.optional);
-      for (const row of held.view.preview.permissions) {
-        if (row.required || !row.requested || held_now.has(row.permission) === wanted.has(row.permission)) continue;
-        try {
-          assertCurrent();
-          if (inHome) await this.setHomePermission(present.record.install_id, row.permission, wanted.has(row.permission));
-          else await this.setPermission(held.project_id, present.record.install_id, row.permission, wanted.has(row.permission));
-        } catch { failed.push(row.permission); }
-      }
-      return failed.length ? { ...installed, permission_changes_failed: failed } : installed;
+      return installed;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();
   }
@@ -593,44 +567,12 @@ export class PluginInstallService {
   }
 
   /**
-   * The person's switch for one optional permission of a plugin installed in this project (PG-002, S-94). The installation must be one of the
-   * project's; what the Manifest does not declare, or a required one switched off, is refused by the Runtime (`plugin.grant_denied`).
-   * Answers the installation's permissions as they stand after, and whether anything changed.
+   * A signed sandbox app's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
+   * shown with that recovery code instead of its permissions.
    */
-  async setPermission(projectId: string, installId: string, permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const { regrant } = this.ports;
-    return this.switchPermission(() => this.ports.installed(projectId), regrant && (expected => regrant(projectId, installId, permission, granted, expected)), installId, permission, granted, locale);
-  }
-
-  /** The same switch for a plugin that runs as the Home's own instance, shared by every project (BL-700, S-94). */
-  async setHomePermission(installId: string, permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const { homeInstalled, homeRegrant } = this.ports;
-    if (!homeInstalled) throw pluginErrors.state_invalid('这个宿主没有个人空间');
-    return this.switchPermission(homeInstalled, homeRegrant && (expected => homeRegrant(installId, permission, granted, expected)), installId, permission, granted, locale);
-  }
-
-  private async switchPermission(list: () => Promise<InstalledPluginEntry[]>, regrant: ((expected: PermissionSwitchTarget) => Promise<void>) | undefined, installId: string,
-    permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const find = async () => (await list()).find(entry => entry.record.install_id === installId);
-    const before = await find();
-    if (!before?.manifest) throw pluginErrors.definition_missing('这里没有这个插件的安装，或读不到它安装时的声明');
-    if (granted) {
-      const requested = this.requested(before);
-      if (requested !== undefined && !requested.includes(permission)) throw pluginErrors.grant_denied('这个权限只是资源形状声明，本次操作没有请求，不能授予');
-    }
-    if (!regrant) throw pluginErrors.state_invalid('这个宿主不能改插件的授权');
-    await regrant(before.record);
-    const after = await find();
-    if (!after?.manifest) throw pluginErrors.definition_missing('这个插件的安装已经不在');
-    const held = new Set(before.record.grants);
-    return { install_id: installId, permissions: this.views([after], locale)[0]!.permissions.slice(),
-      changed: after.record.grants.length !== held.size || after.record.grants.some(grant => !held.has(grant)) };
-  }
-
-  private requested(entry: InstalledPluginEntry): readonly string[] | undefined {
-    if (entry.record.execution !== 'sandbox' || entry.record.publisher_trust !== 'pinned' || entry.manifest?.kind !== 'app') return undefined;
-    const saved = this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version);
-    return sandboxRequestedPermissions(saved.permissions);
+  private assertPackageReadable(entry: InstalledPluginEntry): void {
+    if (entry.record.execution !== 'sandbox' || entry.record.publisher_trust !== 'pinned' || entry.manifest?.kind !== 'app') return;
+    this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version);
   }
 
   private localeReaderFor(entry: InstalledPluginEntry) {
@@ -646,7 +588,7 @@ export class PluginInstallService {
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
-      try { return { ...entry, requestedPermissions: this.requested(entry) }; }
+      try { this.assertPackageReadable(entry); return entry; }
       catch (error) { const code = (error as { code?: unknown } | null)?.code; return { ...entry, manifest: undefined, recoveryCode: typeof code === 'string' ? code : 'plugin.package_invalid' }; }
     }), this.ports.ledger, entry => manifestWordResolver(this.localeReaderFor(entry), targetLocale));
   }

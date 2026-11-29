@@ -62,7 +62,7 @@ test("a plugin with a declared library input is offered a report's version, read
   const report = { artifact_type_id: "coding.report.v1", schema_version: 1 }, PROBE = "com.example.report-input-probe";
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: PROBE, version: "1.0.0", name: "报告输入", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-report-input" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", required: true, reason: "读取固定的执行报告" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "artifact:read", reason: "读取固定的执行报告" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [report] }, process_items: { produces: [], consumes: [report] }, ui: { contributions: [], views: [] },
     ports: { inputs: [{ port: "report", ...report, optional: true }], outputs: [] } };
   const started = await platform.start([{ definition: { manifest, async start() { return { kind: "app", views: [], onUpstreamReady: () => {} }; } }, grants: ["artifact:read"] }]);

@@ -96,7 +96,7 @@ test("SPC-C04: content Manifest limits Blueprint locales to non-default declared
   for (const field of ["agent", "actions", "settings_entries", "adopts", "databases"]) {
     assert.match(readProblems(() => parsePluginManifest({ ...manifest, [field]: [] }))[0]!.reason, new RegExp(field));
   }
-  assert.match(readProblems(() => parsePluginManifest({ ...manifest, permissions: [{ permission: "store:write", reason: "x", required: true }] }))[0]!.reason, /permissions/);
+  assert.match(readProblems(() => parsePluginManifest({ ...manifest, permissions: [{ permission: "store:write", reason: "x" }] }))[0]!.reason, /permissions/);
 });
 
 test("SPC-C04/SPC-C05: missing and extra files, UTF-8, translation drift and locale diagnostics refuse the whole pack", () => {
@@ -153,7 +153,7 @@ test("SPC-C07: public Manifest parsing validates the content adopter's exact loc
   const { saveDraft, read } = homePageActions;
   const ref = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
   manifest.actions = [saveDraft, read];
-  manifest.permissions = ["home:read", "home:write"].map(permission => ({ permission, reason: "首页内容", required: true }));
+  manifest.permissions = ["home:read", "home:write"].map(permission => ({ permission, reason: "首页内容" }));
   manifest.adopts = [{ type: HOME_PAGE_CONTENT_TYPE, title: { key: "common.home" }, schema: HOME_PAGE_DRAFT_SCHEMA, adopt: ref(saveDraft), read: ref(read) }];
   assert.equal(parsePluginManifest(manifest), manifest);
   assert.equal(readProblems(() => parsePluginPackageManifest(manifest))[0]?.path, "adopts");

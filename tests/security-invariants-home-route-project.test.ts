@@ -172,7 +172,7 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
   const relay: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "relay", kind: "app",
     publisher: { publisher_id: "example", signature: "home-relay" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "探针" }, { permission: "relay:read", required: true, reason: "探针" }],
+    permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
     routes: ["own", "plain", "spread"].map(name => ({ route_id: name, method: "GET" as const, path: `/${name}`, permission: "relay:read" })) },
     async start(context) {

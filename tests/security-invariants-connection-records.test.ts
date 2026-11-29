@@ -31,7 +31,7 @@ const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\ther
 const manifest = {
   schema_version: 1, host_api_version: 1, plugin_id: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
   publisher: { publisher_id: "example", signature: "connection-records" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [{ permission: "connections:use", required: false, reason: "连接服务测试声明" }],
+  permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;

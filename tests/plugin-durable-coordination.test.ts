@@ -119,7 +119,7 @@ function process(file: string, options: {
     manifest: {
       ...baseManifest(PROJECTS),
       // Ports imply these declarations; the Manifest validator refuses a Plugin without them.
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布当前项目" }],
+      permissions: [{ permission: "artifact:write", reason: "发布当前项目" }],
       // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
       artifacts: { produces: [], consumes: [] },
       process_items: { produces: [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }], consumes: [] },
@@ -146,7 +146,7 @@ function process(file: string, options: {
   const coding: PluginDefinition = {
     manifest: {
       ...baseManifest(CODING),
-      permissions: [{ permission: "artifact:read", required: true, reason: "读取当前项目" }],
+      permissions: [{ permission: "artifact:read", reason: "读取当前项目" }],
       artifacts: { produces: [], consumes: [] },
       process_items: { produces: [], consumes: [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }] },
       ports: {

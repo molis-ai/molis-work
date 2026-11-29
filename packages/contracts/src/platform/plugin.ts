@@ -292,14 +292,11 @@ export interface PluginRuntimeApi {
     assertCommitted?: () => void; previousManifest?: PluginManifest; persistApproval?: PluginDatabaseApproval }): Promise<PluginLifecycleReceipt>;
   /** Generated plugins only: restore earlier code while retaining current private data. */
   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
-  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
   /**
-   * The person's switch for one optional permission of an installation: stop (if running), change the grants, start again, as one step.
-   * Taking a permission away takes effect at once: the running activation's authority is withdrawn before anything else and the new
-   * grants are saved even if the restart then fails. A permission the Manifest does not declare, or a required one switched off, is
-   * `plugin.grant_denied`.
+   * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
+   * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.
    */
-  regrant(installId: string, permission: string, granted: boolean): Promise<PluginLifecycleReceipt>;
+  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
   start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**

@@ -131,7 +131,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const reader = defineSubjectContextAction("newcomer.subject.read", 1, "newcomer-note", "新插件笔记", ["newcomer:read"]);
     const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.newcomer-search", version: "1.0.0", name: "新插件",
       kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "newcomer:read", required: false, reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+      permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [
         { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", summary: "",
           updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },

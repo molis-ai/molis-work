@@ -25,8 +25,8 @@ test('SDK-1 fixed effects and Manifest fields are shared by external sandbox aut
       publisher: { publisher_id: 'author', signature: 'fixed-key' }, effects: effectsFromContract(contract), presentation });
     assert.equal(manifest.runtime, undefined, 'a signed package runs in the partition it is installed in (batch 109-3)');
     assert.equal(manifest.entrypoints[0]!.entrypoint, './plugin.mjs');
-    assert.deepEqual(manifest.permissions, [{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' },
-      { permission: 'projects:exist', required: false, reason: '检查已持有的项目编号是否仍存在' }]);
+    assert.deepEqual(manifest.permissions, [{ permission: 'storage:private', reason: '保存这个插件自己的数据' },
+      { permission: 'projects:exist', reason: '检查已持有的项目编号是否仍存在' }]);
     assert.deepEqual(manifest.capabilities.consumes, presentation ? ['ui.plugin-presentation'] : []);
     assert.deepEqual(manifest.requires?.map(item => [item.capability_id, item.version]) ?? [], presentation ? [['ui.plugin-presentation', 1]] : []);
   }

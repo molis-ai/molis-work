@@ -45,7 +45,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const privateAction = { ...read, capability_id: "unknown.user-only", action: { ...read.action, audiences: ["user" as const] } };
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.agent-notes", version: "1.0.0", name: "原插件笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "agent-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, required: false, reason: "访问原笔记" })),
+    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write, privateAction] },
     async start() { return { kind: "app", actions: [{ ...read, handle: () => note() }, { ...privateAction, handle: () => note() }, { ...write, handle: (_caller, input) => {
       store.db.prepare("UPDATE fixture_agent_notes SET state = ? WHERE id = 'note-1'").run((input as { state: string }).state); return note();

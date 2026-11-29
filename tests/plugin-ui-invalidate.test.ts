@@ -22,7 +22,7 @@ function viewProbe(name: string, views = true) {
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `views-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: write, required: true, reason: "改动自己的内容" }],
+    permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: views ? { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] } : { contributions: [] },
     actions: [touch], routes: [{ route_id: "touch", method: "POST", path: "/touch", permission: write }] },

@@ -465,8 +465,8 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
     publisher: { publisher_id: "pub-1", signature: "sig-1" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
-      { permission: "todo:read", required: true, reason: "read todos" },
-      { permission: "todo:write", required: true, reason: "write todos" },
+      { permission: "todo:read", reason: "read todos" },
+      { permission: "todo:write", reason: "write todos" },
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
@@ -599,7 +599,7 @@ function evidenceProbe() {
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, required: true, reason: "Evidence probe" })),
+    permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
   let services: PluginHostServices | undefined, next: EvidenceUse | undefined;
   const definition: PluginDefinition = { manifest, start(context) {

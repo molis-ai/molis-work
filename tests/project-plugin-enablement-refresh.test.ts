@@ -9,8 +9,6 @@ import { ensureProjectPlugins, runningProjectPlatform } from "@molis-ai/molis-wo
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
 import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
@@ -262,42 +260,6 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
     assert.deepEqual(f.events(), events);
   });
 }
-
-test("SPC-C08 a permission withdrawn while enablement is in flight stays withdrawn on recovery", async t => {
-  const entered = deferred(), release = deferred();
-  let waitAndFail = false;
-  let lastGrants: readonly string[] = [];
-  beforeStart(t, coding, async context => {
-    lastGrants = context.grants;
-    if (!waitAndFail) return;
-    entered.resolve();
-    await release.promise;
-    throw new Error("test Coding start failure");
-  });
-  const f = await projectRefreshFixture(t, "Withdraw while enabling");
-  await f.setMember("coding", true);
-  assert.deepEqual(await f.refresh(), []);
-  const installId = f.installId(CODING_PLUGIN_ID);
-  assert.ok(lastGrants.includes("model:invoke"));
-  await f.setMember("coding", false);
-  assert.deepEqual(await f.refresh(), []);
-
-  waitAndFail = true;
-  await f.setMember("coding", true);
-  const attempt = f.refresh();
-  await Promise.race([entered.promise, attempt.then(() => assert.fail("the real start never reached its hook"))]);
-  const withdrawn = f.platform.runtime.regrant(installId, "model:invoke", false);
-  release.resolve();
-  const [unfinished, receipt] = await Promise.all([attempt, withdrawn]);
-  assert.equal(unfinished?.some(change => change.plugin_id === CODING_PLUGIN_ID && change.desired_enabled), true);
-  assert.equal(receipt.install.grants.includes("model:invoke"), false);
-
-  waitAndFail = false;
-  assert.equal((await f.page()).status, 200);
-  assert.equal(f.platform.runtime.get(installId).state, "running");
-  assert.equal(lastGrants.includes("model:invoke"), false);
-  assert.equal(f.platform.runtime.get(installId).grants.includes("model:invoke"), false);
-});
 
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
   replaceFactory(t, schedule, definition => ({

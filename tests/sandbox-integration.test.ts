@@ -35,7 +35,7 @@ function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
     schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "保存这个插件自己的数据" }],
+    permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     connection_services: [SERVICE], integrations: [{ integration_id: "example-feed", kind: "source", service_id: "example-feed" }],
     ...extra,

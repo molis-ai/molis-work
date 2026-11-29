@@ -82,35 +82,34 @@ async function openHost(t: TestContext) {
 }
 
 /** What a writer's caller declares and is granted: Git's writer actions declare only the folder read. */
-const reader: PluginManifest["permissions"] = [{ permission: READ, required: false, reason: "Reads the project's folders through Git" }];
+const reader: PluginManifest["permissions"] = [{ permission: READ, reason: "Reads the project's folders through Git" }];
 
 test("S-50 PG-009 a review: permission without its declared kind, a declared kind without its permission, or a malformed kind is refused when the Manifest is read and when it is installed", () => {
   // W5-01-CODING-40, batch 109-2: a kind exists only as the plugin's own declaration (`reviews.kinds`) together with its permission.
-  const undeclared = kindManifest("undeclared-kind", [{ permission: "review:git-reset", required: false, reason: "A kind nobody declared" }], false);
+  const undeclared = kindManifest("undeclared-kind", [{ permission: "review:git-reset", reason: "A kind nobody declared" }], false);
   assert.throws(() => parsePluginManifest(undeclared), { code: "plugin.manifest_invalid" });
-  assert.throws(() => parsePluginManifest(kindManifest("bare", [{ permission: "review:", required: false, reason: "No kind" }])), { code: "plugin.manifest_invalid" });
+  assert.throws(() => parsePluginManifest(kindManifest("bare", [{ permission: "review:", reason: "No kind" }])), { code: "plugin.manifest_invalid" });
   const withoutPermission = { ...kindManifest("no-permission", []), reviews: { kinds: [{ kind: "git-reset", document: "operation" as const, title_text: { key: "x.title" }, writes_workspace: true }] } };
   assert.throws(() => parsePluginManifest(withoutPermission), { code: "plugin.manifest_invalid" });
-  const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", required: false, reason: "Not a kind name" }]);
+  const malformed = kindManifest("malformed", [{ permission: "review:Git_Reset", reason: "Not a kind name" }]);
   assert.throws(() => parsePluginManifest(malformed), { code: "plugin.manifest_invalid" });
   assert.throws(() => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" }, definition: { manifest: undeclared, async start() { return { kind: "app" }; } }, deployment: "local", grants: ["review:git-reset"] }),
     { code: "plugin.manifest_invalid" });
   // Any plugin's own declared kind is read the same way: the platform keeps no list (plugin equal standing).
   for (const kind of ["git-index", "git-operation", "git-worktree", "git-integration", "notes-publish"]) {
-    parsePluginManifest(kindManifest(kind, [{ permission: `review:${kind}`, required: true, reason: "A declared review" }]));
+    parsePluginManifest(kindManifest(kind, [{ permission: `review:${kind}`, reason: "A declared review" }]));
   }
 });
 
 test("S-50 PG-009 Git declares exactly review:git-index, review:git-operation, review:git-worktree and review:git-integration, Coding none, all required", () => {
   // W5-01-CODING-47: the built-in plugins are declared like any other; the Host no longer knows them by name. Batch 109-2: a review is
   // asked for by the plugin that writes (services.reviews), so Git declares all four kinds, including the worktree and integration
-  // reviews Coding asks Git for through Git's actions; Coding declares none. Each is a required permission so an existing installation
-  // is brought up to it.
+  // reviews Coding asks Git for through Git's actions; Coding declares none. Install means grant, so declaring a kind is holding it.
   const reviews = (manifest: PluginManifest) => manifest.permissions.filter(declared => declared.permission.startsWith("review:"));
   const git = reviews(gitManifest), coding = reviews(codingManifest);
   assert.deepEqual(git.map(declared => declared.permission).sort(), ["review:git-index", "review:git-integration", "review:git-operation", "review:git-worktree"]);
   assert.deepEqual(coding.map(declared => declared.permission).sort(), []);
-  assert.ok([...git, ...coding].every(declared => declared.required && declared.reason.trim() !== ""), "required, each with a reason");
+  assert.ok([...git, ...coding].every(declared => declared.reason.trim() !== "" && !Object.hasOwn(declared, "required")), "each with a reason, none marked required");
   // Each declares exactly the kinds its permissions name (batch 109-2), with a title from its own language files.
   assert.deepEqual(gitManifest.reviews?.kinds.map(declared => declared.kind).sort(), reviews(gitManifest).map(declared => declared.permission.slice("review:".length)).sort());
   assert.ok(gitManifest.reviews!.kinds.every(declared => declared.title_text.key.startsWith("git.")));
@@ -162,7 +161,7 @@ test("S-50 PG-009 a writer's worktree review is Git's: a caller without what git
     await host.start("ungranted", reader, []);
     await assert.rejects(host.prepare("ungranted", "operation-ungranted"), notHeld);
     // Holding a review kind gives a caller nothing: Git, not the caller, holds the kind.
-    await host.start("claims-kind", [...reader, { permission: "review:git-worktree", required: false, reason: "A kind the caller does not start" }], ["review:git-worktree"]);
+    await host.start("claims-kind", [...reader, { permission: "review:git-worktree", reason: "A kind the caller does not start" }], ["review:git-worktree"]);
     await assert.rejects(host.prepare("claims-kind", "operation-claimed"), notHeld);
     assert.deepEqual(host.reviews.list(host.projectId), []);
     // The same call from a caller holding the read: Git asks for the review as itself, and nothing is created before a person approves.
@@ -475,7 +474,7 @@ function askerActions(name: string, executed: string[], workspaceId: string): Pr
     { ...list, handle: async () => (await context.services!.reviews!.list()).map(({ review_id, kind }) => ({ review_id, kind })) },
   ] };
 }
-const asker = (name: string, kind: string) => [{ permission: `${name}:ask`, required: true, reason: "发起审查" }, { permission: `review:${kind}`, required: false, reason: "人审查的操作" }];
+const asker = (name: string, kind: string) => [{ permission: `${name}:ask`, reason: "发起审查" }, { permission: `review:${kind}`, reason: "人审查的操作" }];
 
 test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not declare, and one it no longer holds", { timeout: 60_000 }, async t => {
   const host = await openHost(t);

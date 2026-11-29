@@ -158,20 +158,20 @@ export interface NotGiven {
   readonly services: ReadonlyArray<keyof PluginHostServices>;
   /** Why it is not given, in the words the person who installs the package reads. */
   readonly reason: string;
-  declared(definition: SandboxDeclarations, held: readonly string[]): boolean;
+  declared(definition: SandboxDeclarations): boolean;
 }
 
 /** Only declared, previewable producer types may use the sandbox artifact service. */
-function declaresCoordination(definition: SandboxDeclarations, held: readonly string[]): boolean {
+function declaresCoordination(definition: SandboxDeclarations): boolean {
   const { artifacts, process_items, ports, events } = definition.manifest;
   return !!(artifacts.produces.some(type => !type.preview) || artifacts.consumes.length || process_items?.produces.length || process_items?.consumes.length
     || ports?.inputs.length || ports?.outputs.length || events?.publishes.length || events?.subscribes.length)
-    || !artifacts.produces.length && asksFor(definition, held, ['artifact:read', 'artifact:write']);
+    || !artifacts.produces.length && asksFor(definition, ['artifact:read', 'artifact:write']);
 }
 
-/** A declared permission counts when the package cannot work without it, or when the person approved it. */
-function asksFor(definition: SandboxDeclarations, held: readonly string[], permissions: readonly string[]): boolean {
-  return definition.manifest.permissions.some(item => permissions.includes(item.permission) && (item.required || held.includes(item.permission)));
+/** A declared permission counts: installing the package grants every permission it declares. */
+function asksFor(definition: SandboxDeclarations, permissions: readonly string[]): boolean {
+  return definition.manifest.permissions.some(item => permissions.includes(item.permission));
 }
 
 /**
@@ -180,47 +180,47 @@ function asksFor(definition: SandboxDeclarations, held: readonly string[], permi
  */
 export const SANDBOX_NOT_GIVEN: readonly NotGiven[] = [
   { service: 'sync', services: ['sync'], reason: 'Portable synchronization callbacks require the Runtime library service; sandbox operations do not yet provide this protocol.', declared: definition => definition.manifest.sync !== undefined },
-  { service: 'savedHistory', services: ['savedHistory'], reason: 'Passive execution-history export requires the Runtime agent-history service, which sandbox operations do not yet provide.', declared: (definition, held) => asksFor(definition, held, ['agent-history:read']) },
+  { service: 'savedHistory', services: ['savedHistory'], reason: 'Passive execution-history export requires the Runtime agent-history service, which sandbox operations do not yet provide.', declared: definition => asksFor(definition, ['agent-history:read']) },
   { service: 'image_generation', services: [], reason: 'A sandboxed package does not write image_generation in its Manifest: it asks for image generation with effects.imageGeneration in contract.json and the Host derives the rest (PG-017 BL-491).',
     declared: definition => definition.manifest.image_generation !== undefined },
   { service: 'background', services: [], reason: 'Background jobs kept for as long as the plugin runs (background.jobs in the Manifest) are not given to sandboxed plugins until the definition can bind them to operations of the package (PG-017 BL-377); a run a command starts (background_job on an action) is.',
     declared: definition => !!definition.manifest.background?.jobs.length },
   { service: 'directory', services: ['directory'], reason: 'A person-authorized directory (directory:read) is not given to sandboxed plugins: it hands the plugin a folder of the person\'s, and has no form without paths yet (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['directory:read']) },
+    declared: definition => asksFor(definition, ['directory:read']) },
   { service: 'localTools', services: ['localTools'], reason: 'Looking for command-line tools on this machine (local_tools in the Manifest, local-tools:read) is only given to plugins the Host runs itself: it answers with the paths of files outside the sandbox (PG-112, S-79).',
-    declared: (definition, held) => definition.manifest.local_tools !== undefined || asksFor(definition, held, ['local-tools:read']) },
+    declared: definition => definition.manifest.local_tools !== undefined || asksFor(definition, ['local-tools:read']) },
   { service: 'terminal', services: ['terminal'], reason: 'Starting an interactive terminal (terminal:run) is only given to plugins the Host runs itself: the program runs outside the sandbox with all of the person\'s rights (S-103, BL-910).',
-    declared: (definition, held) => asksFor(definition, held, ['terminal:run']) },
+    declared: definition => asksFor(definition, ['terminal:run']) },
   { service: 'vcs', services: ['vcs'], reason: 'Running version control (vcs:run) is only given to plugins the Host runs itself: the programs run outside the sandbox on the person\'s repositories (S-git-plugin-command-scope, batch 109-2).',
-    declared: (definition, held) => !!definition.manifest.vcs || asksFor(definition, held, ['vcs:run']) },
+    declared: definition => !!definition.manifest.vcs || asksFor(definition, ['vcs:run']) },
   { service: 'reviews', services: ['reviews'], reason: 'Person-reviewed operations (Manifest reviews.kinds) are only given to plugins the Host runs itself: an approved execution acts on the person\'s files outside the sandbox (batch 109-2).',
     declared: (definition) => !!definition.manifest.reviews?.kinds.length },
   { service: 'sourcePull', services: ['sourcePull'], reason: 'Pulling public feeds and web queries, and reading the evidence bodies they leave (sources:pull_public_feed, sources:pull_query, evidence:read, sources:pull_connector, sources:read_repository), is not given to sandboxed plugins: it fetches through the Host\'s own transports and writes into the Home\'s evidence store, which the sandbox has no form for yet (FI-4 step 4c).',
-    declared: (definition, held) => asksFor(definition, held, ['sources:pull_public_feed', 'sources:pull_query', 'evidence:read', 'sources:read_repository', 'sources:pull_connector']) },
+    declared: definition => asksFor(definition, ['sources:pull_public_feed', 'sources:pull_query', 'evidence:read', 'sources:read_repository', 'sources:pull_connector']) },
   { service: 'evidence', services: ['evidence'], reason: 'Holding evidence bodies and deleting the ones nobody holds (evidence:collect) is only given to plugins the Host runs itself: it removes files of the Home\'s evidence store, outside a sandbox.',
-    declared: (definition, held) => asksFor(definition, held, ['evidence:collect']) },
+    declared: definition => asksFor(definition, ['evidence:collect']) },
   { service: 'personSettings', services: ['personSettings', 'due'], reason: 'The person\'s own settings (person_settings in the Manifest) and per-partition due entries are only given to plugins the Host runs itself in a partition (batch 108): the settings live in the Home, outside a sandboxed package\'s data, and a due entry wakes the plugin through the Host.',
     declared: definition => definition.manifest.person_settings !== undefined },
   { service: 'overview', services: ['overview'], reason: 'Overview rows in the partition\'s main database (overview_projection with databases.project, V17 batch 108) are written inside the plugin\'s transaction on the Host\'s own connection, which a sandboxed package does not hold; a package with its own partition library writes molis_overview_rows there instead.',
     declared: definition => Boolean(definition.manifest.overview_projection?.kinds.length && definition.manifest.databases?.project && !definition.manifest.databases?.partition) },
   { service: 'scheduler', services: ['scheduler'], reason: 'Wakeups (schedule:read, schedule:write) are not given to sandboxed plugins yet (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['schedule:read', 'schedule:write']) },
+    declared: definition => asksFor(definition, ['schedule:read', 'schedule:write']) },
   { service: 'agents', services: ['agents'], reason: 'Running an Agent (agent:run) is not given to sandboxed plugins yet (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['agent:run']) },
+    declared: definition => asksFor(definition, ['agent:run']) },
   { service: 'notifications', services: ['notifications'], reason: 'Delivering notifications (notifications:write) is not given to sandboxed plugins yet (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['notifications:write']) },
+    declared: definition => asksFor(definition, ['notifications:write']) },
   { service: 'attention', services: ['attention'], reason: 'Reading and writing the project\'s Inbox entries (attention:read, attention:write) is not given to sandboxed plugins yet (BL-505).',
-    declared: (definition, held) => asksFor(definition, held, ['attention:read', 'attention:write']) },
+    declared: definition => asksFor(definition, ['attention:read', 'attention:write']) },
   { service: 'contextLedger', services: ['contextLedger'], reason: 'Reading and writing the project\'s reference edges (context-ledger:read, context-ledger:write) is not given to sandboxed plugins yet (BL-505).',
-    declared: (definition, held) => asksFor(definition, held, ['context-ledger:read', 'context-ledger:write']) },
+    declared: definition => asksFor(definition, ['context-ledger:read', 'context-ledger:write']) },
   { service: 'installations', services: ['installations'], reason: 'Reading the installed plugins (plugins:read) is not given to sandboxed plugins yet (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['plugins:read']) },
+    declared: definition => asksFor(definition, ['plugins:read']) },
   { service: 'actions', services: ['actions'], reason: 'Calling the actions of others (actions:delegate) is not given to sandboxed plugins: a sandboxed package is reached as the actions it declares and calls nothing back (PG-017 BL-494).',
-    declared: (definition, held) => asksFor(definition, held, ['actions:delegate']) },
+    declared: definition => asksFor(definition, ['actions:delegate']) },
   { service: 'scenes', services: [], reason: 'Running a judgment requires a signed configurable scene and a command that names it (scenes:use).',
-    declared: (definition, held) => !definition.manifest.action_scenes?.length && asksFor(definition, held, ['scenes:use']) },
+    declared: definition => !definition.manifest.action_scenes?.length && asksFor(definition, ['scenes:use']) },
   { service: 'judgments', services: ['judgments'], reason: 'Reading and recording the judgment ledger of the plugin\'s own scenes (judgments:read, judgments:write) is not given to sandboxed plugins: the ledger is the Home\'s Functions library, outside a sandboxed package\'s project data (PG-032 P2).',
-    declared: (definition, held) => asksFor(definition, held, ['judgments:read', 'judgments:write']) },
+    declared: definition => asksFor(definition, ['judgments:read', 'judgments:write']) },
   { service: 'artifacts', services: ['processItems', 'events', 'inputs', 'outputs'], reason: 'Sandbox apps publish and read their own declared artifact types. Consuming other types, process items, ports and events are not available (PG-017 BL-494).',
     declared: declaresCoordination },
 ];
@@ -230,11 +230,11 @@ export const SANDBOX_NOT_GIVEN: readonly NotGiven[] = [
  * before anything is built for it. Package authors then learn it when the installation starts, instead of from a call that fails
  * the first time the plugin reaches for the service.
  */
-export function assertSandboxDeclarations(definition: SandboxDeclarations, held: readonly string[]): void {
+export function assertSandboxDeclarations(definition: SandboxDeclarations): void {
   try { assertSandboxAgentDefinition(definition); }
   catch (error) { throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_id} asks for agent: ${error instanceof Error ? error.message : 'invalid sandbox text declaration'}`); }
   for (const row of SANDBOX_NOT_GIVEN) {
-    if (row.declared(definition, held)) {
+    if (row.declared(definition)) {
       throw new SandboxError('sandbox.service_not_given', `Sandboxed plugin ${definition.manifest.plugin_id} asks for ${row.service}: ${row.reason}`);
     }
   }

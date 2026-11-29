@@ -7,7 +7,6 @@ import type { InstalledRelease } from './installed-release.js';
 import { resolvePluginComponentCall } from '@molis-ai/molis-work-design-system';
 import { sandboxOperationEffects, sandboxOperationPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import type { SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import { operationGrantAvailability } from './installed-permission-projection.js';
 
 // Only the Host's actual sandbox definition has a released contract (the Runtime's view of it counts as it). Nothing decoded from a
 // package supplies this port.
@@ -135,12 +134,10 @@ export function registerInstalledActions(definition: PluginDefinition, contribut
     if (!resolved) return { available: false, code: 'actions.plugin_unavailable', reason: '插件的实际依赖尚未完成注册' };
     return registration.availability?.(caller) ?? { available: true };
   }, record, (id, caller) => {
-    return operationGrantAvailability(release.design.contract, id, record.grants)
-      ?? registration.handlers.find(item => item.capability_id === exposedActionId(release, id))?.availability?.(caller) ?? { available: true };
+    return registration.handlers.find(item => item.capability_id === exposedActionId(release, id))?.availability?.(caller) ?? { available: true };
   }, registration);
   const publish = () => { resolved = true; };
-  // A disabled project package is still under its enable request. Ordinary starts, including a regrant's
-  // start from installed, complete when their live catalog policies have been restored as usual.
+  // A disabled project package is still under its enable request. Ordinary starts from installed complete when their live catalog policies have been restored as usual.
   if (record.state === 'disabled' && actions.project_id !== null && record.publisher_trust === 'pinned') exposed.publish = publish;
   else {
     const refresh = exposed.refresh;

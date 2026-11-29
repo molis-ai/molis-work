@@ -99,7 +99,7 @@ function localeManifestWithContractReasons(manifest: PluginLocaleManifest, contr
   const declared = new Set((manifest.permissions ?? []).map(row => row.permission));
   const extra = Object.entries(contract.permission_reasons ?? {})
     .filter(([permission]) => !declared.has(permission))
-    .map(([permission, reason_text]) => ({ permission, reason: permission, required: false, reason_text }));
+    .map(([permission, reason_text]) => ({ permission, reason: permission, reason_text }));
   return extra.length > 0 ? { ...manifest, permissions: [...(manifest.permissions ?? []), ...extra] } : manifest;
 }
 

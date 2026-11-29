@@ -25,7 +25,7 @@ import { partitionInstallation } from "./fixtures/home-runtime.js";
 
 const S = "com.example.connwatcher", V = "com.example.connviewer", D = "com.example.conndeaf";
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 };
-const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, required: false, reason: "连接变了就重读" };
+const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, reason: "连接变了就重读" };
 const PAYLOAD = { connection_id: "conn-1" };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]): PluginManifest {
@@ -69,7 +69,7 @@ async function platform(t: TestContext) {
 
 test("RAC-493a S-54 a connection change goes only to a subscriber that holds connections:observe, declared and granted, and names only the connection", async t => {
   const { running, watcher, switchedOff, deaf, installOf } = await platform(t);
-  // The person switched the optional permission off: still declared, no longer granted.
+  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
   const off = installOf(V).install_id;
   await running.runtime.stop(off);
   running.runtime.grant(off, []);
@@ -174,7 +174,7 @@ function asker(name: string, permissions: string[]) {
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"], additionalProperties: false } } };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `ask-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, required: true, reason: "连接可用性探针" })),
+    permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, reason: "连接可用性探针" })),
     capabilities: { provides: [], consumes: [connectorManagementActions.availability.capability_id] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [action] },
   async start(context) {

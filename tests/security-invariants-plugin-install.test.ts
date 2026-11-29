@@ -259,10 +259,10 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   ["a Manifest whose view is somewhere else", (_files, manifest) => { manifest.ui!.views![0]!.title = "Another"; }],
   // BL-588: whatever a Manifest declares beyond the sandbox shape has no sandbox form, so it is refused at the package, not installed to run in the Host.
   ["an integration plugin (a connector driver runs in the Host)", (_files, manifest) => { Object.assign(manifest, { kind: "integration" }); }],
-  ["a look for local tools", (_files, manifest) => { Object.assign(manifest, { local_tools: { tools: [{ tool_id: "git", binaries: ["git"] }] } }); manifest.permissions = [...manifest.permissions, { permission: "local-tools:read", required: true, reason: "x" }]; }],
+  ["a look for local tools", (_files, manifest) => { Object.assign(manifest, { local_tools: { tools: [{ tool_id: "git", binaries: ["git"] }] } }); manifest.permissions = [...manifest.permissions, { permission: "local-tools:read", reason: "x" }]; }],
   ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "com.example.notes.changed", type_version: 1 }], subscribes: [] } }); }],
   ["a port of its own", (_files, manifest) => { Object.assign(manifest, { ports: { inputs: [], outputs: [] } }); }],
-  ["a permission the contract does not ask for", (_files, manifest) => { manifest.permissions = [...manifest.permissions, { permission: "network:any", required: true, reason: "x" }]; }],
+  ["a permission the contract does not ask for", (_files, manifest) => { manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "x" }]; }],
 ];
 
 test("RAC-383 S-84 a package that verifies but is not in the sandbox package format is refused with plugin.declaration_invalid, before anything is written", async () => {
@@ -276,7 +276,7 @@ test("RAC-383 S-84 a package that verifies but is not in the sandbox package for
   }
 });
 
-const terminalPermission = (required: boolean) => ({ permission: "terminal:run", required, reason: "Open a terminal" });
+const terminalPermission = () => ({ permission: "terminal:run", reason: "Open a terminal" });
 function replaceSignedFile(bundle: PluginPackageBundle, path: string, contents: string): void {
   const file = bundle.payload.files.find(item => item.path === path);
   assert.ok(file, path);
@@ -292,23 +292,20 @@ test("BL910-01 S-103 signed sandbox packages that declare terminal:run are refus
     });
     h.nothingWritten();
   };
-  for (const required of [true, false]) {
-    const label = required ? "required" : "optional";
-    for (const scope of ["project", "home"] as const) {
-      await t.test(`${scope} app, ${label}`, async () => {
-        await stopped(signedPackage(publisher, (_files, manifest) => {
-          if (scope === "home") manifest.runtime = { scope };
-          manifest.permissions = [...manifest.permissions, terminalPermission(required)];
-        }));
-      });
-    }
-    await t.test(`Home integration, ${label}`, async () => {
-      const bundle = integrationPackage(publisher), { manifest } = bundle.payload;
-      manifest.permissions = [...manifest.permissions, terminalPermission(required)];
-      replaceSignedFile(bundle, "manifest.json", JSON.stringify(manifest));
-      await stopped(signPluginPackage({ payload: bundle.payload, signature: null, publisher_key: null }, publisher.signer));
+  for (const scope of ["project", "home"] as const) {
+    await t.test(`${scope} app`, async () => {
+      await stopped(signedPackage(publisher, (_files, manifest) => {
+        if (scope === "home") manifest.runtime = { scope };
+        manifest.permissions = [...manifest.permissions, terminalPermission()];
+      }));
     });
   }
+  await t.test("Home integration", async () => {
+    const bundle = integrationPackage(publisher), { manifest } = bundle.payload;
+    manifest.permissions = [...manifest.permissions, terminalPermission()];
+    replaceSignedFile(bundle, "manifest.json", JSON.stringify(manifest));
+    await stopped(signPluginPackage({ payload: bundle.payload, signature: null, publisher_key: null }, publisher.signer));
+  });
   const ordinary = await h.service.preview({ bundle: signedPackage(publisher) }, who);
   assert.deepEqual(ordinary.preview.permissions.map(item => item.permission), ["storage:private"]);
   h.nothingWritten();
@@ -317,7 +314,7 @@ test("BL910-01 S-103 signed sandbox packages that declare terminal:run are refus
 test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key or package Manifest checks", async t => {
   const h = await harness(), publisher = newPublisher();
   t.after(h.done);
-  const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission(true)]; });
+  const bundle = signedPackage(publisher, (_files, manifest) => { manifest.permissions = [...manifest.permissions, terminalPermission()]; });
   const tampered = structuredClone(bundle);
   replaceSignedFile(tampered, "plugin.mjs", "export const operations = {};\n");
   const mismatched = structuredClone(bundle);
@@ -335,7 +332,7 @@ test("BL910-02 S-103 a terminal declaration cannot mask signature, publisher-key
     h.nothingWritten();
   }
   const unrelated = signedPackage(publisher, (_files, manifest) => {
-    manifest.permissions = [...manifest.permissions, { permission: "network:any", required: true, reason: "Read network" }];
+    manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "Read network" }];
   });
   await assert.rejects(h.service.preview({ bundle: unrelated }, who), { code: "plugin.declaration_invalid", message: /清单不是沙箱插件的形状/ });
   h.nothingWritten();

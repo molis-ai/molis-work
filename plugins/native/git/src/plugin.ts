@@ -31,7 +31,7 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
     event_types: gitEventTypes,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
       for (const permission of gitManifest.permissions) {
-        if (permission.required) context.requireGrant(permission.permission);
+        context.requireGrant(permission.permission);
       }
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).

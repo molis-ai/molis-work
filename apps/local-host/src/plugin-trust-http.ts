@@ -19,8 +19,9 @@ const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
  * signed package (preview, then confirm; a newer package of an installed plugin is its upgrade), switching it off and on, taking it off. Each route invokes the shared actions as the person, and says so itself: the entry stamps the
  * person's own page request (`user_action`, S-58) and nothing in the request body is read for it. Taking an agreement back is not here:
  * `plugins.consents.revoke@1` takes only the Host's settings door (`/api/settings/plugin-consents/revoke`, S-77), so the page calls that.
- * Switching one optional permission of an install in this project (`permissions/set`, PG-002, S-94) is the person's own act in this project's
- * settings: the project is the route's, the credential is the entry's own (a different one from the consent door's), and a plugin's page is refused.
+ * Installing is the one consent for every permission a package declares (install means grant): there is no switch per permission after it.
+ * Taking a plugin off or repairing it is the person's own act in this project's settings: the project is the route's, the credential is the
+ * entry's own (a different one from the consent door's), and a plugin's page is refused (S-94, BL-915).
  */
 export async function handlePluginTrustHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   ports: { localHost: MolisWorkLocalHost; projectRef: LocalHostProjectReference }): Promise<boolean> {
@@ -36,13 +37,6 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       const client = ports.localHost.actionClient(ports.projectRef);
       const installCaller = () => localWebActionContext(ports.localHost, ports.projectRef, PLUGIN_INSTALL_PERMISSIONS, controller.signal);
       const route = pathname.slice("/api/plugin-trust/".length);
-      if (method === "POST" && route === "permissions/set") {
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人改插件的授权");
-        const caller = await installCaller();
-        const { capability_id, version } = pluginInstallActions.setPermission;
-        return { status: 200, body: await withPluginPermissionSettingsEntry(caller, entry =>
-          client.invoke(entry, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
-      }
       // N42: build the person's context only once a route is known to call an action. An unknown route, or a body the route refuses,
       // answers without taking the project directory and permissions apart.
       let person: Promise<ActionCallContext> | undefined;
@@ -85,7 +79,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
       if (route === "installed/uninstall" || route === "installed/repair") {
-        // Taking a plugin off is the project settings door's, as switching its permissions is (S-94, BL-915): a plugin's own page cannot.
+        // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人恢复或卸载插件");
         const caller = await installCaller();
         const { capability_id, version } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;

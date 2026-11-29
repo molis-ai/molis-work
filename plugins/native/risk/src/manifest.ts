@@ -29,9 +29,9 @@ export const riskManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-risk-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    ...ACTION_PERMISSIONS.map(permission => ({ permission, required: false, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
-    { permission: "storage:private", required: true, reason: "保存这个项目里的风险、关联对象和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
-    { permission: "actions:delegate", required: true, reason: "按你的权限核对要关联的对象，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
+    ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
+    { permission: "storage:private", reason: "保存这个项目里的风险、关联对象和进展记录", reason_text: { key: "risk.permission.storage-private.reason" } },
+    { permission: "actions:delegate", reason: "按你的权限核对要关联的对象，并在 Schedule 里安排或归档风险复查", reason_text: { key: "risk.permission.actions-delegate.reason" } },
   ],
   presentation: riskPresentation,
   actions: localizeManifestActions(RISK_ACTIONS),

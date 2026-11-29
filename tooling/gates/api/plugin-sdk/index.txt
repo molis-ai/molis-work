@@ -1105,8 +1105,6 @@ export declare function sandboxOperationEffects(contract: SandboxPluginContract,
 
 export declare function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase?: boolean): string[];
 
-export declare function sandboxOperationSwitches(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined): string[];
-
 export declare const sandboxPackageBuildId: (pluginId: string, signature: string) => string;
 
 export declare function sandboxPluginManifest(input: SandboxManifestInput): PluginManifest;
@@ -1114,8 +1112,6 @@ export declare function sandboxPluginManifest(input: SandboxManifestInput): Plug
 export declare function sandboxProjectedPermissions(manifest: Pick<PluginManifest, 'permissions'>, effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined, permissionReasons?: Readonly<Record<string, TextRef>>): PermissionRow[];
 
 export declare function sandboxPromptId(entryId: string): string;
-
-export declare function sandboxRequestedPermissions(effects: DerivedEffects | undefined): string[];
 
 export declare function sandboxRoleIdentity(pluginId: string, name: string): {
     entry_id: string;

@@ -18,9 +18,9 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // an owner no other publisher's plugin opens it, and a name a shipped store, another plugin or a directory of the Home has is not taken.
 // That the signature is not checked at install is PG-001's gap: these tests pin only what the ledger itself promises.
 
-const STORAGE = { permission: "storage:private", required: true, reason: "插件把自己的数据存进 Home 里它自己的库" } as const;
-const READ = { permission: "ledgerprobe:read", required: true, reason: "读自己的库" } as const;
-const WRITE = { permission: "ledgerprobe:write", required: true, reason: "写自己的库" } as const;
+const STORAGE = { permission: "storage:private", reason: "插件把自己的数据存进 Home 里它自己的库" } as const;
+const READ = { permission: "ledgerprobe:read", reason: "读自己的库" } as const;
+const WRITE = { permission: "ledgerprobe:write", reason: "写自己的库" } as const;
 const GRANTS = [STORAGE.permission, READ.permission, WRITE.permission];
 const LIBRARY: HomePluginDatabaseDeclaration = { store_name: "ledger-notes", version: 1, read_permission: READ.permission, write_permission: WRITE.permission,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };

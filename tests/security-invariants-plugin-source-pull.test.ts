@@ -79,7 +79,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
     const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: permissions.map(permission => ({ permission, required: true, reason: "Pull sources" })),
+      permissions: permissions.map(permission => ({ permission, reason: "Pull sources" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, plain, query] },
     async start(value) {
       contexts.push({ services: value.services });

@@ -72,7 +72,7 @@ test("BL910-03 S-103 the person's install preview explains the sandbox terminal 
   const env = await setup(t);
   const before = await env.overview();
   const bundle = signedPackage(newPublisher(), (_files, manifest) => {
-    manifest.permissions = [...manifest.permissions, { permission: "terminal:run", required: false, reason: "Open a terminal" }];
+    manifest.permissions = [...manifest.permissions, { permission: "terminal:run", reason: "Open a terminal" }];
   });
   const rejected = await env.send<{ code: string; error: string; preview_id?: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
   assert.equal(rejected.status, 400);

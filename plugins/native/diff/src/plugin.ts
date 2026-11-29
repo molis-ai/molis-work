@@ -27,7 +27,7 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
     manifest: diffManifest,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
       for (const permission of diffManifest.permissions) {
-        if (permission.required) context.requireGrant(permission.permission);
+        context.requireGrant(permission.permission);
       }
       await ports.onGroupSelected?.(context.input_group);
       return {

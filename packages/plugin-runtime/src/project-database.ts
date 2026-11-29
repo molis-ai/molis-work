@@ -148,23 +148,6 @@ export function assertPluginHomeSchema(schema: string): void {
   assertSchemaStatements(schema, SANDBOX_HOME_SCHEMA_LIMITS.statements);
 }
 
-/** Compare a retained signed sandbox declaration with stored SQLite source without executing package SQL in the Host. */
-export function assertPluginHomeSnapshotSchema(schema: string, actual: readonly string[]): void {
-  assertPluginHomeSchema(schema);
-  const tokens = (sql: string): string => {
-    // Keep every quoted byte (including case and whitespace). Fold only unquoted SQLite keywords/identifiers.
-    const parts = sql.match(/--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^\]]*\]|[A-Za-z0-9_$\u0080-\u{10ffff}]+|->>|->|<>|!=|<=|>=|==|\|\||<<|>>|\S/gu) ?? [];
-    const kept = parts.filter(token => !token.startsWith("--") && !token.startsWith("/*")).map(token =>
-      /^[A-Za-z]/u.test(token) ? fold(token) : token);
-    const name = kept[1] === "unique" ? 3 : 2;
-    if (kept.slice(name,name+3).join(" ") === "if not exists") kept.splice(name,3);
-    return JSON.stringify(kept);
-  };
-  const expected = statements(schema).map(statement => tokens(statement.text)).sort();
-  if (actual.length !== expected.length || actual.map(tokens).sort().some((sql,index) => sql !== expected[index]))
-    throw pluginProjectDatabaseErrors.shape_mismatch("归档 Home 库的表或索引与已签名声明不同");
-}
-
 /** Home declarations use the same CREATE/object rules, without the project's root-row exception. Runs only in the SQL Worker. */
 export function inspectPluginHomeSchema(declaration: PluginDatabaseDeclaration, inspector: PluginProjectSchemaInspector): DeclaredSchema {
   assertPluginHomeSchema(declaration.schema);

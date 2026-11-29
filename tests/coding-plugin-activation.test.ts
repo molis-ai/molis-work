@@ -70,7 +70,7 @@ test("没拿到 artifact:write 就起不来，而不是起来之后在发布时�
     // 全部权限（hostBuildGrants），缺授权只会发生在别的信任等级上：所以这里用一个不随宿主发布、同样必需 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.needs-write", version: "1.0.0", name: "需要写成果",
       kind: "app", publisher: { publisher_id: "example", signature: "needs-write" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布成果" }], capabilities: { provides: [], consumes: [] },
+      permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [], consumes: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return { kind: "app" }; } });
     const report = await platform.start([{ definition: needsWrite, grants: [] }]);
     assert.deepEqual(report.running, [], "缺授权就不该处于运行状态");

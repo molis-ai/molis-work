@@ -24,7 +24,7 @@ function response(name?:string,input?:unknown){const frames=[{type:"message_star
  * is from the call (S-50, git-plugin-contract-design §2(b) B3).
  */
 const CODING="io.molis.work.coding",REVIEWER="com.example.reviewer",READ="workspace:read";
-const reader:PluginManifest["permissions"]=[{permission:READ,required:true,reason:"Reads what a worktree's result would bring back, through Git"}];
+const reader:PluginManifest["permissions"]=[{permission:READ,reason:"Reads what a worktree's result would bring back, through Git"}];
 const consumes=[gitActions.writersPrepare.capability_id,gitActions.writersList.capability_id,gitActions.integrationRead.capability_id,gitActions.integrationPrepare.capability_id,
  gitActions.integrationResults.capability_id,agent.readRunReviews.capability_id];
 /** Git's words for a refusal, kept as the sentence's key (`details.text`), the same in every language. */

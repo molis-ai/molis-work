@@ -73,13 +73,7 @@ async function fixture(t: TestContext, scope: "project" | "home", delegated: rea
     return group.plugin_card;
   };
   const click = (target: unknown) => post(endpoint + "/click", { owner_plugin_id: owner, target });
-  // The form's operation calls the delegated actions: the person switches platform capabilities on in the project's settings, off by
-  // default for a signed package since batch 27 (BL-701).
-  if (delegated.length && scope === "project") {
-    const installId = (await card()).open?.installation.install_id;
-    assert.ok(installId);
-    await body(await post("/api/plugin-trust/permissions/set", { install_id: installId, permission: "capabilities:call", granted: true }));
-  }
+  // The form's operation calls the delegated actions: installing granted capabilities:call with every other declared permission.
   const open = async (navigation: Navigation) => {
     const response = await f.request(navigation.frame_path), html = await response.text();
     assert.equal(response.status, 200, html.slice(0, 420));

@@ -1,16 +1,16 @@
-// BL-701: a signed sandboxed package's switches for what its signed Manifest has no row for (sites, secrets, platform capabilities,
-// background starts, an integration's source account). The Host projects them from the verified release, they start off, the person
-// turns them on and off in Settings, and an operation that needs one that is off is refused before any of its code runs, whichever door
-// it came through. The installation, its data and its signed package stay as they were.
+// BL-701, install means grant (user decision 2026-11-28): what a signed sandboxed package's Manifest has no row for (sites, secrets, platform
+// capabilities, background starts, an integration's source account) the Host projects from the verified release as rows of their own. They
+// are listed with the rest, counted in the grant ceiling and, like every declared permission, held from the install the person consented to:
+// there is no switch for them afterwards, and the operation that uses one runs through any door.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { ActionError, actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { platformPermissionMeaning, type PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { pluginComponentChoices, type PluginComponentNode, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
-import { sandboxOperationSwitches, sandboxProjectedPermissions, sandboxRequestedPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { fixture, mac, operate, operationsOf } from "./fixtures/home-sandbox.js";
@@ -51,51 +51,37 @@ async function rig(t: TestContext) {
   t.after(() => served.close());
   const record = () => h.host.homePlugins!.installation(ID)!;
   const list = async () => (await served.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.find(plugin => plugin.plugin_id === ID)!.permissions;
-  const set = (permission: string, granted: boolean) => served.web.post<{ changed: boolean }>("/api/settings/plugin-permissions/set", { install_id: record().install_id, permission, granted });
   const run = async (operation: string, input: unknown = {}) => operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, ID), operation, input);
   await h.install(switchesPackage(read.capability_id));
-  return { list, set, run, record, runs: () => run("runs") as Promise<number>, get served() { return served; },
+  return { list, run, record, runs: () => run("runs") as Promise<number>, get served() { return served; },
     async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
 }
 
-const offSwitch = (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_permission";
-
-test("B27-PERM-01 BL-701 a projected switch is listed off, refuses the operation before its code runs, and turning it on and off in Settings keeps the installation and its data", mac, async t => {
+test("B27-PERM-01 BL-701 a projected row is listed with its platform meaning, held from the install, and its operation runs; a restart keeps it", mac, async t => {
   const r = await rig(t);
   const before = r.record();
-  assert.deepEqual(before.grants, ["storage:private"], "a new switch starts off");
+  assert.deepEqual(before.grants, ["capabilities:call", "storage:private"], "installing granted the projected row with the Manifest's");
   const rows = await r.list(), row = rows.find(item => item.permission === "capabilities:call");
-  assert.deepEqual(row && [row.required, row.requested, row.granted], [false, true, false]);
-  assert.equal(row!.meaning, platformPermissionMeaning("capabilities:call"));
+  assert.ok(row, "the projected row is listed");
+  assert.equal(row.meaning, platformPermissionMeaning("capabilities:call"));
   assert.ok(!rows.some(item => item.permission === "network:request"), "only what this release asks for is projected");
-
-  await assert.rejects(r.run("probe"), offSwitch);
-  assert.equal(await r.runs(), 0, "none of its code ran");
-  assert.equal(await r.run("notes.add", { text: "kept" }), true, "an operation that needs no switch still runs");
-
-  assert.equal((await r.set("capabilities:call", true)).changed, true);
   assert.equal(await r.run("probe"), "allowed"); assert.equal(await r.runs(), 1);
-
-  await r.set("capabilities:call", false);
-  await assert.rejects(r.run("probe"), offSwitch);
-  assert.equal(await r.runs(), 1, "switched off again: it does not run");
+  assert.equal(await r.run("notes.add", { text: "kept" }), true);
+  await r.reopen();
+  assert.equal(r.record().grants.includes("capabilities:call"), true, "a restart keeps it");
+  assert.equal(await r.run("probe"), "allowed"); assert.equal(await r.runs(), 2);
+  assert.deepEqual(await r.run("notes.list", {}), [{ id: "1", text: "kept" }], "the plugin's data is kept");
   const after = r.record();
   assert.deepEqual([after.install_id, after.manifest_digest, after.publisher_signature, after.version], [before.install_id, before.manifest_digest, before.publisher_signature, before.version]);
-  assert.deepEqual(await r.run("notes.list", {}), [{ id: "1", text: "kept" }], "the plugin's data is kept");
-
-  // Settings refuses a switch this release does not ask for.
-  await assert.rejects(r.set("network:request", true), (error: { code?: string }) => error.code === "plugin.grant_denied");
-
-  // A restart keeps it off; on again after the restart, it runs.
-  await r.reopen();
-  assert.equal(r.record().grants.includes("capabilities:call"), false);
-  await assert.rejects(r.run("probe"), offSwitch);
-  await r.set("capabilities:call", true);
-  assert.equal(await r.run("probe"), "allowed"); assert.equal(await r.runs(), 2);
+  // Settings has no switch for it.
+  const answered = await fetch(r.served.origin + "/api/settings/plugin-permissions/set", { method: "POST", headers: { origin: r.served.origin, "content-type": "application/json",
+    "x-molis-work-control-token": r.served.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ install_id: after.install_id, permission: "capabilities:call", granted: false }) });
+  assert.equal(answered.status >= 400, true, "there is no switch to turn it off");
+  assert.equal(await r.run("probe"), "allowed", "and it still runs");
 });
 
 // QEA-138: the original page uses the protected component action gateway.
-test("B27-PERM-02 BL-701 the plugin's own call route refuses the same operation before its code runs", mac, async t => {
+test("B27-PERM-02 BL-701 the plugin's own page runs the operation that uses a projected row through the component gateway; the retired call route stays refused", mac, async t => {
   const r = await rig(t);
   const { origin, controlToken } = r.served;
   const postFromPage = async (path: string, body: unknown) => {
@@ -108,18 +94,11 @@ test("B27-PERM-02 BL-701 the plugin's own call route refuses the same operation 
       "x-molis-work-idempotency-key": randomUUID(), "x-molis-plugin-page": pageId,
     }, body: JSON.stringify(body) });
   };
-  const call = () => postFromPage("/api/host/plugin-page-actions", { mode: "component_submit", component_id: "probe", payload: {} });
-  const refused = await call(), denial = await refused.json() as { code?: string; error?: string };
-  assert.equal(refused.status, 403);
-  assert.equal(denial.code, "actions.plugin_permission");
-  assert.match(denial.error ?? "", /capabilities:call/);
-  assert.equal(await r.runs(), 0);
-  await r.set("capabilities:call", true);
   const retired = await postFromPage(`/api/plugins/${ID}/call`, { operation: "probe", input: {} });
   assert.equal(retired.status, 403);
   assert.equal((await retired.json()).code, "actions.forbidden");
   assert.equal(await r.runs(), 0);
-  const accepted = await call();
+  const accepted = await postFromPage("/api/host/plugin-page-actions", { mode: "component_submit", component_id: "probe", payload: {} });
   assert.equal(accepted.status, 200, await accepted.clone().text());
   assert.equal(await accepted.json(), "allowed");
   assert.equal(await r.runs(), 1);
@@ -140,51 +119,40 @@ operations.fetch = async (_input, sdk) => count(sdk, 'fetch');
 operations.signed = async (_input, sdk) => count(sdk, 'signed');\n`;
 }, { pluginId: ID });
 
-test("B27-PERM-02 BL-701 with sites on and secrets off, the operation that sends a secret is refused before its code runs and the one that only reaches the site runs", mac, async t => {
+test("B27-PERM-02 BL-701 an operation that reaches a site and one that also sends a secret both run from the install, with no switch turned on", mac, async t => {
   const h = await fixture(t);
   await h.host.homePlugins!.ready();
   await h.install(sitesPackage());
   const caller = h.homeCaller(), run = async (operation: string) => operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, ID), operation, {});
-  await assert.rejects(run("fetch"), offSwitch, "sites start off");
-  await h.switchOn(ID, "network:request");
+  assert.deepEqual(h.host.homePlugins!.installation(ID)!.grants, ["network:request", "secret:use", "storage:private"]);
   assert.equal(await run("fetch"), 1);
-  await assert.rejects(run("signed"), offSwitch, "a secret needs its own switch");
-  await h.switchOn(ID, "secret:use");
-  assert.equal(await run("signed"), 1, "the refused call never ran: this is its first run");
-  const platform = await h.host.homePlugins!.ready();
-  await platform.runtime.regrant(h.host.homePlugins!.installation(ID)!.install_id, "network:request", false);
-  await assert.rejects(run("signed"), offSwitch, "the secret's switch alone does not reach the site");
-  await assert.rejects(run("fetch"), offSwitch);
+  assert.equal(await run("signed"), 1);
 });
 
-test("B27-PERM-03 BL-701 the SDK projects only what a signed Manifest has no row for, and an operation's switches include its background targets'", () => {
-  const manifest = { permissions: [{ permission: "storage:private", required: true, reason: "x" }, { permission: "connections:use", required: false, reason: "x" }] } as Pick<PluginManifest, "permissions">;
+test("B27-PERM-03 BL-701 the SDK projects only what a signed Manifest has no row for", () => {
+  const manifest = { permissions: [{ permission: "storage:private", reason: "x" }, { permission: "connections:use", reason: "x" }] } as Pick<PluginManifest, "permissions">;
   const effects = { networkDomains: ["api.example.test"], secretRefs: ["token"], capabilities: ["a.b"], background: ["job"], connections: ["slot"] };
-  assert.deepEqual(sandboxProjectedPermissions(manifest, effects).map(row => [row.permission, row.required]),
-    [["network:request", false], ["secret:use", false], ["capabilities:call", false], ["background:start", false]]);
-  // An integration's Manifest has only its storage row, so its source account is one of its switches.
+  assert.deepEqual(sandboxProjectedPermissions(manifest, effects).map(row => row.permission), ["network:request", "secret:use", "capabilities:call", "background:start"]);
+  assert.ok(sandboxProjectedPermissions(manifest, effects).every(row => !("required" in row)), "a projected row is a plain declaration");
+  // An integration's Manifest has only its storage row, so its source account is projected.
   assert.deepEqual(sandboxProjectedPermissions({ permissions: [manifest.permissions[0]!] }, { connections: ["source"] }).map(row => row.permission), ["connections:use"]);
-  assert.deepEqual(sandboxOperationSwitches({ storage: ["read"] }), []);
-  assert.deepEqual(sandboxOperationSwitches({ networkDomains: ["x.test"], background: ["job"] }), ["network:request", "background:start"]);
-  assert.ok(sandboxRequestedPermissions(effects).includes("secret:use"), "a projected switch is requested, so Settings may turn it on");
   for (const permission of ["network:request", "secret:use", "capabilities:call", "background:start"]) {
     assert.ok(platformPermissionMeaning(permission) && !platformPermissionMeaning(permission)!.endsWith(permission.split(":")[1]!), permission + " has its own platform words, not a site or secret named after it");
   }
 });
 
-test("B27-PERM-04 BL-701 the Runtime counts projected rows in every grant ceiling and drops one an upgrade no longer asks for", async () => {
+test("B27-PERM-04 BL-701 the Runtime counts projected rows in every grant ceiling, grants them at install and drops one an upgrade no longer asks for", async () => {
   const projected = new Map<string, string[]>([["1.0.0", ["network:request"]], ["1.1.0", []]]);
   const definitionOf = (version: string): PluginDefinition => ({ async start() { return { kind: "app", views: [] }; }, async stop() {}, manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: "com.example.ceiling", version, name: "Ceiling", kind: "app",
     publisher: { publisher_id: "fixture", signature: "agent-built:ceiling" }, entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     ...(version === "1.0.0" ? {} : { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }),
-    permissions: [{ permission: "storage:private", required: true, reason: "x" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] } });
+    permissions: [{ permission: "storage:private", reason: "x" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] } });
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
-    permissionDeclarations: definition => projected.get(definition.manifest.version)!.map(permission => ({ permission, required: false, reason: "projected" })) });
-  const { install } = runtime.install({ definition: definitionOf("1.0.0"), deployment: "local", trust: { level: "unsigned" }, grants: ["storage:private"] });
-  await runtime.regrant(install.install_id, "network:request", true);
-  assert.deepEqual(runtime.get(install.install_id)!.grants, ["network:request", "storage:private"]);
+    permissionDeclarations: definition => projected.get(definition.manifest.version)!.map(permission => ({ permission, reason: "projected" })) });
+  const { install } = runtime.install({ definition: definitionOf("1.0.0"), deployment: "local", trust: { level: "unsigned" } });
+  assert.deepEqual(runtime.get(install.install_id)!.grants, ["network:request", "storage:private"], "the install holds the projected row");
   assert.throws(() => runtime.grant(install.install_id, ["storage:private", "secret:use"]), { code: "plugin.grant_denied" }, "a row nobody projected is past the ceiling");
   await runtime.upgrade({ install_id: install.install_id, definition: definitionOf("1.1.0") });
-  assert.deepEqual(runtime.get(install.install_id)!.grants, ["storage:private"], "the upgrade drops the switch its release no longer asks for, instead of refusing");
+  assert.deepEqual(runtime.get(install.install_id)!.grants, ["storage:private"], "the upgrade drops the row its release no longer asks for, instead of refusing");
 });

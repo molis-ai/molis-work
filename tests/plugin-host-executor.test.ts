@@ -93,7 +93,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   const preview = artifactPreview(id);
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_id: id,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
-      .map(permission => ({ permission, required: true, reason: "Hosted sample" }))],
+      .map(permission => ({ permission, reason: "Hosted sample" }))],
     actions: [...(base.manifest.actions ?? []), preview.definition],
     artifacts: { produces: [preview.type],
       consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] }, ui: { contributions: ["example.notes"] } },
@@ -188,7 +188,7 @@ test("compatible Host execution and crash recovery use the implementation versio
     manifest: { ...base.manifest, version,
       ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}),
       permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
-        .map(permission => ({ permission, required: true, reason: "Compatible Host fixture" }))],
+        .map(permission => ({ permission, reason: "Compatible Host fixture" }))],
       actions: [...(base.manifest.actions ?? []), preview.definition],
       artifacts: { produces: [preview.type],
         consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] },

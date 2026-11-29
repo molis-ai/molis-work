@@ -25,66 +25,65 @@ const NOT_GIVEN = { code: "sandbox.service_not_given" } as const;
 const manifest = (extra: Partial<PluginManifest> = {}, permissions: PluginManifest["permissions"] = []): PluginManifest => ({
   schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox services probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxservices" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-  permissions: [{ permission: "storage:private", required: true, reason: "keeps its own data" }, ...permissions],
+  permissions: [{ permission: "storage:private", reason: "keeps its own data" }, ...permissions],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
 });
-const permission = (name: string, required: boolean) => ({ permission: name, required, reason: "probe" });
+const permission = (name: string) => ({ permission: name, reason: "probe" });
 const declaring = (extra: Partial<SandboxDeclarations> = {}, manifestExtra: Partial<PluginManifest> = {}, permissions: PluginManifest["permissions"] = []): SandboxDeclarations =>
   ({ manifest: manifest(manifestExtra, permissions), ...extra });
 
 test("S-60 RAC-238 a sandboxed plugin asking for a service the sandbox is not given is refused with a code, naming the service", () => {
-  const asks: Array<[string, SandboxDeclarations, readonly string[]]> = [
-    ["background", declaring({}, { background: { jobs: [{ job_id: "probe" } as never] } }), []],
-    ["agent", declaring({ agent_prompts: [{ prompt_id: "probe", version: 1, body: "probe", layer: "role" }] }), []],
-    ["agent", declaring({ methods: [{ method_id: "probe", version: 1 } as never] }), []],
-    ["agent", declaring({}, { agent: { roles: [], prompts: [] } }), []],
-    ["directory", declaring({}, {}, [permission("directory:read", true)]), []],
-    ["scheduler", declaring({}, {}, [permission("schedule:read", true)]), []],
-    ["scheduler", declaring({}, {}, [permission("schedule:write", false)]), ["schedule:write"]],
-    ["agents", declaring({}, {}, [permission("agent:run", true)]), []],
-    ["notifications", declaring({}, {}, [permission("notifications:write", true)]), []],
-    ["installations", declaring({}, {}, [permission("plugins:read", true)]), []],
-    ["actions", declaring({}, {}, [permission("actions:delegate", true)]), []],
+  const asks: Array<[string, SandboxDeclarations]> = [
+    ["background", declaring({}, { background: { jobs: [{ job_id: "probe" } as never] } })],
+    ["agent", declaring({ agent_prompts: [{ prompt_id: "probe", version: 1, body: "probe", layer: "role" }] })],
+    ["agent", declaring({ methods: [{ method_id: "probe", version: 1 } as never] })],
+    ["agent", declaring({}, { agent: { roles: [], prompts: [] } })],
+    ["directory", declaring({}, {}, [permission("directory:read")])],
+    ["scheduler", declaring({}, {}, [permission("schedule:read")])],
+    ["scheduler", declaring({}, {}, [permission("schedule:write")])],
+    ["agents", declaring({}, {}, [permission("agent:run")])],
+    ["notifications", declaring({}, {}, [permission("notifications:write")])],
+    ["installations", declaring({}, {}, [permission("plugins:read")])],
+    ["actions", declaring({}, {}, [permission("actions:delegate")])],
     // PG-112 RAC-734: the Manifest's local_tools (or the permission) asks for the Host's look for command-line tools, which answers with paths outside the sandbox.
-    ["localTools", declaring({}, { local_tools: { tools: [{ tool_id: "probe", binaries: ["probe"] }] } }, [permission("local-tools:read", true)]), []],
-    ["localTools", declaring({}, {}, [permission("local-tools:read", false)]), ["local-tools:read"]],
+    ["localTools", declaring({}, { local_tools: { tools: [{ tool_id: "probe", binaries: ["probe"] }] } }, [permission("local-tools:read")])],
+    ["localTools", declaring({}, {}, [permission("local-tools:read")])],
     // S-103 RAC-2557: a terminal runs outside the sandbox with all of the person's rights (BL-910).
-    ["terminal", declaring({}, {}, [permission("terminal:run", true)]), []],
-    ["terminal", declaring({}, {}, [permission("terminal:run", false)]), ["terminal:run"]],
+    ["terminal", declaring({}, {}, [permission("terminal:run")])],
+    ["terminal", declaring({}, {}, [permission("terminal:run")])],
     // Project artifacts, process items, ports and events: each declaration, and the artifact permissions, ask for the services the sandbox is not given.
-    ["artifacts", declaring({}, { artifacts: { produces: [{ type: "probe" } as never], consumes: [] } }), []],
-    ["artifacts", declaring({}, { artifacts: { produces: [], consumes: [{ type: "probe" } as never] } }), []],
-    ["artifacts", declaring({}, { process_items: { produces: [{ type: "probe" } as never], consumes: [] } }), []],
-    ["artifacts", declaring({}, { ports: { inputs: [{ port_id: "probe" } as never], outputs: [] } }), []],
-    ["artifacts", declaring({}, { ports: { inputs: [], outputs: [{ port_id: "probe" } as never] } }), []],
-    ["artifacts", declaring({}, { events: { publishes: [{ event: "probe" } as never], subscribes: [] } }), []],
-    ["artifacts", declaring({}, { events: { publishes: [], subscribes: [{ event: "probe" } as never] } }), []],
-    ["artifacts", declaring({}, {}, [permission("artifact:write", true)]), []],
+    ["artifacts", declaring({}, { artifacts: { produces: [{ type: "probe" } as never], consumes: [] } })],
+    ["artifacts", declaring({}, { artifacts: { produces: [], consumes: [{ type: "probe" } as never] } })],
+    ["artifacts", declaring({}, { process_items: { produces: [{ type: "probe" } as never], consumes: [] } })],
+    ["artifacts", declaring({}, { ports: { inputs: [{ port_id: "probe" } as never], outputs: [] } })],
+    ["artifacts", declaring({}, { ports: { inputs: [], outputs: [{ port_id: "probe" } as never] } })],
+    ["artifacts", declaring({}, { events: { publishes: [{ event: "probe" } as never], subscribes: [] } })],
+    ["artifacts", declaring({}, { events: { publishes: [], subscribes: [{ event: "probe" } as never] } })],
+    ["artifacts", declaring({}, {}, [permission("artifact:write")])],
   ];
-  for (const [service, definition, held] of asks) {
-    assert.throws(() => assertSandboxDeclarations(definition, held), error => (error as { code?: string }).code === NOT_GIVEN.code
+  for (const [service, definition] of asks) {
+    assert.throws(() => assertSandboxDeclarations(definition), error => (error as { code?: string }).code === NOT_GIVEN.code
       && new RegExp(`asks for ${service}:`).test((error as Error).message), `${service} must be refused`);
   }
 });
 
-test("S-60 RAC-238 an optional permission the person did not approve is not an ask, and what the sandbox is given passes", () => {
-  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, {}, [permission("directory:read", false), permission("materials:read", false)]), ["storage:private"]));
+test("S-60 RAC-238 what the sandbox is given passes: every declared permission is an ask (install means grant), so only a given service may be declared", () => {
   // The model and the package's own instructions are given (PG-017 P1, tests/security-invariants-sandbox-model.test.ts): declaring them is not refused.
   assert.doesNotThrow(() => assertSandboxDeclarations(declaring({ instructions: [{ prompt_id: "probe", version: 1, owner_id: PLUGIN_ID, title: "probe", body: "probe", layer: "task" } as never] },
-    {}, [permission("model:invoke", true), permission("model:read", true)]), ["model:invoke", "model:read"]));
+    {}, [permission("model:invoke"), permission("model:read")])));
   // Reads of bytes and of public pages are given (PG-017 P2, tests/security-invariants-sandbox-materials.test.ts): materials:read and materials:fetch are not refused.
-  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, {}, [permission("materials:read", true), permission("materials:fetch", true)]), ["materials:read", "materials:fetch"]));
+  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, {}, [permission("materials:read"), permission("materials:fetch")])));
   // Connections are given (PG-017 P2, tests/security-invariants-sandbox-connections.test.ts): declaring a slot is not refused.
-  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "probe" }] } }, [permission("connections:use", true)]), ["connections:use"]));
+  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "probe" }] } }, [permission("connections:use")])));
   // A run a command starts is given (PG-017 P3, tests/security-invariants-sandbox-background.test.ts): `background_job` on an action is not refused; the kept jobs of the Manifest still are.
-  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { actions: [{ action: { background_job: { label: "probe" } } } as never] }), []));
-  assert.doesNotThrow(() => assertSandboxDeclarations(declaring(), ["storage:private"]));
+  assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { actions: [{ action: { background_job: { label: "probe" } } } as never] })));
+  assert.doesNotThrow(() => assertSandboxDeclarations(declaring()));
   // The project's own tables are given (S-59): declaring them is not refused.
   assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { databases: { project: { store_name: "probe", version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE probe_rows (id INTEGER PRIMARY KEY);" } } },
-    [permission("probe:read", true), permission("probe:write", true)]), ["probe:read", "probe:write"]));
+    [permission("probe:read"), permission("probe:write")])));
   // A library in the Home is given on the Home Runtime (BL-490, tests/security-invariants-sandbox-home-database.test.ts): declaring one is not refused here.
   assert.doesNotThrow(() => assertSandboxDeclarations(declaring({}, { databases: { home: { store_name: "probehome", version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE probehome_rows (id INTEGER PRIMARY KEY);" } } },
-    [permission("probe:read", true), permission("probe:write", true)]), ["probe:read", "probe:write"]));
+    [permission("probe:read"), permission("probe:write")])));
 });
 
 test("S-60 the broker's services are the ones the Host built for the activation, and storage is required", () => {
@@ -103,7 +102,7 @@ test("S-60 the broker's services are the ones the Host built for the activation,
 
 /** Whether a package that asks for `name` is refused with the code. */
 function refuses(name: string): boolean {
-  try { assertSandboxDeclarations({ manifest: manifest({}, [permission(name, true)]) }, []); return false; } catch (error) { return (error as { code?: string }).code === NOT_GIVEN.code; }
+  try { assertSandboxDeclarations({ manifest: manifest({}, [permission(name)]) }); return false; } catch (error) { return (error as { code?: string }).code === NOT_GIVEN.code; }
 }
 
 /** What nobody decided: a permission of `table` whose service the sandbox neither gives nor refuses by a row, and a row for a service it does not refuse. */
@@ -138,7 +137,7 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   t.after(async () => { await local.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const started: string[] = [];
   const definition = (id: string, execution: PluginDefinition["execution"]): PluginDefinition => ({
-    manifest: { ...manifest({}, [permission("directory:read", true)]), plugin_id: id }, ...(execution ? { execution } : {}),
+    manifest: { ...manifest({}, [permission("directory:read")]), plugin_id: id }, ...(execution ? { execution } : {}),
     async start(context: PluginStartContext) { started.push(context.plugin_id); return { kind: "app" }; },
   });
   const grants = ["storage:private", "directory:read"];
@@ -170,7 +169,7 @@ test("S-60 RAC-238 the Home Runtime stops a sandboxed installation that asks for
   const { runtime } = await host.ready();
   // A sandboxed package is installed with the person's grants; it is never a start-list entry or a fixture.
   // The probe's model and instructions are given; a folder of the person's (directory:read) is not, so it is what the package asks for.
-  boxed.definition.manifest.permissions.push({ permission: "directory:read", required: true, reason: "probe" });
+  boxed.definition.manifest.permissions.push({ permission: "directory:read", reason: "probe" });
   const { install } = runtime.install({ trust: { level: "unsigned" }, definition: { ...boxed.definition, execution: "sandbox" }, deployment: "local", grants: ["storage:private", "model:invoke", "directory:read"] });
   await assert.rejects(runtime.start(install.install_id), { code: "plugin.executor_failed" });
   assert.deepEqual({ state: runtime.get(install.install_id).state, code: runtime.get(install.install_id).last_error_code }, { state: "crashed", code: NOT_GIVEN.code });

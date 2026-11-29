@@ -90,7 +90,7 @@ file crosses in parts of at most 256 KiB (`materials.readOriginalRange`, each pa
 passed back so a file that changes meanwhile is refused), and the SDK's `readOriginal(key, { maxBytes })` loops over the parts. Both
 effects (`materials: ['fetch_local']`, `['original']`) are declared by the operation, approved by the person, and never in a query (S-65).
 
-`projects.exist(ids)` uses the activation's own `services.projects` client (BL-680, S-96). The operation declares `effects.projects: ["exist"]`, and both the approved effects and the current Runtime `projects:exist` grant must allow it. Only booleans for the requested ids cross; at most 200 ids, no names or project enumeration. Signed and generated app Manifests derive only this optional permission from the validated contract, with the full Manifest shape still checked. Revocation and stopped activations keep the shared client's refusal behavior.
+`projects.exist(ids)` uses the activation's own `services.projects` client (BL-680, S-96). The operation declares `effects.projects: ["exist"]`, and both the approved effects and the current Runtime `projects:exist` grant must allow it. Only booleans for the requested ids cross; at most 200 ids, no names or project enumeration. Signed and generated app Manifests derive only this permission from the validated contract, with the full Manifest shape still checked; install means grant, so the installation holds it once installed. Revocation and stopped activations keep the shared client's refusal behavior.
 
 `ownerFiles.stat/list/read/write` reach the files the plugin's Manifest declares (`owner_files`) through the Host's
 `services.ownerFiles`, the same client the Host's own plugins get (S-64). Only those four members cross: no `rootPath`,

@@ -18,7 +18,7 @@ export function integrationPackage(publisher = newPublisher(), options: { plugin
     schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: options.version ?? "1.0.0", name: "Feed probe", ...(options.version ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}), kind: "integration",
     publisher: { publisher_id: "example", signature: publisher.identity },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "保存这个插件自己的数据" }],
+    permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(options.partition ? {} : { runtime: { scope: "home" as const } }),
     // A service of the platform's request table takes the table's origins; any other declares its own.
     connection_services: [{ service_id: serviceId, title: options.title ?? "Example feed", group_id: "work", summary: "Example feed fixture", auth_kind: "token",

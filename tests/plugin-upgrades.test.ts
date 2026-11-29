@@ -153,7 +153,7 @@ test("a bundled plugin's older install moves up when the project starts, so the 
     const oldInstall = oldRuntime.install({ trust: { level: "host" },
       definition: olderDefinition,
       deployment: "local",
-      grants: currentDefinition.manifest.permissions.filter(item => item.required).map(item => item.permission),
+      grants: currentDefinition.manifest.permissions.map(item => item.permission),
     });
     const ports = {
       store,
@@ -201,7 +201,7 @@ for (const shape of ["above the build's version", "at the build's version with a
       const earlier = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation: admitPresentation }).install({ trust: { level: "host" },
         definition: earlierDefinition,
         deployment: "local",
-        grants: currentDefinition.manifest.permissions.filter(item => item.required).map(item => item.permission),
+        grants: currentDefinition.manifest.permissions.map(item => item.permission),
       }).install;
       const ports = {
         store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "follow-test",

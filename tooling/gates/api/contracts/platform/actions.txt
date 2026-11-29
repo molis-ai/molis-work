@@ -6267,7 +6267,6 @@ export declare function actionPermissionDeclarations(definitions: readonly Actio
     readonly permission: string;
 }[], reasonText?: TextRef): {
     permission: string;
-    required: boolean;
     reason: string;
     reason_text?: TextRef;
 }[];

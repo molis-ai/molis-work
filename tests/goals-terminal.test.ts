@@ -16,6 +16,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { workTerminalsPath } from "./fixtures/goal-terminal.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // Object work terminals are owned by the platform (`system.work-terminal`, PEQ-17): four actions over the platform's terminal
 // infrastructure, offered to the person only. Any plugin (built-in or third-party) declares `manifest.work_terminals` with a
@@ -454,8 +455,8 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
       schema_version: 1, host_api_version: 1, plugin_id: PROBE_PLUGIN_ID, version: "1.0.0", name: "WT Probe", kind: "app",
       publisher: { publisher_id: "example", signature: "wt-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [
-        { permission: "storage:private", required: true, reason: "private storage" },
-        { permission: "probe:prompt", required: false, reason: "optional work prompt permission" },
+        { permission: "storage:private", reason: "private storage" },
+        { permission: "probe:prompt", reason: "optional work prompt permission" },
       ],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [projectPromptAction],
@@ -486,7 +487,7 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
   assert.ok(projectPlatform);
   const probeInstall = projectPlatform.runtime.list().find(row => row.plugin_id === PROBE_PLUGIN_ID);
   assert.ok(probeInstall, "probe fixture plugin is installed in project platform");
-  await projectPlatform.runtime.regrant(probeInstall.install_id, "probe:prompt", true);
+  await setInstallGrant(projectPlatform.runtime, probeInstall.install_id, "probe:prompt", true);
   // Obtain a fresh person context AFTER granting probe:prompt so allowed_actions includes the probe prompt action.
   const person = await f.host.localPersonContext(reference);
 
@@ -497,7 +498,7 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
     ...person,
     validate_authority: async () => {
       if (++regrantCalls === 3) {
-        await projectPlatform.runtime.regrant(probeInstall.install_id, "probe:prompt", false);
+        await setInstallGrant(projectPlatform.runtime, probeInstall.install_id, "probe:prompt", false);
       }
     },
   }, workTerminalActions.open, { plugin_id: PROBE_PLUGIN_ID, subject: { kind: "probe_item", id: "obj-1" }, runtime: "codex", key: "regrant-race" }), (error: { code?: string }) => {
@@ -509,7 +510,7 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
   assert.equal(await runs(), beforeRegrant, "mid-flight regrant spawns zero processes");
 
   // Re-grant probe:prompt, open a real panel, then delete the underlying object and verify P2-8 close succeeds and removes panel.
-  await projectPlatform.runtime.regrant(probeInstall.install_id, "probe:prompt", true);
+  await setInstallGrant(projectPlatform.runtime, probeInstall.install_id, "probe:prompt", true);
   const probeCaller = await f.host.localPersonContext(reference);
   const openedObj = await client.invoke(probeCaller, workTerminalActions.open, {
     plugin_id: PROBE_PLUGIN_ID, subject: { kind: "probe_item", id: "obj-del" }, runtime: "codex", key: "del-tab",

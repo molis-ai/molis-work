@@ -123,7 +123,7 @@ async function installFileSource(browser: AuditBrowser, key: string, openId: str
   const title = key.toUpperCase() + " document", subject = { kind: key + "-file", id: "same-id" };
   const definition = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.audit." + key, version: "1.0.0", name: title,
     kind: "app", publisher: { publisher_id: "audit", signature: "audit-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "audit:read", required: false, reason: "Read fixture files" }], actions: [entries, content],
+    permissions: [{ permission: "audit:read", reason: "Read fixture files" }], actions: [entries, content],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject, revision: "1", title, folder: [], media_type: "text/plain", size: null, updated_at: null, open: { surface: "pages", id: openId } }]) },

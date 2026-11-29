@@ -45,9 +45,12 @@ export type PluginDeployment = "local" | "server";
  */
 export type PluginKind = "native" | "integration" | "app" | "content";
 
+/**
+ * One permission a Plugin declares. Install means grant (user decision 2026-11-28): the person's one consent when adding the Plugin
+ * covers every declared permission, and each is in effect while the installation is enabled; there is no switch per permission.
+ */
 export interface PluginPermissionDeclaration {
   permission: string;
-  required: boolean;
   reason: string;
   /** Localized display reason (single-line, no arguments/plurals, max 200 chars). Falls back to `reason` when omitted. */
   reason_text?: TextRef;

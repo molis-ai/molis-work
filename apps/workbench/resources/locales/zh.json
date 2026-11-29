@@ -6312,14 +6312,9 @@
     "workbench.settings-plugins.no-plugins-personal-space": "个人空间里没有插件",
     "workbench.settings-plugins.not-approved": "未同意",
     "workbench.settings-plugins.not-available": "暂未具备",
-    "workbench.settings-plugins.not-requested-time": "本次未请求",
     "workbench.settings-plugins.not-signed": "没有签名",
     "workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged": "什么都没装，原来的也没动。",
-    "workbench.settings-plugins.optional": "可选",
     "workbench.settings-plugins.packages-name-signed-can-no-longer-be-installed": "不再允许安装 {name} 签名的包；已装插件立即停止并停用，数据保留，仅可卸载。这项操作无法撤销。",
-    "workbench.settings-plugins.paused-permissions-switched-off": "已暂停：缺少 {permissions} 的授权",
-    "workbench.settings-plugins.permission-turned": "已开启 {permission}",
-    "workbench.settings-plugins.permission-turned-off": "已关闭 {permission}",
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "无法读取这个插件安装时的权限记录",
     "workbench.settings-plugins.pinned-date": "固定于 {date}",
     "workbench.settings-plugins.pinned-publisher-name": "你已把这个发布者固定为 {name}",
@@ -6330,7 +6325,6 @@
     "workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone": "{plugin} 会被卸载，它的数据一并删除，不能恢复。",
     "workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin": "{plugin} 会被卸载，它的数据保留；以后再装同一个插件时会接着用。",
     "workbench.settings-plugins.plugin-will-no-longer-be-able-read-write": "{plugin} 将无法再读写「{project}」；其他项目授权不变。",
-    "workbench.settings-plugins.plugin-would-use-permission-meaning": "{plugin} 要用 {permission}：{meaning}",
     "workbench.settings-plugins.plugins-installed-project-who-signed-them-what-they": "这个项目里装着的插件：谁签的名、要了哪些权限、在后台做什么，以及你给过它们的同意。",
     "workbench.settings-plugins.plugins-personal-space": "个人空间里的插件",
     "workbench.settings-plugins.publisher-pinned": "你固定的发布者",
@@ -6340,7 +6334,6 @@
     "workbench.settings-plugins.read-complete": "查看完整正文",
     "workbench.settings-plugins.read-write-project": "读写当前项目",
     "workbench.settings-plugins.reads-writes-nothing": "不读写任何东西",
-    "workbench.settings-plugins.required": "必需",
     "workbench.settings-plugins.required-capabilities": "需要的能力",
     "workbench.settings-plugins.resources": "资源",
     "workbench.settings-plugins.retry-start": "插件暂时无法启动，请重试或查看诊断",
@@ -6362,12 +6355,10 @@
     "workbench.settings-plugins.signed-package-approval-record-could-not-be-read": "签名包或同意记录不可读",
     "workbench.settings-plugins.switch-plugin-off": "停用这个插件？",
     "workbench.settings-plugins.switched-off": "已停用",
-    "workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared": "这些插件在你的个人空间里运行，所有项目共用同一份；这里改它的权限，对每个项目都生效。",
+    "workbench.settings-plugins.these-plugins-run-personal-space-one-copy-shared": "这些插件在你的个人空间里运行，所有项目共用同一份。",
     "workbench.settings-plugins.truncated-expand": "正文已截断，确认前可展开查看完整内容。",
     "workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs": "发布者的信任已撤销：它不再运行，只能卸载",
     "workbench.settings-plugins.trust-publisher-revoked": "已撤销对这个发布者的信任",
-    "workbench.settings-plugins.turn": "开启",
-    "workbench.settings-plugins.turn-permission": "开启这项权限？",
     "workbench.settings-plugins.unavailable-now": "当前不可用",
     "workbench.settings-plugins.uninstall-delete-data": "卸载并删除数据",
     "workbench.settings-plugins.uninstall-keep-data": "卸载并保留数据",
@@ -8719,8 +8710,6 @@
     "workbench.package-install-card.work-in-background": "在后台运行",
     "workbench.package-install-card.use-connected-accounts": "用你连好的账号",
     "workbench.package-install-card.use-your-model": "用你的模型",
-    "workbench.package-install-card.required-count-optional-on-of": "必需 {required} 项 · 可选开了 {on}/{optional}",
-    "workbench.package-install-card.required-count": "必需 {required} 项",
     "workbench.package-install-card.install": "安装",
     "workbench.package-install-card.switch-to-version": "换上 {version}",
     "workbench.package-install-card.install-in-personal-space": "装进个人空间",
@@ -8748,29 +8737,13 @@
     "workbench.package-install-card.your-data-is-kept-carry-on": "数据都在，接着用就行。",
     "workbench.package-install-card.open-it-from-any-project": "每个项目里都能打开它。",
     "workbench.package-install-card.open-it-in-this-project": "在这个项目里就能打开它。",
-    "workbench.package-install-card.switches-not-changed": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "有 {count} 项权限没改成"
-      }
-    },
-    "workbench.package-install-card.optional-still-off": "可选还有 {count} 项没开",
-    "workbench.package-install-card.all-optional-on": "可选都开了",
-    "workbench.package-install-card.manage-permissions": "管理权限",
     "workbench.package-install-card.open-name": "打开「{name}」",
     "workbench.package-install-card.made-by-you-this-computer": "你做的 · 这台电脑",
     "workbench.package-install-card.from-publisher": "发布者：{publisher}",
     "workbench.package-install-card.into-personal-space-all-projects": "装进个人空间 · 所有项目共用",
     "workbench.package-install-card.into-this-project": "装进这个项目",
     "workbench.package-install-card.data-kept": "数据都保留",
-    "workbench.package-install-card.version-asks-count-more-off-still-upgrades": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{version} 新要 {count} 项权限，不开也能升级"
-      }
-    },
     "workbench.package-install-card.new": "新",
-    "workbench.package-install-card.required": "必需",
     "workbench.package-install-card.one-more-step-count-keys": {
       "plural_arg": "count",
       "forms": {
@@ -8781,7 +8754,6 @@
     "workbench.package-install-card.plugin-asks-to-use-it-never-reads-it": "插件只说要用，拿不到原文",
     "workbench.package-install-card.key": "密钥",
     "workbench.package-install-card.sent-in-header": "放在请求头",
-    "workbench.package-install-card.always-needed": "一定要用",
     "workbench.package-install-card.background-count-things-first": {
       "plural_arg": "count",
       "forms": {
@@ -8789,8 +8761,6 @@
       }
     },
     "workbench.package-install-card.background-reason": "后台：{reason}",
-    "workbench.package-install-card.your-choice": "你来决定",
-    "workbench.package-install-card.change-later-in-settings": "以后可在设置里改",
     "workbench.package-install-card.installing-starts-once-filled": "填完就开始安装",
     "workbench.package-install-card.back": "上一步",
     "workbench.package-install-card.save-and-install": "保存并安装",
@@ -8822,7 +8792,6 @@
     "workbench.package-install-specimens.molis-samples": "Molis 示例",
     "workbench.package-install-specimens.first-install-into-the-project": "第一次安装 · 装进项目",
     "workbench.package-install-specimens.upgrade-one-more-permission-asked": "升级 · 这一版多要一项",
-    "workbench.package-install-specimens.into-the-personal-space-nothing-optional": "装进个人空间 · 没有可选权限",
     "workbench.package-install-specimens.one-more-step-the-key": "还差一步 · 填密钥",
     "workbench.package-install-specimens.installing-three-steps": "安装中 · 三步进度",
     "workbench.package-install-specimens.installed": "装好了",
@@ -9660,6 +9629,22 @@
     "workbench.blueprints.error.draft-changed": "草稿已经更新，请重新查看后再继续",
     "workbench.blueprints.error.invalid-part-selection": "请检查所选内容是否有重复，或已不在当前草稿里",
     "workbench.blueprints.error.change-target-mismatch": "只能修改同一项设置的建议内容",
-    "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源"
+    "workbench.blueprints.error.owner-not-in-preview": "只能选择预览里列出的设置来源",
+    "workbench.package-install-card.permission-count": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "同意后可用 {count} 项权限"
+      }
+    },
+    "workbench.package-install-card.see-in-settings": "在设置里查看",
+    "workbench.package-install-card.version-asks-count-more": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{version} 新要 {count} 项权限，同意升级后一并可用"
+      }
+    },
+    "workbench.package-install-card.what-it-may-do": "同意后它可以",
+    "workbench.package-install-card.switch-off-or-uninstall-anytime": "不想用时可以随时停用或卸载",
+    "workbench.package-install-specimens.into-the-personal-space": "装进个人空间"
   }
 }

@@ -70,7 +70,7 @@ function probe() {
   const writeAction = define("write", "等测试放行后写一项"), leave = define("leave", "返回之后再写一项"), announce = define("announce", "发一个事件就返回"), output = define("output", "更新输出端口就返回");
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: ID, version: "1.0.0", name: ID, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-callerprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, required: true, reason: "写自己的数据" })),
+    permissions: ["storage:private", READ, WRITE, "artifact:read", "artifact:write"].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: preview.type.artifact_type_id, schema_version: 1 }] },
     process_items: { produces: [{ artifact_type_id: ITEM, schema_version: 1 }], consumes: [] },
     ui: { contributions: [] }, actions: [writeAction, leave, announce, output, preview.definition], databases: { project: PROJECT_DATABASE },
@@ -134,7 +134,7 @@ function listener(probeServices: () => PluginHostServices) {
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: LISTENER, version: "1.0.0", name: LISTENER, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-callerlistener" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", "artifact:read"].map(permission => ({ permission, required: true, reason: "记下听到的" })),
+    permissions: ["storage:private", "artifact:read"].map(permission => ({ permission, reason: "记下听到的" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: ITEM, schema_version: 1 }] },
     ports: { inputs: [{ port: "item", artifact_type_id: ITEM, schema_version: 1 }], outputs: [] },

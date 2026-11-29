@@ -10,6 +10,7 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { stageSandboxOwnerFiles } from './plugin-sandbox-owner-files.js';
+import { projectedPermissionDeclarations } from './installed-permission-projection.js';
 import { stageSandboxImageBindings } from './sandbox-image-generation.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { collectRetained } from './uninstall-retained.js';
@@ -196,10 +197,11 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const install = async (release: InstalledRelease, grants: Grants) => {
     const pluginId = release.pluginId, secrets = secretsOf(grants.secrets, release), packaged = release.packaged;
     if (!packaged) throw pluginErrors.definition_conflict('只能安装签名的安装包');
-    // What its Manifest requires and nothing optional: a sandbox plugin's own storage, nothing for a plugin with only declarations.
-    const definition = c.definition(release, release.permissions), required = definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
-    // The Runtime refuses one the installation's declaration does not have (`plugin.grant_denied`).
-    const entry = { definition, grants: [...new Set([...required, ...grants.optional ?? []])], trust: packaged.trust };
+    // Install means grant (user decision 2026-11-28): the person's one consent gives every permission the declaration has, its Manifest's
+    // rows and the ones the Host projected from the verified release, named here so the supervisor sees a consent and not a default.
+    const definition = c.definition(release, release.permissions);
+    const declared = [...definition.manifest.permissions, ...projectedPermissionDeclarations(definition) ?? []].map(item => item.permission);
+    const entry = { definition, grants: [...new Set(declared)], trust: packaged.trust };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === entry.definition.manifest.publisher.signature);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     if (grants.expectedKeptGeneration !== undefined && (!kept || earlier?.installation_generation !== grants.expectedKeptGeneration))

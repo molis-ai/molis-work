@@ -26,7 +26,7 @@ export const newBriefId = (prefix: string) => `${prefix}-${crypto.randomUUID().r
  */
 export function createWorkBriefPlugin(): PluginDefinition {
   return { manifest: workBriefManifest, async start(context) {
-    for (const permission of workBriefManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of workBriefManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "简报只属于一个分区");
     const missing = (): never => { throw workBriefErrors.unavailable("这里没有个人 Home，简报暂时不可用"); };

@@ -510,6 +510,7 @@
     "git.error.writer.foreign-installation": "This run belongs to a session of another plugin installation than the one bringing it back",
     "git.error.writer.run-missing": "This run is not part of that session",
     "git.error.writer.not-worktree": "This run did not happen in a separate worktree, so there is nothing to bring back",
+    "git.error.writer.worktree-unavailable": "The worktree this run used is gone, or is not one Git made for this output",
     "git.error.writer.recovery": "The earlier result still needs checking. Bring it back after that",
     "git.error.writer.running": "This run, or a later one in the session, is still going or needs checking. Bring it back after it ends",
     "git.error.writer.child-running": "The parent task or a child task is still going or needs checking. Bring it back after they end"

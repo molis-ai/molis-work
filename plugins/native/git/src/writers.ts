@@ -3,7 +3,7 @@ import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-c
 import { gitWriterErrors, writerSourceRefusal } from "./errors.js";
 import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
 import { gitText } from "./review-text.js";
-import { GIT_OPERATION_META_KEY, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
+import { GIT_OPERATION_META_KEY, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
 import type { PreparedWriterDirectory, WriterIntegrationResult, WriterIntegrationSource } from "./types.js";
 import { createGitWorktreePort, writerId } from "./worktrees.js";
 
@@ -54,7 +54,7 @@ export async function prepareWriter(platform: GitPlatform, input: { workspace_id
   };
   await beforeWrite();
   const ticket = await platform.reviews().prepare({ kind: "git-worktree", operation_id: input.operation_id, workspace_id: input.workspace_id,
-    proposal_fingerprint: JSON.stringify([input, preview]),
+    proposal_fingerprint: proposalFingerprint([input, preview]),
     document: { shape: "operation", action_text: gitText("git.review.worktree.action"), boundary_text: gitText("git.review.worktree-boundary"),
       fields: [{ label_text: gitText("git.review.field.output"), value: row.display_name }, { label_text: gitText("git.review.field.new-branch"), value: preview.branch },
         { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
@@ -86,8 +86,10 @@ export async function prepareIntegration(platform: GitPlatform, input: WriterInt
   platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration",
     ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
   return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
-    proposal_fingerprint: JSON.stringify([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
-    quiet_directories: [prepared.view.target_path, prepared.view.source_path], source_run: source }, {
+    proposal_fingerprint: proposalFingerprint([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
+    // The output and the run's worktree stay quiet while it runs: the platform holds the review's folder and the `source_run`'s place itself
+    // (`quiet_directories` names other folders of the project, by id).
+    source_run: source }, {
     async check({ vcs }) {
       const { client } = await platform.writableOutput(output.workspace_id, vcs);
       await prepared.check(client);

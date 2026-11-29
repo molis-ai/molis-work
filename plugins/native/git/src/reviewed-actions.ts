@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryInputOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -13,6 +14,12 @@ import type { GitOperation, GitOperationRecord, GitReviewedResult, WorkspaceGitQ
 import { notRepository, type GitReadContext } from "./vcs.js";
 import { indexResultKey } from "./say.js";
 import { gitSays } from "./review-text.js";
+
+/**
+ * What a review's `proposal_fingerprint` carries: a digest of everything the proposal was prepared from. The platform takes at most 512
+ * characters, and the proposal itself (the input, the files, the fields) is longer than that for any real change.
+ */
+export const proposalFingerprint = (value: unknown): string => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 /**
  * A folder that is not made yet, or where the executor does not run: a calm answer (non-Git folders such as `outputs/personal` too), in Git's
@@ -90,7 +97,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: { workspa
   await beforeWrite();
   const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared.files);
   return platform.reviews().prepare({ kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: JSON.stringify([input, prepared.index, prepared.files]) }, {
+    proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]) }, {
     async check({ vcs }) {
       const { client } = await platform.writableOutput(input.workspace_id, vcs);
       await prepared.check(client);
@@ -117,7 +124,7 @@ export async function prepareOperationReview(platform: GitPlatform, input: { wor
   const document = prepared.document ?? { shape: "operation" as const, action_text: prepared.action_text,
     ...(prepared.boundary_text ? { boundary_text: prepared.boundary_text } : {}), fields: prepared.fields };
   return platform.reviews().prepare({ kind: prepared.document ? "git-index" : "git-operation", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
-    proposal_fingerprint: JSON.stringify([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
+    proposal_fingerprint: proposalFingerprint([input, prepared.tool, prepared.action_text, prepared.boundary_text, prepared.fields]) }, {
     async check({ vcs }) {
       const { client } = await platform.writableOutput(input.workspace_id, vcs);
       await prepared.check(client);

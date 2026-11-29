@@ -3,17 +3,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { grantOwnerFiles, ownerFileActions, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { deferred, grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P2b (统筹 10-24 裁 R1): a plugin may use its own files outside
 // an action (in `start`, in a timer it set up there) when the installation's current grants cover `storage:private` and the file
 // permission, as every other service decides there. Inside an action nothing changed (security-invariants-plugin-owner-files-lifecycle).
+// The probes are per-partition plugins with files of their own in their partition (batch 109-3: no Home runtime runs an ordinary plugin).
 
 const text = (bytes: Uint8Array | null) => bytes === null ? null : Buffer.from(bytes).toString("utf8");
 
 test("RAC-324 a plugin reads and writes its files in its own start and in a timer it set up there, while the installation's grants cover them", async t => {
-  const probe = ownerFilesProbe(), fire = deferred(), timerDone = deferred();
+  const probe = partitionOwnerFilesProbe(), fire = deferred(), timerDone = deferred();
   let timer: unknown;
   probe.behavior.start = async context => {
     if (!context.grants.includes(probe.write)) return;
@@ -27,24 +29,25 @@ test("RAC-324 a plugin reads and writes its files in its own start and in a time
       finally { timerDone.resolve(); }
     });
   };
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const root = join(home, probe.owner_files.store_name);
+  // Installed, it holds what it declares (install means grant, batch 109), so its first start in the partition is the one that writes.
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } }), space = await f.project("Owner files");
+  const { install } = await grantPartitionFixture(f.host, space, probe.id);
+  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", install.install_id, probe.owner_files.store_name);
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "seeded in start");
   fire.resolve(); await timerDone.promise;
   assert.equal(timer, "wrote"); assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "written by the timer");
 });
 
 test("RAC-325 outside an action the files are only what the Manifest declares: an undeclared entry, a path off the root or a link is refused and creates nothing", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { root } = await partitionOwnerFiles(f, probe);
   const client = probe.client();
   for (const relative of ["outside.json", "../outside.json", "documents/../../outside.json", "/tmp/outside.json"]) {
     await assert.rejects(client.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), { code: "host.owner_file_invalid" }, relative);
     assert.throws(() => client.read(relative), { code: "host.owner_file_invalid" }, relative);
   }
-  assert.equal(existsSync(join(home, probe.owner_files.store_name, "outside.json")), false);
-  assert.equal(existsSync(join(home, "outside.json")), false);
+  assert.equal(existsSync(join(root, "outside.json")), false);
+  assert.equal(existsSync(join(root, "..", "outside.json")), false);
 });
 
 /** What a stopped activation's code gets from a client it kept (BL-411): the refusal throws nothing, so a read returns nothing and a write never settles. */
@@ -60,14 +63,15 @@ async function assertInert(stale: PluginOwnerFilesClient, file: string, expected
 
 for (const change of ["write-revoked", "read-revoked", "stopped", "uninstalled"] as const) {
   test(`RAC-326 outside an action, once the installation is ${change}, the plugin's files are refused: the grants at the time decide, not the ones it started with`, { timeout: 30_000 }, async t => {
-    const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-    const { platform, install } = await grantOwnerFiles(host, probe), run = ownerFileActions(host, probe);
+    const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+    const { platform, install, run, root } = await partitionOwnerFiles(f, probe);
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("original"), "create"));
-    const file = join(home, probe.owner_files.store_name, "catalog.json");
+    const file = join(root, "catalog.json");
     const before = probe.client();
     assert.equal(text(before.read("catalog.json")), "original", "with the grants it started with, the plugin reads");
     await before.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("written outside an action")));
-    const expected = "written outside an action", refused = { code: "actions.forbidden" };
+    // A partition instance's runtime refuses a service it holds no grant for (`plugin.grant_denied`, batch 109-3).
+    const expected = "written outside an action", refused = { code: "plugin.grant_denied" };
     if (change === "stopped" || change === "uninstalled") {
       if (change === "uninstalled") await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
       else await platform.runtime.stop(install.install_id);
@@ -89,6 +93,6 @@ for (const change of ["write-revoked", "read-revoked", "stopped", "uninstalled"]
       }
       await assertInert(before, file, expected);
     }
-    assert.equal(existsSync(join(home, probe.owner_files.store_name, "documents")), false);
+    assert.equal(existsSync(join(root, "documents")), false);
   });
 }

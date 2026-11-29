@@ -1,6 +1,6 @@
 # 接入：外部世界
 
-可安装的沙箱集成通过清单声明连接服务、可选来源及允许的接入方式。平台按已启用的清单呈现对应入口，账号设置里的服务卡（用途、提供方、首选方式、分栏凭据）全由清单的 `card` 给出，宿主不为哪家服务写分支（第 44C 批）。内置集成随宿主从官方目录装配 `./drivers`（`IntegrationDrivers`：读取表、账号、文档、网络搜索、图标、CLI 发行地址），签名包使用公开沙箱合同；服务图标目前只有内置集成能经驱动的 `marks` 给，签名包的服务显示名字首字母。Feed 只消费已经变成 Item 的结果。账号设置可挂 `workbench.settings`；来源任务、立刻拉取、token、计划留在 Feed，不进 `feed.capture`。
+所有集成插件（官方内置与外部安装完全一致，运行期零签名、零官方特权分支）均通过清单声明连接服务、可选来源及允许的接入方式，并在统一单扩展进程里按唯一插件 UUID 装配。平台按已启用的清单呈现对应入口，账号设置里的服务卡（用途、提供方、首选方式、分栏凭据）与服务图标全由清单的 `card` 给出，宿主不为哪家服务写分支（第 44C 批；第 113 批起官方集成与外部集成统一经标准清单和公开扩展合同声明图标与能力，不再保留内置专属 `marks` 图标特权或签名沙箱双轨）。Feed 只消费已经变成 Item 的结果；同分区已启用插件之间默认按插件权限放行（`scope_default`），仅守 `C-01..C-12` 硬安全底线。账号设置可挂 `workbench.settings`；来源任务、立刻拉取、token、计划留在 Feed，不进 `feed.capture`。
 
 ## 形态
 
@@ -54,7 +54,7 @@ OAuth 流程写成数据：服务的 `auth.methods` 里写 `{ kind: "oauth", gra
 - 带访问令牌的 identity、context 请求只发往平台登记的地方，Manifest 只写路径：`{service}/路径` 发往 `CONNECTOR_REQUEST_SERVICES` 的来源（有几项的写完整地址，来源必须是其中一项），`{tenant}/路径` 发往钉在连接上的租户来源，`{gateway}` 发往 Atlassian 网关，`{account}` 发往只给平台自己用的 `CONNECTOR_ACCOUNT_ORIGINS`（S-69）。授权、令牌、刷新、设备授权这几个端点收的是 code、verifier、client secret、refresh token，不收访问令牌。
 - 来源可变的只有租户：Manifest 不写主机后缀，只有 `use: "tenant"` 的那一个 setting 能换来源，范围是平台表里该服务 `tenant.domain` 之下；平台表里没有 `tenant` 的服务写 `use: "tenant"` 是声明错误。`keep` 的 `check: "tenant"` 必须同时 `required: true`，响应里没有就授权失败，不悄悄退回登录来源。
 - 客户端凭据仍归平台，按顺序取：重新授权沿用原客户端、产品 broker、产品客户端（环境变量 `MOLIS_WORK_CONNECTOR_<服务>_OAUTH_CLIENT_ID`、`…_CLIENT_SECRET`，服务名大写、连字符改下划线）、本人填的客户端。broker 和产品客户端只给宿主构建的声明，别的插件声明同一个 service_id 也拿不到；client id/secret 只以引用存密钥库，插件拿不到 code、verifier、client secret 和 refresh token。broker Worker（`apps/local-host/cloudflare/`）留自己的 `providers.ts`，与 Manifest 声明由 `tests/connector-provider-contracts.test.ts` 钉住；改 Worker 就是重新部署，属发布，先报用户。
-- 回调、刷新、设备授权怎样判断和拒绝，是 S-95、S-101、S-106（`docs/system/SECURITY-INVARIANTS.md`）：声明它的插件停用、换了安装或发布者、方法指纹变了，授权和刷新都拒绝，连接标 `reauth_required`；拒绝只写取走的授权记录与状态，不动连接、凭据和 protocol 配置。旧形状的 OAuth 连接（凭据不是 `connector-protocol:`）不读、不刷新，只能新增。
+- 回调、刷新、设备授权怎样判断和拒绝，是 S-95、S-101、S-106（`docs/system/SECURITY-INVARIANTS.md`）：声明它的插件停用、被用户手动撤销授权（`C-09`）或端点与认证声明不再匹配时，授权和刷新都拒绝，连接标 `reauth_required`；拒绝只写取走的授权记录与状态，不动连接、凭据和 protocol 配置。旧形状的 OAuth 连接（凭据不是 `connector-protocol:`）不读、不刷新，只能新增。
 
 账号检查（whoami）用连接器动作 `connectors.account.read`（GitHub 1.2.0 起，Catalog 连接器 1.1.0 起），不是插件自己登记的 behavior；连接 / 断开是设置页动作。这些都**不进** `feed.capture`。
 
@@ -64,9 +64,9 @@ OAuth 流程写成数据：服务的 `auth.methods` 里写 `{ kind: "oauth", gra
 
 Host 构建的集成在 `connection_services[].auth.methods` 写 `{ kind: "mcp", endpoint, auth }`；`endpoint` 是无凭据的 HTTPS 地址，`auth` 为 `oauth`、`bearer`、`either` 或 `none`。可选 `registration: "manual"`，省略表示 dynamic；可选 `endpoint_pattern: { source, flags }`，source 以 `^` 开头、`$` 结尾，flags 只收 `u` 或 `iu`；特殊头只收 `token_scheme: "Sentry-Bearer"`。配置属于服务所在插件，Host 的目录、准备接入与真实连接从同一声明读取。
 
-SDK 校验数据形状，外部签名安装包暂不能携带带数据的 OAuth 或 MCP 方法：预览和 attach 都以 `plugin.declaration_invalid` 拒绝，已有登记不变。只写 kind 不会给包新增远程配置权。部署 OAuth 客户端只用于 Host 原始构建声明的同一身份、签名、完整方法与默认资源；同名服务或相同地址不能取得它。
+SDK 校验数据形状，官方与外部插件在 OAuth 与远程 MCP 方法声明上走同一公开合同（不再按外部签名包做双轨拒绝；仅当方法字段格式非法时以 `plugin.declaration_invalid` 拒绝）。平台内置部署的 OAuth 客户端凭据（产品 broker / 产品客户端）仍只服务于对应宿主随附服务声明，不向未授权服务透出凭据（守住 `C-02`）。
 
-连接保存稳定安装身份、发布者签名、完整方法指纹及所选地址和认证模式；pending、held 和每次在途操作另固定当前安装世代，等待后及最终写入前复核原快照。正常重启后的新操作可重新捕获当前世代；停用再启用不能恢复旧在途请求，held 释放也重新核验。旧远程连接缺少来源 pin 时须重新连接，不按 service id 补猜。Agent 缓存同时绑定当前世代，来源重启后须重新连接其工具选择。Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
+连接按稳定插件 UUID（`plugin_uuid`）、所选地址与认证模式保存，经 `UnifiedPermissionService` 落账为默认长期授权（跨重启、停用再启用与卸载重装持续有效，零发布者签名、零随机安装世代、零 `held` 快照复核或倒计时 TTL 失效；同分区已启用插件与 Agent 调用已连 MCP 能力默认按 `scope_default` 放行，仅守 `C-01..C-12` 硬底线）。只有用户主动停用插件、断开连接或手动撤销授权（`C-09`）时即时生效并拒绝后续调用与写入：Host 解析 MCP 账号时交出可信的同步 `assertCurrent` 守住停用与撤权边界（不序列化进 SDK 配置），Agent 链路覆盖等待、连接/刷新、工具调用与结果交付，撤销或停用前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
 飞书/Lark stdio 与 Figma 本机服务的生命周期仍留 BL-791。Figma 默认本机、none；显式 HTTPS 仅原远程地址，oauth/manual，均不自动选择产品客户端。
 

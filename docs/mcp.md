@@ -1,5 +1,9 @@
 # MCP 接入
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：外部 MCP 客户端接入后按 `UnifiedPermissionService` 同域默认继承只读与安全写动作（`via: "scope_default"`，`BLIND-14`），默认支持工作区 `workspace_default` 绑定并在首次工具调用时隐式完成上下文解析（免手工重复调用 `context_resolve`），工具名取消 `__v1` 版本后缀、同名插件按 `__<uuid8>` 区分（`S12`），出站 MCP Client 收敛为单一引擎与单表（`D5-01`）。
+> 本文中涉及旧 `context_resolve` 手工前置、`__v1` 版本后缀与逐动作手动赋权的描述仅为过渡期现役记录，将于 `113-3`～`113-6` 随代码同步更新。
+
 独立客户端连接：更新到 D0071 修复后，已有 Runtime 须在设置中重新接入并重启 MCP。凭据由确认接入生成，保存在安装 Home 的私有配置目录，不填写在 Runtime 配置中；移除接入即撤销。仅持 Home 主令牌的动作网关请求不能选择客户端身份。Home 快照不携带该凭据，恢复后须重新接入。工具名与动作合同不变。
 
 Runtime 经 MCP 连接 Molis Work 的项目。Runtime 消费 `molis_work_v1_context_resolve` 返回的公开状态、项目身份和连接，不读取 catalog 或数据库路径，也不从仓库名推断项目。已绑定 Session 或唯一、已验证 workspace membership 可以只读恢复；候选本身不授权绑定。

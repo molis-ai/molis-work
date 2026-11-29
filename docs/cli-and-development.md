@@ -1,5 +1,9 @@
 # CLI 与开发
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../AGENTS.md)、[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：开发与本地运行默认支持离线免登录 `spaces/local/`（`BLIND-09`），`home snapshot`/`restore` 收敛为轻量 SQLite 热备 + APFS `clonefile`（`D-57`），`service start/stop/restart` 移除冗余 `--confirm`（`BLIND-15`），`plugin-cli` 精简为 `create`/`dev`/`pack`/`install` 四命令并删除签名子命令（`BLIND-13`），废止 macOS Seatbelt 沙箱双轨改为统一单扩展进程 `ExtensionHost`（`A1`），门禁收口为 6 项真护栏与按需工具（`113-2`）。
+> 本文中涉及旧重型离线快照、Seatbelt 沙箱、签名 CLI 与旧门禁链路的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 ## Home 离线快照
 
 `molis-work home snapshot --to /绝对路径/新目录 --home /原Home --json` 从已存在的 Home 捕获快照；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，并且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。

@@ -1,5 +1,9 @@
 # Home 数据：库与文件的 owner 表
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 **开发前阶段（2026-11-26 定）：** 产品尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线（见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)），改结构直接原地修改 v1 基线、不写 `upgrades` 升级步骤；版本或结构不符时直接拒绝打开（只有派生搜索索引清空重建），不兼容的旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
 
 索引 Home 容器门：Memory ledger 基线 1 与恢复 journal schema 1，普通打开只认当前版本。`agent-runtime/records.sqlite` 是 SDK 拥有的 Memory 共享材料，原 `storage.key` 仍是密钥依赖；App 不读写其业务 SQL。普通 snapshot 源在任何 SQLite 连接前要求 standalone 且无精确 `records.sqlite-journal/-wal/-shm`；恢复 target 将这些侧车作为不透明原件保存并 reset，不对它们做 backup/recovery。SDK 清理回执可以多条记录共用同一 DB 路径，不能据单条回执删除整库。Session 恢复前后盘点保护该 DB 及三种侧车；关闭未确认、未知提交、prepared/publishing 回滚和 committed 收尾仍归原 publisher/journal，不新建恢复平台。

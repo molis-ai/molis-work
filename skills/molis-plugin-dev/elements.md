@@ -4,30 +4,22 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 ## 身份
 
-- `schema_version`：现行格式为 `1`，支持 ports、events、views、routes、agent 和 actions。
-- `host_api_version`：与 schema 对齐，使用 `1`。
-- `plugin_id`：合法反向域名（符合 `PLUGIN_ID_PATTERN`，由小写字母、数字、点和连字符组成，最长 200 个字符）。其中 `io.molis.work.`（`HOST_PLUGIN_ID_PREFIX`）仅保留给宿主随包内置插件，第三方包使用该前缀会在安装时被 `S-reserved-host-prefix` 直接拒装；第三方与作者包应使用自己的发布者反向域名（如 `com.example.notes`，详见 [skills-and-kits.md](skills-and-kits.md)）。声明了 `ui.locales` 的，最后一段是文字键的第一段，要以小写字母开头，不能是 `common`（[text-and-appearance.md](text-and-appearance.md)）。
-- `*_PROJECT_PLUGIN_ID`：项目库短名（`feed`）。和全球 id 不是同一个字段。
-- `name`、`version`：给人看的名字；代码变化必须自己递增 version。同一 `plugin_id + version + signature` 的 Manifest 不能静默改内容。升级来源要通过 `upgrade_compatibility` 精确声明。
-- `publisher.signature` 变了 = 新身份，旧 grant 不继承。
-- `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。一等插件常用 `./index.js`。
-- `kind`：`native` | `app` | `integration` | `content`。选贡献形态，不是信任等级。
+- **唯一 UUID 身份（决定 70）**：每个插件只有唯一 UUID 身份（官方内置插件保留固定 UUID，仅在展示层带可选 `official` 标签；创作台与外部插件发布即生成新 UUID）。彻底取消反向域名命名空间锁（不再按 `io.molis.work.` 前缀或发布者信任等级拒装），取消 `install_id` SHA-256 哈希与随机 `installation_generation`。`provider_id`、独立分区库名与权限主体键全部统一为插件唯一 UUID。声明了 `ui.locales` 时，文字键第一段避免与 `common`、`workbench` 冲突（[text-and-appearance.md](text-and-appearance.md)）。
+- **`name`（允许同名）**：给人看的显示名称，**显式允许多个插件同名**（如官方「文档」与自定义「文档」并行安装运行、零冲突）。助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 UUID、显示名、官方标签、摘要与能力）交由 AI 结合上下文判断。
+- **零插件版本号、零运行期签名、宽容字段解析**：取消插件 SemVer `version`、`publisher.signature`、`manifest_digest` 逐字比对与严格的 `schema_version` / `host_api_version` / `additionalProperties: false` 硬锁。作者/发布者信息仅作展示用途，不参与任何身份哈希、验签或授权绑定（签名留待未来插件市场独立服务）。
+- `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。常用 `./index.js`。
+- `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。
 
-## 版本升级
+<a id="版本升级"></a>
+## 升级与可选迁移（无插件版本号）
 
-> 开发前阶段（1.0 发布前）：内置插件库与格式一律锁定 `version: 1` 原地修改、零 `upgrades` 升级段，不写旧数据迁移；以下 `upgrade_compatibility` 与库升级段仅面向第三方签名包及 1.0 对外发布后的版本升级。
+**插件不设版本号，升级视作安装新插件（决定 70）**：彻底取消插件 SemVer 解析、`upgrade_compatibility`、`compatible_from_versions`、`migratable_from_versions`、`validateUpgrade` 与原地升级/回滚引擎（官方内置、创作台与外部插件全部一致，零内置 `HOST_BUILD_TRUST` 特权分支）。
 
-`upgrade_compatibility` 不是版本范围或自动升级开关，而是目标发布对精确旧版本的声明：
+- **升级 = 新 UUID ＋ 新独立分区库**：发布新版即分配全新插件 UUID，安装后拥有自己独立的分区库，与旧插件并行共存、互不破坏，彻底消灭跨代版本兼容崩溃。
+- **轻量可选迁移工具**：仅当新插件确有数据迁移需求时，由新插件在 Manifest 主动声明所替代的旧插件 UUID（`supersedes`），并调用平台提供的轻量可选迁移工具——受控只读读取旧插件的独立分区库与文件，并可选引导用户一键继承旧权限；旧插件与旧库保持原样不动，作为天然备份。
+- **同插件卸载与重装绝不清理权限**：卸载（无论是否清除业务数据）、停用与重新安装同一个插件 UUID，均**绝不清理 `UnifiedPermissionService` 中已授予的长期权限**；若卸载时选择保留业务数据，重装同一 UUID 直接无缝重连原有独立分区库，零版本比对、零重复弹窗。
 
-- `compatible_from_versions`：新代码可直接读写该版本的私人数据，并沿用旧 grant。项目重启可用兼容实现恢复，但已安装版本只在用户手动升级后更新。同版本修正文档可列出当前版本以继续运行，但不会改变安装指纹或显示成升级。
-- `migratable_from_versions`：允许用户手动升级。目标定义实现 `validateUpgrade({ from, context })`。签名沙箱包声明只读 `validateUpgrade` 查询，输入旧插件版本、输出布尔值。修改库结构时，同一 Manifest 带目标结构和逐版 SQL 升级段。
-- 来源必须是精确 SemVer；较高版本的来源必须早于当前 `version`，只有 `compatible_from_versions` 可列出与 Manifest 相同的版本。未声明的来源不能升级；升级不能降低版本。
-- Runtime 检查目标 Manifest 保留全部旧 grant；新版本多声明的权限在升级单上标「新」，本人同意升级就一并给出（安装即授权）。相同身份的普通安装仍要求指纹一致；同版本不同 Manifest 只有明确兼容声明才可用于继续运行，存储的版本与指纹保持不变。
-- `validateUpgrade` 的 Host 服务限于原安装的只读 `storage:private.get`。SQL 与安装版本一同提交。提交前失败时保留原版本、grant 和存储，受影响的库对应插件进入「暂不可用」。新版本在提交后无法激活时，宿主保留新版本和新库，现有「暂不可用」卡片说明原因。
-
-内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）不用这些声明：它随宿主版本升级，安装记录跟着提升。授权和其他插件同一规则：安装即授权，持有 Manifest 声明的全部；新 Manifest 不再声明的去掉，新声明的给上。没有给本人逐项开关的入口；不想让插件做某件事，就停用或卸载它。所以给内置插件加一项权限，已装的人升级后就有。
-
-完整流程和 Manifest 片段见[本地 Plugin 开发·版本升级](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
+完整流程见[本地 Plugin 开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)。
 
 ## 权限与能力
 
@@ -41,28 +33,28 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 | `network:<host>` | 访问该主机 |
 | `secret:<name>` | 凭据引用，不要自己存可导出密钥 |
 
-`requires[]`：`capability_id`、`version`、`reason`。可选的写 `optional: true`。每一条的 `capability_id` 必须同时出现在 `capabilities.consumes`，否则解析拒绝。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
+`requires[]`（可选依赖提示）：用于说明推荐配套的能力或插件，不再强制同步写入 `capabilities.consumes` 或在加载期拒启。消费判断用 `action_scenes`，不再声明旧的判断能力（Feed、Inbox 都已不声明）。
 
-`capabilities.provides` 是契约 id，不是别的插件包名。不带 `@` 时版本按 1：`<能力 id>` 对得上 requires 里的 version 1；`<能力 id>.v1` 是另一个 id。`consumes` 写不带版本的 id。Kernel 里任意满足者都可以。必需项没有提供者、依赖成环、或依赖的插件被挡住，才不激活。
+`capabilities.provides` 是契约 id，不是别的插件包名。内部注册与路由按 `(provider_id, capability_id, project_id)` 精确索引（其中 `provider_id` 为插件唯一 UUID），允许多个同名插件同时暴露同名能力零冲突。
 
-经 `context.services.actions.invoke` 调的动作，必须列在 `capabilities.consumes` 里；它可以是宿主的，也可以是别的插件的（用户 2026-10-14 定）。宿主以插件受众、本插件自己的授权去调，提供方固定为项目目录里唯一的那一个；没列出的是 `actions.forbidden`，缺授权的是 `plugin.grant_denied`，目录里没有或不止一个提供方的是 `actions.dependency_missing` / `actions.provider_ambiguous`。只对 `user` 开放、声明了 `plugin: false` 或不可撤销的动作，插件受众够不到。要像工作流那样替原调用者调目录里的动作、不事先列出，声明权限 `actions:delegate` 用 `services.actions.directory`（写法与限制见 `host.md` 的「动作目录委托」，S-43）。
+**跨插件与跨能力同域默认放行（`scope_default`，决定 70）**：同一分区内已启用的插件经 `context.services.actions.invoke` 或统一能力目录调用其他已启用插件、工具、平台服务、技能或已连 MCP 时，**默认以插件权限为准放行**，除 `C-01..C-12` 硬安全底线（密钥隔离 `C-02`、路径红线 `C-03`、SSRF `C-04`、真正不可逆外部写 `C-08`、手动撤权 `C-09`、跨分区隔离 `C-11`）外**不做额外授权**——彻底取消 `capabilities.consumes` 二次白名单、目标权限重复申报、`plugin: false` 封禁、`actions:delegate` 门槛与自闭墙（self-only walls）。助理/AI 发现或调用未指定提供方且命中多个同名候选时，平台一并返回全部候选（含唯一 UUID、名称、官方标签、摘要与能力）交由 AI 判断。
 
 ## 装的时候用户会被问哪些声明
 
-Manifest 里有两类声明会改变插件在别处的效果，安装预览把它们单列，用户逐项同意或拒绝：
+Manifest 里有两类声明会改变插件在别处的效果，安装或启用时统一由 `UnifiedPermissionService` 处理：
 
 | 声明 | 用户同意的是 | 拒绝后 |
 | --- | --- | --- |
-| `ports.inputs[].default_source` | 「端口 X 默认读取某插件的某输出口」，每条一项，带来源插件当时的发布者签名 | 不绑，输入口等人自己连 |
+| `ports.inputs[].default_source` | 「端口 X 默认读取某插件 UUID 的某输出口」 | 不绑，输入口等人自己连 |
 | `ports.input_groups[].default` | 默认用这一组输入 | 不默认 |
 
 写的时候记住：
 
-- 随宿主发布的插件（监督器条目 `trust: HOST_BUILD_TRUST`）由宿主代为同意，不弹窗；其他等级（发布者已固定的包、没有发布者的创作台产物）必须显式同意，没有「全部允许」。
+- **全部插件统一安装流 ＋ 行为即授权（零签名仪式、零官方/第三方双标）**：点击安装/启用即属于**行为即授权**，基础声明能力直接永久生效；涉及高敏能力或额外默认连线时，由平台统一轻量权限服务层（UnifiedPermissionService）在当前抽屉提供一张清晰的**原地一次同意**确认单（支持批量勾选、一次应用，绝不把用户赶去设置页）。只要用户曾授予过该插件 UUID 的权限，**卸载再重装或停用再启用均自动继承并长期有效，不再重复弹窗确认**（仅当新增了此前从未授予过的高危权限时就新增项原地问一次）。
 - 拒绝一项不阻止安装，所以被拒时插件仍要能用：别把核心流程建立在默认连线上，输入口要能手动连。
-- 同意是账本里的一行，带同意时的 Manifest 摘要和发布者签名。新版本多一条默认连线就是新的一项，要新的同意；`publisher.signature` 变了是新身份，旧同意不继承；来源插件换了发布者，默认连线的同意对不上，不绑。
-- 本人随时可以撤回，各等级一样（包括 `host` 等级的），撤回立即生效，之后宿主也不再为随它发布的插件代为同意。同意与撤回只有本人能做：agent、MCP、工作流、别的插件都调不到。
-- 预览显示的是声明本身（端口名、来源插件名），不是你另写的说明，所以端口名和插件 `name` 要让人看得懂。
+- **授权永久有效且不绑定签名或清单摘要**：授权记录统一保存在 `UnifiedPermissionService`，主键为稳定 `(scope, plugin:<uuid>, capability)`——**彻底移除 `manifest_digest`、`publisher.signature` 与倒计时 TTL 绑定**。重启、卸载重装或兼容调整均不作废既有授权；只有用户显式选「仅允许本次」或主动手动撤销才失效。
+- 本人随时可以手动撤销，所有插件一视同仁、立即生效（`C-09`），撤回后立即解绑默认连线并阻断后续写入。撤销与授权变更只有本人能做：agent、MCP、工作流、别的插件都调不到。
+- 预览显示的是声明本身（端口名、来源插件名与摘要），不是你另写的说明，所以端口名和插件 `name` 要让人看得懂。
 
 ## 按分区启用
 
@@ -74,11 +66,164 @@ Manifest 里有两类声明会改变插件在别处的效果，安装预览把�
 
 > 统一工作分区过渡（第 106 批起）：新插件的分区独立库（`databases.partition`）、本人设置（`person_settings`）、总览表（`overview_projection`）、推送声明（`push`）、市场分类（`market`）与通用随启用依赖（`dependencies`／`enable_with`）一律以 [partitions.md](partitions.md) 为准。
 
+<a id="manifest-scenarios"></a>
+## 平台协作场景按需适配（S01..S22）与自控刷新 / 限额
+
+**核心解耦铁律（2026-11-29 硬性要求 · 严格 Opt-In）**：平台在全部 **22 类**跨插件聚合与协作场景（`S01..S22`）中，**只定义统一可序列化 Manifest 声明块、标准插件接口与基础设施原语**（统一 `refresh` 动作与事件、游标分页、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)`、Bucket C `C-01..C-12` 与 14 条真物理/DoS 底线），**严禁**在平台代码或语言包中硬编码具体插件名、新增仅服务少数内置插件的编译期私有注册钩子（如 `pageClient`、`clientUses`、`personalTaskCaptureRoute`、`home_dock_default`、`default_enabled`、`surfaceAliases`、`searchRecordKinds`、`reopenRecord`、`clientAssetSpecifiers`、`settingsClient`、`PLUGIN_OFFERS`、`INTEGRATION_DRIVERS`）、固定业务轮询周期、业务条数/长度/字节/速率硬顶或静默数据截断。
+
+- **严格按需（Opt-In）**：插件只声明自己真实参与的场景块；未声明即零参与、零唤醒、零报错、零副作用，绝不填占位空壳。只要声明，官方内置、自造、创作台与外部安装插件享受 100% 平等协议与唯一 `plugin_uuid` 路由（零版本号、零运行期签名、零 `output_schema` / `additionalProperties: false` 硬拒）。
+- **刷新主权归插件**：是否自动刷新、按什么策略刷新、点刷新钮只重读本地还是拉远端、哪些变更失效哪些聚合面，全部由插件在 Manifest 声明与运行期控制。
+- **业务限额主权归插件**：除 14 条真安全/物理底线（压缩炸弹比、ZIP/gunzip 膨胀防护、清单与 OAuth 正则 ReDoS 步限、JSON/令牌嵌套栈深、LCS 步数预算、POSIX 路径与文件名上限、Node 单块连续 `Buffer` 上限、JS `2^31-1` 定时器夹紧、SQLite `busy_timeout`、幂等环表与 `C-01..C-12`）外，平台不强加任意业务大小/条数/长度/速率硬顶，也不静默 `.slice()` 截断数据。
+
+### 1. 统一刷新策略、统一 `refresh` 动作与精准作用域失效协议
+
+```ts
+// 1. Manifest 级刷新策略声明（可选，挂在 ui.views / home / presentation / search / overview_projection / mainline / badges）
+export interface PluginRefreshPolicy {
+  /** manual: 仅显式/手动；event: 响应自身 invalidate 或订阅主题；interval: 插件自定周期（后台自动暂停）；push: 服务端主动推送 */
+  readonly mode: "manual" | "event" | "interval" | "push";
+  readonly interval_ms?: number;
+  /** 切回可见或获得焦点时是否重读（默认 false，平台不再强制一刀切双读） */
+  readonly revalidate_on_visible?: boolean;
+  readonly revalidate_on_focus?: boolean;
+  /** 订阅标准化失效主题，如 "workspace.changed" | "connection.changed" | "plugin:<uuid>:<topic>" */
+  readonly triggers?: readonly string[];
+}
+
+// 2. 平台统一「刷新」动作角色（Opt-In：参与首页/总览/搜索/视图主动刷新的插件按需声明）
+export interface PluginRefreshInput {
+  readonly scope: "home" | "overview" | "view" | "search" | "all";
+  readonly view_id?: string;
+  readonly subjects?: readonly ActionSubject[];
+  readonly trigger: "manual" | "revalidate" | "scheduled" | "event";
+}
+export interface PluginRefreshOutput {
+  readonly changed: boolean;
+  /** 未变时平台命中按 (plugin_uuid, partition_id, revision) 的预计算切片缓存，跳过重绘/扇出 */
+  readonly revision?: string;
+  readonly refreshed_at: string;
+  readonly invalidated_topics?: readonly ("home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`)[];
+}
+
+// 3. 精准作用域失效原语（取代无参全局广播与借用 molis-work:select-item 的失效风暴）
+export interface InvalidateTarget {
+  readonly topics?: readonly ("self" | "home" | "overview" | "search" | "mainline" | "badges" | `view:${string}`)[];
+  readonly subjects?: readonly ActionSubject[];
+  readonly revision?: string;
+  readonly reason?: string;
+}
+// 服务端：services.ui.invalidate(target?: InvalidateTarget): void
+// 前端帧（含统一声明式首页与所有懒加载 srcdoc 插件帧）：
+//   host.invalidate(target?: InvalidateTarget): void
+//   host.onRefresh(handler: (ev: {
+//     trigger: "manual" | "invalidated" | "interval" | "visible";
+//     target?: InvalidateTarget;
+//     signal: AbortSignal;
+//   }) => void | Promise<void>): () => void
+```
+
+- **单条复用 SSE ＋ 专用 DOM 事件 ＋ 预计算切片缓存**：外壳仅维持 1 条 leader-elected 复用 SSE 流投递结构化失效事件；前端新增专用 `molis-work:view-refresh` 事件（解除对 `molis-work:select-item` 的劫持）；Home / Mainline / Search 按 `(plugin_uuid, partition_id, revision)` 切片缓存（取消平台猜测陈旧 TTL 与全员盲扇出）；插件严禁手写固定 `setInterval` 轮询平台接口或调用 `location.reload()`。
+
+### 2. 平台 5 项去限额基础设施原语（取代业务硬顶与静默截断）
+
+1. **统一游标分页原语**：列表、总览、搜索、到期项、文件列表、SQLite 读取、主线与数据导出统一采用 `{ cursor: string | null, page_size?: number } -> { items, next_cursor, total? }`，无平台业务总数硬顶，页大小由插件或调用方自定。
+2. **统一二进制流式与 `BlobHandle` 旁路**：HTTP 路由支持原生 `ReadableStream` / multipart 上传与无累计字节/行数强杀的背压 NDJSON/SSE 流；动作、事件、模型图片、`owner_files`、导出与推送的大对象统一走 `BlobHandle` 引用，消除 JSON+base64 缓冲上限与内置/沙箱不平权。
+3. **零静默截断**：禁止平台在协议、存储、索引或渲染层静默截断业务文本或记录；视觉溢出 100% 交给 CSS（`text-overflow` / `-webkit-line-clamp` / 虚拟滚动），超长文档按块建立搜索索引。
+4. **插件自主声明资源与生命周期偏好**：插件可按需在 Manifest 声明超时（如 timeout_ms）、后台并发（concurrency）、常驻/空闲回收偏好（`lifecycle` 的 keep_warm / idle_timeout_ms / stop_timeout_ms）与隐藏视图保活（`keep_alive`），配合协作 `AbortSignal` 与流式心跳取代机械 SIGKILL。
+5. **动态能力派生配额**：模型最大输出 token 与上下文窗口从当前所选模型元数据动态派生；云同步配额由服务端套餐与增量 Delta 协议协商，客户端零硬编码配额锁。
+
+### 3. 全部 22 类平台聚合与协作场景（`S01..S22`）Opt-In Manifest 速查表
+
+> 下表列出第 `113-4`～`113-6` 批收口后的终态统一 Opt-In Manifest 块；插件仅声明自己参与的行，未声明即零成本、零唤醒。
+
+| 场景 | 平台聚合 / 协作场景 | Opt-In Manifest 块与核心字段（按需申报） | 标准插件接口与自控刷新 / 限额要点 |
+| :---: | --- | --- | --- |
+| **S01** | 首页聚合、卡片与统一刷新 | `home`（widgets / refresh / refresh_action）与 `presentation`（加 refresh） | 实现统一 `refresh` 动作、前端 `onRefresh` 与精准 `invalidate`（topics 含 home）；游标分页取代 5 条硬顶，零首页刷新失聪与私有随手记钩子 |
+| **S02** | 全局搜索与 `⌘K` | `search`（sources：支持索引同步 list_action 与免落库实时直查 query_action，可配 refresh） | 按块索引零 32K 截断、游标分页零 400 候选顶；变更时经 `invalidate`（topics 含 search）增量更新，经 `MessagePort` 支持跨 `srcdoc` 定位高亮 |
+| **S03** | 跨项目总览 / 个人空间汇总 | `overview_projection`（开放可扩展 kinds、refresh、rolling_action、title_text） | 全员统一独立分库单表 `molis_overview_rows`，游标分页去 500 行 / 90 天硬顶；完成经外壳单 SSE 推就绪事件，彻底消除 750ms 轮询 |
+| **S04** | 主线、事项线与后台运行状态 | `mainline`（events_action / tasks_action / item_sources / refresh）与 `background`（jobs / concurrency） | 平权开放后台作业与并发声明；按 `(plugin_uuid, revision)` 切片缓存 ＋ 渐进流式聚合，经 `invalidate`（topics 含 mainline）增量推送 |
+| **S05** | 快捷新建、选区、拖放与指令面板 | `capture`（quick_entries / drop_targets / commands，统一吸收 `intake` / `attach`） | 接收 text / url / files(mime/ext) / artifact / selection，文件走流式 `BlobHandle` 零 4000 字截断，取代首页私有随手记与桌面硬编码拖放 |
+| **S06** | 资料引用、上下文注入与 `@` 提及 | `context_providers`（subject_context / mention_sources / composer_sources） | 统一 `EntityRef` 引用，去 4 插件硬顶与 12K 静默截断，按当前模型窗口动态分段加载正文 |
+| **S07** | 成果库、文件预览与导入导出 | 统一 `artifacts`（以 visibility 合并 `process_items`，默认开放 `copy_out`）＋ `file_handlers` ＋ `data_export` | 流式导出独立分库全部表与 `owner_files`（NDJSON/tar 零 5000 行 / 2 MiB 截断与第三方禁令），支持按扩展名/MIME 注册预览与导入导出 |
+| **S08** | 定时、到期提醒与计划运行总览 | `scheduling`（wakeups / due_reminders / missed_policy / retry_policy / missed_retention_days） | 单表调度统一 `onDue` 回调与游标分页列表，去 1000 条与 500 字截断，跨时间权限直走 `UnifiedPermissionService` |
+| **S09** | 通知、待你处理与未读徽标 | `attention`（脱离主库事务、分库全员平权）＋ `badges`（query_action / refresh） | 插件经统一徽标接口自主推/更新 Dock、标签与侧栏红点/计数，随单 SSE 实时刷新，去 500 条与 4KB 硬顶 |
+| **S10** | 设置与偏好面板 | `settings`（schema 声明式自动表单 / entries / person_keys / view_id 自定义 `srcdoc` 页） | 对齐 Device / Home / Project 三层，统一 `services.settings`（去 64 键 / 16KB 限额与 `settingsClient` 内置特例） |
+| **S11** | 分屏、标签、深链、图标与顶栏动作 | `ui`（icon 支持内置名或包内清洗 SVG；views 支持 refresh / keep_alive / toolbar_actions / deep_link_aliases；assets / locales / help） | 全员统一按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格并尊重 `keep_alive`），Tab/图标/深链 100% 运行期动态目录驱动，零静态烘焙表 |
+| **S12** | 助理工具发现、同名消歧与角色技能 | `actions`（去 `@1` / `output_schema` / `additionalProperties: false`）＋ `methods` ＋ `agent`（无签名角色模板）＋ 热注册 `memory_scene` | 目录按 `(plugin_uuid, capability_id, partition_id)` 索引，同名全返 `{ plugin_uuid, name, official?, summary, capabilities }` 交 AI 消歧，模型预算动态派生 |
+| **S13** | 跨分区推送与云同步 | `sync`（collections，命名空间 `{ plugin_uuid, collection_id }`）＋ `push`（kinds，去 16/32/16 顶） | 全员独立分库平权接入增量 Delta 同步与跨库星型推送，大对象走 `BlobHandle`，删除客户端 100MB 硬顶 |
+| **S14** | 可选数据自迁移 | `supersedes`（前代 `plugin_uuid`）＋ `migration_action`（普通插件省略） | 平台按需提供轻量只读迁移工具访问前代分库与 `owner_files` 并可选复制长期授权，旧库保留作天然备份，零 SemVer 与重型升级引擎 |
+| **S15** | 插件间事件总线与精准失效广播 | `events`（publishes / subscribes，去版本锁、支持宽容来源订阅与 `BlobHandle` 大载荷） | 统一精准作用域 `invalidate(target)` 打通服务端事件 → 壳层单 SSE → 目标前端帧/首页切片，消除全局失效风暴 |
+| **S16** | 插件间类型化端口连线 | `ports`（inputs / outputs / input_groups） | 取消 `default_source` 内置特权与签名锁，按类型与 `plugin_uuid` 对等连线，同分区默认放行 `scope_default` |
+| **S17** | 对象放置与跨项目搬运/复制/转成 | `placement`（convertible_from / copy_adapter / relations） | 复用推送/同步对象导出原语，流式项目复制零 50K / 512MiB 硬顶与静默标题截断，遇未启目标插件支持原地一键启用 |
+| **S18** | 对象工作终端 | `work_terminals`（subject_kind / prompt_action） | 对所有插件 100% 平权开放，支持项目内任意已授权只读/可读写目录，零专属插件样式或特权分支 |
+| **S19** | 项目引导与场景蓝图采纳 | 通用 `onboarding_intakes` ＋ `adopts`（删除 `demo_seed` / `regenerable_demo` 特殊种姓） | 去 30/80 硬顶与封闭 Schema 锁，引导文案按发现的 `manifest.name` 动态插值，绝不硬写具体插件名 |
+| **S20** | 判断规则消费场景与成果验收 | `action_scenes`（含可选默认规则，全员平权无 `host` 保留键）＋ `acceptance`（subject_kinds） | 统一经标准事件挂接平台逐项审阅栏，去硬编码条数上限与 `home_dock_default` 特例 |
+| **S21** | 外部账号连接、集成驱动与本机工具 | `integrations`（开放 source / document_import / web_search / mailbox / repository 全驱动类型）＋ `connection_services` ＋ `local_tools` | 移除平台封闭服务表与沙箱禁令（按 `C-04` 源策略校验），流式代理零 256KB/512KB 硬顶，OAuth 完成走单 SSE，生图并入统一模型提供方 |
+| **S22** | 按需帮助、自愿状态机与观测覆盖 | `ui.help` ＋ 自愿按需 `state_machines` ＋ 可序列化 `observation` | 去 16/12/12 与 32/64/256 硬顶，运行期仅拦越权非法状态转移，所有插件平等通过 Manifest 声明观测覆盖（迁出编译期 `registration`） |
+
+```ts
+// 终态 UnifiedPluginManifest 按需装配骨架（省略不参与的块）
+export interface UnifiedPluginManifestSkeleton {
+  readonly plugin_uuid: string;
+  readonly name: string;
+  readonly official?: true; // 仅展示层徽章，运行期 0 分支
+  readonly entrypoints: readonly { readonly deployment: "local" | "server"; readonly entrypoint: string }[];
+  readonly permissions?: readonly PluginPermissionDeclaration[];
+  readonly databases?: { readonly partition?: PluginPartitionDatabaseDeclaration };
+  readonly owner_files?: { readonly store_name: string };
+  readonly routes?: readonly PluginRouteDeclaration[];
+  readonly lifecycle?: { readonly keep_warm?: boolean; readonly idle_timeout_ms?: number; readonly stop_timeout_ms?: number };
+  readonly background?: { readonly jobs?: readonly PluginJobDeclaration[]; readonly concurrency?: number };
+  // 以下 S01..S22 均严格 Opt-In：
+  readonly ui?: { readonly icon?: string | { readonly svg_path: string }; readonly views?: readonly unknown[]; readonly assets?: readonly string[]; readonly locales?: unknown; readonly help?: unknown };
+  readonly home?: { readonly widgets?: readonly unknown[]; readonly refresh?: PluginRefreshPolicy; readonly refresh_action?: string };
+  readonly presentation?: { readonly objects?: readonly unknown[]; readonly refresh?: PluginRefreshPolicy };
+  readonly search?: { readonly sources: readonly unknown[] };
+  readonly overview_projection?: { readonly kinds: readonly string[]; readonly refresh?: PluginRefreshPolicy };
+  readonly mainline?: { readonly events_action?: string; readonly tasks_action?: string; readonly refresh?: PluginRefreshPolicy };
+  readonly capture?: { readonly quick_entries?: readonly unknown[]; readonly drop_targets?: readonly unknown[]; readonly commands?: readonly unknown[] };
+  readonly context_providers?: { readonly subject_context?: readonly unknown[]; readonly composer_sources?: readonly unknown[] };
+  readonly artifacts?: unknown;
+  readonly scheduling?: { readonly wakeups?: readonly unknown[]; readonly due_reminders?: boolean; readonly missed_policy?: "run_now" | "skip" | "ask" };
+  readonly attention?: unknown;
+  readonly badges?: { readonly query_action?: string; readonly refresh?: PluginRefreshPolicy };
+  readonly settings?: unknown;
+  readonly actions?: readonly unknown[];
+  readonly methods?: readonly unknown[];
+  readonly agent?: unknown;
+  readonly memory_scene?: string;
+  readonly sync?: unknown;
+  readonly push?: unknown;
+  readonly supersedes?: string;
+  readonly migration_action?: string;
+  readonly events?: unknown;
+  readonly ports?: unknown;
+  readonly placement?: unknown;
+  readonly work_terminals?: readonly unknown[];
+  readonly adopts?: readonly unknown[];
+  readonly action_scenes?: readonly unknown[];
+  readonly acceptance?: { readonly subject_kinds: readonly string[] };
+  readonly integrations?: readonly unknown[];
+  readonly connection_services?: readonly unknown[];
+  readonly local_tools?: unknown;
+  readonly state_machines?: readonly unknown[];
+  readonly observation?: unknown;
+}
+```
+
+### 4. Plugin Studio `Advanced Settings` 中的可选 Manifest 场景适配
+
+在 **Plugin Studio（特化 Coding Agent）** 中，平台解耦与 Manifest 适配规范以结构化可配段 `platformIntegration` 暴露在 **Advanced Settings**（默认开启、允许用户逐项开关或改写、序列化注入 Builder System Prompt，纯软指引绝不阻断试装与安装）：
+
+- **`manifestCapabilities`**：引导 Coding Agent 按插件真实需求主动选用 `S01..S22` 标准 Opt-In Manifest 块（如首页卡片与 `refresh`、搜索、总览、快捷新建、徽标、设置、成果、定时、工作终端、推送同步、可选 `supersedes` 迁移），绝不绕过平台标准协议自造平行入口。
+- **`refreshDiscipline`**：引导 Agent 明确声明插件自身的 `refresh` 策略、实现统一 `refresh` 动作与前端 `onRefresh`，并以精准作用域 `invalidate(target)` 驱动局部更新，杜绝手写固定 `setInterval` 轮询或 `location.reload()`。
+- **`paginationAndStreaming`**：引导 Agent 为列表/查询实现 `{ cursor, page_size }` 游标分页、为大文件/媒体/导出使用流式与 `BlobHandle` 旁路、在 UI 交由 CSS 处理溢出而不截断业务数据，并配合 **Isolated Test Sandbox** 一键模拟平台触发 `refresh`、校验分页游标与实时验证 `srcdoc` 预览更新。
+
 ## UI
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。
 - `ui.contributions`：contribution id 列表。
-- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（限平台图标集，集合外的名字 Manifest 读取即被拒）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页，有 `searchRow` 的再点那一行。
+- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页，有 `searchRow` 的再点那一行。
 - **槽（合同五选一）**：`navigator` 一级入口（底栏插件切换与 Dock）、`stage` 工作区工具面、`settings` 全局设置目录、`island` 底栏右侧的个人常驻入口（项目圆钮旁）、`side` 侧栏里的一个标签（见 [ui.md](ui.md#侧栏标签side)）。不要发明第六个。
 - 没有 `ui.commands`：界面命令没有一处调用，已取消（BL-363），Manifest 写了会被拒。
 - 贡献 descriptor 的 HTML Slot：`workbench.directory` / `workbench.main` / `workbench.overlay` / `workbench.settings` / `workbench.side`。`settings-page` 只能挂 settings。
@@ -93,7 +238,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装预览把�
 
 两条路径，不要抄错：
 
-1. **Manifest `routes`（第三方插件与新的内置插件）**：`routes[]`（`route_id`、method、`path` 带 `:name`）。Host 挂 `/api/plugins/<plugin_id>/`，处理器用 `bindPluginActionRoute` 转调动作。未声明路径到不了插件。经 Plugin Runtime 启动的插件必须兑现每条 `routes[].handle`；请求体默认最多读 12 MiB（每个项目里的实例都一样），要收得更少就声明更小的 `max_body_bytes`；某条路由要收更大的内容（如导入文件）就声明 `max_body_bytes`（至多 96 MiB，即 100 663 296 字节，`packages/plugin-sdk/src/manifest.ts` 的 `MAX_ROUTE_BODY_BYTES`，超过的 Manifest 解析时被拒）。
+1. **Manifest `routes`（第三方插件与新的内置插件）**：`routes[]`（`route_id`、method、`path` 带 `:name`）。Host 挂 `/api/plugins/<plugin_id>/`，处理器用 `bindPluginActionRoute` 转调动作。未声明路径到不了插件。经 Plugin Runtime 启动的插件必须兑现每条 `routes[].handle`；现役默认请求体上限为 12 MiB（每个项目里的实例都一样），要收得更少就声明更小的 `max_body_bytes`，要收更大的内容（如导入文件）可声明至多 96 MiB（100 663 296 字节，`packages/plugin-sdk/src/manifest.ts` 的 `MAX_ROUTE_BODY_BYTES`，超过的 Manifest 解析时被拒）；第 `113-4`/`113-5` 批起全面收口为原生二进制流式（`ReadableStream` / multipart、无累计字节/行数强杀的背压 NDJSON/SSE）与 `BlobHandle` 旁路原语，业务大小限额归插件自控（仅守 Bucket C 与物理安全底线）。
 2. **构建期 Native**：第 44B 批起已没有（最后的 `/api/alchemist` 随旧炼金术士删除）。新的内置插件走第 1 条。`project_id` 由 Host 从当前项目注入，不要从 body / MCP schema 收。
 
 写操作要 revision / 幂等；冲突可恢复。handler 用注入的 Module/端口，不 import 别的插件实现。
@@ -111,7 +256,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## MCP（对外贡献）
 
-方向：人/Agent → 本插件。插件对外的能力就是它声明的 `actions`：动作的 `audiences` 含 `mcp`，用户在「能力 → 对外接入」为某个客户端授权后，它就是 MCP 工具 `molis_work_v1_action_<动作>__v<版本>`。不另外登记 MCP 工具，没有按名称的开关。
+方向：人/Agent → 本插件。插件对外的能力就是它声明的 `actions`：动作的 `audiences` 含 `mcp`，用户在「能力 → 对外接入」为某个客户端授权后进入 MCP 目录（授权默认长期有效，去除多余 `__v1` 版本后缀，不同插件暴露同名能力时以插件 UUID 短后缀区分并在描述中带上插件名与摘要供外部 AI 判断）。不另外登记 MCP 工具，没有按名称的开关。
 
 - 动作输入只放业务字段；`project_id`、数据库路径、Web 地址、操作者身份都由 Host 注入。
 - 插件的动作用 `scope: "project"`：插件在个人空间和每个启用它的项目各跑一份，分区由 Host 注入为 `project_id`（个人空间是 `personal`）；个人数据也是个人空间这个分区的，不写 `scope: "home"`（分区独立库与随本人设置分工见 [partitions.md](partitions.md)）。
@@ -136,7 +281,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 - 输入口默认必选。项目启用时会拉上能产出该类型的同伴插件；可选取消口（Diff）不拉同伴。不会永远有生产者就不要声明必选入口。
 - 缺绑定仍然可以 `start`。状态是 `missing`，Host 不会调用 `onUpstreamReady`。整份构建里没有产出者时，解析只记 `port_type_unsatisfiable`，插件不因此进 `blocked`。挡住启动的是必需 Capability、依赖成环，或依赖的插件被挡住。
 - 产品里没有通用连线页：输入口由默认连线（下一条）接上，或由人在成果库详情把某一版接给插件输入（`artifacts.plugin_inputs.bind`，只对人开放）。`PluginWiringApi.bind` / `selectInputGroup` 在 Runtime 里。Local Host 没有挂 `/api/plugins/:id/ports`。
-- 默认连线由消费方自己的 Manifest 声明：输入口写 `default_source: { plugin_id, port }`（另一个插件的输出口，类型必须相同），有输入组的写一个 `default: true` 的组（至多一个）。宿主在两个插件都在项目里运行、这个口什么也没读时接上（`apps/local-host/src/plugin-default-bindings.ts`），人选过的来源或固定成果版本不被覆盖；来源插件不在、没有那个口或类型不同就不接。没有名单可加（W4-03，原 D-04）。**要有同意才接上**（ac-trust T4，S-X3）：默认连线与默认组只在 Home 的同意账本里有这个插件的发布者一行未撤回的同意时生效，宿主为随它发布的插件代为同意（只同意从同样随宿主发布的来源读），其余插件由装的人在安装确认里同意；同意带来源插件此刻的发布者签名，后来占了同一个 `plugin_id` 的别家插件不会被默认读取。没有同意，写了 `default_source` 或默认组也不会自动接上，输入口由人接。撤回同意会解开它绑出的默认连线，人选的来源不动。
+- 默认连线由消费方自己的 Manifest 声明：输入口写 `default_source: { plugin_id, port }`（指向目标插件唯一 UUID 的输出口，类型必须相同），有输入组的写一个 `default: true` 的组（至多一个）。宿主在两个插件都在分区里运行、这个口什么也没读时按 `UnifiedPermissionService` 授权自动接上（人选过的来源或固定成果版本不被覆盖；来源插件不在、没有那个口或类型不同就不接）。所有插件一视同仁——**不绑定发布者签名或清单摘要**，点击安装/启用行为即授权或原地一次同意后**默认长期有效**（卸载重装不清理），本人随时可手动撤销并解开默认连线，人选的来源不动。
 - 输出口：`services.outputs.publish`、`invalidate(port, 给人看的原因)`、`retain(引用)`。同一轮输入是否算一组，由 Host 创建 client 时附上 `scope_key`。`publish` 参数里没有这个字段。
 - `input_groups`：组之间换着用；选中的那一组端口生效，其余不绑也不算失败。
 - 完整输入一次送达 `onUpstreamReady`；失效走 `onUpstreamUnavailable`。Host 不投递半套。
@@ -161,9 +306,9 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 - `PluginDefinition.event_types` 的 `validate` 必须覆盖自己 publishes 的每一种；Host 只存校验通过的。
 - 发布：`context.services.events.publish({ event_type_id, type_version, payload })`。没声明 publishes 就没有 `services.events`。
 - 接收：`start()` 返回的 contribution 上写 `onEvent(event, delivery)`（Git 用来刷工作区）。使用订阅安装自己的身份及 `delivery.signal`，每次异步等待后、写入前调用 `delivery.beforeEffect()`；传给 Host 端口时继续传该控制，不能长期保留原发布 Action 的临时授权。
-- 落项目库，按 (订阅者, 来源) 串行，游标绑定 install_id 与安装世代。同一安装重启续接未派出的工作，重装建立新订阅，不继承旧游标或重放历史。
-- 处理前持久记录 delivering，确认前重查实例、版本和订阅。处理器已开始但崩溃或被撤销，结果未知则隔离，不能自动重试；启动失败且没有派出处理器时可以恢复。普通处理器异常记录后不自动重投，不能声称任意副作用 exactly-once。Host 关闭先 `await events.close()` 再关闭数据库。
-- 隔离事件由人从项目「插件 → 待核对的插件通知」核对，填写依据后明确 retry/skip。插件不能给自己恢复，普通启用不能补权。所见 revision、首条事件、安装世代与版本必须保持一致，决定及历史同事务保存；不替换原安装，不跳过后续事件。重试存在重复副作用的可能，必须在确认中说明。
+- 落分区库，按 (订阅者 UUID, 来源 UUID) 串行。重启续接未派出的工作，重装同一插件不清理其 `UnifiedPermissionService` 长期权限。
+- 处理前持久记录 delivering，确认前重查实例与订阅。处理器已开始但崩溃或被手动撤销，结果未知则隔离，不能自动重试；启动失败且没有派出处理器时可以恢复。普通处理器异常记录后不自动重投，不能声称任意副作用 exactly-once。Host 关闭先 `await events.close()` 再关闭数据库。
+- 隔离事件由人从项目「插件 → 待核对的插件通知」核对后明确 retry/skip（重试存在重复副作用的可能，须在确认中说明）。插件不能给自己恢复；手动撤权（`C-09`）立即生效并阻断后续写入。
 
 **总线只在 Plugin Runtime（`createPluginPlatform`）启动的插件里跑**：登记上有 `project_runtime` 或 `runtime` 的内置插件，以及已安装插件。构建期 Native 已没有；给它们抄 Coding 的 `events:` 块，运行时不会投递。
 
@@ -177,11 +322,11 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 一个插件有几种用途（规划、执行、讨论……）时，每种用途是一个独立角色。角色定义（`AgentRoleDeclaration`）不再支持旧的按角色 `skills: { allowed, default }` 字段（已于第 09 批移除）；技能统一在 `agent.skills`（供本插件 Agent）或顶层 `methods`（供其他 Agent）声明，执行权限仍由角色的 `host_tools` 与平台授权约束。
 
-提示词层级是 `base` | `role` | `project`，省略等于 `role`。`task` 是用户这一次写的，插件声明会被拒绝。提示词正文放在 `PluginDefinition.agent_prompts`，Skill 正文放在 `PluginDefinition.agent_skills`，不进 Manifest；Manifest 声明的每段 Prompt、`compaction` 与 `ending_review` 都要在 `agent_prompts` 里有正文，否则开跑时角色是空的。运行中的非沙箱插件由 Host 从 Manifest 的 `agent` 与定义的正文登记（内置与安装的插件同一条路，PG-051），停下后按「未运行」留在设置里，作者不必再另接一份 catalog。沙箱插件的登记尚待 PG-017。正文与缺失检查见 [authoring.md](authoring.md#sdk)。
+提示词层级是 `base` | `role` | `project`，省略等于 `role`。`task` 是用户这一次写的，插件声明会被拒绝。提示词正文放在 `PluginDefinition.agent_prompts`，Skill 正文放在 `PluginDefinition.agent_skills`，不进 Manifest；Manifest 声明的每段 Prompt、`compaction` 与 `ending_review` 都要在 `agent_prompts` 里有正文，否则开跑时角色是空的。所有插件在统一单扩展进程里由 Host 从 Manifest 的 `agent` 与定义的正文统一登记（内置、创作台与外部插件同一条路，PG-051），停下后按「未运行」留在设置里，作者不必再另接一份 catalog。正文与缺失检查见 [authoring.md](authoring.md#sdk)。
 
 `subagent_workspaces: "required"` 只放在只读父角色上（Coding 的协调者、并行写入）。工作目录是 Host 事实：项目的输入目录和输出目录用 `projects.directories.get` 读（见下面「当前项目设置能力」），并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。`directory_input_port` 不会让 Host 采信目录。
 
-今天三例：`plugins/native/coding`（kind `app`），以及 `plugins/native/schedule`、`plugins/native/todo`（kind `native`）。不要把 Coding 的 agent 块抄到普通内容插件。合同里还有 `compaction`、`ending_review`、`text_sources`、`skills`，只有 Coding 用了 `compaction`、`ending_review` 与 `skills`，先不要写成必填。`ending_review` 指向自己 `prompts` 里的一条：可写的一轮没有成功的改动就要结束时，宿主用它对照这一轮的事实核对最后的话（用户能在「设置 › 提示词」的「收尾核对」下改）；不声明就不核对。
+今天三例：`plugins/native/coding`（kind `app`），以及 `plugins/native/schedule`、`plugins/native/todo`（kind `native`）。不要把 Coding 的 agent 块抄到普通内容插件。合同里还有 `compaction`、`ending_review`、`text_sources`、`skills`，只有 Coding 用了 `compaction`、`ending_review` 与 `skills`，先不要写成必填。`ending_review` 指向自己 `prompts` 里的一条：仅当可写的一轮在回复中**显式声称完成了写入**、却零写工具调用时，宿主才用它对照事实核对收尾（普通问答零二次模型调用；用户可在「设置 › 提示词」调整）；不声明就不核对。
 
 ## Integration
 
@@ -189,9 +334,9 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## 当前项目设置能力
 
-项目的目录是项目设置的一项：从 `contracts/modules/projects` 导入 `projectDirectoryActions`，`get`（`projects.directories.get`）返回当前项目的 `{ project_id, directories, source_links, revision }`。`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles`（`"input"`、`"output"`，同一个文件夹既是输入又是输出时两项都有）和 `state`（`ok`、`missing`）；恰好一项带 `output`，没选过输出的项目指向默认输出目录（Home 的 `outputs/<项目>`，第一次在里面写或运行时才建）。把完整的 `capability_id` 写入 Manifest consumes，然后调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象）。不可传 project_id，不支持 key 袋或通配读取，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
+项目的目录采用**两层轻模型（决定 70）**：操作系统已授权给 Molis Work 的本机目录默认可读；在此之上，项目内每个关联目录各自拥有独立的「只读 / 可读写」两档开关（取消「唯一输出目录」与 4 目录槽硬限）。从 `contracts/modules/projects` 导入 `projectDirectoryActions`，同分区已启用插件默认有权直接调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象，无需在 `capabilities.consumes` 做二次白名单），返回当前项目的 `{ project_id, directories, source_links, revision }`：`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles` 与 `state`（`ok`、`missing`），支持挂接多个可读写目录，也支持以只读方式挂接其他项目的目录或在只读目录打开只读终端。不可传 project_id，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
 
-没有「浏览目录」这项设置，也没有「首选工作区」：读写不指定目录时就是输出目录，页面在几个目录里看哪一个是页面自己的状态，不写回项目。输入目录只读，输出目录才可写：Git 的写、终端、Agent 的会话和轮次、原生 Character 在只作输入的目录里开会被拒（`projects.directory_input_only`），本人把它设为输出之后再开。改目录（`add_input`、`remove_input`、`set_output`、`repair`、`map_source`、`unmap_source`，都带读到的 `expected_revision`）只给本人，插件、Agent 与 MCP 调不到；页面里的插件要关联目录或换输出，用 `host.workspaces.add(path)`、`host.workspaces.setOutput(id)`，由宿主显示并真实确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
+没有「浏览目录」这项设置：页面在几个目录里看哪一个是页面自己的状态，不写回项目；写入操作按该目录当前是否为「可读写」判断，由统一轻量权限服务层裁决（仍严守 `C-03` 敏感路径与 `../` 越界红线），不再因“只能有一个输出目录”阻断多目录开发。目录关联与读写切换归本人通过受保护入口操作，插件页面可调 `host.workspaces.add(path)` 等入口发起请求，由宿主在原地轻确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
 
 `settings` 槽只放页面，不给其他插件读权；`storage:private` 只存自己的偏好。项目指导（原项目说明）已于第 44 批迁归平台 `modules/projects`（`projects.guidance.*`），不再属 Goals。归属与例子见 `docs/platform/PROJECT-SETTINGS.md`。
 

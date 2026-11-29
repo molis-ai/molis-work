@@ -1,5 +1,9 @@
 # Molis Work
 
+> **Decision 70 (2026-11-28) Transition Notice**: All new code and reviews follow [`AGENTS.md`](AGENTS.md), [Decision 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70), and the [Slimming & Unified Permissions Spec](specs/slimming-and-unified-permissions/spec.md).
+> Core target: enforce only the 12 Bucket C hard security floors (`C-01..C-12`) under the Non-Interference Principle; unify all plugins on unique UUIDs, per-partition SQLite databases, a single ExtensionHost, and lazy `srcdoc` iframes (zero runtime signing or plugin semver); consolidate default-permanent grants and same-scope cross-capability access (`scope_default`) in `UnifiedPermissionService`; and rebuild Plugin Studio as a specialized Coding Agent.
+> Any pre-113 notes below describing legacy database-version refusal, Home-level plugin DBs, publisher signing, Seatbelt sandboxing, or `tooling/versions.json` are transition-era records and will be updated or retired with code in Batches `113-2`–`113-8`.
+
 **English** | [简体中文](README.zh.md)
 
 Molis Work is a local-first **Agent OS**, **human-AI and team collaboration workbench**, and **multi-plugin platform**: you, the built-in Assistant, and external AI Runtimes work together across projects and mainlines on goals, sessions, feeds, code, documents and calendar, with every fact kept by the plugin or module that owns it (currently local single-Home collaboration, evolving toward shared team projects and team memory).
@@ -185,10 +189,10 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 
 ## Product boundaries
 
-- Content is stored in local SQLite under the Home (each partition has a main database and separate databases for plugins that declare them); Molis Work does not bundle a model.
+- Content is stored in local SQLite under the Home (each partition has a main database and independent per-plugin SQLite databases; under [Decision 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) all stateful plugins converge onto uniform per-partition databases with `WAL + NORMAL` and lazy connections); Molis Work does not bundle a model.
 - Opening a page does not bind a Session, start a Runtime, or send a command.
 - Runtime integration, terminal launch, and accepted Goal changes require explicit action or confirmation.
-- All current work uses event records. A project database has one current schema and is refused, never upgraded in place, at any other version; old Claim/Run/Evidence/Review history, V3 import and old-database upgrades have been removed.
+- All current work uses event records. Pre-1.0 development keeps a clean baseline with zero legacy migrations or dormant upgrade chains (old Claim/Run/Evidence/Review history and V3 import have been removed; Batches `113-2`–`113-8` retire remaining version locks and unify plugin storage, ExtensionHost execution, lazy `srcdoc` rendering, and `UnifiedPermissionService`).
 - Molis Work is a plugin base and its plugins: each plugin manages its own facts (Goals manages Goals and their closure); it does not replace a Harness or Agent Orchestration.
 - v0.2.0 introduced the event workflow and retired the legacy Runtime write protocol ([release notes](docs/releases/v0.2.0.md)); main has since removed the old-database upgrade path, so a project database at another version is refused and those upgrade steps no longer apply. Public macOS installers remain pending Developer ID signing and Apple notarization.
 

@@ -7,7 +7,7 @@
 | 概念 | 含义 | 谁负责 |
 | --- | --- | --- |
 | 位置 | 对象存在哪里：**个人空间**或**某个项目**，恰好一个 | 插件按当前分区读写，个人空间的保留 ID 是 `personal`。同一个人在个人空间和项目分别启用 Cognia 或 Jelly，各有一份数据。 |
-| 访问范围 | 除本人外哪些工作环境能读 | 由位置决定：个人空间分区只有你；Home 级插件的内容是你的，但各项目里获授权使用该插件的助理和工作流能读（界面写“只有你和获授权的助理”）；项目里是该项目的助理、Runtime、工作流和授权客户端 |
+| 访问范围 | 除本人外哪些工作环境能读 | **按决定 70（跨空间极简与个人空间特例）**：普通项目空间默认互相隔离、不跨空间使用（由该项目的助理、工作流与同域已启用插件按 `scope_default` 使用）；**个人空间（`personal`）是唯一特殊空间**，默认本机即可直接使用、默认仍不跨空间，需在个人空间「空间配置」打开跨空间开关并勾选允许使用的空间（统一落入 `UnifiedPermissionService`）。旧「Home 级插件跨项目读」已随 UPP 与决定 70 退役。 |
 | 关联 | 和哪项工作有关（用于项目、Goal 资料、来自哪里） | 系统放置服务（关系写在它自己的 Context Ledger）；Goal 资料由 Goals 的输入绑定记 |
 | 入口 | 从哪里能打开 | 插件目录、项目首页“关联资料”、Goal“资料”、搜索、完成提示；入口不代表归属 |
 
@@ -32,7 +32,7 @@
 
    不是分区插件、一个实例就能改到两个分区的对象，仍可用整件的 `defineObjectMoveAction` / `defineObjectCopyAction` 配 `bindObjectMoveHandler` / `bindObjectCopyHandler`。
 
-   对象存在 Home、自己记“属于哪个项目”的插件（例如 Todo），声明 Home 作用域的移动：`defineObjectMoveAction(id, version, kinds, title, permissions, "home")` 配 `bindHomeObjectMoveHandler`，`to_project_id` 是新的归属（`personal` 表示个人空间），返回 `{ subject, project_id: to_project_id, revision }`。复制仍只在项目分区里。
+   *（决定 70 / `110-1` 提示：全部有状态插件统一采用独立分区库并按上述三零件 `export`/`put`/`remove` 经流式复制搬运，不再新建旧 `"home"` 作用域的 `defineObjectMoveAction(..., "home")` 双轨路径，亦取消平台 `50K` 越权长度顶。）*
 3. **能接收内容的插件，做成工作流内容站**（`defineWorkflowContentActions`，含 `receive`、需要时 `create`）：灵光“转成文档”、问卷“存成数据表”、Goal“新建演示稿”都走它；同一次交付只建一个对象（用输入里的 `request_id`：由调用的入口给，同一个请求号建同一个对象、重发时返回它；谁交来的从调用上下文的受众读，不从输入读）。内容站的定义放进 manifest 的 `actions`，处理器单独导出（`create<Plugin>ContentHandlers`），由 Host 与插件动作处理器合并注册；不要塞进 `create<Plugin>ActionHandlers`，否则只按 `<plugin>Actions` 注册的调用方会报“处理器未声明”。
 4. **页面声明当前对象**：插件根元素写 `data-assistant-context`（`object: { kind, id, version, title }`、`unsaved`），并在标题行留一个位置槽：
 

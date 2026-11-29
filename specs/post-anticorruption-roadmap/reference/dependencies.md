@@ -206,9 +206,11 @@ flowchart LR
   W2 -.并行波原子审批.-> B105
   B105 -.4 层防注入护栏.-> HB
   B44B0["44B-0 保留官方前缀与插件命名放开"] --> B44B["44B 特殊逻辑平民化"]
-  B44B --> UPP["106～111 统一工作分区<br/>(底座→四波迁移→推送与界面)"]
+  B44B --> UPP1["106～109 统一工作分区<br/>(底座→三波迁移+Git 迁入+双实例清零)"]
   B44B --> B44C["44C 平民化收尾<br/>(已合入 #2333)"]
   B106 --> B44C
+  UPP1 --> B113["113 全仓瘦身、插件大一统、长期权限层与 Zero Dead Code<br/>(决定 70 · 109 后、110 前)"]
+  B113 --> UPP["110～111 统一工作分区收官<br/>(全员独立分库统一同步/MCP+星型推送 D-12 原案)"]
   UPP --> CUI
   UPP --> UXP
   UPP --> B104
@@ -597,8 +599,9 @@ flowchart LR
   B107 --> B108["108 UPP-B2 原 Home 5 插件+总览"]
   B112["112 Jelly 瘦身"] --> B108
   B108 --> B109["109 UPP-B3 主库去列+双实例归零+Git 迁入"]
-  B109 --> B110["110 UPP-B4 放置/同步/搜索/MCP"]
-  B110 --> B111["111 UPP-C 推送+界面+G1~G5+Clean v1"]
+  B109 --> B113["113 全仓瘦身、插件大一统、长期权限层与 Zero Dead Code<br/>(决定 70 · 113-1 零等待先行)"]
+  B113 --> B110["110 UPP-B4 全员独立分库统一放置/同步/搜索/MCP"]
+  B110 --> B111["111 UPP-C 推送(D-12 原案·全员统一 3 库链)+界面+G1~G5+Clean v1"]
   B111 --> B91A["91-2..4 流式与 Coding"]
   B111 --> B91B["91B 全产品收口"]
   B111 --> B105["105 审批与缓存硬化"]
@@ -613,9 +616,10 @@ flowchart LR
 | `106`（UPP-A） | 等 `44B`：只加不删建分区根、单张安装表、`partition_plugins`/`partitions.plugins.set@1`、`person-settings`/`evidence`/到期登记/平台定格式总览表 `overview_projection`（到期提醒从中取）、materials 全分区、IM/双层 Skill 底座 | [106](batches/106.md) |
 | `107`（UPP-B1） | 等 `106`：6 个独立库插件迁 `databases.partition`，删 `databases.home.partition` 复用器（`project_rows`、`artifact_join` 归 `109`） | [107](batches/107.md) |
 | `108`（UPP-B2） | 等 `107`、`112`：原 Home 5 插件迁分区，个人空间总览上线（承接原 `64-3` 跨项目视图）+ G4，退役五插件的个人分类、隐藏及跨项目动作。Work Brief 的 `project_reach`、Home 装配与 `outsideBuild` 链归 `109` | [108](batches/108.md) |
-| `109`（UPP-B3） | 等 `108`：主库插件删 `project_id`，Workspace Git+Writers 迁 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` 隔离），沙箱开放 `databases.partition`，彻底删 `dual_instance`、`scope:"home"`、`outsideBuild` 链、`project_rows`、`artifact_join` 与旧平行装配（G2/G3） | [109](batches/109.md) |
-| `110`（UPP-B4） | 等 `109`：放置/同步/搜索/MCP/记忆去双轨、V4 分区启用清单独立同步、零唤醒发现、G5 | [110](batches/110.md) |
-| `111`（UPP-C） | 等 `110`：星型推送（V2/V3/U6/U7/U8、>256 KiB 分片、CAS GC 保护）、先定样界面、焊死 G1～G5、清退复位白名单；作为 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 共同前置 | [111](batches/111.md) |
+| `109`（UPP-B3） | 等 `108`（严守 `D-54` 不打断在途 `109-2`/`109-3`）：主库插件删 `project_id`，Workspace Git+Writers 迁 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` 隔离），沙箱开放 `databases.partition`，彻底删 `dual_instance`、`scope:"home"`、`outsideBuild` 链、`project_rows`、`artifact_join` 与旧平行装配（G2/G3） | [109](batches/109.md) |
+| `113`（全仓瘦身总批） | 按[决定 70](decisions.md#decision-70) 插入 `109` 与 `110` 之间：`113-1`（纯文档/规范与 Skill 前移）无前置零等待先行；`113-2` ～ `113-8` 等 `109-1..3` 全合，详情见下方[11-28 决定 70 依赖表](#deps-2026-11-28-slimming) | [113](batches/113.md) |
+| `110`（UPP-B4） | 等 `109` 与 `113-8`：放置/同步（直接面向全员独立分库 `<partition>/libraries/<plugin_uuid>.db` WAL，零内置/外部双轨）/搜索/MCP（`110-3` 走 `UnifiedPermissionService` 默认长期授权，`D-22`）/记忆去双轨、V4 分区启用清单独立同步、零唤醒发现、G5 | [110](batches/110.md) |
+| `111`（UPP-C） | 等 `110`（严守 `D-12` 原案）：星型推送（V2/V3/U6/U7/U8、>256 KiB 分片、CAS GC 保护；全员有状态插件统一独立分库走同一条 3 库原子提交链，零 2 库/3 库分裂）、先定样界面、焊死 G1～G5、清退复位白名单；作为 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 共同前置 | [111](batches/111.md) |
 
 <a id="recall-delivery-order"></a>
 
@@ -645,4 +649,55 @@ flowchart LR
    - `84` → `85`：`84` 拆为 `84-A`（CLI 合同＋`D1/D7`＋`C1～C4`）∥ `84-B`（`E7` 交互计划页），**`85` 仅等 `84-B` 与 `66`，无需等待 `84-A`**；
    - `86`：`86-A`（Coding 效率＋Prompt 剪枝，仅等 `63-2` 与 `67-2`）∥ `86-B`（创作台阶段简化，等 `83-A` 创作基线）；
    - `89`：`89-A`（情境 W7）∥ `89-B`（回执阶段 6，剔除已删 `Jelly` AI）∥ `89-C`（全目录 Skill 三段式评测进「`设置 › 评测`」）。
-3. **封板与对外发布／服务端总序**：阶段 1～4 全部非服务端批次收官于 [`90`](batches/90.md)（Clean v1 `version: 1` 总核封板）→ [`REL-5`](batches/rel-5.md)（M1 `1.0.0` Apple Silicon `arm64` 首发，前置 `REL-1～4` 含 `REL-3-A→3-B` 与 `REL-4-A∥4-B`）→ [`SRV-1`～`SRV-8`](server-batch.md#server-batch)（基于 `1.0.0` 金样与 `U5`／`U1` 连续升级链推进）。
+3. **封板与对外发布／服务端总序**：阶段 1～4 全部非服务端批次收官于 [`90`](batches/90.md)（`01`～`113` Clean v1 `version: 1` 总核封板）→ [`REL-5`](batches/rel-5.md)（M1 `1.0.0` Apple Silicon `arm64` 首发，前置 `REL-1～4` 含 `REL-3-A→3-B` 与 `REL-4-A∥4-B`）→ [`SRV-1`～`SRV-8`](server-batch.md#server-batch)（基于 `1.0.0` 金样与 `U5`／`U1` 连续升级链推进）。
+
+<a id="deps-2026-11-28-slimming"></a>
+
+### 11-28 全仓体验瘦身、插件大一统、统一长期权限服务层与新增第 113 批依赖校准（[决定 70](decisions.md#decision-70)）
+
+经 2026-11-28 双仓全量审计与用户终审拍板（[决定 70](decisions.md#decision-70) 与[总规范](../../slimming-and-unified-permissions/spec.md)），在不打断在途 `109-2`/`109-3`（严守 `D-54`）的前提下，将新建第 [`113`](batches/113.md) 批（8 个正交子项 `113-1` ～ `113-8`）正式插入 **`109` 之后、`110` 之前**，整合插件彻底大一统、默认长期授权 + 行为即授权 + 跨时间收口、去插件版本/冗余 Schema 校验 + 唯一 UUID/可选迁移工具，以及双仓 41 项高价值 P0 不必要区分，严格无环：
+
+```mermaid
+flowchart LR
+  B109["109 · UPP 批 B3\n(在途不打断 D-54)"]
+  P1["113-1 · PR0 文档/规范/Skill/需求图\n(零等待先行 · 零代码冲突)"]
+  P2["113-2 · PR1 形式主义门禁、版本/Schema 脚本\n与冗余 CI 解绑 (保留 board-sync)"]
+  P3["113-3 · PR2 长期 UnifiedPermissionService\n+ 行为即授权 + 跨时间收口 + 目录两层"]
+  P4["113-4 · PR3 全插件独立分库 WAL\n+ Home 69->4 存储 + B-01..16 + 懒加载"]
+  P7["113-7 · PR6 上游 Prologue 全量松绑\n+ 12 项 P0 去分类/长授权 + 唯一换包"]
+  P5["113-5 · PR4 插件大一统 (零签名/UUID/无版本/\n单扩展进程/统一懒加载 srcdoc) + MCP 去冗余"]
+  P6["113-6 · PR5 聊天/首页/设置/模型大一统\n+ 12 类自有资产 + ?desktop=1/桌面松绑"]
+  P8["113-8 · PR7 Zero Dead Code 清零\n+ 升级引擎/签名退场 + 45 E2E + C-07/C-10"]
+  B110["110 · UPP 批 B4\n(接 113-8 · 全员独立分库统一同步/MCP)"]
+  B111["111 · UPP 批 C\n(严守 D-12 星型推送原案 · 统一 3 库链)"]
+  B91["91-0c / 91A / 91B / 104 / 105\n(60 FPS SSE · 零重复换包)"]
+  REST["43..89 -> 90 (01~113 封板) -> REL-1..5 -> SRV-1..8"]
+
+  B109 --> P2
+  P1 --> P2
+  P2 --> P3
+  P2 --> P4
+  P2 --> P7
+  P3 --> P5
+  P4 --> P5
+  P3 --> P6
+  P4 --> P6
+  P3 --> P8
+  P4 --> P8
+  P5 --> P8
+  P6 --> P8
+  P7 --> P8
+  P8 --> B110
+  B110 --> B111
+  B111 --> B91
+  B91 --> REST
+```
+
+| 批次／子项 | 精确前置与协同说明 | 文件 |
+| --- | --- | --- |
+| `113-1`（PR0） | **无前置，可立即先行合入**（纯文档/总规范 `SLIM-01..18`/决定 70/不干涉原则与域内跨能力放行/受影响既有批次校准/5 条 BL 墓碑/双仓规范与三大 Skill/Studio 提示词/Issue `#1743` 与 `gh-pages` 需求图，与在途 `109` 零代码冲突） | [113-1](batches/113.md#batch-113-item-1) |
+| `113-2`（PR1） | 等 `109-1..3` 与 `113-1`（经用户确认精确 diff 后解绑 54+ 废门禁、`tooling/versions.json` 及 5 版本/Schema 脚本、107KB 边界脚本历史扫、135 门禁表与 `visual-audit.yml`，**保留 `roadmap-board-sync.yml`**），为 `113-3..8` 解除历史门禁阻塞 | [113-2](batches/113.md#batch-113-item-2) |
+| `113-3` / `113-4` / `113-7` | 均等 `113-2`，三路正交并行（上游 `molis-prologue` 源码更可提前推进）；`113-3` 建成唯一长期 `UnifiedPermissionService`（默认 `permanent` 卸载重装不清理、**域内跨能力默认放行 `via: "scope_default"`**、零 TTL、10 类行为即授权、11 跨时间模块薄三口）、目录两层模型、`CallPrincipal`/`EffectClass`/6→1 内部网关与高危越权止血；`113-4` 撤销原 `D-65` 并表改为全插件统一独立分库 WAL（6 遗留插件迁出 `molis-work.db`，留唯一 `PartitionPluginHost`，清插件间 4 层门/微权/自用围栏）、Home 69→4 存储收敛、Artifact+ProcessItem/6→1 CAS/4→1 调度/消 160 哈希动作/消 `personal-space/` 异形目录及 `B-01..16`/无限分屏懒加载；`113-7` 完成上游 12 项 P0 去分类、去版本/Schema 锁、清 `XC-P01..P28` 跨能力壁垒、默认永不过期长期授权与唯一一次 `vendor/prologue-sdk/` 换包（免除 `91-2` 重复换包） | [113-3](batches/113.md#batch-113-item-3)、[113-4](batches/113.md#batch-113-item-4)、[113-7](batches/113.md#batch-113-item-7) |
+| `113-5` / `113-6` | 均等 `113-3` 与 `113-4`，两路正交并行：`113-5` 落地插件彻底大一统（100% 删签名、统一单 `ExtensionHost` 进程［A1］、迁 `goals` 统一懒加载 `srcdoc`［A2，废原 `D-66` 双轨］、唯一 `plugin_uuid` 同名交 AI 判断、删插件版本与冗余 Schema 校验 + 可选迁移工具包 `supersedes`、**Plugin Studio 重塑为特化 Coding Agent + Advanced Settings + Isolated Test Sandbox**）及双出站 MCP/空壳 `ConnectorHost`/581L 包管理器/AnySearch/`knowledge.db`/`regenerable_demo` 清理；`113-6` 落地根治 `?desktop=1`、9→2 表面注册、双首页/5 聊天/7+ 设置/模型/`EntityRef` 收口、12 类自有资产 `D-16` 与全栈不干涉越权清零（`BP-01..364`/`BM-01..1346`），严守 `D-13` B 与 `D-40` B | [113-5](batches/113.md#batch-113-item-5)、[113-6](batches/113.md#batch-113-item-6) |
+| `113-8`（PR7） | 等 `113-3` ～ `113-7` 全部合入：Zero Dead Code 终极扫尾（22 休眠升级文件、2,270 `@version`、24 升级文档、旧 Studio 4.14MB 回放夹具、7 项新死文件、11 签名+38 伪安全 `S-*.md`、50 版本测 + 24 签名测）、482→45 黄金 E2E 革命与 `C-07`/新 `C-10` 补强，合入即解锁 `110-1` | [113-8](batches/113.md#batch-113-item-8) |
+| `110` / `111` / `91` / `90` / `REL-5` | `110-1` 硬前置更新为 `109-1..3` ＋ `113-8`（`110-2` 全员独立分库统一同步/零唤醒发现、`110-3` 接 `UnifiedPermissionService` 默认长期授权）；`111` 严守 `D-12` 星型推送原案且全员统一 3 库原子提交；`91-2` 零重复换包且不做 `A4` 熔断；`90` 与 `REL-5` 覆盖 `01` ～ `113` 全路线最终对账 | [110](batches/110.md)、[111](batches/111.md)、[91](batches/91.md)、[90](batches/90.md)、[REL-5](batches/rel-5.md) |

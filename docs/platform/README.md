@@ -1,5 +1,7 @@
 # Platform
 
+> **决定 70（2026-11-28）口径切换声明**：平台基座的现行演进边界以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准（零运行期签名/插件版本、唯一 `plugin_uuid` + 独立分区库 + 单扩展进程 + 懒加载 `srcdoc` iframe、`S01..S22` Opt-In Manifest、`UnifiedPermissionService` 与 Coding Agent 创作台；旧 `studio:replay` 与签名描述将于 `113-2`～`113-8` 随代码同步删改）。
+
 Molis Work 是本地优先的插件基座加多个插件。Platform 就是这个基座：一个 Home 的宿主、统一动作目录与授权、Plugin Runtime、工作台外壳和共享的 Prologue AI 运行时。它提供所有 Module、Service、Plugin 和 App 共用的机制，但不拥有 Goal、Artifact、Feed、Action、Session 等业务事实——内容和事实属于各插件，每项事实只有一个 owner（见 [SSOT](../SSOT-MATRIX.md)）。
 
 - [Plugin Platform](PLUGIN-PLATFORM.md)：Kernel、Plugin Runtime、SDK、签名、授权和 Provider Binding。

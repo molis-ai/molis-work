@@ -1,5 +1,9 @@
 # Observation
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：观测按 `S22` Opt-In Manifest 接入并按 `(plugin_uuid, capability_id)` 归属，取消 `capabilities.consumes` 二次白名单、动作 `@1` 后缀与插件上报每日 `20,000` 条/`64 MiB` 业务硬顶（仅守 `L5` 物理底线与 `D-64` 90 天滚动清理），`horizontal/evaluation` 在正常生产 Home 按需懒加载（`BLIND-26`，默认零常驻）。
+> 本文中涉及 `capabilities.consumes`、`@1` 后缀、每日业务限额与旧 `project_id` 独立观测特例的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+
 **白话：** 把这台电脑上发生的工作——本人在界面上的操作、每次动作调用、各种 AI 的运行、工作流的每一步、定时与后台执行——逐条记下来，留下当时的材料，并如实登记哪些记了、哪些没记、为什么。
 
 **提供：** 工作记录、证据快照、覆盖登记与缺口；系统动作 `observation.report@1`、读取动作（`records.query@1`、`evidence.get@1`、`coverage.get@1`）、记录管理与清理动作（`settings.get/set@1`、`preferences.read/write@1`、`space.get@1`、`cleanup.preview/apply@1`）、评测样本留存动作（`holds.put/release/list@1`）；用途开关、暂停／恢复、自动与手动清理（含留存豁免）、空间占用与容量提醒线；来源范围 `withObservationSource`。评测样本期望、判分与对比运行归 `horizontal/evaluation`。

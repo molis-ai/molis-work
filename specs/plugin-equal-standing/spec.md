@@ -8,6 +8,9 @@
 > [!IMPORTANT]
 > **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：本规范是第 44 批（及在途复核清扫 `#2258`）的收口基线；全仓剩余特殊插件与平台特例已由后续[特殊逻辑平民化](../plugin-specials-demotion/spec.md)（[`44B`](../post-anticorruption-roadmap/reference/batches/44b.md)）与[统一工作分区](../unified-partition-plugins/spec.md)（[`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md)）按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)进一步彻底清零：Shelf 剥离插件外衣收归纯平台 `modules/shelf`（`always_on = 0`、`dual_instance = 0`）、旧 Alchemist 彻底删除、`text-stats` 已于 `#2243` 退役、`planning-methods` 迁入 `packages/system-skills/`，全仓收敛为 20 个完全平等的统一分区插件。
 
+> [!NOTE]
+> **2026-11-28 终极平权收口（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[总规范](../slimming-and-unified-permissions/spec.md) `SLIM-20`）**：[第 113 批](../post-anticorruption-roadmap/reference/batches/113.md)进一步清除最后 11 处 1-of-20 私有注册钩子与平台硬编码插件名（`C1..C11`，含将 `goals` 迁入统一 `srcdoc` iframe 删 `pageClient`、清零 `databases.project`/签名分级/语言包点名插件与静态 Tab/图标表），全员插件 100% 统一为唯一 `plugin_uuid`、独立分区库、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe 与 `S01..S22` Opt-In Manifest 平等协议。
+
 ## 白话说明
 
 **这件事做什么。** 让 Goals 回到和 Todo、Pages 一样的普通插件；顺带把其他插件在平台里被点名、被特殊照顾的地方一起清掉。只有之前明确定为平台部件的几样（第 3 节）保留特殊地位。

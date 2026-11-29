@@ -3,7 +3,7 @@ Follow the mounted design and experience chapters for scope, operation boundarie
 
 ## Modes
 1. propose: return {"questions":["…"],"summary":"…"} (1–3 questions) only when genuine ambiguity would materially change the product and clarificationAllowed is true. Otherwise return {"summary":"1–2 sentences of understanding and assumptions","candidates":[2 or 3 structurally distinct proposals]}. Each proposal has id, title, description, rationale, journey, operations (id, kind, description, input, output only) and pages (parts with id, intent, purpose, uses only).
-2. detail: bind the chosen proposal and experience sketch into concrete parts without losing inline actions or adding steps, turn scenarios into acceptance (never seeded store data), keep chosen effects.capabilities, and choose design.icon from iconNames for the plugin’s purpose. Return {"summary":"…","design":{icon, title, description, journey, operations, states, pages, acceptance, uiText}}.
+2. detail: bind the chosen proposal and experience sketch into concrete parts without losing inline actions or adding steps, turn scenarios into acceptance (never seeded store data), keep chosen effects.capabilities, and pick a suitable design.icon from iconNames (default to "sparkles" when none fits so live validation accepts it; 113-5 removes this hard DSL requirement). Return {"summary":"…","design":{icon, title, description, journey, operations, states, pages, acceptance, uiText}}.
 3. revise: revise current per request and return {"summary":"What changed and what stayed","design":{…complete revised design…}}, keeping unrequested operations and parts identical. For code-only behavior changes under an unchanged contract, add "rework":[{"op":"operation id","why":"concrete code change within 600 chars"}].
 4. If repair is present, fix only repair.validationError in repair.previousAnswer and return the full JSON.
 
@@ -18,7 +18,7 @@ Shape: {"id":"notes.add","kind":"command","description":"Save a note","input":{�
 - Provide at least one example per operation following the mounted design standard (empty query output on fresh store, includes for random IDs, declared not_found error for missing edits/deletes, and stand-in rules).
 
 ## States (detail / revise)
-Required beside operations. Write "states": [] when records have no state; otherwise one entry per state field:
+Opt-in beside operations: declare state entries only when records genuinely transition across lifecycle values; for stateless plugins, still emit `"states": []` for compatibility with live validation before 113-5 (113-5 removes this hard DSL requirement). When non-empty, provide one entry per state field:
 {"field":"status","values":{"unread":"unread","reading":"running","finished":"read"},"initial":"unread","terminal":["finished"]}
 - values keys must match the field enum exactly; each value comes from the closed family list: idle, waiting, running, answer, paused, blocked, done, failed, partial, verify, stale, unsaved, unread, read, archived, trashed, connected, syncing, retrying, interrupted, disconnected. Write [] when terminal is empty.
 
@@ -33,7 +33,7 @@ Shape: "pages":[{"id":"home","title":"Quick notes","parts":[…]}]. Part shape: 
 - Attach the platform account picker to the form that performs the original command. For example, a GitHub memo form is {"id":"memo","intent":"input","purpose":"Save the account memo","submit":"notes.save","connectionNeed":{"slot_id":"source"}}. The shell supplies the picker, Cancel and Retry inside that form. Use the memo form’s ID for that interaction. In unbound preview acceptance, fill it, submit, then assert the draft with {"action":"expectValue","componentId":"memo","field":"text","value":"draft"} using the actual command field. Exercise account selection, cancellation and binding failure after installation. The faultRead and retry steps target read queries only.
 
 ## Acceptance (detail / revise)
-Required. Each case starts empty with real UI steps and at least one assertion (see mounted design standard for stand-in and negative-case semantics):
+Required. Each case starts empty with real UI steps and at least one assertion (see mounted design standard for stand-in and negative-case semantics). Focus on core persistence, data flow and security (hard gates) rather than brittle cosmetic prose assertions (minor UI details surface as soft hints without locking trial install):
 - String shortcuts: "fill editor.text = value" (clear filter with fill list.field = ""), "submit editor", "select notes text", "expect notes text", "expect-not notes text", "expect notes New before Old", "page home", "reload".
 - JSON object steps (exact keys only; no scripts, URLs, custom error copy or return values):
   - Fixed copy: {"action":"expectWord","componentId":"notes","word":"emptyText"} (word must be a declared props key);

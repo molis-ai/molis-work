@@ -1,5 +1,9 @@
 # Prologue AI 开发手册
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：模型供应商整合 `image-api`/`typesafe` 为统一 `ModelProviderRecord`（补 Ollama/LM Studio/Gemini 模板、显式透传企业代理/CA、对齐 `max_completion_tokens`/`budget_tokens` 与 HTTP 200 0 字节断流可重试，`BLIND-17`～`19`），`services.model` 窗口改由所选模型动态派生（取消硬顶 `5K/12K/8192`），`find-capabilities` 完整返回全部候选按 `plugin_uuid` 交 AI 消歧（`S12`），`horizontal/agent-host` 域内跨能力与子代理默认继承父权（`via: "scope_default"`，`XC-P01..P28`），Plugin Studio 放弃旧 `adapters/plugin-builder.ts` 与 `studio:replay` 并重塑为特化 Coding Agent。
+> 本文中涉及 `tooling/versions.json`、旧 `plugin-builder` 适配器、`studio:replay`、独立 `typesafe`/`image-api` 与静态 `services.model` 硬顶的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码与 `113-7` 唯一一次 `vendor/prologue-sdk/` 换包同步更新。
+
 状态：2026-09-27 按 main（8b609527）之后的代码整理，此后随功能改动逐段更新（含 2026-10-10 的提示词登记 W3-04、2026-10-12 Runtime 插件 `services.model` 与时限表 W3-06 E、2026-10-16 第二部分「AI 行为设计与质量」[`specs/ai-development-handbook`](../../specs/ai-development-handbook/spec.md)，以及 2026-11-23/24 随第 44B 批 `#2294`［Shelf 纯平台化、旧 Alchemist 删除、`packages/system-skills`］与决定 67 `#2301`［四类 Prompt 统一治理、逐调用点 AST 门禁、`s1..sN` 全量技能句柄、`instruction_prompt_id` 解析与 `fencedMaterials` 迁移］的同步校准；其中第 13.6 节明确区分「已落地现役代码」与「待 `91-2`/`104-1`/`62-1` 换包落地的规划设计」）。除明确标注「规划/需求」的段落外，示例与文件位置均为实际代码。执行时的步骤清单在 Skill：[`skills/molis-prologue-ai/SKILL.md`](../../skills/molis-prologue-ai/SKILL.md)；本文解释架构、调用链和为什么。插件的通用写法仍以 [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) 为准。
 
 用户口径（不要扩大）：「AI 能力都用 Prologue」指**模型调用经过同一 Home 的 Prologue Runtime**，不是把模型搬到本地、也不是让 Prologue 管所有进程。Host 本机 OCR（`molis-material`）、外部 CLI Runtime 暂不纳入。

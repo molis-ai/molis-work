@@ -4,8 +4,11 @@ import test from "node:test";
 import { SKILL_AUTHORED_PLUGIN_IDS, SKILLS_PERMISSIONS, skillDraftActions, type SkillDraft, type SkillDraftAdoptResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { LocalHost, PluginInstallService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-workbench";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac } from "./fixtures/signed-package-host.js";
+import { runtimeStore } from "./fixtures/home-sandbox.js";
 
 const fields = { name: "采用期间的草稿", description: "整理任务时使用。", applies_to: "assistant", body: "# 原来批准的正文" };
 const known = { title: "已知答案", task: "整理这条记录", expected: "按顺序整理" };
@@ -20,16 +23,31 @@ const api = (f: Awaited<ReturnType<typeof serveHomeRuntime>>, locale: "zh" | "en
  */
 const install = PluginInstallService.prototype.confirm;
 
-/** Let the real exposure read finish, then hold the final directory refresh for the running candidate. */
-function holdHomeSkillRefresh(t: Parameters<typeof serveHomeRuntime>[0], f: Awaited<ReturnType<typeof serveHomeRuntime>>, version: string) {
+type HomeRuntime = Awaited<ReturnType<typeof serveHomeRuntime>>;
+type HomeRuntimeProject = Awaited<ReturnType<HomeRuntime["project"]>>;
+
+/**
+ * The personal Skill pack's row in the Home's one install table. Since batch 109-3 a Home-scoped Skill pack is installed once, as that row,
+ * and is part of every project; the Home's plugin host has no installation of it.
+ */
+const personalPack = (f: HomeRuntime) => runtimeStore(f.home, db => new SqlitePluginRuntimeRepository(db).list()
+  .find(record => record.plugin_id === SKILL_AUTHORED_PLUGIN_IDS.home && record.state !== "uninstalled"));
+
+/**
+ * Let the real exposure read finish, then hold the final directory refresh for the running candidate. The pack is installed by the adopting
+ * project's installed packages, which refresh that project's directory before the adoption settles (`finishInstalledPackage`).
+ */
+function holdHomeSkillRefresh(t: Parameters<typeof serveHomeRuntime>[0], f: HomeRuntime, project: HomeRuntimeProject, version: string) {
   const entered = deferred(), release = deferred(), inspect = LocalHost.prototype.inspectActions;
   let reads = 0;
   t.after(release.resolve);
   const hold = t.mock.method(LocalHost.prototype, "inspectActions", async function (this: LocalHost<unknown>, ...args: Parameters<typeof inspect>) {
     const result = await inspect.apply(this, args);
-    const caller = args[0], current = f.host.homePlugins!.installation(SKILL_AUTHORED_PLUGIN_IDS.home);
-    if (caller.project_id === null && caller.locale === "zh" && caller.audience === "plugin" && !caller.permissions.length
-      && current?.state === "running" && current.version === version && ++reads === 2) {
+    const caller = args[0];
+    if (caller.project_id !== project.project_id || caller.locale !== "zh" || caller.audience !== "plugin" || caller.permissions.length) return result;
+    // The row says which edition is installed; whether it runs is each project's own (its partition keeps that), so the row's state stays
+    // `installed`. The candidate's exposure is the first read at that edition, the final refresh the second.
+    if (personalPack(f)?.version === version && ++reads === 2) {
       entered.resolve();
       await release.promise;
     }
@@ -59,7 +77,7 @@ for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: 
   const draft = created.body as SkillDraft;
   const revised = post<SkillDraft>(a.project_id, "skills/drafts/revise", { draft_id: draft.draft_id, expected_revision: 1, instruction: "补一个步骤" });
   await modelEntered.promise;
-  const refresh = stage === "refresh" ? holdHomeSkillRefresh(t, f, upgrade ? "2.0.0" : "1.0.0") : undefined;
+  const refresh = stage === "refresh" ? holdHomeSkillRefresh(t, f, a, upgrade ? "2.0.0" : "1.0.0") : undefined;
   // The other project uses its own language's catalog, so it can reach the draft while this refresh is waiting.
   const other = api(f, "en");
   let installs = 0;
@@ -202,7 +220,7 @@ test("QEA-105 cancelling the real adoption request before installation retains t
 
 for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disconnect during Home Skill adoption at ${stage} has the effect of its actual commit boundary`, { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("采用断连"), post = api(f);
-  const home = f.host.homePlugins!, controller = new AbortController();
+  const controller = new AbortController();
   const create = async (target: object, body: string) => {
     const result = await post<SkillDraft>(project.project_id, "skills/drafts/create", { scope: "home", target, fields: { ...fields, body } });
     assert.equal(result.status, 200);
@@ -219,7 +237,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   if (old) assert.equal(old.status, 200);
   const draft = await create(old ? { kind: "own", skill_id: old.body.skill_id } : { kind: "new" }, "# 此次要采用的正文");
   const committed = stage === "committed";
-  const refresh = committed ? undefined : holdHomeSkillRefresh(t, f, old ? "2.0.0" : "1.0.0");
+  const refresh = committed ? undefined : holdHomeSkillRefresh(t, f, project, old ? "2.0.0" : "1.0.0");
   const entered = deferred(), release = deferred(), abortSeen = deferred(), settled = deferred();
   const delayReceipt = committed ? t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
     const result = await install.apply(this, args);
@@ -242,7 +260,7 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   const cancelled = assert.rejects(pending, /fixture disconnect after start/);
   try {
     await (refresh?.entered ?? entered.promise);
-    assert.equal(home.installation(SKILL_AUTHORED_PLUGIN_IDS.home)?.version, old ? "2.0.0" : "1.0.0", "the real installation already reached its candidate edition");
+    assert.equal(personalPack(f)?.version, old ? "2.0.0" : "1.0.0", "the real installation already reached its candidate edition");
     controller.abort(new Error("fixture disconnect after start"));
     await Promise.all([cancelled, abortSeen.promise]);
     refresh?.release();
@@ -273,31 +291,45 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
 });
 
 test("QEA-119 a real Home settings disable during a new install's final refresh is not turned into an uninstall", { ...mac, timeout: 120_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("采用期间停用"), post = api(f);
+  // The Home settings door switches nothing off any more (batch 109-3). A signed package, the personal Skill pack included, is switched off at a
+  // project's settings door, and that project keeps the switch-off: the Home's install row is not touched, and the pack goes on running in
+  // the other projects. The adopting project's own door waits for the adoption it is running, so the nearest real path to the Home's
+  // switch-off is another project's: its switch-off lands during the adopting project's final refresh. The adoption no longer has an
+  // activation to lose (the adopting project's instance runs on), so it settles; what the case keeps is that it cannot turn the later
+  // switch-off into an uninstall, nor undo it.
+  const f = await serveHomeRuntime(t), project = await f.project("采用期间停用"), other = await f.project("别处停用"), post = api(f);
   const opened = await post<SkillDraft>(project.project_id, "skills/drafts/create", { scope: "home", target: { kind: "new" }, fields });
   assert.equal(opened.status, 200);
   const draft = opened.body, pluginId = SKILL_AUTHORED_PLUGIN_IDS.home;
-  const refresh = holdHomeSkillRefresh(t, f, "1.0.0");
-  const pending = post<{ code: string }>(project.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: draft.revision });
+  const refresh = holdHomeSkillRefresh(t, f, project, "1.0.0");
+  const pending = post<SkillDraftAdoptResult>(project.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: draft.revision });
+  const doorOf = (projectId: string) => `/projects/${projectId}/api/plugin-trust`;
+  const listed = async (projectId: string) => {
+    const response = await f.request(doorOf(projectId) + "/overview", { headers: { cookie: `${LOCALE_COOKIE}=en` } });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json() as { plugins: ProjectPluginInstalledView[] }).plugins.find(item => item.plugin_id === pluginId);
+  };
   try {
     await refresh.entered;
-    const response = await f.request("/api/settings/plugin-permissions/disable", { method: "POST", body: { plugin_id: pluginId },
+    assert.equal((await listed(other.project_id))?.state, "running", "the pack the adoption is installing is already part of the other project");
+    const response = await f.request(doorOf(other.project_id) + "/installed/disable", { method: "POST", body: { plugin_id: pluginId },
       headers: { cookie: `${LOCALE_COOKIE}=en` } });
     assert.equal(response.status, 200, await response.clone().text());
     assert.equal((await response.json() as { state: string }).state, "disabled");
-    const disabled = f.host.homePlugins!.installation(pluginId);
-    assert.equal(disabled?.state, "disabled");
+    const disabled = personalPack(f);
+    assert.ok(disabled, "switching it off in a project keeps the Home's installation");
     refresh.release();
-    const rejected = await pending;
-    assert.equal(rejected.body.code, "actions.provider_replaced", JSON.stringify(rejected.body));
-    const kept = f.host.homePlugins!.installation(pluginId);
-    assert.equal(kept?.state, "disabled", "cleanup of the older attempt cannot turn a later disable into an uninstall");
-    assert.equal(kept?.installation_generation, disabled?.installation_generation);
-    assert.equal(kept?.manifest_digest, disabled?.manifest_digest);
-    const remaining = await post<SkillDraft>(project.project_id, "skills/drafts/read", { draft_id: draft.draft_id });
-    assert.equal(remaining.status, 200);
-    assert.deepEqual(remaining.body.fields, draft.fields);
-    assert.equal(remaining.body.revision, draft.revision);
+    const adopted = await pending;
+    assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
+    assert.equal(adopted.body.skill_version, 1);
+    const kept = personalPack(f);
+    assert.ok(kept, "cleanup of the older attempt cannot turn a later disable into an uninstall");
+    assert.equal(kept.installation_generation, disabled.installation_generation);
+    assert.equal(kept.manifest_digest, disabled.manifest_digest);
+    assert.equal((await listed(other.project_id))?.state, "disabled", "and the other project keeps its switch-off");
+    assert.equal((await listed(project.project_id))?.state, "running", "while the adopting project runs the pack it installed");
+    const remaining = await post<{ code: string }>(project.project_id, "skills/drafts/read", { draft_id: draft.draft_id });
+    assert.equal(remaining.status, 404, "the settled adoption takes its draft");
   } finally {
     refresh.release();
     await Promise.allSettled([pending]);

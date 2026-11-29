@@ -29,6 +29,7 @@ mod shelf_http;
 mod traffic_lights;
 mod web_identity;
 mod web_service;
+mod window_state;
 
 #[cfg(target_os = "macos")]
 use native_language::ShelfNoticeCode;
@@ -578,6 +579,7 @@ fn native_set_locale(
     });
     if result.is_ok() {
         native_language::set_current(language.displayed.clone());
+        window_state::refresh_menu_labels(&app);
         #[cfg(target_os = "macos")]
         drop_wheel_macos::refresh_labels();
     }
@@ -1080,12 +1082,23 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+    // BLIND-03: back where the person left it, while that place is still on a screen.
+    let (place, zoom) = window_state::opening(app.handle(), &web_service::molis_work_home());
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
             tauri::webview::NewWindowResponse::Deny
-        })
-        .build()?;
+        });
+    if let Some(place) = place {
+        builder = builder
+            .position(place.x, place.y)
+            .inner_size(place.width, place.height)
+            .maximized(place.maximized);
+    }
+    let window = builder.build()?;
+    if zoom != 1.0 {
+        let _ = window.set_zoom(zoom);
+    }
     Ok(())
 }
 
@@ -1098,6 +1111,12 @@ fn main() {
     .manage(context_directories::ContextDirectoryState::default())
     .manage(runtime::RuntimeState::default())
     .manage(UpgradeOpeningFailure::default())
+    .manage(window_state::WindowState::default())
+    // BLIND-03: the default app menu plus ⌘+ / ⌘- / ⌘0 in its View menu, handled in the shell.
+    .menu(window_state::app_menu)
+    .on_menu_event(|app, event| {
+      window_state::handle_menu(app, event.id().as_ref());
+    })
     // 登录时启动 (resident-runtime-design §5): the desktop itself, as a login item; read and changed only from
     // 设置 › 运行 through `runtime_settings_*`. No page is granted the plugin's own commands (S-14).
     .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, None))
@@ -1239,6 +1258,10 @@ fn main() {
           }
           PageLoadEvent::Finished => {
             traffic_lights::pin_from_handle(app);
+            let zoom = window_state::current_zoom(app);
+            if zoom != 1.0 {
+              let _ = window.set_zoom(zoom);
+            }
             // A failed upgrade wait comes back to the placeholder with the reason; every other
             // load shows the ordinary startup view.
             let failure = app
@@ -1274,6 +1297,9 @@ fn main() {
       if should_keep_window_on_close(window.label()) {
         if let WindowEvent::CloseRequested { api, .. } = event {
           api.prevent_close();
+          if let Some(main) = window.app_handle().get_webview_window("main") {
+            window_state::remember(&main);
+          }
           // 「关掉窗口后继续运行」 is off: keep the window visible until quit confirmation settles,
           // so clicking Cancel on the native alert leaves the user's window intact (resident-runtime-design §5).
           if !runtime::keep_running(&web_service::molis_work_home()) {
@@ -1309,6 +1335,9 @@ fn main() {
             }
         }
         if matches!(event, tauri::RunEvent::Exit) {
+            if let Some(main) = app.get_webview_window("main") {
+                window_state::remember(&main);
+            }
             web_identity::clear_verified_process_id();
             let web_service = app.state::<WebServiceState>();
             web_service.shutting_down.store(true, Ordering::Release);

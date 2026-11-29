@@ -48,16 +48,33 @@ pub(crate) struct RunningSettings {
 struct DesktopConfig {
     schema_version: u32,
     keep_running: bool,
+    /// Where the main window was and how far it was zoomed (BLIND-03, `window_state.rs`). Kept raw
+    /// here so a window entry this version cannot read never costs the person their switch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    window: Option<serde_json::Value>,
+}
+
+fn read_desktop_config(home: &Path) -> Option<DesktopConfig> {
+    std::fs::read(home.join("config").join("desktop.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<DesktopConfig>(&bytes).ok())
+        .filter(|config| config.schema_version == DESKTOP_CONFIG_VERSION)
 }
 
 /// 「关掉窗口后继续运行」, from `config/desktop.json` (the desktop's own file). On unless the file says off; a file
 /// this version did not write counts as none.
 pub(crate) fn keep_running(home: &Path) -> bool {
-    std::fs::read(home.join("config").join("desktop.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<DesktopConfig>(&bytes).ok())
-        .filter(|config| config.schema_version == DESKTOP_CONFIG_VERSION)
-        .is_none_or(|config| config.keep_running)
+    read_desktop_config(home).is_none_or(|config| config.keep_running)
+}
+
+/// The main window's last place in `config/desktop.json`, as it was written (BLIND-03).
+pub(crate) fn saved_window(home: &Path) -> Option<serde_json::Value> {
+    read_desktop_config(home).and_then(|config| config.window)
+}
+
+/// Records the main window's place, keeping the person's switch as it is.
+pub(crate) fn write_window(home: &Path, window: serde_json::Value) -> Result<(), String> {
+    update_desktop_config(home, |config| config.window = Some(window))
 }
 
 /// The version a `config/desktop.json` says it is in, when it says one.
@@ -67,6 +84,10 @@ struct VersionOnly {
 }
 
 fn write_keep_running(home: &Path, keep_running: bool) -> Result<(), String> {
+    update_desktop_config(home, |config| config.keep_running = keep_running)
+}
+
+fn update_desktop_config(home: &Path, change: impl FnOnce(&mut DesktopConfig)) -> Result<(), String> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let directory = home.join("config");
@@ -102,10 +123,12 @@ fn write_keep_running(home: &Path, keep_running: bool) -> Result<(), String> {
         eprintln!("runtime desktop.json mkdir error: {error}");
         save_err()
     })?;
-    let config = DesktopConfig {
+    let mut config = read_desktop_config(home).unwrap_or(DesktopConfig {
         schema_version: DESKTOP_CONFIG_VERSION,
-        keep_running,
-    };
+        keep_running: true,
+        window: None,
+    });
+    change(&mut config);
     let text = serde_json::to_string(&config).map_err(|error| {
         eprintln!("runtime desktop.json serialize error: {error}");
         save_err()
@@ -266,6 +289,23 @@ mod tests {
         std::fs::write(home.join("config").join("desktop.json"), "not json").unwrap();
         write_keep_running(&home, true).unwrap();
         assert!(keep_running(&home), "a file that is not one is replaced");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    // BLIND-03: the window's place and the switch share the file without overwriting each other.
+    #[test]
+    fn blind03_window_place_and_keep_running_share_desktop_json() {
+        let home = home();
+        assert_eq!(saved_window(&home), None);
+        write_window(&home, serde_json::json!({ "width": 900.0 })).unwrap();
+        assert!(keep_running(&home), "writing the place keeps the default switch");
+        write_keep_running(&home, false).unwrap();
+        assert_eq!(
+            saved_window(&home),
+            Some(serde_json::json!({ "width": 900.0 }))
+        );
+        write_window(&home, serde_json::json!("not a place")).unwrap();
+        assert!(!keep_running(&home), "an unreadable place never costs the switch");
         std::fs::remove_dir_all(&home).unwrap();
     }
 }

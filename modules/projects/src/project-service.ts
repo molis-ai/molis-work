@@ -153,13 +153,15 @@ export class ProjectService {
     }
     return this.repository.transaction(() => {
       const stored = this.listPlugins(project.project_id);
+      // Only what a member cannot work without takes it along; an optional companion leaves it in place (V10).
+      const requires = (id: ProjectPluginId) => this.plugins.requires?.(id) ?? this.plugins.companions(id);
       const removing = new Set<ProjectPluginId>([input.plugin_id]);
       let changed = true;
       while (changed) {
         changed = false;
         for (const id of stored) {
           if (removing.has(id)) continue;
-          if (this.plugins.companions(id).some((companion) => removing.has(companion))) {
+          if (requires(id).some((companion) => removing.has(companion))) {
             removing.add(id);
             changed = true;
           }

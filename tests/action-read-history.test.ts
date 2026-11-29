@@ -19,14 +19,11 @@ async function probe(t: test.TestContext, databasePath: string, projectId: strin
     const response = await web.request(path, { method });
     assert.equal(response.status, 200, await response.clone().text());
     assert.ok(await response.json());
-  }, projectReachThroughSettings: async () => {
-    const response = await web.request(`/projects/${encodeURIComponent(projectId)}/api/settings/plugin-project-reach/list`, { method: "POST", body: {} });
-    assert.equal(response.status, 200, await response.clone().text());
-    assert.deepEqual(await response.json(), { plugins: [], project_name: projectName, capabilities: [] });
   } });
   assert.deepEqual(broken.map(item => `${item.action}: ${item.code}: ${item.message}`), []);
   assert.ok(read.has("goals.snapshot.read"), "the historical project snapshot must actually succeed");
-  assert.ok(read.has("plugins.project_reach.list"), "the real project settings read must actually succeed");
+  // Project reach and its settings read are gone with batch 109-3 (S-74 retired): no plugin reads another project.
+  assert.ok(!read.has("plugins.project_reach.list"), "no project reach read is offered any longer");
   assert.ok(read.has("agent.authorizations.list"), "the authenticated authorization read must actually succeed");
   assert.ok(read.has("automation.recommendations.scan"), "the authenticated recommendation read must actually succeed");
   assert.ok(read.size > 10, "the directory must actually be read");
@@ -58,8 +55,9 @@ test("Coding state propagates workspace permission and availability failures", a
   let reads = 0;
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production
   // Host is wired: here the catalog's read of them fails. The project is a standalone copy the catalog has no plugin record of.
-  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership" | "listProjects"> = {
+  const catalog: Pick<MolisWorkProjectCatalog, "projectDirectories" | "projectPluginMembership" | "listProjects" | "listPartitions"> = {
     listProjects: () => [],
+    listPartitions: () => [],
     projectDirectories: () => { reads++; throw failure; },
     projectPluginMembership: () => { throw Object.assign(new Error("standalone project"), { code: "catalog.project_not_found" }); },
   };

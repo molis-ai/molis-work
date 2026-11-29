@@ -223,17 +223,20 @@ test("PLIB-06 another plugin's tables are neither read nor written", async t => 
 
 test("PLIB-06 the platform's tables are neither read nor written: not the project's root row, not the library's baseline", async t => {
   const { mine, database, count } = await platform(t);
-  const db = database(mine), roots = count("project_root"), installs = count("plugin_runtime_installs");
+  // The library keeps no installation (batch 109: they are the Home's one install table); its own platform rows are the project's root, the
+  // plugins' database ledger and the journal.
+  const db = database(mine), roots = count("project_root"), ledger = count("plugin_project_databases"), events = count("events");
   for (const sql of ["DELETE FROM project_root", "UPDATE project_root SET project_id = 'moved'", "INSERT INTO project_root (project_id) VALUES ('other')",
-    "DELETE FROM plugin_runtime_installs", "UPDATE plugin_project_databases SET publisher_signature = 'forged'", "DELETE FROM feed_out_rules"]) {
+    "DELETE FROM plugin_project_databases", "UPDATE plugin_project_databases SET publisher_signature = 'forged'", "DELETE FROM events", "DELETE FROM feed_out_rules"]) {
     await assert.rejects(write(db, sql), REFUSED, sql);
   }
-  for (const sql of ["SELECT * FROM plugin_runtime_installs", "SELECT * FROM plugin_project_databases", "SELECT * FROM sqlite_schema",
+  for (const sql of ["SELECT * FROM events", "SELECT * FROM plugin_project_databases", "SELECT * FROM sqlite_schema",
     "SELECT * FROM main.sqlite_master", "SELECT * FROM feed_out_rules"]) {
     assert.throws(() => db.all(sql), REFUSED, sql);
   }
   assert.equal(count("project_root"), roots);
-  assert.equal(count("plugin_runtime_installs"), installs);
+  assert.equal(count("plugin_project_databases"), ledger);
+  assert.equal(count("events"), events);
 });
 
 test("PLIB-06 only the library itself: not temp, not an attached database", async t => {

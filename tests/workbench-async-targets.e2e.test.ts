@@ -7,9 +7,10 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createArtifactReferenceRenderer } from "@molis-ai/molis-work-app-workbench";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf } from "@molis-ai/molis-work-plugin-sdk";
 import { armResponse, openAuditBrowser, releaseResponse, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("W2-18-SETTINGS-LATE-01: a delayed failed settings load cannot replace another category or its unsaved input", { timeout: 120_000 }, async t => {
   const browser = await openAuditBrowser(t); if (!browser) return;
@@ -131,7 +132,7 @@ async function installFileSource(browser: AuditBrowser, key: string, openId: str
     ] }; },
   });
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
-  const repository = await browser.localHost.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const repository = await browser.localHost.withProject(reference, runtime => installRecordsOf(runtime.store.db));
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: browser.localHost.actionRegistry(reference), project_id: reference.project_id } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["audit:read"] }).install.install_id;
   await runtime.start(installed);

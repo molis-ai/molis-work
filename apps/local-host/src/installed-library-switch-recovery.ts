@@ -2,7 +2,7 @@ import { copyFileSync, fsyncSync, lstatSync, openSync, closeSync, readdirSync, r
 import { randomUUID } from "node:crypto";
 import { dirname, join, sep } from "node:path";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginProjectTablesVersion, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginProjectTablesVersion, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { atomicWriteFileSync, openSqliteConnection, syncPath } from "@molis-ai/molis-work-storage";
 import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { openHomePluginStore, openReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -69,14 +69,17 @@ export function partitionSwitchBefore(work: string, index: number): string { ret
 export function recordProjectLibraryCommit(home: string, commit: Omit<ProjectCommit, "schema_version">): () => void {
   const file = join(realpathSync(home), `${PROJECT_PREFIX}${randomUUID()}.json`);
   atomicWriteFileSync(file, JSON.stringify({ schema_version: VERSION, ...commit }) + "\n", { mode: 0o600, durable: true });
-  return () => { rmSync(file, { force: true }); try { syncPath(dirname(file)); } catch { /* Removal is what counts; the directory sync is best-effort. */ } };
+  return () => {
+    rmSync(file, { force: true });
+    try { syncPath(dirname(file)); } catch { /* Removal is what counts; the directory sync is best-effort. */ }
+  };
 }
 
 /** The version a project library's ledger records for one plugin's tables, read without a write lock; unreadable counts as unknown. */
 export function projectTablesVersion(path: string, pluginId: string): number | undefined {
   try {
     const db = openSqliteConnection(path, { readonly: true, timeout: 1000 });
-    try { return pluginProjectTablesVersion(db as unknown as PluginRuntimeDatabase, pluginId); } finally { db.close(); }
+    try { return pluginProjectTablesVersion(db, pluginId); } finally { db.close(); }
   } catch { return undefined; }
 }
 
@@ -103,7 +106,10 @@ function putBack(before: string, live: string): void {
 
 function recoverPartitionSwitch(home: string, work: string): void {
   const plan = readJson(join(work, PLAN));
-  if (plan === undefined) { rmSync(work, { recursive: true, force: true }); return; }
+  if (plan === undefined) {
+    rmSync(work, { recursive: true, force: true });
+    return;
+  }
   if (!validPlan(plan)) throw new Error("分区插件库切换的记录无法核对");
   const runtime = openReadOnlyHomePluginStore(home);
   let row: PluginInstanceRecord | null = null;

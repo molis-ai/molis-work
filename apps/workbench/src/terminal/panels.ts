@@ -1,5 +1,6 @@
 import type { WORK_TERMINAL_PATH as WorkTerminalPath } from "@molis-ai/molis-work-contracts/platform/actions";
-import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { createTerminalConnection, type PtyServerMessage } from "./connection.js";
 import { createPanelSpawner } from "./panel-spawn.js";
@@ -28,9 +29,15 @@ export interface TerminalPanelsOptions {
 type ListedPanel = { key: string; panel_id: string; title: string; runtime: string; program: PanelProgram; running: boolean };
 type Opened = { panel_id: string; key: string; started: boolean; folder_busy?: PluginFolderBusyNotice };
 
-/** The platform's sentence that a plugin's approved operation is changing this folder, with that plugin's own name in it (batch 109-2 B4). */
-const folderBusyWords = (notice: PluginFolderBusyNotice) => "literal" in notice.text ? notice.text.literal
-  : say.text({ ...notice.text, args: [{ name: "plugin", kind: "text", text: say.text(notice.plugin_text) }] });
+/**
+ * The platform's sentence that a plugin's approved operation is changing this folder, with that plugin's own name in it (batch 109-2 B4).
+ * Read with the page's own `say` (the Workbench and every plugin frame install it), so the terminal program carries no second copy of it.
+ */
+const folderBusyWords = (notice: PluginFolderBusyNotice) => {
+  if ("literal" in notice.text) return notice.text.literal;
+  const say = Reflect.get(globalThis, "say") as UiSayTool;
+  return say.text({ ...notice.text, args: [{ name: "plugin", kind: "text", text: say.text(notice.plugin_text) }] });
+};
 
 interface PanelContext {
   readonly options: TerminalPanelsOptions;

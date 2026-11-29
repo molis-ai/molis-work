@@ -18,15 +18,8 @@ import type {
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  PluginEventBus,
-  PluginInputGraph,
-  PluginRuntime,
-  PluginSupervisor,
-  SqlitePluginEventsRepository,
-  SqlitePluginRuntimeRepository,
-  SqlitePluginWiringRepository,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-durable";
 const PROJECTS = "io.molis.work.projects";
@@ -101,7 +94,7 @@ function process(file: string, options: {
   onReady?: (inputs: PluginUpstreamReadyInputs) => void;
 }) {
   const db = openPluginTestDatabase(file);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({
     projectId: BOARD,

@@ -34,7 +34,7 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:4px 20px 16px}
 @container (min-width:640px){.install-sheet__grid:not([data-single]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-.install-sheet__grid section{display:grid;align-content:start;gap:8px;min-width:0}
+.install-sheet__grid section{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;min-width:0}
 .install-sheet :is(.install-sheet__grid,.install-sheet__keys) h4{display:flex;align-items:baseline;gap:8px;height:18px;margin:0;color:var(--ink-soft);font-size:12px;line-height:18px;font-weight:var(--weight-strong,600);white-space:nowrap}
 .install-sheet h4 span{min-width:0;overflow:hidden;color:var(--muted);font-weight:400;text-overflow:ellipsis}
 .install-sheet__tiles{display:grid;gap:8px;margin:0;padding:0;list-style:none}

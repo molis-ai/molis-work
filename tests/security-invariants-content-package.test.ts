@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,6 +15,7 @@ import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, 
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 
 // S-content-package (batch 08, 08-6): a plugin with only declarations is installed from its signed content package through the one install
 // path (`plugins.install.preview` / `confirm`), and the Host reads that package only as its Manifest declares it. A file the Manifest does
@@ -237,7 +239,9 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
 
     await h.install(signedContentPackage(publisher));
     assert.deepEqual((await ours()).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
-    const record = await h.host.withProject(h.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID));
+    // The Home's one install table keeps the installation (batch 109-3): no project library has one.
+    const installs = new DatabaseSync(homeSqlitePath(h.home, "plugin-runtime"));
+    const record = (() => { try { return new SqlitePluginRuntimeRepository(installs).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID); } finally { installs.close(); } })();
     assert.deepEqual([record?.selected_entrypoint, record?.execution, record?.publisher_trust, record?.grants], ["", "sandbox", "pinned", []]);
     assert.deepEqual(await actions(), before, "no action, so no MCP tool either");
     assert.deepEqual(skills().map(item => item.name), ["meeting-notes"]);
@@ -275,15 +279,16 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
   } finally { await h.close(); }
 });
 
-test("SKC-02 S-content-package in a real Host the Skills of a Home content package are offered while its publisher stands, and not once the publisher is taken back", { timeout: 90_000 }, async () => {
+// A signed package is installed in a partition since batch 109-3 (a Home-scope one is refused), so the project's pack is the one walked.
+test("SKC-02 S-content-package in a real Host the Skills of a content package are offered while its publisher stands, and not once the publisher is taken back", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher();
     const skills = () => homeAgentDefinitions(h.home).methods().filter(item => item.owner_id === CONTENT_PLUGIN_ID).map(item => item.name);
     const installed = () => h.client.invoke(h.person, { capability_id: pluginInstallActions.installed.capability_id, version: pluginInstallActions.installed.version }, {});
     const preview = await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
-      { bundle: signedContentPackage(publisher, { scope: "home" }) }) as { preview_id: string; runtime_scope: string };
-    assert.equal(preview.runtime_scope, "home");
+      { bundle: signedContentPackage(publisher) }) as { preview_id: string; runtime_scope: string };
+    assert.equal(preview.runtime_scope, "project");
     await h.client.invoke(h.person, { capability_id: pluginInstallActions.confirm.capability_id, version: 1 }, { preview_id: preview.preview_id, consent: true, pin_label: "Example" });
     assert.deepEqual(skills(), ["meeting-notes"]);
     h.service().revokePublisher(publisher.identity);
@@ -295,22 +300,26 @@ test("SKC-02 S-content-package in a real Host the Skills of a Home content packa
   } finally { await h.close(); }
 });
 
-test("SKC-04 SKC-05 an upgrade preview reads a home pack's Skill state from the home scope, not from the project's", { timeout: 90_000 }, async () => {
+// Batch 109-3: a pack is installed in a partition (a Home-scope one is refused), so its Skill state is the project's, and that is what an
+// upgrade preview reads; a Home-scope upgrade is refused before any state is read.
+test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the project it is installed in, and a Home-scope pack is refused", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
-    const homePerson = { ...person, project_id: null }, homeClient = h.host.homeActionClient();
-    await h.install(signedContentPackage(publisher, { scope: "home" }));
-    const listed = (await homeClient.invoke(homePerson, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
+    await h.install(signedContentPackage(publisher));
+    const listed = (await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
       { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     const entry = listed.find(row => row.ref.skill_id === MEETING_NOTES.id);
-    assert.ok(entry, "the home install lists its Skill");
-    await homeClient.invoke(homePerson, { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version },
-      { scope: "home", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
-    const upgrade = signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }] });
+    assert.ok(entry, "the project's install lists its Skill");
+    await h.client.invoke(person, { capability_id: skillCatalogActions.setState.capability_id, version: skillCatalogActions.setState.version },
+      { scope: "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state: "manual", expected_revision: entry.settings_revision });
+    const skills = [{ ...MEETING_NOTES, version: 2, body: `# ${MEETING_NOTES.id} v2\n` }];
+    const upgrade = signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills });
     const preview = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version }, { bundle: upgrade })) as
       { runtime_scope: string; skills?: Array<{ skill_id: string; state: string }> };
-    assert.equal(preview.runtime_scope, "home");
-    assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the home scope's manual state is what a home pack's upgrade preview shows");
+    assert.equal(preview.runtime_scope, "project");
+    assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the project's manual state is what the upgrade preview shows");
+    await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
+      { bundle: signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills }) }), { code: "plugin.home_scope_unavailable" });
   } finally { await h.close(); }
 });

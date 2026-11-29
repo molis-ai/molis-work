@@ -58,7 +58,7 @@ import { structureMetrics, structureWantsText } from "./gates/structure.mjs";
 import { hostLineDetails, hostLineSummary, hostLinesWantText, reportHostLines } from "./gates/host-lines.mjs";
 import { hostEntryWidthSummary, measureHostEntryWidth } from "./gates/host-entry-exports.mjs";
 import { tableOwnerProblems } from "./gates/table-owners.mjs";
-import { pluginNameExceptionProblems } from "./gates/plugin-name-exceptions.mjs";
+import { pluginNameExceptionProblems, sameWordExceptionFiles } from "./gates/plugin-name-exceptions.mjs";
 import { versionOriginProblems } from "./gates/initial-versions.mjs";
 import { measureSchemaExecs, measureSchemaPatches, schemaExecsWantText, schemaPatchesWantText } from "./gates/schema-patches.mjs";
 import { specCoverageLine } from "./gates/spec-coverage.mjs";
@@ -420,7 +420,13 @@ const sourceCounts = SOURCE_COUNT_RULES.map((rule) => ({
   absolute: rule.absolute,
   toBaseline: (counts) => ({ [`${rule.id}Total`]: sumOf(counts), [rule.id]: counts }),
   fromBaseline: (json) => perFile.fromBaseline(json, rule.id),
-  grew: perFile.grew(rule.what, rule.hint),
+  grew: rule.id === "platformPluginNames"
+    // A same-word row is checked against the measured count instead of the merge-base (plugin-name-exceptions.mjs, user 2026-11-28).
+    ? (head, ref, env) => {
+      const exempt = sameWordExceptionFiles(headSnapshot);
+      return perFile.grew(rule.what, rule.hint)(Object.fromEntries(Object.entries(head).filter(([file]) => !exempt.has(file))), ref, env);
+    }
+    : perFile.grew(rule.what, rule.hint),
   lowered: perFile.lowered,
   lines: (head, ref, env) => perFile.lines(rule.title, head, ref, env),
   summary: (counts) => `${sumOf(counts)} ${rule.summary}`,

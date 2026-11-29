@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { pluginInstallActions, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, type MolisWorkProjectRuntime, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -177,7 +177,7 @@ test("S-surface-composition SCS-11 project signed form resolves its actual edito
   await refuseChanged(await f.click({ ...form, installation: { ...form.installation, install_id: "other-installation" } }));
   await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "home")));
 
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = records.get(form.installation.install_id);
   assert.ok(record?.state === "running");
   try {

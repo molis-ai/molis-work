@@ -10,9 +10,10 @@ import { HISTORY_DIGEST_MARKER, digestTask } from "@molis-ai/molis-work-plugin-c
 import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
@@ -251,7 +252,7 @@ test("PG035-07 with model:invoke switched off Coding's two drafts are refused wi
 
     // The person switches model:invoke off; the next start keeps it off (a bundled plugin keeps an optional permission left off).
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
-    const repository = new SqlitePluginRuntimeRepository(store.db);
+    const repository = installRecordsOf(store.db);
     const coding = repository.list().find(record => record.plugin_id === "io.molis.work.coding" && record.state !== "uninstalled");
     assert.ok(coding?.grants.includes("model:invoke"));
     repository.save({ ...coding, grants: coding.grants.filter(permission => permission !== "model:invoke") });

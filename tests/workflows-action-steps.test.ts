@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -15,6 +15,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("a workflow step runs any registered action — even one the Host never heard of — by mapping handed-over fields", { timeout: 120_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "workflows-action-steps-"));
@@ -52,8 +53,8 @@ test("a workflow step runs any registered action — even one the Host never hea
   // Its release is archived as a real install keeps one: a presentation check reads every installed plugin's declared actions and
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
   const runtime = await host.withProject(reference, project => {
-    new SqlitePluginRuntimeReleaseArtifactRepository(project.store.db).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
-    return new PluginRuntime(new SqlitePluginRuntimeRepository(project.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
+    new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(project.store.db)).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
+    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
   });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);

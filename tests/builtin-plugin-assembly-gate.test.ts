@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
  * Built-in plugins reach the product one way: a supervisor starts them from their registration's `runtime` (the Home) or
@@ -295,7 +296,7 @@ test("RAC-571 a project's Runtime installs every registration's project_runtime,
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     await host.localPersonContext(reference);
-    const records = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list());
+    const records = await host.withProject(reference, runtime => installRecordsOf(runtime.store.db).list());
     // A plugin with a library in each partition (batch 107) is installed once in the Home's install table, and runs in each partition.
     const installs = openHomePluginStore(home);
     const homeRecords = (() => { try { return new SqlitePluginRuntimeRepository(installs.db).list(); } finally { installs.db.close(); } })();

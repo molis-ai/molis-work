@@ -12,9 +12,10 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageTextScript } from "./fixtures/page-text.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const coding = "/api/plugins/io.molis.work.coding";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
@@ -145,7 +146,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
   const candidate = await propose();
   assert.deepEqual(candidate.sources, [{ ...sources[0], speaker: { kind: "person", id: owner.actor_id }, derivation: "original",
     occurred_at_ms: Date.parse(view.original_input!.occurred_at) }]);
-  const storage = new LocalSqliteStorage(f.project.database_path), installs = new SqlitePluginRuntimeRepository(storage.db);
+  const storage = new LocalSqliteStorage(f.project.database_path), installs = installRecordsOf(storage.db);
   try {
     const original = installs.get(owner.install_id); assert.ok(original); assert.equal(original.state, "running");
     for (const patch of [{ state: "disabled" as const }, { state: "uninstalled" as const }]) {

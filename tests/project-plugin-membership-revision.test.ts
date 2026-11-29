@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,
@@ -144,6 +144,20 @@ test("SPC-C08 set follows companion rules", t => {
     ["project.plugin_added", "feed"], ["project.plugin_added", "inbox"],
     ["project.plugin_removed", "inbox"], ["project.plugin_removed", "feed"],
   ]);
+});
+
+test("SPC-C08 V10 a companion the member works without is enabled with it and removed alone; one it needs takes it along", t => {
+  // As the build declares it: Coding turns Git on with it but works without it (optional), Feed cannot work without Inbox.
+  assert.deepEqual([BUILTIN_PLUGIN_REGISTRY.companions("coding"), BUILTIN_PLUGIN_REGISTRY.requires?.("coding")], [["git"], []]);
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.requires?.("feed"), ["inbox"]);
+  const f = fixture(t);
+  const projects = f.open({ has: id => ["coding", "git", "feed", "inbox"].includes(id), companions: id => BUILTIN_PLUGIN_REGISTRY.companions(id),
+    requires: id => BUILTIN_PLUGIN_REGISTRY.requires?.(id) ?? [] });
+  const withCoding = projects.set("coding", true, projects.get().revision);
+  assert.deepEqual(withCoding.plugins, ["coding", "git"]);
+  assert.deepEqual(projects.set("git", false, withCoding.revision).plugins, ["coding"], "removing Git leaves Coding enabled");
+  const withFeed = projects.set("feed", true, projects.get().revision);
+  assert.deepEqual(projects.set("inbox", false, withFeed.revision).plugins, ["coding"], "removing Inbox takes Feed along");
 });
 
 test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership ABA after reopening", t => {

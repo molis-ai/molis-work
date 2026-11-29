@@ -11,10 +11,11 @@ import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgen
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-3): the Assistant carries a work in any plugin that publishes the work-executor protocol,
 // found by the roles' types and kept by the plugin's id. These tests speak the protocol with a plugin that is not Coding.
@@ -363,7 +364,6 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(shown, "按文档实现");
 });
 
-
 test("MEM-35 executor supplements bind personal provenance to the installed generic action's exact version; absent installation and revoked grants refuse it", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("原输入转交");
   const system = ensureSystemAgentService(home.host, home.home); await system.ready;
@@ -382,7 +382,7 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
     permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: definitions },
     async start() { return { kind: "app", actions: handlers }; } });
-  const repository = await home.host.withProject(project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const repository = await home.host.withProject(project.reference, runtime => installRecordsOf(runtime.store.db));
   const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: home.host.actionRegistry(project.reference), project_id: project.project_id } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [permission] }).install;
   try {

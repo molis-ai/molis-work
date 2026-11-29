@@ -204,10 +204,11 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
  * The plugins a Manifest turns on with it (`dependencies` with `enable_with`, V9): the same declaration for every plugin, in place of the
  * registration's old hard-coded companions. Each names a plugin by its Manifest id; what this build does not ship is left out.
  */
-export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
+export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS,
+  only: "all" | "required" = "all"): ProjectPluginId[] {
   const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
-    if (!dependency.enable_with) return [];
+    if (!dependency.enable_with || (only === "required" && dependency.optional)) return [];
     const other = catalog.find(entry => entry.manifest.plugin_id === dependency.plugin_id);
     return other && other.project_plugin_id !== projectPluginId ? [other.project_plugin_id] : [];
   });
@@ -234,4 +235,6 @@ export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
   initial: () => PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.default_enabled).map(entry => entry.project_plugin_id),
   companions: pluginId => [...new Set([...enabledWith(pluginId), ...requiredCompanions(pluginId)])],
+  // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
+  requires: pluginId => [...new Set([...enabledWith(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "required"), ...requiredCompanions(pluginId)])],
 };

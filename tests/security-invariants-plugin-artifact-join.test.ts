@@ -9,12 +9,13 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // S-100 (provisional number; RAC-510, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a plugin pins a 成果 version
 // in its own project transaction through `services.artifacts.join`, as it writes an Inbox entry through `services.attention.join` (S-68). The
@@ -242,7 +243,7 @@ test("S-100 an installation stopped, or stopped and its artifact:write revoked, 
   // The Runtime changes a grant only on a stopped installation; this is the stored grant changing under one that runs, inside the write body,
   // after the plugin's own row. The join's first check asks the transaction, which asks the caller again, and the dispatcher's own check of the
   // provider sees the required grant gone: the join refuses as the call's provider, before its S-68 gate reads the installation record.
-  const f = await platform(t), name = "installation-stored", install = f.installOf(f.main), records = new SqlitePluginRuntimeRepository(f.store.db);
+  const f = await platform(t), name = "installation-stored", install = f.installOf(f.main), records = installRecordsOf(f.store.db);
   f.main.gate.hook = () => { const record = records.get(install)!; records.save({ ...record, grants: record.grants.filter(permission => permission !== WRITE) }); };
   const outcome = await outcomeOf(f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name, step: "mid" }));
   for (const said of [outcome, f.main.gate.inner]) {

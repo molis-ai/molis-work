@@ -11,6 +11,7 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // A4-K: original red evidence is /private/tmp/memory-v0-a4-knowledge-probe-20261104/results.json.
 // This is the product HTTP/Action/Source/Search/Knowledge chain, a real SDK and SQLite, with a controlled provider only.
@@ -131,7 +132,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const lifecycleEvidence: Array<{ event: string; call_id?: string; audience?: string; audit?: string; available?: boolean; aborted?: boolean }> = [];
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { PluginRuntime } = await import("@molis-ai/molis-work-plugin-runtime");
   let version = 0;
   const definition = (withState: boolean) => definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.a4-source", version: `1.0.${version++}`, name: "A4 owner",
     kind: "app", publisher: { publisher_id: "example", signature: "a4-source" }, ...(version > 1 ? { upgrade_compatibility: { compatible_from_versions: Array.from({ length: version - 1 }, (_, index) => `1.0.${index}`) } } : {}), entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -149,7 +150,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
       } }] : []),
     ] }; },
   });
-  const repository = await host.withProject(reference, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
+  const repository = await host.withProject(reference, projectRuntime => installRecordsOf(projectRuntime.store.db));
   const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: host.actionRegistry(reference), project_id: project } });
   const install = runtime.install({ definition: definition(true), deployment: "local", trust: { level: "unsigned" }, grants: ["artifact:read"] }).install.install_id;
   await runtime.start(install); await freshCaller();
@@ -201,7 +202,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
 test("A4-K a current legacy reader without a search source keeps the raw-subject reading contract", { timeout: 30_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { PluginRuntime } = await import("@molis-ai/molis-work-plugin-runtime");
   const { defineSubjectContextAction, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const home = await openTestHome(t, { catalogPolicy: false }), project = await home.createProject("reader only");
   const host: MolisWorkLocalHost = home.host;
@@ -210,7 +211,7 @@ test("A4-K a current legacy reader without a search source keeps the raw-subject
     kind: "app", publisher: { publisher_id: "example", signature: "reader-only" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取" }], actions: [reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title: "仅供引用", content: "legacy-body" }) }] }; } });
-  const repository = await host.withProject(project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const repository = await host.withProject(project.reference, runtime => installRecordsOf(runtime.store.db));
   const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: host.actionRegistry(project.reference), project_id: project.project_id } });
   const id = runtime.install({ definition: plugin, trust: { level: "unsigned" }, deployment: "local", grants: ["artifact:read"] }).install.install_id;
   try {

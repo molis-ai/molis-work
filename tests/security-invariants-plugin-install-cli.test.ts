@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+
+import { HomeConsentLedger, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { runPluginCli, type PluginCliHost } from "@molis-ai/molis-work-plugin-cli";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { installedAccountAuth } from "./fixtures/installed-account.js";
@@ -42,7 +42,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
     const response = await fetch(env.origin + ROUTE, { method: "POST", headers: env.headers(overrides), body: JSON.stringify({ home_id: homeId, project_id: env.project.project_id, ...body }) });
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
-  const records = () => env.host.withProject(env.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list().filter((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID));
+  const records = () => env.host.withProject(env.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter((item: PluginInstanceRecord) => item.plugin_id === PACKAGE_PLUGIN_ID));
   const nothingWritten = async () => {
     assert.deepEqual(new HomeConsentLedger(env.home).publishers(), [], "no publisher was pinned");
     assert.deepEqual(await records(), [], "nothing was installed");

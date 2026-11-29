@@ -9,13 +9,14 @@ import { setTimeout as pause } from "node:timers/promises";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, LocalProjectDatabase, onAttentionChange, openHomePluginStore, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT, CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
-import { SqlitePluginEventsRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
  * W4-10: what waits on the person is one read, `GET /api/attention`, on the Home page and on each project page. It answers
@@ -94,10 +95,8 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
   // As a Host crash leaves it (tests/plugin-event-recovery.e2e.test.ts), through the owner's repository on the project's database:
   // Coding published a file change, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
   const db = openTestSqlite(project.database_path);
-  // The installations are the Home's one install table since batch 109-3; the project's library keeps none.
-  const homeInstalls = openHomePluginStore(home.home);
   try {
-    const installs = new SqlitePluginRuntimeRepository(homeInstalls.db).list();
+    const installs = installRecordsOf(db).list();
     const source = installs.find(record => record.plugin_id === "io.molis.work.coding"), subscriber = installs.find(record => record.plugin_id === "io.molis.work.git");
     assert.ok(source && subscriber, "Coding and Git run in the project");
     const events = new SqlitePluginEventsRepository(db), at = new Date().toISOString(), type = { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 };
@@ -107,7 +106,7 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
       subscriber_generation: subscriber.installation_generation!, source_plugin_id: source.plugin_id, ...type, retry_at: null, updated_at: at };
     events.saveCursor({ ...cursor, revision: randomUUID(), delivered_sequence: event.sequence - 1, state: "quarantined", last_error_code: "plugin.subscriber_outcome_unknown" });
     events.saveCursor({ ...cursor, subscriber_generation: "qa022-earlier-generation", revision: randomUUID(), delivered_sequence: event.sequence, state: "idle", last_error_code: null });
-  } finally { db.close(); homeInstalls.db.close(); }
+  } finally { db.close(); }
   const attention = await home.web.get<Attention>(`${base}/api/attention?surface=todo`);
   const { pending } = await home.web.get<{ pending: Array<{ cursor: { subscriber_plugin_id: string; state: string } }> }>(`${base}/api/plugins/runtime/events`);
   assert.deepEqual(pending.map(view => [view.cursor.subscriber_plugin_id, view.cursor.state]), [["io.molis.work.git", "quarantined"]]);

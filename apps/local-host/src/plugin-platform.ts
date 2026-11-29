@@ -429,7 +429,7 @@ function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlat
  * member row (`partition_plugins.disabled_at`, user decision 2026-11-28), never in the Home row: after a restart the partition's installed
  * plugins restore it off from there (`installedPackageRecovery`'s `heldOffHere`), recorded here as `disabled` again, until the person enables it.
  */
-function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
+export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
   const base = pluginInstallRecords(db);
   const local = new Map<string, PartitionInstanceState>();
   const project = (stored: PluginInstanceRecord | null): PluginInstanceRecord | null => {

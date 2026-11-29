@@ -12,12 +12,14 @@ import { readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./reposito
 export interface StateMachineRegistryStore {
   readonly scope: "home" | "project";
   readonly db: PluginRuntimeDatabase;
+  /** Where an installation in this library runs, when one library holds both kinds (the Home's one install table); else `scope`. */
+  readonly scopeOf?: (record: PluginInstanceRecord) => "home" | "project";
 }
 
 export interface StateMachineRegistryPorts {
   /** The Manifests of the plugins that ship with this host. */
   builtin(): readonly PluginManifest[];
-  /** The installation libraries the caller's scope reaches: the Home's, and the project's when one is named. Nothing is started. */
+  /** The installation libraries the caller's scope reaches. Nothing is started. */
   open(projectId: string | undefined): Promise<{ readonly stores: readonly StateMachineRegistryStore[]; close(): void }>;
   /** Only installations the host still recognizes, before reading their artifacts. */
   includes?(record: PluginInstanceRecord): boolean;
@@ -82,7 +84,7 @@ async function readEntries(ports: StateMachineRegistryPorts, projectId: string |
       builtin: ports.builtin(),
       installations: opened.stores.flatMap(store => readPluginRuntimeRecords(store.db)
         .filter(record => record.state !== "uninstalled" && (ports.includes?.(record) ?? true))
-        .map(record => ({ scope: store.scope, record, manifest: record.publisher_trust === "host" ? undefined : storedManifest(store, record, ports) }))),
+        .map(record => ({ scope: store.scopeOf?.(record) ?? store.scope, record, manifest: record.publisher_trust === "host" ? undefined : storedManifest(store, record, ports) }))),
     });
   } finally {
     opened.close();

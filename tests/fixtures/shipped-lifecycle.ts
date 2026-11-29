@@ -113,7 +113,10 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
         .map(view => `${view.capability_id}@${view.version}`).sort();
     },
     async installation() {
-      const record = (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
+      // The running state is the instance's in the partition (batch 109-3, its main-library group instance or its own); while none runs
+      // there (taken out of the project), the installation is what the Home's one install table records.
+      const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
+        ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
       return record ? { install_id: record.install_id, state: record.state, version: record.version, trust: record.publisher_trust, grants: [...record.grants] } : null;
     },
   };
@@ -152,21 +155,24 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);
 
-    // A permission it requires taken back: it does not start, and nothing of it is called; given back, it runs with its data.
+    // A permission it needs taken back: it does not start, and nothing of it is called; given back, it runs with its data. Install means
+    // grant (batch 109): nothing checks the grants before the start any more, so only the Runtime's own grant() narrows them, and the
+    // plugin's start is refused where it reaches the service it lacks; a failed start is the system's stop (`crashed`), recovered later.
     const running = await at.platform();
     await running.runtime.stop(first.install_id);
     running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== revoked));
     await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
     assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), plugin.revoked_answer ?? "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
     assert.deepEqual(await at.callable(), []);
-    assert.equal((await at.installation())?.state, "disabled");
+    assert.equal((await at.installation())?.state, "crashed");
     running.runtime.grant(first.install_id, first.grants);
-    await running.runtime.start(first.install_id);
+    await running.runtime.recover(first.install_id);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the permission given back`);
 
     // Upgrade: the Home last ran an older build of the plugin. The next start moves the same installation onto this build.
     await served.shut();
-    const db = new DatabaseSync(plugin.scope === "home" || partitioned(plugin.plugin_id) ? homeSqlitePath(home, "plugin-runtime") : project.database_path);
+    // One install table, the Home's (batch 109-3): no project library keeps installations.
+    const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
     try {
       const records = new SqlitePluginRuntimeRepository(db), stored = records.get(first.install_id);
       assert.ok(stored);

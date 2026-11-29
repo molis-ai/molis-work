@@ -1,6 +1,8 @@
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture } from "./home-runtime.js";
 
 /** A Home plugin declaring one connection slot (`services.connections`, S-57; GitHub unless `service` names another), with the actions its checks call. */
 export function connectionsProbe(name = "connectionsprobe", options: { permissions?: string[]; execution?: "sandbox"; slots?: boolean; binding?: "per_record"; service?: string } = {}) {
@@ -34,10 +36,8 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   return { id, definition, permissions, contexts, send, query, serial, plain, behavior };
 }
 
-export async function grantConnections(host: MolisWorkLocalHost, probe: ReturnType<typeof connectionsProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id)! };
+/** The probe granted everything it declares in one project's partition, where a fixture plugin runs since batch 109-3. */
+export async function grantConnections(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof connectionsProbe>) {
+  const granted = await grantPartitionFixture(host, space, probe.id, probe.permissions);
+  return { ...granted, install: granted.install! };
 }

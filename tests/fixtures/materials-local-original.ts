@@ -2,6 +2,8 @@ import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-w
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture } from "./home-runtime.js";
 
 interface Input { url?: string; key?: string; max?: number }
 
@@ -65,11 +67,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   return { id, name, definition, permissions, contexts, local, source, claim, original, release, behavior };
 }
 
-/** Grants every permission the probe declares, as the person would, and starts it again with them. */
-export async function grantLocalOriginal(host: MolisWorkLocalHost, probe: ReturnType<typeof localOriginalProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id) };
+/** Grants every permission the probe declares in one project's partition (where it runs since batch 109-3), as the person would, and starts it again with them. */
+export function grantLocalOriginal(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof localOriginalProbe>) {
+  return grantPartitionFixture(host, space, probe.id, probe.permissions);
 }

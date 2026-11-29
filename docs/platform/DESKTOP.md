@@ -1,5 +1,9 @@
 # Desktop App 与 Tauri 边界
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：彻底根治 `?desktop=1` URL 穿透（改 Tauri `initialization_script`），Desktop 壳补齐落盘轮转日志替代 `Stdio::null()`、企业代理/CA 与 `scutil --proxy` 继承、WebView 缩放与窗口记忆、按 `MOLIS_WORK_HOME` 单实例锁、`mailto:` 放行、Dock/全屏修复、原生文件选择器、去除遗留升级等待态及 3→1 HTTP 栈（`BLIND-01`～`08`），`drop_wheel.rs` 改由通用 `capture.drop_targets` 驱动（`C10`），严格保留桌面端二进制全屏更新确认页本体（`D-40` B）。
+> 本文中涉及 `?desktop=1` 上下文透传与旧拖放/启动约定的描述仅为过渡期现役记录，将于 `113-6`～`113-8` 随代码同步更新。
+
 状态：AP4/DV4/Cutover 已迁入并完成本地 App/DMG 安装和真实窗口验收；本轮未做公开发布或公证
 公开 package：`@molis-ai/molis-work-app-desktop`
 

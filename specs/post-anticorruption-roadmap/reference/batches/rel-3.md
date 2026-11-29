@@ -30,7 +30,7 @@
 ## 11-25 路线优化拍板（结清 `BL-812`、[决定 66](../decisions.md#decision-66)、[`112-1`](112.md)、`#2307`）
 
 - **拆为 `REL-3-A` → `REL-3-B` 两步并正式定下 `BL-812` 端口形状（2026-11-25 用户拍板）**：避免临发版前把 20 多个核心包一次性改乱；`DiagnosticLogger` 落 `packages/contracts/src/platform/`（可选、默认空操作、只记脱敏错误码与元数据），仅补高价值静默吞错点。
-- **复用 `70-1` 脱敏底座 ＋ 温和闪退本地反馈条 ＋ 导出前透明预览 ＋ 纯本机零联网（[决定 70](../decisions.md#decision-70) `D-58` ⑤）**：诊断包与落盘日志统一经 `70-1` 清洗并带拒绝断言，闪退重启后给温和一键脱敏本地反馈条（零强制遥测，可选云端上报留给 [`SRV-8-C`](srv-8.md#srv-8-item-3)），导出前清晰预览包含内容，对齐 `arm64` 与 `molis-material`（零 `jelly-whisper`）。
+- **复用 `70-1` 脱敏底座 ＋ 衔接 `113-6` `BLIND-01` 桌面落盘日志 ＋ 温和闪退本地反馈条 ＋ 导出前透明预览 ＋ 纯本机零联网（[决定 70](../decisions.md#decision-70) `D-58` ⑤ / `BLIND-01`）**：直接承接并统一 `113-6`（`BLIND-01`）已将 `web_service.rs` 从 `Stdio::null()` 改落盘轮转的 `~/.molis-work/logs/desktop-host.log`（2×5 MiB、守 `C-02` 零密钥 + 设置/托盘「打开日志目录」），纳入结构化日志轮转与诊断包；诊断包与落盘日志统一经 `70-1` 清洗并带拒绝断言，闪退重启后给温和一键脱敏本地反馈条（零强制遥测，可选云端上报留给 [`SRV-8-C`](srv-8.md#srv-8-item-3)），导出前清晰预览包含内容，对齐 `arm64` 与 `molis-material`（零 `jelly-whisper`）。
 
 <a id="goal-prompt"></a>
 
@@ -48,7 +48,7 @@
 原需求：specs/archive/repository-anti-corruption/c-end-readiness.md（C-5A）
 
 本 PR 交付：
-1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用 70-1 本机脱敏底座与 Prologue 脱敏出口实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
+1. `REL-3-A` 本机脱敏日志轮转、崩溃恢复、温和闪退本地反馈条与诊断包导出（#rel-3-item-1）：复用 70-1 本机脱敏底座、Prologue 脱敏出口并统一承接 113-6 BLIND-01 已落盘轮转的 ~/.molis-work/logs/desktop-host.log（已替代旧 Stdio::null()），实现结构化日志落盘与大小／天数轮转（必须带密钥、令牌、隐私裸路径与用户内容原文零出现拒绝测试）；补齐 Node 与 Rust（过 native-checks.mjs rust）崩溃捕获与重启衔接、按决定 70（D-58 ⑤）落地意外闪退重启后的温和一键脱敏本地反馈条（查看脱敏摘要／导出本地反馈／忽略，零强制遥测、纯本机零外发，为 SRV-8-C 留可选上报接缝）、arm64 发布符号（含 molis-material、Computer Helper.app，不含已删 jelly-whisper 与 x64）及覆盖 system.shelf／plugin-studio／listPartitions() 的纯本机诊断包导出（保存前展示包含文件与脱敏字段预览，zh/en/ja 三语，全程零联网外送）。
 ```
 
 ### `REL-3-B`（PR 2：可选注入 `DiagnosticLogger` 窄口与关键静默 `catch` 补记）

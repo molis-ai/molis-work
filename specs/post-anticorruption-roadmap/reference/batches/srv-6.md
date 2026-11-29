@@ -33,7 +33,7 @@
 
 - **拆为 `SRV-6-A` → `SRV-6-B` → `SRV-6-C` 串行 3 PR（2026-11-25 用户拍板）**：还原原 `79`/`80`/`81` 清晰分层，防止三批体量堆成一个巨型 PR。
 - **结清撤权后本机离线副本清理与本人未发草稿保护边界（2026-11-25 用户拍板，同步写入 `team-collaboration/spec.md`）**：被移出或退出项目后客户端联网自动清退该共享项目本机分区库与索引，同时将本人断网期间刚敲的未提交增量安全转存至个人 `system.shelf` 防丢字。
-- **2026-11-28 瘦身对齐（[决定 70](../decisions.md#decision-70) `D-45`/`D-56`／[`113`](113.md)）**：共享项目默认仅启用项目技能、不默认暴露个人技能，自然消除 V13 恐吓弹窗；三档访问判定统一接入 `113-3` `UnifiedPermissionService`。
+- **2026-11-28 瘦身对齐（[决定 70](../decisions.md#decision-70) `D-45`/`D-56`/`BLIND-12`/`BLIND-25`／[`113`](113.md)）**：共享项目默认仅启用项目技能、不默认暴露个人技能，自然消除 V13 恐吓弹窗；三档访问判定统一接入 `113-3` `UnifiedPermissionService`；项目讨论 IM 全面复用 `113-5`/`113-6` `BLIND-12`（`server/src/im/subjects.ts` 兼容 `plugin_uuid`、`server/src/http.ts` 2 MiB 与三语错误码）及 `113-8` `BLIND-25` 合并后的 `D6-04` 统一聊天底座（独立 `packages/im-ui/` 与 Goals 耦合 `server/src/continuity/` 已退役）。
 
 <a id="goal-prompt"></a>
 

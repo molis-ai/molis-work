@@ -1,5 +1,9 @@
 # 统一动作服务：能力接入、函数调用、MCP 与用户流程
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：动作服务取消运行期 `@1` 后缀、运行时 `output_schema` / `additionalProperties: false` 拒读、`capabilities.consumes` 二次白名单与散落微权限，统一为 `CallPrincipal` + 单一必填 `EffectClass` + 按 `plugin_uuid` 隔离的 `CapabilityRegistry` + `UnifiedPermissionService`（默认 `permanent` 长期有效 + 同域 `via: "scope_default"` 默认放行 + 外部 MCP `workspace_default` 与自动解析，`BLIND-14`），首页/搜索/主线/捕获/验收等 22 类协作能力经 `S01..S22` Opt-In Manifest 接入。
+> 本文中涉及旧 `consumes` 校验、首页固定动作/30 分钟 TTL、逐动作安装微权、`@1` 版本与 `Jev` 仲裁的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+
 状态：现行规范（2026-10-01 合入后梳理确认）。§3「基本合同」是能力注册、发现、调用与授权的现行规则，AGENTS.md 引用；迁移已随 #88、#94、#95 合入 main。下方按日期的迁移记录是历史，未做事项见[统一待办清单](../BACKLOG.md)。原状态句：本地完成，达到本任务内部完整的工程及已覆盖真实路径要求；尚未提交/发布。2026-09-25 启动全量能力迁移，2026-09-28 完成主干复查修复与最终验证。
 
 

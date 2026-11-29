@@ -1,5 +1,8 @@
 # 统一工作分区：废除个人插件与项目插件之分、星型单向 Push、清零双轨（Unified Partition Plugins）
 
+> **决定 70（2026-11-28）架构演进声明**：本规范与 [`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md) 在[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[瘦身与统一权限总规范](../slimming-and-unified-permissions/spec.md)下保持星型推送（`D-12` 保留 `111` 原案）与分区同构方向不变，同时在 [`113-4`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-4)／[`113-5`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-5) 作五项上游大一统覆写：① 撤销两类引擎并存（C6/C7），全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（WAL）与唯一 `PartitionPluginHost`，删除 `databases.project`；② 撤销运行期签名与 Seatbelt 沙箱（C4），全员统一单扩展进程 `ExtensionHost`（`A1`）+ 懒加载 `srcdoc` iframe（`A2`）+ 唯一 `plugin_uuid`；③ 消除 `personal-space/` 异形目录统一 `<Home>/projects/personal/`，并恢复离线免登录 `spaces/local/` 为一等空间（`BLIND-09`）；④ `S01..S22` Opt-In Manifest 与游标分页/流式 `BlobHandle`/单 SSE 替代总览/同步/推送里的硬编码限额与轮询；⑤ `109` 完成后先落 `113`，再续推 `110`／`111`。
+> 下文保留 `106`～`109` 实施基线，涉及运行期签名、`databases.project`、`personal-space/` 与固定条数上限的条款以总规范与 `113.md` 为准。
+
 状态：设计已定，按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)与[合并实施总纲](../plugin-specials-demotion/implementation-plan.md)分批实施。本文描述目标合同；今天的插件与数据位置见[事实归属表](../../docs/SSOT-MATRIX.md)。11 月 24 日本人确认个人助理跨项目读取的边界，见[总览读取权限](#overview-readers)。初审时的代码基线与候选 PR 保留在修订记录。
 
 需求维护：Claude / Antigravity；实现：待分配，获批后另开独立工作树分片推进。类型：底层与架构（主）、横向能力（放置、同步、搜索、MCP、Agent）、产品线（全部 **20 个平等内置插件**，注：`text-stats` 已于 `#2243` 删除，创作台于 `#2239` 归平台，Shelf 于 `44B` 归纯平台 `modules/shelf`，旧 Alchemist 于 `44B` 彻底删除）。来源：用户 2026-11-22 在[特殊逻辑平民化](../plugin-specials-demotion/spec.md) D4 弹窗里给出的需求原文及后续终审拍板。

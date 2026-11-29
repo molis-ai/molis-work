@@ -59,6 +59,10 @@ export function writerSourceRefusal(error: unknown, source: { readonly subagent_
   const code = failure.code, reason = failure.details?.reason;
   if (code === "vcs.source_foreign") return gitRefusal(reason === "project" ? "git.error.writer.foreign-project" : "git.error.writer.foreign-installation", undefined, gitWriterErrors.session_foreign);
   if (code === "vcs.source_missing") return gitRefusal(reason === "run" ? "git.error.writer.run-missing" : "git.error.writer.not-worktree", undefined, gitWriterErrors.source_missing);
+  // The run's folder is gone, or is not a worktree of this output (the platform's place checks, Git's own registry): nothing to bring back.
+  if (code === "vcs.directory_denied" || code === "vcs.parent_repository" || code === "git.worktree.not_owned") {
+    return gitRefusal("git.error.writer.worktree-unavailable", undefined, gitWriterErrors.workspace_unavailable);
+  }
   if (code === "vcs.source_unsettled") return gitRefusal(reason === "recovery" ? "git.error.writer.recovery" : source.subagent_id === undefined ? "git.error.writer.running" : "git.error.writer.child-running",
     undefined, gitWriterErrors.unsettled);
   return error;

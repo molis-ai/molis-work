@@ -3,13 +3,13 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, rm, access } from "node:fs/promises";
 import path from "node:path";
-import type { AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginAgentRegistration, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { reviewPlugins } from "./fixtures/review-plugins.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -38,6 +38,15 @@ async function settleRound(composition:AgentHostComposition,project:string,ref:{
   await new Promise(r=>setTimeout(r,10));
  }
 }
+/**
+ * Coding's Agent roles and prompts, registered in the Home under `install_id` as Coding's own start in a partition registers them
+ * (`registerPluginAgentDefinitions`): the stand-in for Coding here is started outside a partition, and a round of its roles runs only
+ * with prompts the Home has registered.
+ */
+function registerCodingAgent(home:string,install_id:string){
+ const registration=pluginAgentRegistration({manifest:{...codingManifest,agent:codingAgentManifest},agent_prompts:codingPrompts,async start(){return{kind:"app"};}});
+ assert.ok(registration);homeAgentDefinitions(home).register(registration,install_id);
+}
 /** A worktree Git makes beside the output for `caller`, once the person approves: its id and folder. */
 async function gitWorktree(composition:AgentHostComposition,caller:ReturnType<ReturnType<typeof reviewPlugins>["actions"]>,workspace_id:string){
  const prepared=await caller.invoke(gitActions.writersPrepare,{workspace_id,operation_id:randomUUID()});
@@ -65,6 +74,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
  // The caller holds only what Git's writer actions declare (the folder read); Git holds review:git-worktree and review:git-integration.
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
  const install_id=await plugins.start(CODING,reader,[READ],consumes);
+ registerCodingAgent(f.home,install_id);
  const reads=plugins.actions(CODING);
  let closed=false;
  const other=await f.project("other"),elsewhere=reviewPlugins(f.host,other.reference,path.join(f.root,"other-plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
@@ -160,6 +170,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
  const composition=f.agent;await composition.ready;
  const plugins=reviewPlugins(f.host,f.reference,path.join(f.root,"plugins.sqlite"),{reviewPorts:()=>composition.pluginReviews});
  const install_id=await plugins.start(CODING,reader,[READ],consumes);
+ registerCodingAgent(f.home,install_id);
  const reads=plugins.actions(CODING);
  try{
   // Made straight from the writers dialog, never assigned to a writer.
@@ -187,8 +198,11 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id}),refusal("git.writer.source_missing","git.error.writer.not-worktree"));
   // Naming the worktree in the input does not make it the round's: only the round's record says where it ran.
   await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id,worktree_id:made.worktree_id} as never),{code:"actions.input_invalid"});
+  // Since batch 109-2 the platform hands Git the round's frozen folder, and Git takes it only when it is a worktree it made for this output:
+  // a record that places the round in another repository (here another project's output) is refused.
+  const stray=(await f.project("stray")).repo;
   const recorded=adapter.read.bind(adapter),elsewhere=t.mock.method(adapter,"read",async(ref:Parameters<typeof recorded>[0])=>{const run=await recorded(ref);
-   return {...run,frozen:{...run.frozen,directories:{...run.frozen.directories!,execution:{kind:"worktree" as const,worktree_id:"elsewhere"}}}};});
+   return {...run,frozen:{...run.frozen,directory:{canonical_path:stray,realpath_verified:true as const},directories:{...run.frozen.directories!,execution:{kind:"worktree" as const,worktree_id:"elsewhere"}}}};});
   await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.workspace_unavailable"});
   elsewhere.mock.restore();
   // CODING-WORKTREE-05: what the person approves lands in the output, and the worktree stays (nothing removes it; switching the session

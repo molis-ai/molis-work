@@ -182,16 +182,20 @@ test("one read action serves everyone: the whole file is for plugins, and a call
     assert.equal((await client.invoke(asPlugin, readFile, { ...text, kind: "text" }) as { outcome: string }).outcome, "binary", "plugin, issued, text");
     assert.equal((await client.invoke(asPlugin, readFile, { ...text, kind: "bytes" }) as { outcome: string }).outcome, "bytes", "plugin, issued, bytes");
 
-    // No second id is registered for the same read.
+    // No second id is registered for the same read. The repository read is the Git plugin's own `git.inspect` since batch 109-2: the Host
+    // keeps no `projects.workspace.git.*` read of its own beside it.
     const registered = host.status().capabilities.map(row => row.capability_id);
-    assert.deepEqual(registered.filter(id => /^projects\.workspace\.(file|files|git)\./u.test(id) && /read|inspect/u.test(id)).sort(), [readFile.capability_id, readGit.capability_id].sort());
+    assert.deepEqual(registered.filter(id => /^projects\.workspace\.(file|files|git)\./u.test(id) && /read|inspect/u.test(id)).sort(), [readFile.capability_id]);
 
-    // What reads the folder declares the read as its dependency and the permission with it; the ones that do not, do not.
+    // What reads the folder declares the permission for it; the ones that do not, do not. Since batch 109-2 the repository is read by the
+    // plugin itself, through the platform's executor (`services.vcs`), so its reading actions name no other action as their dependency.
     const reading = [gitActions.state, gitActions.selectDiff, gitActions.summary, gitActions.prSupport, gitActions.conflict];
-    const others = GIT_ACTIONS.filter(definition => !reading.includes(definition as never));
-    for (const definition of reading) {
-      const wanted = definition.capability_id.startsWith("git.") ? readGit : readFile;
-      assert.deepEqual(definition.action.required_actions, [{ capability_id: wanted.capability_id, version: 1 }], definition.capability_id);
+    // Its own read (`git.inspect`), the index reconciliation and the writer actions (moved in from the Host) read the folder too.
+    const alsoReading = [gitActions.inspect, gitActions.reconcileIndex, gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead,
+      gitActions.integrationPrepare, gitActions.integrationResults];
+    const others = GIT_ACTIONS.filter(definition => ![...reading, ...alsoReading].includes(definition as never));
+    for (const definition of [...reading, ...alsoReading]) {
+      assert.equal(definition.action.required_actions, undefined, definition.capability_id);
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
     for (const definition of others) {
@@ -204,9 +208,11 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       assert.ok(definition.action.required_actions?.some(item => item.capability_id === readFile.capability_id && item.version === readFile.version), definition.capability_id);
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
-    // The two plugins that call the reads list them, and hold the permission for them.
-    for (const [manifest, ids] of [[gitManifest, [readGit.capability_id]], [codingManifest, [readFile.capability_id]]] as const) {
-      for (const id of ids) assert.ok(manifest.capabilities.consumes.includes(id), `${manifest.plugin_id} consumes ${id}`);
+    // The plugin that calls the file read lists it; the repository read is the Git plugin's own action, not one it consumes. Both hold the permission.
+    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_id} consumes ${readFile.capability_id}`);
+    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_id} provides ${readGit.capability_id} itself`);
+    assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_id} declares ${readGit.capability_id}`);
+    for (const manifest of [gitManifest, codingManifest]) {
       assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_id} holds workspace:read`);
     }
 

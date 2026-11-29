@@ -188,8 +188,9 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       return [...changes].sort(([left], [right]) => compareCodeUnits(left, right)).map(([file, target]) => ({ path: file.split("/"), target }));
     },
     async ofSource(source) {
-      const ctx = await context();
+      // The run's place first: the platform's `source_run` checks (its session, that it came back to this output) refuse before the output is read.
       const top = (await git(vcs, source, ["rev-parse", "--show-toplevel"])).trimEnd();
+      const ctx = await context();
       const head = (await optionalGit(vcs, source, ["symbolic-ref", "-q", "HEAD"], 1))?.trim() ?? "";
       const row = registeredWorktrees(await git(vcs, output, ["worktree", "list", "--porcelain", "-z"])).find(entry => entry.directory === top);
       if (!row || `refs/heads/${row.branch ?? ""}` !== head) throw gitWorktreeErrors.not_owned("原子任务目录已不是本插件为这个输出目录建的独立工作树");

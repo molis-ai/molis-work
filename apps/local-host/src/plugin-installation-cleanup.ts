@@ -60,8 +60,10 @@ function installedElsewhereExcluding(home: string, installId: string, excludeSco
 
 function pluginHeldElsewhereExcluding(home: string, pluginId: string, installId: string, excludeScopes: readonly InstallScope[]): boolean {
   try {
+    // Every row is the Home's one install table's since batch 109 (scope `home`), so the installation being cleaned is its own row whichever
+    // partition cleans it: it never holds the rules against itself. Another installation of the plugin (another signature) still holds.
     return heldInstalls(home).some(held => held.record.plugin_id === pluginId
-      && !(held.record.install_id === installId && excludeScopes.some(scope => sameInstallScope(held.scope, scope))));
+      && !(held.record.install_id === installId && (held.scope.kind === "home" || excludeScopes.some(scope => sameInstallScope(held.scope, scope)))));
   } catch (error) {
     hostLog.warn("functions", "plugin_holders_unreadable", error, { plugin_id: pluginId, install_id: installId });
     return true;

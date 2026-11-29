@@ -72,6 +72,7 @@ export function fakeWriterActions(actions: ReturnType<typeof pluginActions>, ans
   const definitions: ActionDefinition[] = [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
   actions.registry.registerProvider({ provider: { provider_id: "writers-fixture", title: "并行写入", kind: "system" }, definitions,
     handlers: definitions.map(definition => ({ ...definition, handle: (_caller: ActionCallContext, input: unknown) => { seen?.push([definition.capability_id, input]); return answer(definition, input); } })) });
+  for (const definition of definitions) fixturePresent(actions.registry).add(definition.capability_id);
   return actions;
 }
 const writers = new WeakSet<object>();
@@ -86,9 +87,14 @@ export function fakeIntegrationResults(actions: ReturnType<typeof pluginActions>
   integrationResults.add(actions.registry);
   actions.registry.registerProvider({ provider: { provider_id: "integration-results-fixture", title: "成果整合", kind: "system" }, definitions: [gitActions.integrationResults],
     handlers: [{ ...gitActions.integrationResults, handle: async () => structuredClone(await answer()) }] });
+  // Coding asks whether Git answers before it reads (`gitAnswers`), so the Host port `fakeProjectSettings` returns reports this one present too.
+  fixturePresent(actions.registry).add(gitActions.integrationResults.capability_id);
   return actions;
 }
 const integrationResults = new WeakSet<object>();
+/** Actions a fixture in this file serves beyond the project settings reads, per project registry: the dependency check reports them present. */
+const presentByRegistry = new WeakMap<object, Set<string>>();
+const fixturePresent = (registry: object): Set<string> => { let present = presentByRegistry.get(registry); if (!present) presentByRegistry.set(registry, present = new Set()); return present; };
 
 /**
  * The agent Host's plugin-only actions answered by a Coding test's own fake of the agent Host, so one table answers every one of
@@ -166,7 +172,7 @@ export function fakeProjectSettings(actions: ReturnType<typeof pluginActions>, a
   }
   const present = new Set(settings.map(definition => definition.capability_id));
   return {
-    dependencyCheck: reference => present.has(reference.capability_id) ? { available: true } : { available: false, code: "fixture.missing", reason: "The fixture serves only the project settings reads" },
+    dependencyCheck: reference => present.has(reference.capability_id) || presentByRegistry.get(actions.registry)?.has(reference.capability_id) ? { available: true } : { available: false, code: "fixture.missing", reason: "The fixture serves only the project settings reads" },
   };
 }
 const settingsServed = new WeakSet<object>();

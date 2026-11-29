@@ -20,8 +20,8 @@ import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/
  * Coding really starts under Plugin Runtime.
  *
  * This is what has to be true before the Manifest may say `app`: not that the
- * code exists, but that the Runtime activates it, isolates it, and refuses it
- * when a grant is missing.
+ * code exists, but that the Runtime activates it, isolates it, and starts it
+ * holding every permission it declares (install means grant).
  */
 
 function project(directory: string) {
@@ -62,22 +62,22 @@ test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () 
   }
 });
 
-test("没拿到 artifact:write 就起不来，而不是起来之后在发布时才炸", async () => {
+// Batch 109 (install means grant, user decision 2026-11-28): the one consent at install grants every permission the Manifest declares,
+// so there is no install that lacks a declared permission and no start check that refuses one. What stays true: a plugin that is not
+// of the Host's build and declares artifact:write starts holding it, and is never left running short of it until it publishes.
+test("装上即授予：声明了 artifact:write 的插件起来时就持有它，而不是起来之后在发布时才炸", async () => {
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory);
-    // grants 默认是 Manifest 声明的全部必需权限；明确给空数组才是「什么都没授」。随宿主发布的构建（Coding）一律拿到它声明的
-    // 全部权限（hostBuildGrants），缺授权只会发生在别的信任等级上：所以这里用一个不随宿主发布、同样必需 artifact:write 的插件。
+    // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.needs-write", version: "1.0.0", name: "需要写成果",
       kind: "app", publisher: { publisher_id: "example", signature: "needs-write" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [], consumes: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] }, async start() { return { kind: "app" }; } });
-    const report = await platform.start([{ definition: needsWrite, grants: [] }]);
-    assert.deepEqual(report.running, [], "缺授权就不该处于运行状态");
-    assert.equal(report.failed.length + report.blocked.length, 1, "必须在激活期就被挡住");
-    const problem = [...report.failed, ...report.blocked][0];
-    assert.match(String(problem?.message ?? ""), /artifact:write/,
-      "拒绝的理由要说清是哪一项授权");
+    const report = await platform.start([{ definition: needsWrite }]);
+    assert.deepEqual(report.failed, []); assert.deepEqual(report.blocked, []);
+    assert.deepEqual(report.running, ["com.example.needs-write"], "装上即授予，起得来");
+    assert.deepEqual(platform.supervisor.installation("com.example.needs-write")?.grants, ["artifact:write"], "起来时就持有声明的 artifact:write");
     store.close();
   } finally {
     rmSync(directory, { recursive: true, force: true });

@@ -11,10 +11,10 @@ import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime
 const OWNER_PERMISSION = "home:write";
 
 /** A plugin whose `owned` route declares a permission the person also holds as owner. Installing grants it; the test takes it away again. */
-function ownerNamedRoute(scope: "home" | "project") {
-  const id = `com.example.owner-route-${scope}`, reached: string[] = [];
-  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: `Owner route ${scope}`,
-    kind: "app", publisher: { publisher_id: "example", signature: `owner-route-${scope}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+function ownerNamedRoute() {
+  const id = "com.example.owner-route", reached: string[] = [];
+  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "Owner route",
+    kind: "app", publisher: { publisher_id: "example", signature: "owner-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     routes: [{ route_id: "open", method: "GET", path: "/open" }, { route_id: "owned", method: "POST", path: "/owned", permission: OWNER_PERMISSION }] },
@@ -24,12 +24,14 @@ function ownerNamedRoute(scope: "home" | "project") {
   return { id, definition, reached };
 }
 
-for (const scope of ["home", "project"] as const) {
+// Batch 109-3: no Home runtime runs an ordinary plugin; every plugin runs in each partition it is in, and the personal space is the partition
+// `personal`. The case that ran on a Home instance runs in the personal space's partition, beside an ordinary project's.
+for (const scope of ["personal", "project"] as const) {
   test(`S-15 a route whose permission the person also holds as owner is refused while the installation behind it lacks that grant (${scope})`, { timeout: 60_000 }, async t => {
-    const probe = ownerNamedRoute(scope);
-    const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition] } });
-    const current = scope === "project" ? await project("Owner permission on a route") : undefined;
-    const prefix = `${current ? `/projects/${current.project_id}` : ""}/api/plugins/${probe.id}`;
+    const probe = ownerNamedRoute();
+    const { host, request, project, personal } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+    const current = scope === "project" ? await project("Owner permission on a route") : await personal();
+    const prefix = `/projects/${current.project_id}/api/plugins/${probe.id}`;
     const open = await request(`${prefix}/open`);
     assert.equal(open.status, 200, await open.clone().text());
     assert.deepEqual(probe.reached, ["open"], "the plugin runs and this entry dispatches its routes");
@@ -37,15 +39,8 @@ for (const scope of ["home", "project"] as const) {
     // Installing granted the route's permission with the rest (install means grant). An installation that does not hold it (only the
     // Runtime's own grant() takes one away now) is refused the route, whatever the caller holds; given it back, the same route answers.
     const regrant = async (held: boolean) => {
-      if (current) {
-        const partition = await partitionInstallation(host, current, probe.id);
-        await partition.regrant(held ? [...new Set([...partition.install.grants, OWNER_PERMISSION])] : partition.install.grants.filter(permission => permission !== OWNER_PERMISSION));
-        return;
-      }
-      const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-      await platform.runtime.stop(install.install_id);
-      platform.runtime.grant(install.install_id, held ? [...new Set([...install.grants, OWNER_PERMISSION])] : install.grants.filter(permission => permission !== OWNER_PERMISSION));
-      assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
+      const partition = await partitionInstallation(host, current, probe.id);
+      await partition.regrant(held ? [...new Set([...partition.install.grants, OWNER_PERMISSION])] : partition.install.grants.filter(permission => permission !== OWNER_PERMISSION));
     };
     await regrant(false);
     const refused = await request(`${prefix}/owned`, { method: "POST", body: {} });

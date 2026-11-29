@@ -1,6 +1,6 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -316,14 +316,14 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
   } finally { await h.close(); }
 });
 
-function projectedNotes(scope: "project" | "home") {
+function projectedNotes() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = packageContract(manifest.plugin_id);
     const add = contract.operations[1]!;
     add.external = true;
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version,
-      publisher: manifest.publisher, presentation: false, contract, ...(scope === "home" ? { runtime: { scope } } : {}) }));
+      publisher: manifest.publisher, presentation: false, contract }));
   });
 }
 
@@ -341,7 +341,7 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
       kind: "query", effect: "read", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } }],
     handlers: [{ ...probe, handle: () => null }],
   }));
-  const bundle = projectedNotes("project");
+  const bundle = projectedNotes();
   assert.equal(bundle.payload.manifest.actions?.length, 2);
   await owned.install(bundle); await owned.disable();
   // What the catalog offers of this installation while it is switched off here: a refused enable leaves exactly this (user decision 2026-11-28).

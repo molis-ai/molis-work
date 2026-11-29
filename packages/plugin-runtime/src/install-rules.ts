@@ -89,6 +89,17 @@ export function declaredPermissions(manifest: PluginManifest): string[] {
 }
 
 /**
+ * A start that keeps an installation's grants with changed code (a same-version or declared-compatible build, not an upgrade the
+ * person confirmed) may not run a Manifest that declares a permission the installation does not hold: the person's one consent at
+ * install covered what was declared then, and there is no switch to grant the rest. The way to it is an upgrade confirmed in the market.
+ */
+export function assertConsentCovers(manifest: PluginManifest, held: readonly string[]): void {
+  if (declaredPermissions(manifest).some(permission => !held.includes(permission))) {
+    throw pluginErrors.state_invalid("这个构建申报了安装时没有同意过的权限；请在插件市场确认升级");
+  }
+}
+
+/**
  * What a plugin of the Host's own build (`host` trust) holds: every permission its Manifest declares (install means grant,
  * user decision 2026-11-28). An installation already there that follows a new build holds what that build declares.
  */

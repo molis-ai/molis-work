@@ -7,7 +7,7 @@ import { lifecycleGuarded } from "./lifecycle-machine.js";
 import { assertContributionMatchesManifest, offeredManifest } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, assertConsentCovers, uninstallRefusal, type UninstallOptions, abandonRefusal, assertMutable, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, saveInstalled, assertDeclarationsFree, assertStartable, holdsInstalledEdition, versionChangeRecord, type DeclarationOwners, type PresentationAdmission } from "./install-rules.js";
 import { assertRuleKeysUnreserved, isHostTrust, type InProcessAdmission } from "./trust-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertStartIdentity, isIdentityFailure, type ReleasePackages } from "./install-identity.js";
 import { InstallLocks } from "./install-locks.js";
@@ -152,10 +152,11 @@ export class PluginRuntime implements PluginRuntimeApi {
         && (manifest.upgrade_compatibility?.compatible_from_versions ?? []).includes(current.version);
       if (compatibleSameVersion) {
         if (current.deployment !== input.deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
-        const grants = normalizeGrants(grantCeiling(this.options, input.definition), input.grants ?? current.grants);
+        const ceiling = grantCeiling(this.options, input.definition), grants = normalizeGrants(ceiling, input.grants ?? current.grants);
         if (!sameStrings(current.grants, grants)) {
           throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
         }
+        assertConsentCovers(ceiling, current.grants);
         // The changed Manifest may supply the running code only when its exact
         // same-version compatibility declaration allows the existing install.
         // Keep the stored digest untouched; this is not a version upgrade.
@@ -180,6 +181,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (!sameStrings(current.grants, grants)) {
         throw pluginErrors.state_invalid("兼容启动会保留现有 grant；权限变更必须通过单独授权操作");
       }
+      assertConsentCovers(grantCeiling(this.options, input.definition), current.grants);
       // A process that still has the exact old definition can keep using it. A
       // fresh process can bind the newer implementation only because the target
       // Manifest explicitly promises compatibility with this installed version.

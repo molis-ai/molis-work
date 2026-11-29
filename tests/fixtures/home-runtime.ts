@@ -94,16 +94,19 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
   return { platform, install, regrant };
 }
 
-/** A Home definition with optional business grants: being a fixture does not grant read/write/model/configuration. */
-export function homeProbe(name = "homeprobe", version = "1.0.0") {
+/**
+ * A probe definition with read, write, model and configuration permissions. `scope` "project" makes every action and scene a project's, for a
+ * fixture that runs in each partition (batch 109-3: fixtures are partition plugins); "home" keeps the Home actions some suites still read.
+ */
+export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" | "project" = "home") {
   const id = `com.example.${name}`, read = `${name}:read`, write = `${name}:write`, configure = `${name}:configure`;
   const permissions = ["storage:private", read, write, configure, "model:invoke"];
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];
   const instruction = defineInstructionPrompt({ owner_id: id, prompt_id: "summarize", version: 1, title: "Home 摘要", purpose: "概括本次材料",
     used_by: ["Home 探针"], body: "用一句话概括材料。" });
-  const action = <Input, Output>(suffix: string, scope: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
-    ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope, permissions: required,
+  const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
+    ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
   const empty = { type: "object", additionalProperties: false };
   const state = action<Record<string, never>, { value: string | null; project_id: string | null }>("state", "home", [read], "query", empty);
@@ -111,8 +114,8 @@ export function homeProbe(name = "homeprobe", version = "1.0.0") {
   const project = action<Record<string, never>, string>("project", "project", [read], "query", empty);
   const serial = action<Record<string, never>, string>("serial", "home", ["model:invoke"], "command", empty);
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
-  const scenes = (["home", "project"] as const).map(scope => ({ scene_id: `${name}.${scope}-review`, version: 1, title: `${scope} 审核位置`, description: "Home 提供方的消费场景",
-    trigger: "读取材料", scope, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
+  const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
+    trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
   const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(instructed(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
@@ -141,7 +144,8 @@ export function homeProbe(name = "homeprobe", version = "1.0.0") {
       let refusal: unknown;
       try { context.services!.storage!.set("after-stop", "refused"); } catch (error) { refusal = error; }
       assert.ok(refusal instanceof Error && "code" in refusal, "the real stop hook must lose its storage authority");
-      assert.equal(refusal.code, "actions.forbidden");
+      // A partition instance's executor refuses with the grant it no longer holds; the Home executor with the call's (tests/fixtures/partition-stop.ts).
+      assert.equal(refusal.code, scope === "project" ? "plugin.grant_denied" : "actions.forbidden");
       stopped.push(refusal); await behavior.stop(context);
     },
   };

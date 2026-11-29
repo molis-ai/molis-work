@@ -1,19 +1,22 @@
 # 第 113 批 `113-3A` 合同与身份设计稿（C 线 · 波 0）
 
-状态：波 0 设计稿，待统筹与用户看过（2026-11-29，C 线合同台）。本稿只是设计，没有改 `packages/` 下任何代码；也没有在本地分支预演实现。
+状态：波 0 设计稿，待统筹与用户看过（2026-11-29，C 线合同台；同日并入波 0 对账后的用户裁决、各线合同请求与线表调整，见第 11、12 节与第 7、8 节）。本稿只是设计，没有改 `packages/` 下任何代码；也没有在本地分支预演实现。
 
 依据：[总规范](spec.md) §2.2–§2.4、§3.1–§3.4、§5.7、§7.1；[第 113 批](../post-anticorruption-roadmap/reference/batches/113.md)的 `113-3`、`113-5` 两行与[并行执行方案](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)；[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)。代码现状基于 main `e0ed96b954`；在途的 `109-2`/`109-3` 读的是 `origin/batch/109-2`（草稿 PR #2371）。文中的文件数、处数是开工时盘点，只用来估工作量和排窗口，不是验收数字。配套的[终态包清单](end-state-packages.md)回答「做完后有哪些包、五条主链落在哪」。
 
-## 0. 先说结论：八个关键决定
+## 0. 先说结论：十一个关键决定
 
-1. **波 1 的合同 PR（`113-3A`）只做新增，不删不改。** 它加四份新合同（插件身份、统一权限服务、刷新与分页、Manifest `local_access`）和对应 SDK 工具，仓内现有代码一行不用跟着改。所以它小、能一天合入，不会让任何线等它改自己的文件。
+1. **波 1 的合同 PR（`113-3A`）只做新增，不删不改。** 它加五份新合同（插件身份、统一权限服务、刷新与分页、Manifest `local_access`、资产引用 `AssetRef`）和对应 SDK 工具，仓内现有代码一行不用跟着改。所以它小、能一天合入，不会让任何线等它改自己的文件。
 2. **「main 上有 `plugin_uuid`」靠同一波的机械窗口兑现，不靠合同 PR。** 把 Manifest 的 `plugin_id` 改名为 `plugin_uuid`、把内置插件的反向域名换成固定 UUID、把「保留前缀」检查换成「在内置 UUID 名单里」，是约 1,000 个文件的机械改动（其中测试约 780 个）。它放进波 1 第 ③ 步的窗口，和 `/* @version */`、`additionalProperties: false` 两项一起，各一个 PR 串行合。波 1 本来就不合别的代码 PR，所以没人被它撞。动作提供方 `provider_id` 的合并不在这里做（它今天还按信任级别取不同的值，合并会改运行期身份），留给 X 线波 3 与删安装号一起做。
 3. **身份类型用普通字符串，不用品牌类型。** `PluginUuid` 是 `string` 的别名，配一个 `isPluginUuid()` 校验。品牌类型会让几百个测试夹具都要加断言转换，收益只是编译期多一层保险，不值。
-4. **删除和「新增必填字段」跟着实施线的 PR 一起改合同，合同台合审。** 批次文件写的是「别的线要改合同，先由合同台单独合一个只改合同的小 PR」。新增可以这样做，但删一个字段、或加一个必填字段，单独先合会让 main 编译不过。所以分两类：纯新增由合同台先合；删除、改形状、加必填，由要用它的线在自己 PR 里连同全部消费者一起改，`packages/contracts`、`packages/plugin-sdk` 的改动由合同台合审，并在 #1743 按「合同文件 + 字段」登记租约，同一个字段同一时间只批一个 PR（第 8 节）。这条要统筹与用户点头（第 9 节第 1 问）。
+4. **删除和「新增必填字段」跟着实施线的 PR 一起改合同，合同台合审。** 批次文件写的是「别的线要改合同，先由合同台单独合一个只改合同的小 PR」。新增可以这样做，但删一个字段、或加一个必填字段，单独先合会让 main 编译不过。所以分两类：纯新增由合同台先合；删除、改形状、加必填，由要用它的线在自己 PR 里连同全部消费者一起改，`packages/contracts`、`packages/plugin-sdk` 的改动由合同台合审，并在 #1743 按「合同文件 + 字段」登记租约，同一个字段同一时间只批一个 PR（第 8 节）。已定（第 9 节第 1 点）。
 5. **能力名统一成「前缀:对象」，平台写入的能力用一组保留前缀。** 目录 `dir:`、本机访问 `local:`、修改权 `asset:edit:`、跨空间 `space:`、工具 `tool:`、动作 `action:`、外部 MCP 工具 `mcp-tool:`、命令 `exec:`、项目信任档 `trust:`、外部会话 `sessions:`、操作网页与桌面应用 `operate:` 只能由平台写入；插件在 Manifest 里声明的权限串（如 `storage:private`、`todo:read`，以及平台定义、允许插件声明的 `vcs:run`、`review:<kind>`、`surface:browser`）原样作为能力名记账。保留前缀的拒绝不在 `113-3A` 加，由 X 线在波 3「安装即落账」时加（那时插件声明的权限才会变成长期授权，自封授权才有可能），见第 2.3 节。
-6. **调用主体 `CallPrincipal` 与效应 `EffectClass` 在 `113-3A` 只给类型；字段换上去也放进波 1 窗口。** 现有 `ActionMetadata.effect` 已经是三值（`read`/`write`/`irreversible`），不能再并排加一个同名必填字段，所以 M-EFF 是「原地把它改成必填的 `EffectClass`、同 PR 改完 22 个读取文件与 `withActionEffect`、删正则推测」，由 C 与 P 合写；`principal` 是新字段，按 `audience`、`actor_kind`、`direct_person_entry` 机械推出。放进波 1 窗口后，P 线波 2 不必再约窗口改遍 20 个插件和 500 多个测试，波 2 的活也相应变少。这样做要把波 1 窗口从三个 PR 扩到五个，且 P 线主会话要在波 1 就到位（第 9 节第 2 问）。
+6. **调用主体 `CallPrincipal` 与效应 `EffectClass` 在 `113-3A` 只给类型；字段换上去也放进波 1 窗口。** 现有 `ActionMetadata.effect` 已经是三值（`read`/`write`/`irreversible`），不能再并排加一个同名必填字段，所以 M-EFF 是「原地把它改成必填的 `EffectClass`、同 PR 改完 22 个读取文件与 `withActionEffect`、删正则推测」，由 C 与 P 合写；`principal` 是新字段，按 `audience`、`actor_kind`、`direct_person_entry` 机械推出。放进波 1 窗口后，P 线波 2 不必再约窗口改遍 20 个插件和 500 多个测试，波 2 的活也相应变少。波 1 窗口因此从三个 PR 扩到五个，P 线主会话要在波 1 就到位（第 9 节第 2 点，已定）。
 7. **`supersedes` 不进 `113-3A`，随波 3 的迁移工具一起落。** 它只依赖 `PluginUuid`，没有哪条线在波 3 之前用它；先放进 Manifest 就会有一个声明了却什么都不做的字段。`local_access` 照总规范 §7.1 进 `113-3A`，因为 X、U、K 三条线在波 2 就要按它设计安装确认、权限页与创作台指引。
 8. **刷新与分页只先给原语，不给 Manifest 块。** `PluginRefreshPolicy`、统一 `refresh` 的输入输出、`InvalidateTarget`、游标分页 `{ cursor, page_size }` 进 `113-3A`，供 S 线波 2 做推送底座与分页；`home`、`search`、`badges` 等 22 类 Manifest 块留到波 3 的 `S01..S22` 契约 PR，按消费线拆成四个（第 5 节）。
+9. **资产唯一 UUID、别处只存引用：走得通，不用机械窗口。** 固定版本的记录由主人存在自己的库里，序号在同一个库里算；产物放平台按 UUID 存取的文件存放处（只写一次，由平台保证不可变）；成果库只存引用，可以随时从主人重建。多人共享接到同步服务端**现有**的按摘要产物仓，本批就接上，免得同一个人的第二台设备看不到固定版本（第 11.6 节）。全仓唯一的跨库同提交（固定成果，5 个插件）连同 `packages/storage` 的 `ATTACH` 原语整体退役。`AssetRef` 合同进 `113-3A`，各线依次是 S 出原语、A 改成果库、B 改插件，最后同一个 PR 删旧。有代价的地方单列在第 11.4 节；对象移到别的项目时，已固定的版本跟着走（第 9 节第 6 点，已定）。
+10. **「不面向用户的提示词」用 `internal?: true` 表达，取代 `override_policy`。** 不写就是开放；写了就不在设置里展示、不导出，也不接受改写、重置、导入或同步覆盖（第 12.2 节）。
+11. **合同请求多一类「放宽」。** 只去掉上限（`maxItems`、`maxLength`、上限检查），不删别处还在引用的导出。这类不会让 main 编译不过，可以像新增一样由合同台先合只改合同的小 PR（第 7.1 节）。
 
 ## 1. 现状盘点（开工参考）
 
@@ -78,13 +81,21 @@ export function permissionScopeKey(scope: PermissionScope): PermissionScopeKey;
 export function subjectKeyOf(subject: PermissionSubject): string;
 /** 撤权事件的形状，onRevoked 的入参（守 C-09）。 */
 export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly grantId: string }
+/** 授权是怎么来的，给「权限与放行」页的「来源」一栏（U 线请求 1）。`GrantOrigin` 两值分不出「安装时同意」和「点了允许」。 */
+export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
+// PermissionGrantRecord 另加两个可选字段：source?: GrantSource；subjectLabel?: TextRef（落账时对象的显示名，原对象不在后照常显示）
+// UnifiedPermissionService 另加一个读列表的方法（U 线请求 2）：
+listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabilityPrefix?: string; effect?: "allow" | "deny" }, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 ```
+
+`GrantSource`、两个可选字段与 `listGrants` 都是新增，照 U 线请求进 `113-3A`；写入方是 P，读取方是 U（波 3）。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 
 - `PermissionSubject` 加 `{ kind: "workflow"; workflowId?: string }`。§2.3 把工作流列为跨时间模块，但 §2.4 的主体里没有它。
 - 区分两种 MCP：`{ kind: "mcp"; serverId }` 指 Molis 调用的外部 MCP 服务，`{ kind: "mcp_client"; clientId }` 指从外部接进来调 Molis 的客户端（如 Claude Code，`BLIND-14` 的同域默认放行针对后者）。
 - §2.4 注释里能力名的举例 `workspace:auto`、`surface:act` 改为 `trust:workspace-auto`、`operate:surface`（第 2.3 节：`workspace:`、`surface:` 下已有插件可声明的权限，平台写入的能力不能和它们同前缀）。
+- 不加 `PermissionDecision.prompt.batchable`，总规范 §2.4 同步删掉：用户 11-29 定了，AI 连着要做几件需要同意的事时，一件一张卡、逐件按，不做「全部允许」，这个字段没有消费者（U 线请求 3）。
 - `browser` 与 `desktop_app` 的主体键记的是**被操作的那个网站或应用**，不是发起操作的 AI；同一作用域里任何 AI 都沿用这条授权。§2.4 已经这样写，这里把含义写明。
 
 `UnifiedPermissionService` 在合同里只是接口；实现归 P 线，落在 `horizontal/project-approvals`（终态是否改名见[终态包清单](end-state-packages.md)第 3 节）。
@@ -158,6 +169,39 @@ local_access?: { readonly files?: boolean; readonly network?: boolean; readonly 
 
 SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它，行为不变；X 线波 3 落拦法与安装时那一问，U 线照它做安装确认与「权限与放行」页。
 
+### 2.6A 资产引用
+
+新文件 `packages/contracts/src/platform/asset-ref.ts`，新子路径 `./platform/asset-ref`。细则见第 11 节。
+
+```ts
+/** 资产（对象、固定版本、文件）的唯一身份：主人创建时铸造的 UUID，全 Home 唯一，移动不变，删除后不复用。 */
+export type AssetUuid = string;
+/** 资产的主人：插件是它的 plugin_uuid；平台模块（导入文件、置物架条目等）是 `system.<模块>`。 */
+export type AssetOwner = PluginUuid | `system.${string}`;
+/** 引用时记下的「当时的信息」：只用来显示，不是事实；现况向主人读。 */
+export interface AssetSnapshot {
+  readonly title: string;
+  readonly type: string;
+  readonly at: string;
+  readonly revision?: string;
+  /** 固定版本的序号，是当时的显示信息；身份只看 UUID。 */
+  readonly ordinal?: number;
+  /** 固定版本产物的内容摘要：核对精确版本的地方（本人决定、验收证据）拿它比对，主人改不了已固定的内容。 */
+  readonly sha256?: string;
+}
+/** 产物的字节：按资产 UUID 存取，内容摘要用来核对与去重；`local: false` 表示本机还没取下来（第 11.6 节）。 */
+export interface AssetBlobInfo { readonly asset_uuid: AssetUuid; readonly sha256: string; readonly size: number; readonly media_type: string; readonly local: boolean }
+/** 别处保存的唯一形状：主人 ＋ 资产 UUID ＋ 当时的信息。 */
+export interface AssetRef { readonly owner: AssetOwner; readonly asset_uuid: AssetUuid; readonly snapshot: AssetSnapshot }
+/** 向主人解析一条引用的结果；找不到时调用方凭 snapshot 照常显示并标明原对象已不在。 */
+export type AssetResolution =
+  | { readonly found: true; readonly partition_id: string; readonly current: AssetSnapshot }
+  | { readonly found: false; readonly reason: "deleted" | "owner_unavailable" | "not_local" };
+export function isAssetUuid(value: unknown): value is AssetUuid;
+```
+
+SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人用它，行为不变。
+
 ### 2.7 文件清单与规模
 
 | 文件 | 改什么 |
@@ -165,15 +209,16 @@ SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它�
 | `packages/contracts/src/platform/plugin-identity.ts` | 新增，约 50 行 |
 | `packages/contracts/src/platform/permissions.ts` | 新增，约 250 行（§2.4 类型、补正、能力表、主体、效应、拼写函数） |
 | `packages/contracts/src/platform/refresh.ts` | 新增，约 80 行 |
+| `packages/contracts/src/platform/asset-ref.ts` | 新增，约 50 行（第 2.6A 节） |
 | `packages/contracts/src/platform/plugin-manifest.ts` | 加 `local_access`；`PLATFORM_ID_PREFIX` 移到身份文件后从这里转出 |
-| `packages/contracts/package.json` | 三个新子路径 |
-| `packages/plugin-sdk/src/plugin-uuid.ts`、`packages/plugin-sdk/src/index.ts` | 新增与转出 |
+| `packages/contracts/package.json` | 四个新子路径 |
+| `packages/plugin-sdk/src/plugin-uuid.ts`、`packages/plugin-sdk/src/index.ts` | 新增与转出（`mintPluginUuid`、`mintAssetUuid`） |
 | `packages/plugin-sdk/src/manifest.ts` | 接受 `local_access`（SDK 不拒未知顶层键，只有 `kind: "content"` 例外，所以对现有插件零影响）；**不**加保留前缀拒绝 |
-| `tooling/gates/api/` | `pnpm api:update` 生成三份新快照，改 `contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` |
+| `tooling/gates/api/` | `pnpm api:update` 生成四份新快照，改 `contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` |
 | 测试 | 一个合同单测文件，只测行为：`isPluginUuid`、`subjectKeyOf`、`permissionScopeKey`、`isDirectHuman`（不锁文案、不数行数） |
-| 文档 | `docs/system/CONTRACT-CHANGES.md` 第 8 节一条；`docs/system/GLOSSARY.md` 加 `plugin_uuid`、统一权限服务、`CallPrincipal`、`EffectClass`；`docs/system/PACKAGE-BOUNDARIES.md` 新开一节写入[终态包清单](end-state-packages.md)与五条主链（总规范 §7.1 要求；第 7 节现行清单表不动，因为 `scripts/gates/package-inventory.mjs` 固定了它的 11 列表头并要求行数正好等于现有工作区包）；`skills/molis-plugin-dev/` 里 `local_access` 与能力名的写法；总规范 §2.4 的三处补正 |
+| 文档 | `docs/system/CONTRACT-CHANGES.md` 第 8 节一条；`docs/system/GLOSSARY.md` 加 `plugin_uuid`、统一权限服务、`CallPrincipal`、`EffectClass`、资产 UUID 与 `AssetRef`；`docs/system/PACKAGE-BOUNDARIES.md` 新开一节写入[终态包清单](end-state-packages.md)与五条主链（总规范 §7.1 要求；第 7 节现行清单表不动，因为 `scripts/gates/package-inventory.mjs` 固定了它的 11 列表头并要求行数正好等于现有工作区包）；`skills/molis-plugin-dev/` 里 `local_access` 与能力名的写法；总规范 §2.4 的三处补正 |
 
-合同包里新函数都写短（20 行以内），避免碰到 G1 之后仍在的 `contracts-purity` 门禁（它数合同包里 20 行以上的函数，新文件从 0 起）；用到 `crypto` 的 `mintPluginUuid` 本来就放在 SDK。合计约 15 个文件、净增约 700 行，没有删除。**`113-3A` 本身不要求任何线改自己的文件。** 要各线同步改的是第 4 节的窗口 PR；它们在波 1 里串行合，那时别的线还没开写。
+合同包里新函数都写短（20 行以内），避免碰到 G1 之后仍在的 `contracts-purity` 门禁（它数合同包里 20 行以上的函数，新文件从 0 起）；用到 `crypto` 的 `mintPluginUuid` 本来就放在 SDK。合计约 16 个文件、净增约 750 行，没有删除。**`113-3A` 本身不要求任何线改自己的文件。** 要各线同步改的是第 4 节的窗口 PR；它们在波 1 里串行合，那时别的线还没开写。
 
 ## 3. 要删的类型：删什么、谁删、何时
 
@@ -197,6 +242,13 @@ SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它�
 | 14 | 旧失效接口：`UiPluginClientHost.invalidateView()`、`watchRevision()`、无参 `services.ui.invalidate()` | `platform/ui.ts`、`platform/plugin-host-services.ts` | `host.invalidate(InvalidateTarget)`、`host.onRefresh()` | 新接口进波 3 `S01..S22` 契约 PR；旧接口由 U、B 在波 4 适配完删 | U：`apps/workbench`；B：20 个插件 |
 | 15 | Skill、角色、判断规则的版本与草稿 / 发布：`modules/characters.ts`、`services/skills.ts`、`skill-ref` 的 `id@version`、`modules/functions.ts` 的发布态 | 同左 | 只留最新版 + `asset:edit:*` | A，波 3（`113-5`/`113-6`） | A 的模块；U 的版本界面（波 4 下线） |
 | 16 | `SUP-01`/`SUP-03`/`SUP-07` 点名的合同字段：项目说明长度上限、`user_confirmed`、审批规则必填原因与修订比对 | `modules/project-guidance.ts`、`modules/runtime-project-context.ts`、`services/project-approvals.ts` | 去掉 | A（`SUP-01`）、P（`SUP-03`、`SUP-07`） | 各自模块与测试 |
+| 17 | 跨库同提交的固定成果：`artifact-pins.ts` 的 `ArtifactLineHead`、`artifactLineHeadOf`、`nextPinnedVersion` 与其中的 `actions.subject_ambiguous` 分支；`PluginPinnedRowsDeclaration` 与 `pinned_rows`（SDK `database-declarations.ts` 的校验）；`PluginArtifactClient.join`、`PluginArtifactWriter`、`transactionProjectRow`/`PluginProjectRowTransaction`；插件行上的 `artifact_id`、`artifact_version`、待完成列 | `platform/artifact-pins.ts`、`platform/plugin-database.ts`、`platform/plugin.ts`、`plugin-sdk/src/database-declarations.ts`；实现在 `apps/local-host/src/plugin-artifact-row-{sql,library,transaction}.ts`、`plugin-home-database-client.ts` 的 `pinnedJournal`、`packages/storage/src/sqlite-library-transaction.ts` | 主人在自己库里存固定版本，成果库按 `AssetRef` 登记引用（第 11 节）；`defineArtifactPinAction` 留下，输入改成资产 UUID、输出改成 `AssetRef` | A 出最后一个 PR，在 B 改完五个插件之后（第 11.5 节第 ⑤ 步）；X（`plugin-*` 文件）、S（storage）合审 | B：form、dataset、pages、ppt、work-brief；feed（摘录固定经 `artifacts.join`：`runtime-ports.ts`、`application-capture.ts`、`out-rules.ts`）；A：`modules/artifacts/src/plugin-client.ts`、`plugin-operations.ts`；X：`apps/local-host` 约 6 个文件（含 `plugin-artifact-join.ts`）；S：`packages/storage` 2 个；`nextPinnedVersion` 由 SDK 转出（`plugin-sdk/src/index.ts`）|
+| 18 | 旧成果引用 `ArtifactReference`（`{ artifact_id, version }`） | `modules/artifacts.ts` 与各处引用 | `AssetRef` | A，与第 17 行同一串步骤；先并存，最后一个消费者换完再删 | 非测试约 46 个文件，按线：A（`modules/artifacts` 6、`modules/characters` 5、`modules/shelf` 3）、X（`apps/local-host` 8、`packages/plugin-runtime` 3）、B（`plugins/native/coding` 7，随 coding 迁库 PR 一起换；`goals` 3；`git` 1，等 `109-2` 合入后再换）、Z（`server/src/continuity` 1，随删除消失）、C（合同 8、SDK 1）；测试 13。`horizontal/agent-host` 里只有同名字段 `artifact_id`，不是这个类型，R 不必动 |
+| 19 | 插件写别人的库：`services.project_database.journal`（共享流水的写口 `PluginJournalWriter`）、`PluginAttentionClient` 的 `join`/写口、`PluginContextLedgerClient` 的写口 | `platform/plugin-database.ts`、`platform/plugin-attention.ts`、`platform/plugin-host-services.ts` | 流水与幂等记录进主人自己的库；待你处理与上下文关联改由平台按来源登记、可从主人重建（第 11.3 节第 12 条） | B 在 goals、feed、inbox 迁库前或同 PR 改完，A 删 Attention 与上下文写口，S 只删插件写流水的那条路（`apps/local-host/src/plugin-project-journal.ts`、`PluginJournalWriter`）；`events`、`idempotency_records` 两张表是存储的、平台模块还在用，保留 | B：goals、feed、inbox；X：`apps/local-host` 约 6 个文件；A：`modules/attention-resumption`；platform 模块自己写流水的（artifacts、projects、shelf、private-work-context）不受影响 |
+| 20 | 验收证据分档：`AcceptanceTier`、`AcceptanceCheckKind`、证据的 `kind`/`tier`、`acceptance_checks` 的 `tier`/`kind` 约束；共享审查合同 `ReviewEvidence` 的三档 `tier` | `modules/acceptance.ts`、`platform/reviews.ts`、`modules/acceptance` 的建表 | 证据只记谁报的、跑了什么、结果如何；本人逐项认可留作「决定引用」，不再叫一档 | A，波 3（`113-6`，`D-35`）；T 合审拒绝测试 | 约 20 个文件：`modules/acceptance` 5、`apps/local-host` 约 7、`apps/workbench` 3、`horizontal/project-approvals` 1、插件 2、`modules/sync-replication` 1 |
+| 21 | 提示词 `override_policy`/`PromptOverridePolicy` | `platform/model-prompts.ts`、`platform/plugin-agent.ts`、`services/agent-definitions.ts` | `internal?: true`（第 12.2 节） | A（资产 ③ 提示词），R、U 合审 | `apps/local-host/src/agent-definitions/` 4 个文件（R）、`apps/workbench` 2 个（U）、测试 3 个（含 `security-invariants-protected-prompts.test.ts`，T 合审） |
+| 22 | X 线对账点名的：`plugin-trust.ts` 整个文件、`publisher_trust`（并入第 3 行）；`actions.provider_ambiguous`（同名一并返回全部候选后不再报错）；`action-subjects.ts` 里的 `actions.subject_ambiguous`；Manifest `ui.embedded_plugins` | `platform/plugin-trust.ts`、`action-client.ts`、`action-errors.ts`、`action-subjects.ts`、`plugin-manifest.ts`、`ui.ts` | 无 | X：`plugin-trust.ts` 与 `publisher_trust` 在 W2 去签名 PR；其余在波 3，`provider_ambiguous` 与 `provider_id` 合并同 PR，`embedded_plugins` 随单扩展进程；删 `tooling/gates/error-owners.json` 与 `action-errors.ts` 里的错误码，由最后一个还在抛它的 PR 删（`subject_ambiguous` 在 `action-subjects.ts` 与 `artifact-pins.ts` 两处抛，X 与 A 的第 ⑤ 步谁后合谁删） | X 自己的宿主与目录代码；`artifact-pins.ts` 里那处 `subject_ambiguous` 随第 17 行删 |
+| 23 | 存储线对账点名的：`PluginDatabaseDeclaration` 的 `project`/`home` 两种（只留 `partition`，路径键改 `plugin_uuid`）；总览、搜索、到期读合同的上限常量（`OVERVIEW_ROW_LIMIT`、`OVERVIEW_READ_LIMIT`、`SEARCH_ENTRIES_PAGE_LIMIT`，到期的 `RUNS_UPCOMING_LIMIT`/`RUNS_MISSED_LIMIT`，以 S 线清单为准）；`PLUGIN_ROUTE_STREAM_LIMITS` | `plugin-database.ts`、`plugin-overview.ts`、`search-sources.ts`、`scheduled-runs.ts`、路由合同 | `pluginLibraryPath(uuid)`；`PageRequest`/`Page<T>`；流式路由与 `BlobHandle` | S，波 2～3，各自底座的 PR 里连消费者一起改；`BlobHandle` 先由合同台按新增类合 | S 自己的底座；X 换宿主里的调用点；B 六个迁库插件 |
 
 `109-3` 已经删掉的不再列：`project_reach`、`readable_project_ids`、`runtime.dual_instance`、权限的 `required`、`PluginRegistration.runtime`、`project_rows`、`artifact_join`（合入后由合同台核对一次）。
 
@@ -206,15 +258,27 @@ SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它�
 
 | 窗口 | 改动 | 估计触及文件 | 前置 | 执行 |
 | --- | --- | --- | --- | --- |
-| **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动 | 约 900 | G1 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
+| **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：G1 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | G1 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
-| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 G1 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查 |
+| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 G1 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 G1 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 G1 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
 | **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
 | **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，按 `audience` + `actor_kind` + `direct_person_entry` 推 | 约 40 个构造点 + 约 534 个测试 | P 线确认推法 | C 跑脚本，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
-| **W3** | 去插件版本（第 4 行）的夹具；动作 `version`/`@N`/`output_schema`/`type_version`/MCP `__vN`（第 12 行） | 约 600～800（含文档约 300） | X 已改 `CapabilityRegistry` 主键；MCP 改名先问用户（第 9 节第 4 问）并写进 `docs/releases/CHANGELOG.md` | C 跑脚本，X 合审 |
+| **W3** | 去插件版本（第 4 行）的夹具；动作 `version`/`@N`/`output_schema`/`type_version`/MCP `__vN`（第 12 行） | 约 600～800（含文档约 300） | X 已改 `CapabilityRegistry` 主键；MCP 改名已定（第 9 节第 4 点），写进 `docs/releases/CHANGELOG.md` | C 跑脚本，X 合审 |
 
-W1-d、W1-e 如果用户不同意并进波 1，就挪到 W2 开头，P 线核心 PR 要等它。
+W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在波 1 到位时，挪到 W2 开头，P 线核心 PR 等它。
+
+计数门禁（G 线答复）：窗口 PR 只做机械删除或等长替换，lint 按文件计数、`call-budget`、`testImportSplits` 只会持平或下降；`giant-units` 只有替换让行数变多时会碰到，在同一个 PR 里给 `giant-exceptions` 补一条实测尺寸即可，不改门禁。
+
+对账后追加的窗口与口径：
+
+| 窗口 | 改动 | 估计触及文件 | 前置 | 执行 |
+| --- | --- | --- | --- | --- |
+| **W1-c 规模对齐** | 统筹记「身份统一成 `plugin_uuid` 约 400 个文件」，本稿盘点约 1,000 个。差别在测试：按类型改名与换字面量的源码约 220 个、测试约 780 个（`io.molis.work.*` 字面量出现在 777 个测试文件里）。约窗口时长按 1,000 算；脚本按对照表替换，测试不逐个手改 | 约 1,000 | 同上 | 同上 |
+| **W2-c** `PERSONAL_SPACE_PROJECT_ID` 拆义 | S 线给出拆法（分区号与「个人空间」概念分开）后一次改完 | 约 85 | S 线方案经统筹点头 | S 出，C 合审；若 S 的方案只改值、不改名，降为普通 PR |
+| **W2-d** 建表改 `IF NOT EXISTS` | 插件里裸 `CREATE TABLE` 统一加 `IF NOT EXISTS`。盘点到 14 个插件：cognia、dataset、form、goals、images、issues、jelly、lingguang、pages、ppt、risk、todo、work-brief、workflows（统筹记 16 个，以 B 线清单为准） | 源码约 25 + 锁建表文本的测试 | 排在删版本引擎（Z 线升级引擎、S 线库声明 `upgrades`）之前 | B 出；只碰 B 自己的插件文件，若没有测试锁建表文本，可作普通 PR，不必占窗口 |
+
+资产唯一 UUID（第 11 节）**不需要窗口**：每一步先新增、各插件逐个换，最后一个 PR 删旧，单个 PR 都不超过约 60 个文件。
 
 ## 5. 波 3 的 `S01..S22` 契约 PR 怎么拆
 
@@ -234,7 +298,7 @@ W1-d、W1-e 如果用户不同意并进波 1，就挪到 W2 开头，P 线核心
 - **先后**：`113-3A` 在 `109-1`～`109-3` 全部合入、G1 合入之后才开（`D-54`、波 1 开闸条件）。两边都改 `plugin-manifest.ts`、`plugin-trust.ts`、`plugin-registration.ts`、`actions.ts`、`plugin-database.ts`、`plugin-sandbox.ts`、`plugin-host-services.ts` 与 SDK 的 `manifest.ts`、`sandbox-manifest.ts`，所以 `109` 合入前合同台不在 main 路径上写任何代码；`109-2` 的合同设计还在改，合入后合同台按最终 diff 重核本稿第 2、3 节的行号与字段。
 - **`109` 新加、`113` 要改的**：
   - `ActionCallContext.calling_install_id`：`113` 删安装号后由 `calling_plugin_uuid` 代替（第 3 节第 5 行）。
-  - `services.vcs` 与 Manifest `vcs`、权限 `vcs:run`：`109-2` 只给「安装信任为宿主构建」的插件（其设计稿 E5）。`113` 去掉信任分级后要换一种给法，X 线波 2 去签名时一起改；外部插件能不能用、用之前要不要问，见第 9 节第 3 问。
+  - `services.vcs` 与 Manifest `vcs`、权限 `vcs:run`：`109-2` 只给「安装信任为宿主构建」的插件（其设计稿 E5）。`113` 去掉信任分级后要换一种给法，X 线波 2 去签名时一起改；外部插件能不能用、用之前要不要问，见第 9 节第 3 点。
   - Manifest `reviews` 与权限 `review:<kind>`：属于平台定义、允许插件声明的权限，**不**进保留前缀（第 2.3 节）；Git、Coding 现在就声明它，SDK 按插件自己的 `reviews.kinds` 核对。
   - 插件密钥与提示词按 `install_id` 登记（`109-3` 设计稿 4.2⑥）：`113` 要求卸载重装不丢授权，按 `install_id` 存的东西重装后会对不上，S 与 X 在波 3 改按 `plugin_uuid`。
   - 新合同文件 `plugin-vcs.ts`、`plugin-reviews.ts`、`partition-library-declarations.ts`：合入后归合同台，列入[终态包清单](end-state-packages.md)的合同包说明。
@@ -266,26 +330,180 @@ W1-d、W1-e 如果用户不同意并进波 1，就挪到 W2 开头，P 线核心
 
 合同台一个工作日内答复：**新增**由合同台出只改合同的小 PR 先合；**改形状、删除、新增必填**由提请求的线在自己 PR 里改，合同台按字段登记租约并合审。
 
+### 7.1 对账后已收到的请求与答复
+
+**多一类「放宽」**：只去掉 `maxItems`、`maxLength`、上限检查或拒收条件，不删别处还在 import 的导出（如上限常量）。这类不会让 main 编译不过，和新增一样由合同台先合只改合同的小 PR；被引用的常量留到实施 PR 里连同使用处一起删。
+
+| 线 | 请求 | 类别 | 答复 |
+| --- | --- | --- | --- |
+| S | `PluginDatabaseDeclaration` 只留 `partition`，路径键改 `plugin_uuid` | 删除 + 改形状 | S 在分库原语 PR 里改，连同消费者；`pluginLibraryPath(uuid)` 先随 `113-3A` 进来；S 先写原语，X 再换宿主调用点（第 3 节第 13、23 行） |
+| S | 总览、搜索、到期读合同改游标分页，删上限常量 | 改形状 + 删除 | `PageRequest`/`Page<T>` 随 `113-3A` 进来；每个底座一个 S 的 PR，连消费者一起改（第 23 行） |
+| S | `PLUGIN_ROUTE_STREAM_LIMITS` 换成流式与 `BlobHandle` | 新增 + 删除 | S 波 2 给出 `BlobHandle` 草案后，合同台按新增先合小 PR（资产 UUID 第 ② 步也用它）；常量在 S 的流式 PR 里删 |
+| S | `PERSONAL_SPACE_PROJECT_ID` 拆义 | 改形状 | 85 个文件，占窗口 W2-c（第 4 节） |
+| A | `SUP-01` 项目说明长度上限 | 放宽 | 合同台先合小 PR，去掉上限检查；`modules/projects` 里的拒存由 A 自己的 PR 删 |
+| A | `SUP-08` 验收证据 `maxItems` | 放宽 | 同上。实际两处：同步副本超过 8 条整行拒收、委托交付超过 8 条截断，都在 A 的实施 PR 里改 |
+| A | `SUP-09` 等待处理的审查只记前 10 个 | 放宽 | 合同里只去 `maxItems`；主线里「超过 10 条整组不显示」与 `horizontal/agent-host/src/reviews.ts` 的截断在实施 PR 里改（后者与 R 线分文件，第 8 节第 4 条） |
+| K | 创作台合同 | 删除 + 新增 | 旧 DSL 类型（`platform/plugin-builder.ts`）由 K 在波 2 删 DSL 的 PR 里连消费者一起删；Advanced Settings 与沙箱调用的新合同按新增先合（第 12.3 节） |
+| X | 删 `plugin-trust.ts`、`publisher_trust`、`provider_ambiguous`/`subject_ambiguous`、`embedded_plugins` 等 | 删除 | 第 3 节第 3、22 行 |
+| C（用户裁决） | 资产唯一 UUID 只存引用；验收证据不分档；内部提示词不展示 | 新增 + 删除 | 第 11、12 节；第 3 节第 17～21 行 |
+| U | 授权记录加 `source?: GrantSource` 与 `subjectLabel?: TextRef` | 新增 | 进 `113-3A`（第 2.2 节） |
+| U | `UnifiedPermissionService.listGrants(query, page?)` | 新增 | 进 `113-3A`（第 2.2 节）；实现归 P |
+| U | 不加 `PermissionDecision.prompt.batchable` | 删除（还没落） | 照办，总规范 §2.4 同步删 |
+| U → X | 安装预览加 `identity_collision?: { existing_plugin_uuid, existing_name, same_content }` | 新增 | 归 X 波 3 安装预览合同，随契约 ③ 或 X 自己的新增小 PR；`same_content` 为真不问、直接重装，为假问一次是否替换（与 AGENTS.md「撞上已装插件身份且内容不同时问一次」一致） |
+
 ## 8. 并行时不互相等、不互相撞的规则
 
 1. **合同租约按字段登记**：改形状、删除、加必填的 PR 开出前，在 #1743 C 线登记评论里写上要动的「合同文件 + 字段 / 类型名」；同一个字段同一时间只有一个租约，同文件不同字段可以并行，后合的一方负责同步。新增类的小 PR 不占租约。
 2. **快照冲突不手合**：`tooling/gates/api/`、`tooling/gates/actions/` 冲突一律 `pnpm merge:regenerate`；G 线退役动作快照门禁后只剩 API 快照。
 3. **窗口由统筹在 #1743 提前约**：W1 五个、W2 两个、W3 一个；窗口里只合那一个 PR。
 4. **`horizontal/agent-host` 两线共写，按文件分、按先后排**：R 线只动换包所需的 `vendor/prologue-sdk/` 与适配层；P 线的删除（委托账本、精确参数记忆、审批 TTL 等适配文件）在 R 的换包 PR 之前合，P 接 Prologue 新权限 Port 的薄适配器在换包之后写。两边动同一个文件时，后合的一方先同步。
-5. **`apps/local-host` 按文件前缀分**：`plugin-*` 与装配根归 X，`connector-*` 归 N，`*-authority`/`*-policy`/`*-grants` 归 P，存储与 Home 入口归 S；动别人的文件先提小请求（批次文件「必须串行的卡点」）。其余文件批次文件没分，本稿建议按主题归 A，与第 7 条一起登记。
-7. **本稿提议、批次文件里还没有的归属**，波 2 开闸前由统筹在 #1743 确认登记：`apps/mcp`、`horizontal/sessions`、`horizontal/runtime-host` 归 P；`packages/ui-host` 归 U；`tooling/plugin-cli`、`server/src/sync`、`apps/sync-worker` 归 X；`apps/cli`、`apps/server` 归 Z；`apps/local-host/src/plugin-service-permissions.ts` 由 P 删、X 合审。
+5. **`apps/local-host` 按文件分**（按统筹 2026-11-29 对账后的线表）：`plugin-*` 里安装、账本、装配、渲染归 X，做授权判断的（页面授权、任务授权、同意设置、卸载清权，含 `plugin-service-permissions.ts`）语义归 P，X 在 P 那一组开工时让出具体文件；`connector-*` 和不带前缀的连接、出网与资料文件（含 `public-https.ts`、`material-local-page.ts`）归 N，其中 `public-https.ts` 是 `C-04` 的落点，T 补好拒绝测试后才动；`*-authority`/`*-policy`/`*-grants` 归 P；存储原语下沉到 `packages/storage/`（S 写），宿主里的调用点由 X 换；`agent-definitions/` 归 A（提示词资产），R 合审。动别人的文件先提小请求（批次文件「必须串行的卡点」）。其余文件批次文件没分，本稿建议按主题归 A，与第 7 条一起登记。
 6. **测试目录 `tests/`**：各线只改测自己代码的测试；跨线批量改测试只在窗口里做。
+7. **对账后已定的归属**：H 线不再独占文件，条目仍由 H 记账，改动按文件派给所在的线（`B-17`～`B-22` 归 R）；`horizontal/search/` 的索引底座归 S，来源与连接部分归 N；`server/src/sync/`、`tooling/plugin-cli/`、`apps/mcp/src/action-tools.ts` 归 X 线下一名独立写手；`packages/ui-host/` 归 U；Git 相关文件在 `109-2` 合入后随 `plugins/native/git/` 归 B。**本稿仍在提议、待统筹登记的**：`apps/mcp` 其余文件、`horizontal/sessions`、`horizontal/runtime-host` 归 P；`apps/sync-worker` 归 X；`apps/cli`、`apps/server` 归 Z。
+8. **资产 UUID 那一串改动按第 11.5 节的先后走**：C 合同 → S 原语 → A 成果库 → B 插件 → A 删旧。B 改 goals、feed、inbox 的流水与待你处理，排在它们迁库之前或同一个 PR 里。
 
-## 9. 要用户拍板的点（大白话）
+## 9. 已定的点（2026-11-29）
 
-1. **合同改动的先后规矩。** 现在写的是「别的线要改合同，先由合同台单独合一个小 PR」。加新东西可以这样，但「删掉一个字段」或「加一个必须填的字段」，单独先合会让主分支编译不过。我想改成：这两类跟着要用它的那条线的 PR 一起改，合同台一起审，同一份合同文件同一时间只批一个。行吗？
-2. **波 1 的大扫除窗口从三项扩到五项。** 原来是去版本注解、去「多一个字段就拒」两项，加上插件身份换成 UUID 共三项；我想再加两项：每个动作写明「会不会改东西、改到哪一级」，每次调用写明「是谁发起的」。这两项都能从现有字段机械推出来，放进波 1，后面权限那条线就不用再停一次全仓。代价是波 1 多两个 PR、多一两天，而且管权限的那条线要在波 1 就开工（帮着定「会不会改东西」怎么分）。同意吗？
-3. **Git 执行服务给谁用。** `109-2` 做的受限 Git 服务（只能跑白名单里的命令）现在只给官方插件。`113` 取消「官方 / 外部」的区别后，外部插件声明了也能用。要不要像「直接用本机文件 / 网络」那样，在安装时问一次？我的建议是问一次。
-4. **外部 AI 工具里看到的 Molis 工具名会变。** 比如 Claude Code 里现在叫 `molis_work_v1_action_goals.state.read__v1`，波 3 以后末尾的 `__v1` 会去掉（总规范已定）。按合同规则，改外部在用的名字要再问你一次：确认在波 3 改吗？
-5. **`modules/` 和 `horizontal/` 两个目录要不要合成一个。** 总规范把这两层叫「人为双层」。我建议这次不合目录：合了几乎每个 import 都要改，换来的只是名字统一；只把那五个只有一个使用者的小包并掉（详见[终态包清单](end-state-packages.md)）。同意吗？
+按用户同日定的原则：更简单的做法只要不削弱安全底线、不去掉确有必要的检查、产品逻辑说得通，就直接选，不再问。下面七点都已定，不再等用户；如果后面冒出确实要用户定的问题，写清场景、选项后果和建议，交统筹用弹窗问。
+
+1. **合同改动的先后**：纯新增与「放宽」由合同台先合小 PR；删字段、改形状、加必填，跟着要用它的线的 PR 一起改，合同台合审，同一个字段同一时间只批一个（统筹意见，用户看过无异议）。
+2. **波 1 窗口从三项扩到五项**（M-VER、M-AP、M-ID、M-EFF、M-PRN）：每项各一个 PR，窗口内只合这些。
+3. **受限 Git 服务对外部插件开放**：不新增询问种类，归入已有的「外部插件要用本机文件／网络，安装时问一次」那一问。
+4. **外部 AI 工具里的 Molis 工具名去掉末尾 `__v1`**：在波 3 改，写进 `docs/releases/CHANGELOG.md`。
+5. **`modules/` 与 `horizontal/` 本批不合并**：只并掉五个单使用者小包（见[终态包清单](end-state-packages.md)）。
+6. **对象移到别的项目时，已固定的版本跟着走**（按原则直接选）。理由：一个对象和它的历史在一起，编号自然连续，不用在源行上另记计数，更简单；别处的引用凭 UUID 照样打开，不削弱任何检查。原项目的成果列表里不再出现这几版，别处引用它的地方显示「已移到 B」。
+7. **多台设备离线固定同一对象后序号重排**（按原则直接选）。两版都保留，按「固定时间 ＋ 版本 UUID」排成连续序号；别处记下的旧序号是当时的信息，打开时按 UUID，不会打开错。不为此加锁或跨设备协调。
+
+产物放统一文件存放处还是主人库（第 11.3 节第 6 条）也按原则直接选了存放处：对用户唯一可见的差别是插件卸载后成果仍能用通用方式打开，比放主人库更好，所以不问。
 
 交统筹定（不必问用户）：`horizontal/project-approvals` 升级成统一权限服务后改不改名（建议改成 `horizontal/permissions`，在 P 线核心 PR 里一次改完）；W1 五个 PR 的合入顺序（建议 M-VER → M-AP → M-ID → M-EFF → M-PRN）。
 
 ## 10. 预演说明
 
 本稿写作期间没有在任何分支上写 `113-3A` 的实现代码，第 2 节的类型都是草案。`109` 合入后，合同台先在本地分支照第 2.7 节做一遍未合入的预演，确认新增合同对仓内零影响，再开 `113-3A` 的 PR。
+
+## 11. 资产唯一 UUID、别处只存引用：细则（用户 2026-11-29 裁决）
+
+依据：[总规范 §5.9](spec.md) 第 1 条（含同日补充：项目库只存引用、不存产物；多人共享时按 UUID 上传下载）。结论：**走得通**，没有走不通的硬伤；有代价的地方单列在第 11.4 节。
+
+### 11.1 今天是怎么做的（核过的代码）
+
+- **固定成果是全仓唯一的跨库同提交。** form、dataset、pages、ppt、work-brief 五个插件的 `promote`/`fix` 都是同一个形状：`database.transactionProjectRow(id, row => artifacts.join(row, writer => { head = writer.head(...); version = nextPinnedVersion({ recorded: 行上的 artifact_version, pending, head }); writer.publish({...}); row.compareAndSet(...) }))`。成果写进分区主库，插件行写进插件自己的库，两边靠 `packages/storage/src/sqlite-library-transaction.ts` 的 `ATTACH DATABASE` 一起提交。
+- 为了这次提交，插件库要退回回滚日志模式（`plugin-home-database-client.ts` 的 `pinnedJournal`，`synchronous=EXTRA`），宿主还要给跨库触发器开一条授权口子（`plugin-artifact-row-sql.ts` 的 `artifactRowReplication`、`rootPrograms`、`rowAuthorizer`），好让插件行的同步触发器在附加库里照常记变更。
+- 编号 `nextPinnedVersion = pending ?? max(行上记的版本, 成果库这条线的最新版) + 1`。行上要记一份，是因为对象移到别的项目后，成果留在原项目，新项目的成果线是空的，只能靠行上的数接着编。
+- `withSqliteLibraryTransaction` 全仓只有固定成果这一处在用（`packages/storage` 与 `apps/local-host` 共 3 个文件）。
+- goals、feed、inbox 另有三处「写别人的库、和自己的行同提交」：项目共享流水 `journal.appendEvent`（每个主人其实只读写自己那份）、`services.attention` 的 `join`、`services.contextLedger`。
+
+### 11.2 合同
+
+第 2.6A 节的 `AssetUuid`、`AssetOwner`、`AssetSnapshot`、`AssetRef`、`AssetResolution` 与 SDK `mintAssetUuid()`，随 `113-3A` 新增。之后各步需要的形状（成果库的登记动作、主人的「列出固定版本」读动作、`BlobHandle`）按第 7 节的提法加：前两个归契约 ④（`S07` 的 `artifacts` 块），`BlobHandle` 归 S。
+
+### 11.3 细则
+
+1. **UUID 从哪来。** 主人创建资产时用 `mintAssetUuid()` 铸造，直接作为这个对象的主键，不另加一列。插件自定的成果编号（如 `"ppt-" + id`）取消。平台模块拥有的资产（导入的文件、置物架条目等）主人写 `system.<模块>`。UUID 全 Home 唯一，移动不变，删除后不复用。现有插件自定的 id 原地改成 UUID（开发前阶段，不迁移）。
+2. **固定版本是主人的资产。** 每个固定版本有自己的 UUID。它的**记录**在主人自己的库里（主人的「固定版本」表：版本 UUID、对象 UUID、序号、源修订号、固定时间、内容摘要），它的**产物**（正文与文件）在按 UUID 存取的文件存放处（第 6 条）。「固定为成果」就是：先把产物按版本 UUID 写进存放处（只写一次），再在主人库里一个事务读当前行、写一行固定版本：一个库，一次提交。源行不回写，也不需要跨库 CAS。两步之间崩溃，存放处里留下一份没人登记的产物，随项目删除一起清（第 10 条），不另做清扫。
+3. **版本号怎么编。** 序号 = 主人库里这个对象已有固定版本的最大序号 + 1，在同一个事务里算。`recorded`、`pending`、`head` 三方取大没有了，`nextPinnedVersion` 删掉。序号只用来显示，身份是版本 UUID；别处引用里存的序号属于「当时的信息」。
+4. **重试与幂等。** 调用方可以自带版本 UUID，同一个 UUID 再来一次，返回第一次的结果。没带的，主人按「对象 UUID ＋ 源修订号」查，已经有这一版就返回它（即今天的 `recovered`）。
+5. **成果库是引用索引，可以从主人重建。** 主人提交后，调用成果库的登记动作（输入 `AssetRef`，按版本 UUID 幂等），这只是让它快些出现。成果库的列表以主人为准：主人在 Manifest `artifacts.produces` 声明、并实现统一的「列出固定版本」读动作（游标分页），成果库收到 `invalidate` 或被打开时按需重读。两步之间崩溃，只是晚一点出现，事实不丢。成果库自己的事实（本人加的备注、绑定、连线）以资产 UUID 为键，重建不丢。
+6. **产物放哪**（总规范交合同台二选一）：**放按 UUID 存取的统一文件存放处，不放主人的库。** 结构化正文（JSON）和文件字节一样，按版本 UUID 存成一份不可变的产物。存放处在 **Home 级**，路径 `<home>/blobs/<uuid 前两位>/<uuid>`，不按项目分目录，这样对象跨项目移动时文件不用跟着搬；旁边由 S 记一行元数据：`AssetBlobInfo`（摘要、大小、类型、本机有没有）＋ 主人、所属对象的 UUID、创建时所在的分区。由 S 线随 `BlobHandle` 原语提供。理由有四条：① **不可变由平台保证**：存放处对同一个 UUID 只写一次，再写同摘要算重复、不同摘要拒绝（这是「固定版本」本身的含义，不是新的运行期限制：改了内容就是新的一版、新的 UUID）；放在主人库里，就只能靠每个插件自觉不改。② **主人被移除后照样取得到**：存放处是平台的，插件卸载（数据保留）后，产物仍能按 UUID 读出，按 `media_type` 用通用方式打开或下载。③ **上传下载只有一种东西**：多人共享时按 UUID 传的就是这一份字节，不用分「行里的 JSON」和「文件」两条路。④ **导入的文件也放这里**，主人是 `system.artifacts`，和插件固定的版本一视同仁。代价是主人读自己的历史正文要多读一次文件，不影响列表（列表只用库里的记录）。成果库不复制产物。
+7. **「已固定到第几版」怎么显示。** 不再记在源行上。列表页按一页的对象 UUID 批量查一次主人自己的固定版本表；两张表在同一个库里，不跨库。
+8. **跨项目移动**（第 9 节第 6 点已定；旧做法见第 11.4 节第 3 条）。主人移动对象时，把它的固定版本一起移：同一个主人、同一个移动动作，固定版本是它的从属行。序号自然连续，不再需要今天「行上记一份计数」的绕法。移动后主人发 `invalidate`，两个项目的成果库各自向主人重读：原项目不再列出，新项目列出。别处已存的引用凭 UUID，经放置服务的 `locate` 找到新位置；找不到时凭当时的信息显示。跨分区移动被拒后平台把对象移回原处（`S-35`）这条例外不受影响。
+9. **同步复制。** 主人的固定版本表随主人自己的同步集合复制，键是资产 UUID，命名空间是 `{ plugin_uuid, collection_id }`。今天为跨库触发器开的口子（`artifactRowReplication`、`rootPrograms`、`rowAuthorizer`）全部删掉。成果库只同步自己以 UUID 为键的事实；引用索引在每台设备上从主人重建，不作为事实复制。产物不随记录走：记录里带摘要，产物按需取（第 11.6 节）。
+10. **删除项目。** 由唯一的项目删除服务（`apps/local-host/src/project-deletion-service.ts`）清，引用和产物不需要两个主人分头清：分区库文件随项目整体删除（`project-deleted-owners.ts` 今天已经按文件删分区库）；存放处里属于这个项目的产物一并删除。「属于这个项目」用现成的事实判断，不另存：元数据里创建时在这个分区、且所属对象没有被移走的（放置服务 `locate` 说它还在这里），加上从别处移进这个分区的；所属对象已被删除、`locate` 找不到的，按创建时的分区算。第 2 条与第 11 条的崩溃残留也在这时一起删。不做按主人列表的孤儿清扫：主人停用时列表读不到，清扫会误删本该能打开的产物，而崩溃残留很少，随项目删除足够。成果库在这个分区里的行随分区一起走。别的分区和 Home 级（个人空间总览、置物架、搜索）里指向它的引用**不连带删除**：收到 `invalidate({ partition })` 后显示「原对象已不在」，保留当时的信息，由本人手动移除。Home 级的派生索引（搜索）按分区丢弃。
+11. **删除单个对象或固定版本。** 主人删自己的行，固定版本删不删由主人定（今天怎样就怎样）。主人删掉固定版本记录、提交之后，调存放处的 `release(版本 UUID…)` 把产物也删掉；主人取自调用上下文，只能放自己的，按 UUID 幂等。成果库移除本人导入的文件时同样 `release`。`release` 没调到（两步之间崩溃）只会多占磁盘，不会删掉还在用的产物；这类残留在项目删除时清：`locate` 找不到所属对象时，按创建时的分区算。引用方照第 10 条显示。
+12. **goals、feed、inbox 的三处同提交。**
+   - **流水**：今天写在分区主库的共享流水表，但每个主人只读写自己那份。改成主人自己库里的事件表和幂等表（SDK 给一个同形状的小工具），因为在同一个库，仍和主人的行同提交。`services.project_database.journal` 删掉；分区主库的 `events`、`idempotency_records` 表留给平台模块用。
+   - **待你处理**（`services.attention` 的 `join`、`create`、`setStatus`）：主人在自己库里记「需要本人处理」的事实（比如等本人决定的 Goal），在 Manifest `attention` 块（契约 ①，`S04`）声明来源。Attention 按来源列出，只存自己的事实（已读、稍后、已处理），以「主人 ＋ 资产 UUID ＋ 原因」为键。插件不再往 Attention 里写条目。
+   - **上下文关联**（`services.contextLedger`）：同理。主人记自己的，平台在提交后按引用登记、按 UUID 幂等，丢了可以从主人重建。
+   - 这三处排在它们迁库（risk → inbox → coding → schedule → feed → goals）之前，或放进同一个 PR。
+13. **各处引用统一成一种形状。** 今天用 `{ artifact_id, version }`（`ArtifactReference`）的地方——成果库、角色、置物架、宿主与插件运行时、coding、goals、git——改成 `AssetRef`；主线、搜索、总览、放置、待你处理以后存引用时直接用 `AssetRef`。按线的文件分布见第 3 节第 18 行。
+
+做完以后，没有任何库需要跨文件原子提交，全员 `WAL + NORMAL` 不留例外。
+
+### 11.4 有代价的地方（单列）
+
+1. **多台设备离线时固定同一个对象。** 两边各得一个版本 UUID，同步后都保留，但序号会撞。处理办法是按「固定时间 ＋ 版本 UUID」重排成连续的序号。别处引用里存的是当时的序号，可能和重排后的不一致；打开时按 UUID，所以不会打开错（第 9 节第 7 点）。
+2. **主人停用或卸载后，只能用通用方式打开。** 产物在平台的存放处，按 UUID 照样读得出，但没有主人的专用视图：成果库按当时的信息列出，按 `media_type` 用通用方式打开（JSON 与文本直接看，文件下载或交给声明了这种类型的别的插件）。重装同一个插件（同一个 UUID）后恢复专用视图。
+3. **移动对象时固定版本跟着走，会改变今天的行为。** 今天固定版本留在原项目；已定改成跟着走（第 9 节第 6 点）。若以后要回到留下，做法是：固定版本不随对象移动；主人在源对象的行上记自己的「最后序号」，这是主人自己的事实，不算回写；原项目的成果库照旧列出。这样也走得通。
+4. **固定不再改源对象的修订号。** 今天固定时会顺手改源行的 `updated_at` 和 `artifact_version`，源对象的修订号因此加 1。以后不改源行。依赖「固定后修订号会变」的地方要跟着改，比如 ppt `promote` 返回的 `version: current.version + 1`。这由 B 在改插件时处理。
+5. **成果可能晚一点出现。** 登记在主人提交之后；两步之间崩溃时，要等下一次 `invalidate` 或打开成果库重建后才出现。不会丢，只是晚。
+6. **别处的引用不随对象删除。** 按[跨项目引用不做严格限制](spec.md)的裁决，宁可显示「已不在」，也不做跨库连带删除。
+7. **个人空间的残留只增不减。** 个人空间不会被删除，第 2、11 条里两步之间崩溃留下的产物在这里没有清理时机，只会慢慢累积。崩溃本来就少，量很小；真要清，以后加一个本人手动触发的「整理存放处」，不做自动清扫（理由见第 11.7 节）。
+
+### 11.5 谁做、什么顺序
+
+| 步 | 做什么 | 线 | 波 |
+| --- | --- | --- | --- |
+| ① | `platform/asset-ref.ts` 与 SDK `mintAssetUuid()` | C，`113-3A` | 1 |
+| ② | Home 级按 UUID 存取的文件存放处、元数据与 `BlobHandle`；项目删除时按第 11.3 节第 10 条一起删 | S | 2 |
+| ②A | 本机同步接产物：任何主人同步集合里的 `AssetBlobInfo` 摘要由平台列进 `attachments` 并上传；按 UUID 解析出 `not_local` 时从服务端按摘要下载进存放处。服务端不改 | S 写（`modules/sync-replication/src/blob-transfer.ts` 是 S 的）；`apps/local-host/src/project-replication-content.ts`、`packages/plugin-runtime/src/sync-binding.ts` 是 X 的文件，S 动之前在 #1743 提小请求，X 合审；X 线同步写手合审协议 | 2～3，在第 ④ 步之前（否则 B 改完插件后第二台设备打不开固定版本） |
+| ③ | 成果库改成引用索引：新增登记动作与「按主人重建」，和旧接口并存；`ArtifactReference` 的消费者逐个换成 `AssetRef` | A | 2～3 |
+| ④ | form、dataset、pages、ppt、work-brief 改成主人自己存固定版本；feed 的摘录同样改成自己存版本、登记 `AssetRef`；goals、feed、inbox 的流水进自己的库，待你处理与上下文改为按来源登记 | B（A、S 合审） | 3，在迁库之前或同一个 PR |
+| ⑤ | 最后一个消费者换完后，同一个 PR 删旧（第 3 节第 17～19 行） | A 出，X、S 合审 | 3 |
+
+和 S 线的先后：五个固定成果插件的 `database.ts`（带 `pinned_rows`）与 `plugin-home-database-client.ts`（`pinnedJournal`）S 也要改（库声明只留 `partition`、路径键换 `plugin_uuid`）。**B 的第 ④ 步先合**，拿掉 `pinned_rows` 与回滚日志分支；S 改库声明的 PR 在它之后，届时这些文件里已经没有固定成果的部分。S 若先到，就只改不涉及 `pinned_rows` 的行，后合的一方同步。
+
+每一步都是先新增、再逐个换、最后删，单个 PR 不超过约 60 个文件，不占机械窗口。
+
+### 11.6 多人共享：本机存引用，服务端存产物（用户 2026-11-29 补充）
+
+用户的话：「本机存uuid引用，服务端可以存上传的真实产物，a用户发布时上传，b用户从服务端根据uuid下载，这样项目库不存产物」。
+
+**核对现状**：同步服务端今天已经有按内容摘要存取、分块上传的产物仓（`server/src/sync/blobs.rs`、`blob_store.rs`，表 `sync_blobs`、`sync_blob_parts`，按 `(space, digest)` 去重），成果同步时大于 64 KiB 的正文和导入原件已经走「附件」上传（`modules/artifacts/src/sync-content.ts` 的 `format: 2`）。所以「按 UUID 上传、按 UUID 下载」不是从零做：服务端仍按摘要存字节（同一份内容只存一次），本机记录里有「资产 UUID → 摘要」，取的时候用 UUID 找到摘要再下载。
+
+**做法**（本机一侧由 S 线接，第 11.5 节第 ②A 步）：
+
+1. A 发布：主人的固定版本记录（含摘要）随同步走；产物按摘要上传到服务端产物仓，并作为这条同步事件的 `attachments` 发出。后者不能省：服务端会回收 24 小时后仍没有任何 `sync_events.attachments` 指向的产物（`server/src/sync/maintenance.rs`），只写在记录正文里的摘要护不住它。今天只有成果库的编码器会发 `attachments`（`sync-content.ts`），所以本机要加一处通用的：任何主人的同步集合，只要记录里带 `AssetBlobInfo`，平台就替它把摘要列进 `attachments`。上传失败可重试，按摘要幂等。
+2. B 拿到：同步下来的是记录和引用，`AssetBlobInfo.local` 为 `false`；B 要打开时按 UUID 查到摘要，从服务端下载，存进本机存放处后 `local` 变 `true`。下载前解析引用得到 `AssetResolution` 的 `not_local`，界面照当时的信息显示，并提供「下载」。
+3. 同一个人的多台设备也走这条路，不再把正文塞在同步记录里。
+
+**本批范围与会不会返工**：统筹的划分（本批落本机形态与键，服务端流程后续批次）基本可行，但有一处要提前：**同一个人在多台设备间看固定版本，今天已经能用**（靠上面那条附件上传），如果本批把产物移出同步记录、又不接上服务端产物仓，第二台设备就打不开了，这是回退。建议本批就把第 1、2 步接到**现有**的产物仓上（只是把键从「成果编号」换成「资产 UUID → 摘要」，服务端不改，复用它已有的 `attachments` 与分块上传），后续批次只补「项目成员之间」的权限和清理，不改形状。照这样，后面不返工的前提是本批定下四样：`AssetBlobInfo`（含摘要与 `local`）、`not_local` 这个解析结果、同步记录里带摘要不带产物、任何主人集合都能发 `attachments`。前两样在 `113-3A`，后两样是第 11.5 节第 ②A 步。
+
+**统筹点名的四个问题**：
+
+| 问题 | 答 |
+| --- | --- |
+| 固定版本不可变由谁保证 | 平台的文件存放处：同一个 UUID 只写一次，不同摘要拒绝；记录里的摘要在读取和下载时核对。主人只能新建一版，改不了旧的 |
+| 主人插件被移除后（数据保留），引用怎么取到产物 | 产物在平台存放处，按 UUID 直接读；没有主人的专用视图时按 `media_type` 通用打开（第 11.4 节第 2 条）。本机没有就按 UUID 从服务端下载，与主人在不在无关 |
+| `artifacts.produces` 声明的导入文件类成果放哪 | 同一个存放处，主人是 `system.artifacts`；成果库记它的引用和本人加的事实，和插件固定的版本一视同仁 |
+| 删除项目时引用和产物各由谁清 | 都由唯一的项目删除服务清：分区库、存放处里属于这个项目的产物（按第 11.3 节第 10 条判断，对象移走了的不删）、成果库在这个分区的行一起删；别处的引用不连带删，显示「已不在」（第 11.3 节第 10 条）。服务端产物仓里这个项目的产物，按现有同步保留与清理规则走（`server/src/sync/retention.rs`），项目成员之间的清理规则在后续批次 |
+
+### 11.7 留下的判断，与拿不准的校验
+
+简化去掉的是仪式（跨库同提交、成果编号回写、版本三方取大）；能防住真实错误的判断照留：
+
+| 判断 | 为什么留 | 在哪 |
+| --- | --- | --- |
+| 引用的 UUID 找不到主人或对象 | 不报错、不删引用，返回 `AssetResolution` 的 `deleted`/`owner_unavailable`/`not_local`，界面凭当时的信息显示并说明原因 | 解析引用处（成果库、放置、主线等） |
+| 同一个 UUID 的产物只写一次，不同摘要拒绝 | 「固定版本」不可变的唯一保证；不挡用户，改了内容就是新的一版 | S 的文件存放处 |
+| 读取与下载时核对摘要 | 防损坏和传错 | S 的文件存放处、同步下载 |
+| 本人决定与验收证据按 `snapshot.sha256` 核对精确版本 | 今天靠成果库是「不可变版本引擎」保证；固定版本记录搬到主人库后，主人能删记录但改不了存放处里的产物，比对摘要就能发现「指的不是那一版了」 | `horizontal/project-approvals`、`modules/acceptance` |
+| 登记引用时，主人取自调用上下文，不取自输入 | 防止一个插件冒用另一个主人的名义登记（`C-05` 可信身份从上下文来） | 成果库登记动作 |
+| 撤权、取消、停用后不再登记、不再上传 | `C-09` | 登记与上传动作走 `beforeEffect()` |
+| UUID 形状无效直接拒 | 输入明显无效 | `isPluginUuid`、`isAssetUuid` |
+| 删除项目只由唯一的删除服务清 | 一处清，不会两处各清一半 | `project-deletion-service.ts` |
+| 不做孤儿清扫 | 主人停用时读不到它的列表，清扫会误删本该能打开的产物；崩溃残留随项目删除清（按「不过分简化」，这是删掉一个会出错的机制，不是删检查） | 第 11.3 节第 10 条 |
+
+拿不准、先留着，交统筹定：
+
+1. **登记引用时要不要向主人核实「确有此物」**（成果库收到登记后，回头问主人这条 UUID 在不在）。留：能挡住插件 bug 登记出不存在的条目。代价：每次登记多一次读。也可以改成只在重建时对账。
+2. **`AssetSnapshot.title` 要不要求非空**。留：空标题在列表里无法辨认。对插件来说，这算格式要求还是合理检查，拿不准。
+
+## 12. 其他用户裁决的合同落点（2026-11-29）
+
+### 12.1 验收证据不分档（`D-35`）
+
+删的合同在第 3 节第 20 行：`modules/acceptance.ts` 的 `AcceptanceTier`、`AcceptanceCheckKind`、证据上的 `kind`/`tier`，`acceptance_checks` 建表里的约束，以及共享审查合同 `platform/reviews.ts` 里 `ReviewEvidence` 的三档 `tier`。本人逐项认可（今天的 `person_accepted` 那一支）保留，但只作为「本人的决定引用」，不再叫一档。证据只如实记三件事：谁报的、跑了什么、结果如何。「证据层级只能由平台判定」这条规则和对应的不变量一并删除（对账分支已改 `AGENTS.md` 的说法）。这是改形状，由 A 在 `113-6` 的 PR 里连同约 20 个消费者一起改，T 合审拒绝测试。
+
+### 12.2 不面向用户的提示词
+
+合同写法由合同台定：`override_policy?: "editable" | "protected"` 换成 `internal?: true`。
+
+- **不写**：面向用户，全开放（可以看、改、重置、导入、导出、同步）。
+- **写 `internal: true`**：不在设置里展示，不导出，也不接受改写、重置、导入或同步覆盖。
+
+这样改的理由：字段名直接说「给谁看的」，比说「禁止什么」更准；不写就是开放，和默认放行一致。这不是新增的运行期限制，只是把平台内部的提示词不放进用户的设置页（用户裁决）。消费者见第 3 节第 21 行，由 A（资产 ③ 提示词）在自己的 PR 里改，R、U、T 合审。提示词上的 `version`（出厂文字改义时提示「默认已更新」）不在这次裁决里，不动。
+
+### 12.3 创作台空窗
+
+K 线在波 2 删旧 DSL 时，同一个 PR 删 `platform/plugin-builder.ts` 里的 DSL 合同与全部消费者（`horizontal/plugin-studio`；`apps/local-host/src/plugin-builder/` 18 个文件，被 `installed-plugin-host.ts`、`project-deleted-owners.ts` 等 X 的文件引用，由 X 合审，X 同期改这几个文件时 K 先合；`apps/workbench` 的创作台页面由 U 合审），`pnpm studio:replay` 随这个 PR 退役，G 线配一个只删对应 CI 步骤的小 PR。新创作台的 Advanced Settings 与沙箱调用合同按新增先合。新创作台写出的插件要等波 3 单扩展进程合入后才能安装试跑；在这之前，合同台不为它加任何过渡合同。

@@ -257,10 +257,14 @@ export class IntegrationRegistry {
     }
     // A package's source is pulled through the instance of the partition that asks (a pull names its project); a built-in driver has one.
     const instance = (driver: IntegrationDriver | undefined) => driver?.instances && partitionId !== undefined ? driver.contribution(partitionId) : driver?.contribution();
-    const driver = this.drivers.get(entry.plugin_id), contribution = instance(driver);
+    // The partition's instance entry itself, not only what it contributes: the installation attached again in that partition joins the same
+    // driver with a new entry, so a check held for the instance before it does not come back with it (RAC-2615).
+    const slot = (driver: IntegrationDriver | undefined) => driver?.instances
+      && (partitionId !== undefined ? driver.instances.get(partitionId) : [...driver.instances.values()].find(item => item.live()));
+    const driver = this.drivers.get(entry.plugin_id), contribution = instance(driver), held = slot(driver);
     const current = () => {
       if (this.declarations.integration(integrationId) !== entry || this.drivers.get(entry.plugin_id) !== driver
-        || !contribution || instance(driver) !== contribution) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的原提供实例已变化`);
+        || !contribution || instance(driver) !== contribution || slot(driver) !== held) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 的原提供实例已变化`);
     };
     // Captured before binding can wait: even its failure belongs to this producer instance.
     retain?.(current);

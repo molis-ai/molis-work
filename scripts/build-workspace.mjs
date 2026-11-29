@@ -16,7 +16,6 @@
 // node_modules/.cache/molis-work-build/records.json of this checkout, never in dist/. A build that reads a file outside its package
 // without depending on that package is not seen: `pnpm build:clean` builds everything. CI starts with no records, so it builds all.
 // Workspace planning and compilation share the local machine slot with the root build, tests and health checks.
-import { generateVersions } from "./generate-versions.mjs";
 import { spawn, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -220,10 +219,6 @@ async function main() {
   const args = process.argv.slice(2);
   const options = parseOptions(args);
   await acquireSlot("build", { label: `build ${path.basename(root)}` });
-  // The build only refuses stale outputs. Whether a new declaration bypasses the source is the release gate's business: one more
-  // `version: 1` on some branch must not stop this machine's build.
-  const staleVersions = generateVersions();
-  if (staleVersions.length) throw new Error(`Stale version outputs (run pnpm versions:generate):\n${staleVersions.join("\n")}`);
   const started = Date.now();
   const current = plan(options);
   console.log(`build-workspace: ${current.stale.size} of ${current.buildable} packages to build, ${current.buildable - current.stale.size} unchanged`);

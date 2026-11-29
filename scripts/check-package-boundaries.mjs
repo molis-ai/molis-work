@@ -18,7 +18,6 @@ import {
 } from "@molis-ai/molis-work-test-kit";
 
 import { isMainScript } from "./script-paths.mjs";
-import { versionSource } from "./version-source.mjs";
 import { checkWorkspacePackages, REGISTERED_PLUGINS, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
 export { checkStandaloneReviewPort };
@@ -252,7 +251,6 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
     errors.push(`${listenerPath}: Listener Host must remain Provider-neutral`);
   }
 
-  const centralVersions = versionSource(repositoryRoot).versions;
   for (const name of ["github", "gmail", "rss"]) {
     const pluginRoot = path.join(repositoryRoot, "plugins/official-integrations", name);
     const manifestPath = path.join(pluginRoot, "manifest.json");
@@ -262,11 +260,8 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
     }
     const manifest = readJson(manifestPath);
     if (
-      manifest.schema_version !== centralVersions["manifest.schema"] || manifest.host_api_version !== centralVersions["host.api"]
-      || manifest.kind !== "integration"
+      manifest.kind !== "integration"
       || !String(manifest.plugin_id ?? "").startsWith("io.molis.work.integration.")
-      || !String(manifest.version ?? "").match(/^\d+\.\d+\.\d+/u)
-      || !String(manifest.publisher?.signature ?? "").trim()
       || !Array.isArray(manifest.entrypoints)
       || manifest.entrypoints.length === 0
     ) {
@@ -277,7 +272,7 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
       errors.push(`plugins/official-integrations/${name}/package.json: install package must include manifest.json`);
     }
     const entrypoint = fs.readFileSync(path.join(pluginRoot, "src/index.ts"), "utf8");
-    for (const identity of [manifest.plugin_id, manifest.version, manifest.publisher?.signature]) {
+    for (const identity of [manifest.plugin_id]) {
       if (typeof identity === "string" && !hasInText(entrypoint, JSON.stringify(identity))) {
         errors.push(`plugins/official-integrations/${name}: source Manifest differs from manifest.json identity`);
       }

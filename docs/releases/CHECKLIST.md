@@ -10,10 +10,10 @@
 
 ## 1. 定版本，写材料
 
-- [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。自有版本变动看 `git diff <上个 tag> -- tooling/versions.json`；各库与带版本文件清单见第 3 节。
+- [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。各库与带版本文件清单见第 3 节。
 - [ ] 这个版本是 1.0.0 或之后、并且会装到开发机之外吗？用户 2026-10-08 的决定 #15：「不留兼容」到第一个装到开发机之外的版本为止；用户 2026-10-29 又定「1.0.0 之前都是开发版本」，2026-11-26 进一步明确开发前阶段零存量、零迁移、全量 v1。两样都是的话，发布 PR 把版本号、日期和提交写进 [docs/system/CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 顶部的「起点日期」，把第 3 节标为已结束，并启用第 4 节的读取兼容与持久化升级链（第 5 节的前置须在发版前就位）。有一样不是的话，在这一项写明「不是外部版本」，所有合同与持久化库继续保持干净 v1、不写升级段。
-- [ ] 改版本号：只改 `tooling/versions.json` 的 `product.release`，再跑 `pnpm versions:generate`。它会把新值写进根 `package.json`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop`，以及代码里所有标了 `@version product.release` 的地方：`apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）、各内置插件的 Manifest 和成果库的生产者身份（[POLICY.md](POLICY.md) 第 1 节）。这些地方都不要手改：`pnpm build` 发现生成结果过期就失败。
-- [ ] 内置插件清单的版本与摘要：`BUILTIN_PLUGIN_CATALOG` 中现行的内置 Manifest（不在这里写死个数）均等于产品版本；`verify-release-versions.mjs` 核对源码，`tests/plugin-declaration-rules.test.ts` 核对构建后的目录。官方集成、示例与第三方插件独立编号。跑 `tests/plugin-release-artifact.test.ts` 验证 `bundled` 清单降版及同版本摘要变化仍跟随宿主。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
+- [ ] 改版本号：同一个 PR 里改根 `package.json` 的 `version`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）。`node scripts/verify-release-versions.mjs` 核对这五处一致（[POLICY.md](POLICY.md) 第 1 节）。
+- [ ] 内置插件清单的版本与摘要：`BUILTIN_PLUGIN_CATALOG` 中现行的内置 Manifest（不在这里写死个数）均等于产品版本，`tests/plugin-declaration-rules.test.ts` 核对构建后的目录（插件版本号随第 113 批 `113-5` 取消）。官方集成、示例与第三方插件独立编号。跑 `tests/plugin-release-artifact.test.ts` 验证 `bundled` 清单降版及同版本摘要变化仍跟随宿主。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
 - [ ] [CHANGELOG.md](CHANGELOG.md)：`[Unreleased]` 改成 `[<版本>] - <日期>`，上面另起一个空的 `[Unreleased]`，页尾比较链接（若有）跟着改。
 - [ ] 写 `docs/releases/v<版本>.md`，包含「兼容与升级」（开发前阶段说明干净 v1 与需手动重接的 Runtime；1.0 起列库版本变更与升级说明）和「发布范围与验证」（真实的回归数字、已知失败、没验证的东西）。
 - [ ] `node scripts/verify-release-versions.mjs` 通过（打 tag 时再加 `--tag v<版本>`）。
@@ -29,7 +29,7 @@
 
 ## 3. 各库版本表
 
-开发前阶段（2026-11-26 定）：所有持久化 SQLite 库与带版本 JSON 文件一律固定为干净版本 `1`，零 `upgrades` 升级步骤、零读时兼容、零开发金样。自有版本统一由 `tooling/versions.json` 维护，并由 `scripts/gates/initial-versions.mjs` 与 `scripts/verify-release-versions.mjs` 核对代码与版本表一致；本表作各库与带版本文件的现行参考清单（不再作为门禁自动解析表）。每个库的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。位置都相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
+开发前阶段（2026-11-26 定）：所有持久化 SQLite 库与带版本 JSON 文件一律固定为干净版本 `1`，零 `upgrades` 升级步骤、零读时兼容、零开发金样。版本号直接写在各库的基线里（中央版本表与 v1 锁定检查已随第 113 批 `113-2` G1 退役）；本表作各库与带版本文件的现行参考清单（不再作为门禁自动解析表）。每个库的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。位置都相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
 
 创作台在空 Home 新建 v1 草稿后，重启须保留配图使用的安装及连接。角色模板发布、安装并由用户采用后，从 Characters 读回作者的正文。
 

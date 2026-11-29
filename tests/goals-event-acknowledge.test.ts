@@ -367,30 +367,13 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
   });
 });
 
-// RCPT-383: the callable contract is written down in tooling/gates/actions (the action-contract snapshot, which tests/action-contract-snapshot
-// checks against the Manifests): the new action is one row at @1 that only an Agent or an MCP session may call, and the three event reads
-// are registered only at @1 for the expanded strict system payload (docs/system/CONTRACT-CHANGES.md).
-test("RCPT-383: the action snapshot has one goals.events.acknowledge@1 row for agent and mcp only, and the event reads only at @1", async () => {
-  const text = await readFile(new URL("../tooling/gates/actions/actions.tsv", import.meta.url), "utf8");
-  const header = text.split("\n").find(line => line.startsWith("capability_id\t"))!.split("\t");
-  const rows = text.split("\n").filter(line => line && !line.startsWith("#") && !line.startsWith("capability_id\t")).map(line => {
-    const cells = line.split("\t");
-    return Object.fromEntries(header.map((name, index) => [name, cells[index]])) as Record<string, string>;
-  });
-  const of = (id: string) => rows.filter(row => row.capability_id === id);
-  const acknowledgeRows = of("goals.events.acknowledge");
-  assert.equal(acknowledgeRows.length, 1, "one row, one version");
-  const [row] = acknowledgeRows;
-  assert.equal(row!.version, "1");
-  assert.equal(row!.provider, "io.molis.work.goals");
-  assert.equal(row!.operation, "command");
-  assert.equal(row!.audiences, "agent,mcp", "no user, workflow or plugin audience");
-  assert.equal(row!.permissions, "goals:write");
-  for (const id of ["goals.events.list", "goals.events.latest", "goals.events.read"]) {
-    const reads = of(id);
-    assert.deepEqual(reads.map(read => read.version), ["1"], `${id} is registered only at @1`);
-    assert.equal(reads[0]!.audiences, "agent,mcp,user,workflow");
-  }
+// RCPT-383: the new action is a command that only an Agent or an MCP session may call: not a page, a workflow or an installed plugin.
+test("RCPT-383: goals.events.acknowledge is a command for agent and mcp audiences only", () => {
+  const definition = goalsActions.acknowledge;
+  assert.equal(definition.capability_id, "goals.events.acknowledge");
+  assert.equal(definition.operation, "command");
+  assert.deepEqual(definition.action.audiences, ["agent", "mcp"], "no user, workflow or plugin audience");
+  assert.equal(definition.action.plugin, false);
 });
 
 test("BL-1017: when the rig's first close step throws, the web server and Host still close, the directory goes and that error is reported", { timeout: 120_000 }, async () => {

@@ -473,7 +473,7 @@ export function clearInExistingHomeSqlite<T>(homeDirectory: string, storeName: s
 }
 
 // Held Home connections. They live here, beside `openBaselineHomeSqlite`, because they only pass on the baseline their
-// caller names: the release check reads the named baseline at each caller (scripts/verify-release-versions.mjs).
+// caller names.
 
 interface Held {
   readonly db: DatabaseSync;

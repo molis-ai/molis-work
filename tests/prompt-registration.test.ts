@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contentVersionKey } from "../scripts/gates/initial-versions.mjs";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -107,19 +106,6 @@ function ownerConstant(file: string, name: string, seen = new Set<string>()): st
   }
   return undefined;
 }
-
-test("N31-ALL-PROMPTS-01 every registered instruction, Agent prompt and built-in method declares the version its entry in tooling/versions.json gives", () => {
-  const versions = (JSON.parse(read("tooling/versions.json")) as { versions: Record<string, number> }).versions;
-  for (const [id, prompt] of registeredPrompts()) {
-    const entry = contentVersionKey("prompt", prompt.prompt_id, id.slice(0, id.lastIndexOf("/")), versions);
-    assert.ok(entry, `${id} has no entry`);
-    assert.equal(prompt.version, versions[entry], id);
-  }
-  for (const definition of DEFINITIONS) for (const method of definition.manifest.methods ?? []) {
-    assert.ok(Object.hasOwn(versions, `method.${method.skill_id}`), `${definition.manifest.plugin_id}/${method.skill_id} has no entry`);
-    assert.equal(method.version, versions[`method.${method.skill_id}`], `${definition.manifest.plugin_id}/${method.skill_id}`);
-  }
-});
 
 function unwrapExpression(node: ts.Expression): ts.Expression {
   let current = node;

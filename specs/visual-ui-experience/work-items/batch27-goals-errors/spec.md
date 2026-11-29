@@ -29,7 +29,7 @@
 | A 已选，原样透出已知的记录错误 | 项目和 Home 均说明有一条 Goals 记录读不出来。 | 本次坏行从 `personal_unavailable/unavailable` 改为 `goals.storage.record_unreadable/internal`，采用共用错误模型的 HTTP 入口随之由 503 变为 500。按码分支的固定调用方须把该故障视为记录待修，继续按原码处理 Home 不可用。 |
 | B 未采用，保留 `personal_unavailable`，添加已知原因 | 项目用同一句记录读取失败文案，使用通用 API 的人可从错误详情确认具体原因。 | 外层码与 503 保留，详情须稳定提供原因为 `goals.storage.record_unreadable` 的结构。按外层码或 HTTP 状态判断的工具仍会把坏行识别为暂时不可用。要区分须读取原因，只有消息的消费者也须靠文案辨认。 |
 
-用户 2026-11-09 已选 A，只在同一插件的这次已登记 Home 读取中识别精确的现有码及类别，直接保留错误对象的码、消息和允许透出的详情。真实无 Home、Home 依赖不可用及其他加载错误沿用 `goals.planning.personal_unavailable` 的现行映射。外层分派的权限拒绝由原入口处理。工作流的固定动作引用、助理工具的已选动作和 MCP 工具名继续使用原 id、版本、提供方与成功 schema，错误码与类别的改变仍是调用合同变化。 [合同变更流程](../../../../docs/system/CONTRACT-CHANGES.md) · [动作快照](../../../../tooling/gates/actions/actions.tsv)
+用户 2026-11-09 已选 A，只在同一插件的这次已登记 Home 读取中识别精确的现有码及类别，直接保留错误对象的码、消息和允许透出的详情。真实无 Home、Home 依赖不可用及其他加载错误沿用 `goals.planning.personal_unavailable` 的现行映射。外层分派的权限拒绝由原入口处理。工作流的固定动作引用、助理工具的已选动作和 MCP 工具名继续使用原 id、版本、提供方与成功 schema，错误码与类别的改变仍是调用合同变化。 [合同变更流程](../../../../docs/system/CONTRACT-CHANGES.md) · 动作快照（`tooling/gates/actions/actions.tsv`）（已随第 113 批 `113-2` 退役）
 
 取消优先。处理器前的取消由现有分派短路。加载失败时应保留原信号已中止的原因与已经归类的取消，使用 SDK 的 `actionErrorKind` 识别只带 `actions.cancelled` 码的标准取消。该码在平台表里是 `cancelled`，构造 `ActionError` 时的 `kind` 字段可省略。只有原调用仍有效，才可把这次 Home 的记录错误及详情交给原调用方。沿用原 control 的同步授权检查，尤其核对 Home 拒绝返回到项目这一跳是否已检查原调用。发现缺口时在转交详情前检查该 control，不加异步发现或授权查询。已撤权、已停用及过期调用走现有拒绝和事务栅栏。 [平台错误表](../../../../packages/contracts/src/platform/action-errors.ts) · [共同分类](../../../../packages/plugin-sdk/src/errors.ts) · [原调用与权限栅栏](../../../../packages/plugin-runtime/src/action-scope.ts) · [S-18](../../../../docs/system/security-invariants/S-18.md)
 

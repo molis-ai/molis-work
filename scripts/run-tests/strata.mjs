@@ -66,7 +66,6 @@ const REQUIRED_GATE_RULE_FILES = [
   "tests/translation-check.test.ts",
   "tests/vendor-provenance.test.ts",
   "tests/verify-release-versions.test.ts",
-  "tests/version-source.test.ts",
 ];
 const namedGateRules = new Set(REQUIRED_GATE_RULE_FILES);
 // S-19 and S-48 run on every code build; native checks and Studio replay have their own jobs/steps.

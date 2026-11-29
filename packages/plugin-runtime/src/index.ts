@@ -303,7 +303,6 @@ export class PluginRuntime implements PluginRuntimeApi {
       let privateDataSnapshot: unknown;
       let hasPrivateDataSnapshot = false, recoverable = stopped;
       let committedDatabase: PluginInstanceRecord | undefined;
-      let releaseSettings: (() => void) | undefined;
       try {
         input.assertCurrent?.();
         if (current.execution !== "sandbox" && this.executor.capturePrivateData && this.executor.restorePrivateData) {
@@ -315,9 +314,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 
         restoration?.beforeCommit();
         input.assertCurrent?.();
-        assertDeclarationsFree(target, current.install_id, this.options.declarationOwners, true);
         const upgraded = versionChangeRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() });
-        if (current.state !== "disabled") releaseSettings = this.options.declarationOwners?.retainSettings?.(stopped, upgraded, target, oldDefinition?.manifest);
         this.register(input.definition);
         if (databaseChange) {
           await commitInstalledVersion(this.executor, this.repository, input.definition, {
@@ -372,8 +369,6 @@ export class PluginRuntime implements PluginRuntimeApi {
           throw pluginErrors.upgrade_rollback_failed(`升级失败且私有数据回滚失败，旧插件已停止：${safeErrorMessage(dataRollbackError)}`);
         }
         throw error;
-      } finally {
-        releaseSettings?.();
       }
     });
   }
@@ -595,7 +590,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     }
     const definition = requireDefinition(this.definitions, current);
     assertPresentationAdmitted(definition.manifest, this.options.assertPresentation, { retained: current });
-    assertStartable(definition.manifest, current, this.options.declarationOwners, true);
+    assertStartable(definition.manifest, current);
     const recoveryCount = current.recovery_count + 1;
     try {
       assertStartIdentity(current, definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);

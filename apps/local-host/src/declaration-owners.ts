@@ -1,59 +1,35 @@
 import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { holdsInstalledEdition, readPluginReleaseManifest, type DeclarationOwner, type DeclarationOwners } from "@molis-ai/molis-work-plugin-runtime";
+import type { DeclarationOwner, DeclarationOwners } from "@molis-ai/molis-work-plugin-runtime";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
-import { systemSettingOwners } from "./system-setting-owners.js";
 import { HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
-import { heldInstalls, sameInstallScope, type InstallScope } from "./plugin-holders.js";
+import { heldInstalls, sameInstallScope } from "./plugin-holders.js";
 import { shippedParts } from "./plugin-registry.js";
 import { fixtureDeclarationsFor } from "./home-side.js";
-
-const settingKeys = (manifest: PluginManifest): string[] => manifest.settings_entries?.entries.map(entry => entry.key) ?? [];
 
 function exactDefinition(manifest: PluginManifest | undefined, record: PluginInstanceRecord): PluginManifest | undefined {
   return installedManifestMatches(record, manifest) ? manifest : undefined;
 }
-
-/** Old keys still needed if a candidate version in this Home fails to start. Each change releases its own entry after commit or restoration. */
-export function createSettingsVersionClaims() {
-  const claims = new Set<{ scope: InstallScope; candidate: PluginInstanceRecord; keys: readonly string[] }>();
-  return {
-    hold(scope: InstallScope, candidate: PluginInstanceRecord, keys: readonly string[]) {
-      const claim = { scope, candidate, keys };
-      claims.add(claim);
-      return () => { claims.delete(claim); };
-    },
-    keysFor(scope: InstallScope, record: PluginInstanceRecord): readonly string[] {
-      for (const claim of claims) {
-        if (sameInstallScope(claim.scope, scope) && holdsInstalledEdition(record, claim.candidate)) return claim.keys;
-      }
-      return [];
-    },
-  };
-}
-export type SettingsVersionClaims = ReturnType<typeof createSettingsVersionClaims>;
 
 /** The plugins this build ships and the Host's own producers: their artifact names are reserved on every Home. */
 const shippedOwners = (): DeclarationOwner[] => [...shippedParts().map(entry => ({ plugin_id: entry.manifest.plugin_id, artifacts: entry.manifest.artifacts })),
   ...HOST_ARTIFACT_PRODUCERS.map(host => ({ plugin_id: host.plugin_id, artifacts: { produces: host.produces, consumes: [] } }))];
 
 /** A development run has only its own installation and the artifact names the build reserves (S-82). */
-const systemSettings = (): DeclarationOwner[] => systemSettingOwners.map(owner => ({
-  plugin_id: owner.provider_id, settings: owner.settings_entries.entries.map(entry => entry.key),
-}));
-
 export function developmentDeclarationOwners() {
-  const shipped = [...shippedOwners(), ...systemSettings()];
+  const shipped = shippedOwners();
   return (): readonly DeclarationOwner[] => shipped;
 }
 
-/** Artifacts keep one owner across the Home (S-82). Settings compare the current project and Home, or all scopes when checking Home. */
+/**
+ * Artifact types and link kinds keep one owner across the Home (S-82). Setting keys are not checked here: a key is named under the plugin that
+ * declares it, so different plugins may declare the same one, in one project or in several (user decision 2026-11-28, batch 109).
+ */
 export function declarationOwnersFor(home: string | null, current: NonNullable<Parameters<typeof heldInstalls>[1]>,
-  running: (pluginId: string) => PluginManifest | undefined = () => undefined, versions = createSettingsVersionClaims()): DeclarationOwners {
+  running: (pluginId: string) => PluginManifest | undefined = () => undefined): DeclarationOwners {
   const shipped = shippedOwners();
   const shippedIds = new Set(shipped.map(owner => owner.plugin_id));
   const packages = home ? new SandboxPackageStore(home) : undefined;
-  const projectSettings = current.scope.kind === "project" ? { home: true, projects: new Set([current.scope.project_id]) } : undefined;
   const unreadable = (record: PluginInstanceRecord) => new Error(`读不到已装插件 ${record.plugin_id} 的 Manifest`);
   // The one install table holds every partition's installations (batch 109-3), each checked by the Runtimes of the Home and of every other
   // partition. A definition the Host was handed to run in-process (a test's fixture; none in production, RAC-995) keeps no release row, so
@@ -61,41 +37,19 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
   const given = (record: PluginInstanceRecord) => home === null ? undefined
     : fixtureDeclarationsFor(home, "project").find(entry => entry.definition.manifest.plugin_id === record.plugin_id)?.definition.manifest;
 
-  const owners: DeclarationOwners = (manifest, installId, onlySettings) => {
-    const artifacts = !onlySettings && !shippedIds.has(manifest.plugin_id) && (manifest.artifacts.produces.length > 0 || !!manifest.artifacts.links?.length);
-    const settings = !!manifest.settings_entries?.entries.length;
-    const artifactOwner = (record: PluginInstanceRecord) => artifacts && !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_id;
-    const settingOwner = (record: PluginInstanceRecord, scope: InstallScope) => settings && record.state !== "uninstalled"
-      && (scope.kind === "home" || current.scope.kind === "home" || sameInstallScope(scope, current.scope))
-      && !(record.install_id === installId && sameInstallScope(scope, current.scope));
+  return manifest => {
+    if (shippedIds.has(manifest.plugin_id) || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return shipped;
+    const artifactOwner = (record: PluginInstanceRecord) => !shippedIds.has(record.plugin_id) && record.plugin_id !== manifest.plugin_id;
     try {
-      const held = artifacts || settings ? heldInstalls(home, current, artifacts ? undefined : projectSettings,
-        (record, scope) => artifactOwner(record) || settingOwner(record, scope)) : [];
-      return [...onlySettings ? [] : shipped, ...settings ? systemSettings() : [], ...held.map(item => {
+      return [...shipped, ...heldInstalls(home, current, undefined, record => artifactOwner(record)).map(item => {
         // Signed packages keep their manifest in their verified bundle, including before their supervisor starts.
         const readable = item.manifest ?? (sameInstallScope(item.scope, current.scope) ? exactDefinition(running(item.record.plugin_id), item.record) : undefined)
           ?? exactDefinition(packages?.installedManifest(item.record), item.record) ?? exactDefinition(given(item.record), item.record);
         if (!readable) throw unreadable(item.record);
-        return { plugin_id: item.record.plugin_id,
-          ...(artifactOwner(item.record) ? { artifacts: readable.artifacts } : {}),
-          ...(settingOwner(item.record, item.scope) ? { settings: [...settingKeys(readable), ...versions.keysFor(item.scope, item.record)] } : {}),
-        };
+        return { plugin_id: item.record.plugin_id, artifacts: readable.artifacts };
       })];
     } catch (error) {
-      const declarations = artifacts && settings ? "成果类型、链接种类和设置键" : artifacts ? "成果类型和链接种类" : "设置键";
-      throw pluginErrors.definition_conflict(`${manifest.plugin_id} 声明的${declarations}，现在核不了有没有被别的插件占着（${error instanceof Error ? error.message : String(error)}）`);
+      throw pluginErrors.definition_conflict(`${manifest.plugin_id} 声明的成果类型和链接种类，现在核不了有没有被别的插件占着（${error instanceof Error ? error.message : String(error)}）`);
     }
   };
-  owners.retainSettings = (previous, candidate, target, oldDefinition) => {
-    try {
-      const old = exactDefinition(oldDefinition, previous) ?? readPluginReleaseManifest(current.db, previous);
-      if (!old) throw unreadable(previous);
-      const next = new Set(settingKeys(target));
-      const lost = settingKeys(old).filter(key => !next.has(key));
-      return lost.length ? versions.hold(current.scope, candidate, lost) : undefined;
-    } catch (error) {
-      throw pluginErrors.definition_conflict(`换版前核不了旧设置声明（${error instanceof Error ? error.message : String(error)}）`);
-    }
-  };
-  return owners;
 }

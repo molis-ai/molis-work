@@ -126,7 +126,6 @@ const JOINED_BASELINE: Readonly<Record<string, number>> = {
   "plugins/native/coding/src/report.ts": 7,
   "plugins/native/coding/src/session-source.ts": 1,
   "plugins/native/dataset/src/search.ts": 1,
-  "plugins/native/git/src/operations.ts": 1,
   "plugins/native/goals/src/decision-results.ts": 1,
   "plugins/native/goals/src/fragment-offers.ts": 1,
   "plugins/native/goals/src/goal-event-application.ts": 1,

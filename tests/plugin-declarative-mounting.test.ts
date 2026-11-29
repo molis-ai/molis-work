@@ -50,7 +50,6 @@ function manifestFor(input: {
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: (input.permissions ?? []).map((permission) => ({
       permission,
-      required: true,
       reason: "测试权限",
     })),
     capabilities: { provides: [], consumes: [] },

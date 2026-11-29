@@ -292,7 +292,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 
 ### 跨分区读取与统一分区（`project_reach` 已退役）
 
-本人要在自己的页面里看到各个分区的内容（Todo 的“所有项目”），插件不再读别的分区：第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，旧的 `project_reach`、`projects:reach` 与 `caller.readable_project_ids` 已随第 109-3 批删除。每个分区的实例把要汇总的行写进自己库里的总览表（`overview_projection`），本人和经本人授权的个人助理经平台的 `overview.read@1` 读汇总，不唤醒任何插件（[partitions.md](partitions.md)「总览表」，S-partition-isolation）；裁决统一走 `UnifiedPermissionService`（仍严守个人助理默认盲于项目、设置页一键开关读摘要、读正文按次询问的既定边界）。
+本人要在自己的页面里看到各个分区的内容（Todo 的“所有项目”），插件不再读别的分区：第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，旧的 `project_reach`、`projects:reach` 与 `caller.readable_project_ids` 已随第 109-3 批删除。每个分区的实例把要汇总的行写进自己库里的总览表（`overview_projection`），本人和经本人授权的个人助理经平台的 `overview.read@1` 读汇总，不唤醒任何插件（[partitions.md](partitions.md)「总览表」，S-partition-isolation）；裁决统一走 `UnifiedPermissionService`（个人空间默认不跨空间；在个人空间「空间配置」勾选的空间长期双向可用、不再按次询问）。
 
 插件调自己的动作（`services.actions.invoke`）沿用外层调用的受众（S-73）：Agent 的调用经过插件的代码不会变成本人的；`start` 和定时器里没有外层调用，自调用按 `plugin` 受众，目标动作的 `audiences` 不放行 `plugin` 的就被拒。
 

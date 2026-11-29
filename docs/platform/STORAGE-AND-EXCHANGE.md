@@ -1,7 +1,7 @@
 # Storage and Exchange
 
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（WAL + 懒打开连接池，删除 `databases.project` / `databases.home`），平台 Home 69 存储收敛为 4 块内聚存储，合并 Artifact/ProcessItem 与 6→1 Home CAS，删除休眠升级引擎（仅留 ~250L 最小 `C-12` 护栏），备份恢复精简为轻量 SQLite 热备 + APFS `clonefile`（`D-57`），离线 `spaces/local/` 永不因云端令牌过期锁死本机 SQLite（`BLIND-09`／`10`）。
+> 核心收口：全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（WAL + 懒打开连接池，删除 `databases.project` / `databases.home`），平台 Home 69 存储收敛为 4 块内聚存储，合并 Artifact/ProcessItem 与 6→1 Home CAS，删除休眠升级引擎（仅留 ~250L 最小 `C-12` 护栏），备份恢复精简为轻量 SQLite 热备 + APFS `clonefile`（`D-57`），已登录用户断网或登录过期时本机 SQLite 照常可用、只暂停同步（`BLIND-10`）。
 > 本文中涉及休眠升级链、`databases.project` / `databases.home.project_rows`、`horizontal/evidence`、重型离线拷贝与演示项目特例的条款仅为过渡期现役记录，将于 `113-4`～`113-8` 随代码同步删改。
 
 ## 1. Storage

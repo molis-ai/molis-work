@@ -121,10 +121,11 @@ test("W3-06-F-04 Home KV survives shutdown, isolates installs and rejects an int
 });
 
 test("W3-06-F-04 candidate preflight is read-only and failed startup restores the original Home KV", { timeout: 60_000 }, async t => {
-  const probe = homeProbe(), next = homeProbe("homeprobe", "1.1.0");
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), whose private values it keeps there.
+  const probe = homeProbe(undefined, undefined, "project"), next = homeProbe("homeprobe", "1.1.0", "project");
   // The test acts as the Host's code: the candidate is the one other object admitted to the process (S-75 ⑥).
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition], installed: new Set([next.definition]) } });
-  const { platform, install } = await grantHomeProbe(host, probe);
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([next.definition]) } });
+  const { platform, install } = await grantHomeProbe(host, await project("Candidate preflight"), probe);
   probe.contexts.at(-1)!.services!.storage!.set("draft", "original draft");
   let checked: PluginUpgradeContext["services"];
   next.definition.validateUpgrade = async ({ context }) => { checked = context.services; assert.equal(context.services!.storage!.get("draft"), "original draft"); };

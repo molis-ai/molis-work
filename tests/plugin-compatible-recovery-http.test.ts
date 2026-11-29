@@ -10,6 +10,7 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restores an older Coding install (quarantined=${quarantined}) at the Host's version`, async () => {
@@ -30,7 +31,8 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.equal(created.status, 201);
     const projectId = (await created.json()).project.project_id;
     assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
-    db = openTestSqlite(path.join(root, "projects", projectId, "molis-work.db"));
+    // The Home's one install table (batch 109-3): the project's own library keeps no installation.
+    db = openTestSqlite(homeSqlitePath(root, "plugin-runtime"));
     const repository = new SqlitePluginRuntimeRepository(db);
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const oldRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
@@ -54,18 +56,19 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.equal((await request(retry, "POST", {}, false)).status, 403);
     assert.equal((await request(retry)).status, 405);
     if (quarantined) assert.equal((await request(ordinaryRetry, "POST", {})).status, 409);
-    assert.equal(repository.get(installed.install_id)!.state, quarantined ? "quarantined" : "crashed");
+    // A failed start is the system's stop, kept in the partition instance's memory (user decision 2026-11-28, batch 109-3): the page above
+    // says it, and the Home's install row keeps recording only the installation.
+    assert.equal(repository.get(installed.install_id)!.state, "installed");
     const recovered = await request(retry, "POST", {});
     assert.equal(recovered.status, 200, await recovered.text());
     const record = repository.get(installed.install_id)!;
-    assert.equal(record.state, "running");
-    assert.equal(record.recovery_count, quarantined ? 0 : 1);
+    assert.equal(record.state, "installed", "running is the instance's state, not the install row's");
     // Coding ships with the Host, so the restored install comes back at the Host's version (2026-10-04) with its grants.
     assert.equal(record.version, current.manifest.version);
     assert.equal(record.manifest_digest, pluginManifestDigest(current.manifest));
     assert.deepEqual(record.grants, installed.grants);
     assert.equal((await request(`${base}/api/plugins/io.molis.work.coding/release-quarantine`, "POST", {})).status, 409);
-    assert.equal(repository.get(installed.install_id)!.state, "running");
+    assert.match(await (await request(base)).text(), /data-coding/, "recovered: the project page draws Coding again");
     const diffResponse = await request(`${base}/api/plugins/io.molis.work.diff/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.

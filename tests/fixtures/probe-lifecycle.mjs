@@ -90,7 +90,7 @@ try {
     out.reenable = (await request(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, "POST", { plugin_id: KEY, expected_revision: await revision(projectId) })).status;
     out.reenabled = { notes: (await request(`${routes}/notes`)).body.notes?.map(note => note.title), state: (await installation())?.state };
 
-    // Revoke: without the write permission the probe does not start (it requires every permission it declares).
+    // Revoke: without the write permission the probe does not start (an installation holds every permission it declares).
     const running = await platform(), { install_id } = await installation();
     const grants = running.runtime.list().find(item => item.install_id === install_id).grants;
     await running.runtime.stop(install_id);
@@ -99,7 +99,9 @@ try {
     try { await running.runtime.start(install_id); } catch (error) { refused = error?.code ?? String(error); }
     out.revoked = { start: refused, route: (await request(`${routes}/notes`)).status, discovered: await discovered() };
     running.runtime.grant(install_id, grants);
-    await running.runtime.start(install_id);
+    // Install means grant (batch 109): no check refuses the narrowed start beforehand; its start fails where it reaches what it lacks,
+    // which the Runtime records as a crash (the system's stop), so the restored installation is recovered rather than started.
+    await running.runtime.recover(install_id);
     out.restored = (await request(`${routes}/notes`)).status;
 
     await running.runtime.stop(install_id);

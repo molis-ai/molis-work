@@ -9,7 +9,8 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginPlatform, DEMO_PROJECT_ID, homeStores, LocalProjectDatabase, seedDemoBoard, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./plugin-actions.js";
-import { person } from "./home-runtime.js";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture, person } from "./home-runtime.js";
 
 /** Business callbacks run only behind the real Runtime action registration and original gateway caller. */
 export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" = "home", version = "1.0.0") {
@@ -51,24 +52,25 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
     caller: (projectId: string | null = null): ActionCallContext => person(permissions, projectId) };
 }
 
-export async function grantOwnerFiles(host: MolisWorkLocalHost, probe: ReturnType<typeof ownerFilesProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id) };
+/**
+ * The probe granted everything it declares in one project's partition, where a fixture plugin runs since batch 109-3. Its files need a
+ * per-partition plugin (`partitionOwnerFilesProbe` in partition-plugin-fixture-b.ts).
+ */
+export function grantOwnerFiles(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof ownerFilesProbe>) {
+  return grantPartitionFixture(host, space, probe.id, probe.permissions);
 }
 
-export function ownerFileActions(host: MolisWorkLocalHost, probe: ReturnType<typeof ownerFilesProbe>) {
-  const action = host.homeActionClient();
+/** The probe's read and write actions, called as the person in `space`. */
+export function ownerFileActions(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof ownerFilesProbe>) {
+  const action = host.actionClient(space.reference);
   return {
     read(run: (client: PluginOwnerFilesClient) => unknown) {
       probe.behavior.read = run;
-      return action.invoke(probe.caller(), probe.readAction, {});
+      return action.invoke(probe.caller(space.project_id), probe.readAction, {});
     },
     write(run: (writer: PluginOwnerFilesWriter) => unknown) {
       probe.behavior.write = client => client.write(run);
-      return action.invoke(probe.caller(), probe.writeAction, {});
+      return action.invoke(probe.caller(space.project_id), probe.writeAction, {});
     },
   };
 }

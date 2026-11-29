@@ -126,7 +126,7 @@ test("S-45 the file the Host's entry was given is kept for this installation and
 });
 
 test("S-45 a project-level plugin's registrations stay in their project: the same installation and key in another project read nothing, and deleting the project forgets them, not the file", { timeout: 60_000 }, async t => {
-  const probe = localOriginalProbe("origprojects", { required: true }), env = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const probe = localOriginalProbe("origprojects"), env = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const a = await env.project("原始文件 A"), b = await env.project("原始文件 B");
   const files = realpathSync(mkdtempSync(join(tmpdir(), "originals-")));
   t.after(() => rmSync(files, { recursive: true, force: true }));

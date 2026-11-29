@@ -7,7 +7,8 @@ import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contr
 import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 
@@ -167,13 +168,16 @@ test("S-kit-catalog 10: an Agent cannot export a package or move prompt edits; a
 });
 
 test("S-kit-catalog 10: a plugin's page cannot reach the kit page's routes", { timeout: 60_000 }, async t => {
-  const a = homeProbe("kitexport");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [a.definition] } });
-  await grantHomeProbe(f.host, a);
+  // The plugin runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), and its page is opened in that project.
+  const a = homeProbe("kitexport", undefined, "project");
+  const f = await servePartition(t, [a.definition], {}, "Kit page");
+  await f.grant(a);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: a.id } });
+  assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };
-  for (const path of ["/api/kit/list", "/api/kit/package-export", "/api/kit/prompt-overrides/export", "/projects/personal/api/kit/package-export", "/projects/personal/api/kit/prompt-overrides/preview"]) {
-    const response = await f.request(path, { method: "POST", body: {}, headers: { "x-molis-plugin-page": page_id } });
+  for (const path of ["/api/kit/list", "/api/kit/package-export", "/api/kit/prompt-overrides/export", "/projects/personal/api/kit/package-export", "/projects/personal/api/kit/prompt-overrides/preview",
+    `${f.prefix}/api/kit/package-export`, `${f.prefix}/api/kit/prompt-overrides/preview`]) {
+    const response = await f.homeRequest(path, { method: "POST", body: {}, headers: { "x-molis-plugin-page": page_id } });
     assert.equal(response.status, 403, `${path}: ${await response.text()}`);
   }
 });

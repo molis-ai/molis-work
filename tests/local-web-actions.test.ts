@@ -102,9 +102,10 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
 });
 
 test("ASR-12 local caller construction reads declarations without evaluating discarded availability; real dispatch still enforces current policy and grants", async t => {
-  const probe = homeProbe("metadataread"), counts = { action: 0, scene: 0 };
+  // The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = homeProbe("metadataread", undefined, "project"), counts = { action: 0, scene: 0 };
   let blocked = false;
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] },
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] },
     actionAvailability: (_caller, action) => {
       counts.action++;
       return blocked && action.capability_id === probe.state.capability_id
@@ -112,8 +113,8 @@ test("ASR-12 local caller construction reads declarations without evaluating dis
     },
     sceneAvailability: () => { counts.scene++; return { available: true }; },
   });
-  await grantHomeProbe(f.host, probe);
   const project = await f.project("metadata declarations");
+  await grantHomeProbe(f.host, project, probe);
   await localWebActionContext(f.host, project.reference, []);
   counts.action = 0; counts.scene = 0;
   const caller = await localWebActionContext(f.host, project.reference, []);
@@ -141,7 +142,7 @@ test("ASR-12 local caller construction reads declarations without evaluating dis
   blocked = false;
   await f.host.actionClient(project.reference).invoke(caller, probe.state, {});
   assert.equal(probe.seen.length, 1);
-  await grantHomeProbe(f.host, probe, probe.permissions.filter(permission => permission !== "metadataread:read"));
+  await grantHomeProbe(f.host, project, probe, probe.permissions.filter(permission => permission !== "metadataread:read"));
   await assert.rejects(f.host.actionClient(project.reference).invoke(caller, probe.state, {}), { code: "actions.forbidden" });
   const later = await localWebActionContext(f.host, project.reference, []);
   assert.ok(!later.allowed_actions?.some(action => action.capability_id === probe.state.capability_id));

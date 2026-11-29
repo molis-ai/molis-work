@@ -1,28 +1,37 @@
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, LocalProjectDatabase, DEMO_PROJECT_ID, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { createPluginMaterialsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantMaterials, materialsProbe } from "./fixtures/materials-runtime.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 
-/** Another plugin the Host runs, holding the material permissions: the call context it presents to the probe's actions carries the caller the Host issued it. */
-async function callingPlugin(host: Parameters<typeof grantMaterials>[0], permissions: readonly string[], caller: ReturnType<typeof callerPlugin>) {
-  const issued = await issuedCaller(registerProbe(host.actionRegistry(), "home"), caller);
+type Space = Parameters<typeof grantMaterials>[1];
+
+/** Another plugin the Host runs in the project, holding the material permissions: the call context it presents to the probe's actions carries the caller the Host issued it. */
+async function callingPlugin(host: Parameters<typeof grantMaterials>[0], space: Space, permissions: readonly string[], caller: ReturnType<typeof callerPlugin>) {
+  const issued = await issuedCaller(registerProbe(host.actionRegistry(space.reference), "project"), caller, space.project_id);
   return callAs(issued, permissions);
 }
 
+/** The probes run in each partition (batch 109-3: no Home runtime runs an ordinary plugin); these calls are made in one project. */
+async function serve(t: TestContext, definitions: PluginDefinition[], installed?: Set<PluginDefinition>) {
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: definitions, ...(installed ? { installed } : {}) } });
+  const space = await served.project("Materials");
+  return { ...served, space, client: served.host.actionClient(space.reference), as: (permissions: readonly string[]) => person(permissions, space.project_id) };
+}
+
 test("S-39 RAC-26 a plugin's material request never carries the Host's helper, platform or caller audience, for files and sources", async t => {
-  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", "home", { "materials:read": true, "materials:fetch": true });
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition, caller.definition] } });
-  await grantMaterials(host, probe);
-  const asPlugin = await callingPlugin(host, probe.permissions, caller);
+  const probe = materialsProbe("materialsaudiences", { readPermissions: ["materials:read", "materials:fetch"] }), caller = callerPlugin("materialscaller", "project", { "materials:read": true, "materials:fetch": true });
+  const { host, space, client, as } = await serve(t, [probe.definition, caller.definition]);
+  await grantMaterials(host, space, probe);
+  const asPlugin = await callingPlugin(host, space, probe.permissions, caller);
   const seen: string[] = [];
   const untrusted = ["helperPath", "platform", "audience", "allowModelDownload", "onProgress"];
   probe.behavior.read = async context => {
@@ -46,33 +55,33 @@ test("S-39 RAC-26 a plugin's material request never carries the Host's helper, p
     return service.readSource!("https://example.com", request);
   };
   for (const audience of ["agent", "mcp", "workflow", "plugin", "user"] as const) {
-    await host.homeActionClient().invoke(audience === "plugin" ? asPlugin : { ...person(probe.permissions), audience }, probe.read, {});
+    await client.invoke(audience === "plugin" ? asPlugin : { ...as(probe.permissions), audience }, probe.read, {});
   }
   assert.equal(seen.length, 10); assert.deepEqual(new Set(seen), new Set(["extract", "source"]));
 });
 
 test("RAC-25 material methods are independently declared; real Host extraction works and startup, serial and undeclared actions are refused", async t => {
   const probes = [materialsProbe("onlyread", { permissions: ["materials:read"] }), materialsProbe("onlyfetch", { permissions: ["materials:fetch"] }), materialsProbe("nomaterials", { permissions: [] })];
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: probes.map(probe => probe.definition) } });
-  for (const probe of probes) await grantMaterials(host, probe);
+  const { host, space, client, as } = await serve(t, probes.map(probe => probe.definition));
+  for (const probe of probes) await grantMaterials(host, space, probe);
   assert.deepEqual(Object.keys(probes[0]!.contexts.at(-1)!.services!.materials!), ["extract", "readDocuments", "imageTextAvailable", "attach", "readAttachment"]);
   assert.deepEqual(Object.keys(probes[1]!.contexts.at(-1)!.services!.materials!), ["readSource"]);
   assert.equal(probes[2]!.contexts.at(-1)!.services!.materials, undefined);
-  const probe = probes[0]!, client = host.homeActionClient(), caller = person(probe.permissions);
+  const probe = probes[0]!, caller = as(probe.permissions);
   const result = await client.invoke(caller, probe.read, {}) as { text: string; coverage: { status: string } };
   assert.equal(result.text, "材料原文"); assert.equal(result.coverage.status, "sufficient");
   await assert.rejects(client.invoke(caller, probe.serial, {}), { code: "plugin.materials_action_not_concurrent" });
   await assert.rejects(client.invoke(caller, probe.plain, {}), { code: "plugin.materials_permission_undeclared" });
   await assert.rejects(probe.contexts.at(-1)!.services!.materials!.extract!({ file_name: "note.txt", bytes: Buffer.from("outside") }), { code: "plugin.materials_action_required" });
-  await assert.rejects(host.homeActionClient().invoke(person(probes[1]!.permissions), probes[1]!.source, {}), { code: "material.source.private_address" });
+  await assert.rejects(client.invoke(as(probes[1]!.permissions), probes[1]!.source, {}), { code: "material.source.private_address" });
 });
 
 test("PG-050 / W5-01-PAGES-01 a document batch is read by the Host under materials:read, inside the plugin's own concurrent action, and a bad upload is refused before parsing", async t => {
-  const probe = materialsProbe("documentbatch", { permissions: ["materials:read"] }), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantMaterials(host, probe);
+  const probe = materialsProbe("documentbatch", { permissions: ["materials:read"] }), { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantMaterials(host, space, probe);
   const upload = (name: string, text: string) => ({ file_name: name, data_base64: Buffer.from(text).toString("base64") });
   probe.behavior.read = (context): Promise<unknown> => context.services!.materials!.readDocuments!([upload("one.md", "# 标题\n正文"), upload("two.txt", "第二份")]);
-  const client = host.homeActionClient(), caller = person(probe.permissions);
+  const caller = as(probe.permissions);
   const batch = await client.invoke(caller, probe.read, {}) as { documents: Array<{ name: string; format: string; content: string }> };
   assert.deepEqual(batch.documents.map(item => [item.name, item.format]), [["one.md", "markdown"], ["two.txt", "text"]]);
   assert.match(batch.documents[0]!.content, /正文/);
@@ -112,13 +121,13 @@ test("RAC-25 S-60 RAC-235 a sandboxed definition receives the Host's readers of 
 });
 
 test("RAC-25 RAC-27 materials from another installation or an expired action cannot reach extraction", async t => {
-  const one = materialsProbe("materialsone"), two = materialsProbe("materialstwo"), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [one.definition, two.definition] } });
-  await grantMaterials(host, one); await grantMaterials(host, two);
+  const one = materialsProbe("materialsone"), two = materialsProbe("materialstwo"), { host, space, client, as } = await serve(t, [one.definition, two.definition]);
+  await grantMaterials(host, space, one); await grantMaterials(host, space, two);
   one.behavior.read = async () => two.contexts.at(-1)!.services!.materials!.extract!({ file_name: "a.txt", bytes: Buffer.from("not owned") });
-  await assert.rejects(host.homeActionClient().invoke(person(one.permissions), one.read, {}), { code: "plugin.materials_action_required" });
+  await assert.rejects(client.invoke(as(one.permissions), one.read, {}), { code: "plugin.materials_action_required" });
   const release = deferred(); let late: Promise<unknown> | undefined;
   one.behavior.read = async context => { late = release.promise.then(() => context.services!.materials!.extract!({ file_name: "a.txt", bytes: Buffer.from("too late") })); return "finished"; };
-  assert.equal(await host.homeActionClient().invoke(person(one.permissions), one.read, {}), "finished");
+  assert.equal(await client.invoke(as(one.permissions), one.read, {}), "finished");
   release.resolve(); await assert.rejects(late!, { code: "actions.expired" });
 });
 
@@ -128,8 +137,8 @@ test("RAC-25 RAC-27 materials from another installation or an expired action can
 // are listed under 「只在本机跑」.
 for (const method of ["extract", "readDocuments"] as const) for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
   test(`S-39 RAC-27 ${invalidation} while ${method === "extract" ? "material extraction" : "a document batch read"} waits refuses the late result and every business write, on any platform`, { timeout: 60_000 }, async t => {
-    const probe = materialsProbe(), installed = new Set<PluginDefinition>(), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition], installed } });
-    const { platform, install } = await grantMaterials(host, probe);
+    const probe = materialsProbe(), installed = new Set<PluginDefinition>(), { host, space, client, as } = await serve(t, [probe.definition], installed);
+    const { platform, install } = await grantMaterials(host, space, probe);
     const entered = deferred(), release = deferred(), over = deferred(), abort = new AbortController();
     let waited = false, handed = false;
     const wait = async (options: { beforeEffect(): Promise<void> }) => { await options.beforeEffect(); entered.resolve(); await release.promise; waited = true; };
@@ -152,9 +161,10 @@ for (const method of ["extract", "readDocuments"] as const) for (const invalidat
         handed = true; await caller.beforeEffect(); context.services!.storage!.set("late", text); return text;
       } finally { over.resolve(); }
     };
-    const pending = host.homeActionClient().invoke({ ...person(probe.permissions), signal: abort.signal }, probe.read, {});
-    // A cancel ends the call with the caller's own abort; the others find the installation gone or changed when the port answers.
-    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
+    const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.read, {});
+    // A cancel ends the call with the caller's own abort; the others find the installation gone or changed when the port answers. A
+    // partition instance's stopped activation refuses with the grant it no longer holds (batch 109-3; the Home executor said `actions.forbidden`).
+    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: "plugin.grant_denied" });
     let replacement = probe;
     try {
       await Promise.race([entered.promise, pending]);
@@ -179,8 +189,8 @@ for (const method of ["extract", "readDocuments"] as const) for (const invalidat
 
 for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
   test(`RAC-27 RAC-30 ${invalidation} during material extraction refuses late results and persistent business writes`, { timeout: 60_000, skip: process.platform !== "darwin" }, async t => {
-    const probe = materialsProbe(), installed = new Set<PluginDefinition>(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition], installed } });
-    const { platform, install } = await grantMaterials(host, probe), helper = join(home, "waiting-helper"), release = join(home, "release"), started = join(home, "started");
+    const probe = materialsProbe(), installed = new Set<PluginDefinition>(), { host, home, space, client, as } = await serve(t, [probe.definition], installed);
+    const { platform, install } = await grantMaterials(host, space, probe), helper = join(home, "waiting-helper"), release = join(home, "release"), started = join(home, "started");
     const prior = process.env.MOLIS_MATERIAL_NATIVE_HELPER; process.env.MOLIS_MATERIAL_NATIVE_HELPER = helper;
     t.after(() => { if (prior === undefined) delete process.env.MOLIS_MATERIAL_NATIVE_HELPER; else process.env.MOLIS_MATERIAL_NATIVE_HELPER = prior; });
     writeFileSync(helper, `#!${process.execPath}\nconst fs=require('node:fs');fs.writeFileSync(${JSON.stringify(started)},'');const timer=setInterval(()=>{if(!fs.existsSync(${JSON.stringify(release)}))return;clearInterval(timer);process.stdout.write(JSON.stringify({text:'late material',extractor:'fixture-image',pages:[],coverage:{status:'sufficient',processed_pages:0,total_pages:0,issues:[]}}));},10);\n`, { mode: 0o700 });
@@ -193,7 +203,7 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
         handed = true; await caller.beforeEffect(); context.services!.storage!.set("late", result.text); return result;
       } finally { over.resolve(); }
     };
-    const pending = host.homeActionClient().invoke({ ...person(probe.permissions), signal: abort.signal }, probe.read, {});
+    const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.read, {});
     const refused = assert.rejects(pending);
     let replacement = probe;
     try {
@@ -281,13 +291,9 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       };
     },
   };
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [definition] } });
-  const platform = await host.homePlugins!.ready();
-  const install = host.homePlugins!.installation(definition.manifest.plugin_id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, permissions);
-  await platform.supervisor.restart(definition.manifest.plugin_id);
-  const result = await host.homeActionClient().invoke(person(permissions), queryAction, {});
+  const { host, space, client, as } = await serve(t, [definition]);
+  await grantPartitionFixture(host, space, definition.manifest.plugin_id, permissions);
+  const result = await client.invoke(as(permissions), queryAction, {});
   assert.equal(result, "ok");
   assert.deepEqual(seen, ["extract"]);
 });

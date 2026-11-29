@@ -152,11 +152,30 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   return { id, definition, state, save, project, ask, serial, scenes, permissions, contexts, stopped, instruction, behavior, seen, routed };
 }
 
-export async function grantHomeProbe(host: MolisWorkLocalHost, probe: ReturnType<typeof homeProbe>, grants = probe.permissions) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, grants);
-  await platform.supervisor.restart(probe.id);
-  assert.equal(host.homePlugins!.installation(probe.id)!.state, "running");
-  return { platform, install: platform.runtime.get(install.install_id) };
+/**
+ * A Host fixture plugin's instance in one partition (batch 109-3: a Host's `pluginFixtures.project` run in every partition, in its main-library
+ * group instance, installed once in the Home's one install table). Opens the partition's plugins if they are not running yet, and gives the
+ * installation `grants` (stopped, granted, started again) the way the person's settings do. Without `grants` the installation keeps its own.
+ */
+export async function grantPartitionFixture(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, pluginId: string,
+  grants?: readonly string[]) {
+  const platform = await host.withProject(space.reference, runtime => runningPluginPlatform(runtime.store, space.project_id, pluginId), { activatePlugins: true });
+  assert.ok(platform, `${pluginId} runs in ${space.project_id}`);
+  const installId = platform.supervisor.state(pluginId)?.install_id;
+  assert.ok(installId, `${pluginId} is installed in ${space.project_id}`);
+  if (grants) {
+    await platform.runtime.stop(installId);
+    platform.runtime.grant(installId, [...grants]);
+    assert.equal((await platform.supervisor.restart(pluginId)).status, "running");
+  }
+  return { platform, install: platform.runtime.get(installId) };
+}
+
+/**
+ * A `homeProbe` granted `grants` in one project's partition, where it runs since batch 109-3 (no Home runtime runs an ordinary plugin): the
+ * probe is built with `scope` "project" and served as `pluginFixtures.project`.
+ */
+export function grantHomeProbe(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof homeProbe>,
+  grants: readonly string[] = probe.permissions) {
+  return grantPartitionFixture(host, space, probe.id, grants);
 }

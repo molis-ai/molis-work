@@ -515,8 +515,10 @@ test("S-95 RAC-2459 a plugin page that lost its authority keeps nothing of the a
 // request to the Host's real one for the test's Asana account.
 test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation while its call has its authority, and keeps nothing once it has lost it", { timeout: 60_000 }, async t => {
   for (const lost of [false, true]) await t.test(lost ? "without its grant, by AbortController.abort()" : "with its authority, for a reason of its own", async t => {
-    const probe = connectionsProbe(lost ? "ownabortlost" : "ownabort"), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-    await grantConnections(host, probe);
+    // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
+    const probe = connectionsProbe(lost ? "ownabortlost" : "ownabort"), { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+    const space = await project("Own abort");
+    await grantConnections(host, space, probe);
     const { home, stored, protocol } = await connected(t), net = network(t), port = createPluginConnectionsPort(home);
     const before = { stored: stored(), protocol: protocol() }, own = new AbortController();
     let granted = true, reason: unknown;
@@ -529,7 +531,7 @@ test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation
       requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } }).request("github", { url: ASANA_ME, signal: own.signal });
     try {
       const sent = net.next();
-      const settled = Promise.allSettled([host.homeActionClient().invoke(person(probe.permissions), probe.send, {})]);
+      const settled = Promise.allSettled([host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.send, {})]);
       await sent;
       if (lost) { granted = false; own.abort(); } else own.abort(new Error("插件不要这次的答复了"));
       assert.equal(codeOf(reason), lost ? "actions.forbidden" : "actions.cancelled");

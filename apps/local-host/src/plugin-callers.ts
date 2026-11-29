@@ -1,6 +1,6 @@
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, actionReachesAudience, type ActionCallContext, type ActionMetadata, type ExactActionReference, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, type ActionCallContext, type ActionMetadata, type ExactActionReference, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { hostErrors } from "./host-errors.js";
 
@@ -85,7 +85,9 @@ export function reviewAuthority(caller: HostPluginCaller | undefined, kind: stri
  */
 export function dependencyCaller(projectId: string, definition: { readonly capability_id: string; readonly action?: ActionMetadata }, consumer: "plugin" | undefined): ActionCallContext {
   const action = consumer === "plugin" && definition.action && actionReachesAudience(definition.action, definition.capability_id, "plugin") ? definition.action : undefined;
-  return { actor_id: "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
+  // A project's plugins act for its person (batch 109: every plugin runs in a partition, as `LOCAL_PERSON_ACTOR_ID`), so a plugin's action
+  // that serves only its own person (`bindOwnerPluginAction`, the writer actions among them) is asked as that person, not as the Host.
+  return { actor_id: action ? LOCAL_PERSON_ACTOR_ID : "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
 }
 
 /**

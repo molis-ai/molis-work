@@ -436,7 +436,7 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   await refused(f, () => f.writer().run({ program: "git", args: ["commit", "-F", "-"], directory: { source_run: sourceRun }, stdin: "m" }), "vcs.directory_denied", "writing in a run's place");
   // A disposed installation refuses everything.
   await guarded.dispose();
-  await refused(f, () => guardedRead.run(status), "vcs.not_given", "disposed");
+  await refused(f, () => readAs(coding).run(status), "vcs.not_given", "disposed");
 });
 
 test("S-git-plugin-command-scope a scratch area belongs to its call and is removed when the call ends", async () => {

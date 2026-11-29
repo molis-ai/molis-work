@@ -156,6 +156,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     partitionStatements = await openSandboxPartitionStatements(options, definition, context, assertActive);
     projectLibrary = openProjectTables(options, definition, context, assertActive);
     const ownerFiles = sandboxOwnerFilesFor(options, definition, context, assertActive) ?? partitionOwnerFilesFor(options, definition, context, assertActive);
+    // Files are a sandboxed package's or a per-partition instance's: one that declares them and is given none does not start without them (RAC-308).
+    givenService(definition, manifest.owner_files, ownerFiles, "主人文件");
     withdrawAgentDefinitions = registerPluginAgentDefinitions(options.home, definition, context.install_id, readRecord());
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });

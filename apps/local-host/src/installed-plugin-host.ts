@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import type { SandboxEffects, SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
 import { pluginErrors, type PluginContribution, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeIntegrationRegistry } from './builtin-integrations.js';
 import { createCallConnectionsPort } from './connector-plugin-requests.js';
 import { sandboxedIntegrationDefinition } from './sandbox-integration.js';
@@ -187,6 +188,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();
+  // Taken out of this partition by a membership change (not uninstalled, not switched off): the only revoked ones a rejoin starts again.
+  const takenOut = new Set<string>();
   const own = <T extends { plugin_id: string } | null | undefined>(row: T): T => {
     if (row) owned.add(row.plugin_id);
     return row;
@@ -374,9 +377,18 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         withdraw(pluginId);
         declared.release(pluginId);
         forgetInstalledMemoryScene(projectId, pluginId);
-        platformNow(pluginId).supervisor.revoke(pluginId);
+        const here = platformNow(pluginId);
+        here.supervisor.revoke(pluginId);
+        // Its record here stops as a 「停用」 stops it (this partition's lifecycle, the Home row untouched), so nothing reading this partition's
+        // records (its roles, its Skills) still finds it running; one never started or already off here is off all the same.
+        for (const row of here.runtime.list().filter(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state === 'running')) {
+          await here.runtime.stop(row.install_id).catch((error: unknown) => {
+            if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+          });
+        }
         await partitionHost()?.stopSigned(pluginId, projectId);
         owned.delete(pluginId);
+        takenOut.add(pluginId);
       }
       await startNewlyHere();
       await stops.reconcile();
@@ -389,14 +401,21 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     async function startNewlyHere() {
       for (const record of records()) {
         const pluginId = record.plugin_id;
-        // The supervisor answers `null` for a plugin it never started here: only one it knows (running, stopped or failed) is already here.
-        // One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
-        if (installing.has(pluginId) || suspended.has(pluginId) || recoveryErrors.has(pluginId) || platformNow(pluginId).supervisor.state(pluginId) != null) continue;
+        // The supervisor answers `null` for a plugin it never started here: only one it knows (running, stopped or failed) is already here. One
+        // this partition revoked when it was taken out (`takenOut`, now a member again) is not: restoring it starts it again. One revoked by an
+        // uninstall stays revoked. One stopped while another partition moves its libraries starts again only when that switch is over (`reload`).
+        const known = platformNow(pluginId).supervisor.state(pluginId);
+        const back = takenOut.has(pluginId) && known?.code === 'plugin.revoked' && record.state !== 'uninstalled';
+        if (installing.has(pluginId) || suspended.has(pluginId) || recoveryErrors.has(pluginId) || known != null && !back) continue;
         const release = releaseFor(pluginId);
         if (!release) continue;
         // The installation's approval goes with it (user decision 2026-11-28): enabling it in another partition does not ask again.
         if (!approvedFor(pluginId)) storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
-        try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
+        // Taken out of this partition and a member again: its record here was stopped as a 「停用」 stops one, so it comes back as 「启用」 brings
+        // one back. A person's own 「停用」 here (`switchedOff`) stays off.
+        takenOut.delete(pluginId);
+        const rejoined = back && record.state === 'disabled' && !switchedOff.has(pluginId);
+        try { await (rejoined ? lifecycle('enable', release, {}) : recovery.restoreOne(record)); } catch (error) { recoveryErrors.set(pluginId, error); }
       }
     }
     return { platform, platformFor: platformNow, storage, actions, catalog, capabilityFor, network, secrets, lifecycle, recovery, close, records, releaseFor, recoveryErrors,

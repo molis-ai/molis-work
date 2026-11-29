@@ -6,7 +6,7 @@ import { assertStageInstallation, installedStageIdentity } from '../installed-st
 import type { ensureInstalledPlugins } from '../installed-plugin-host.js';
 import { matchingActions } from '../local-host-types.js';
 import { imageTypeOf } from '../material-attachments.js';
-import { currentProjectPlatform } from '../project-plugins.js';
+import { currentProjectPluginPlatforms } from '../project-plugins.js';
 import type { AgentBuilderPorts, AgentStudioOptions, Studio } from './agent-surface.js';
 
 type ImageRoles = Record<ImageGenerationRole, ActionView>;
@@ -57,9 +57,15 @@ export function studioImages(options: AgentStudioOptions, installed: Awaited<Ret
     const byKey = new Map(checked.map(view => [key(view, view.provider), view]));
     return generators(roles.flatMap(view => byKey.get(key(view, view.provider)) ?? []));
   };
+  // The installation as the platform that runs it in this project sees it: its main library group, a per-partition instance (a plugin
+  // with its own partition library, batch 109-3), or its signed packages'. Each keeps its own running state over the Home's one row.
+  const projectRecord = (id: string) => {
+    const seen = [...currentProjectPluginPlatforms(options.store, options.projectId), installed.platform]
+      .flatMap(platform => platform.runtime.list().filter(record => record.install_id === id));
+    return seen.find(record => record.state === 'running') ?? seen[0];
+  };
   const recordOf = (scope: 'project' | 'home', id: string) => scope === 'home' ? options.homeInstallation?.(id)
-    : currentProjectPlatform(options.store, options.projectId)?.runtime.list().find(record => record.install_id === id)
-      ?? installed.platform.runtime.list().find(record => record.install_id === id);
+    : projectRecord(id);
   const assertOwner = (owner: StudioImageBinding) => {
     if (owner.project_id !== options.projectId) throw changed();
     assertStageInstallation(owner.scope, recordOf(owner.scope, owner.install_id), owner);

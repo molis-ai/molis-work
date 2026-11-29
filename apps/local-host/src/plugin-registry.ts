@@ -227,6 +227,17 @@ export function registeredHostAction<I = unknown, O = unknown>(capabilityId: str
 }
 
 /**
+ * What a shipped plugin turns on with it (`all`) or cannot be left without (`required`): worked out once per plugin, since the catalog is the
+ * build's and Projects asks for every member on each membership read.
+ */
+const companionsOf = { all: new Map<ProjectPluginId, ProjectPluginId[]>(), required: new Map<ProjectPluginId, ProjectPluginId[]>() };
+function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"): ProjectPluginId[] {
+  let known = companionsOf[only].get(pluginId);
+  if (!known) companionsOf[only].set(pluginId, known = [...new Set([...enabledWith(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, only), ...requiredCompanions(pluginId)])]);
+  return [...known];
+}
+
+/**
  * The registry Projects validates against, derived from what this build ships. Every partition, the personal space included, starts
  * with the plugins marked `default_enabled` (Schedule) and nothing else: there is no personal-space list of its own (decision 66, user
  * 2026-11-25, batch 108). The person enables the rest; a quick entry that needs one offers to enable it in one step.
@@ -234,7 +245,7 @@ export function registeredHostAction<I = unknown, O = unknown>(capabilityId: str
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
   initial: () => PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.default_enabled).map(entry => entry.project_plugin_id),
-  companions: pluginId => [...new Set([...enabledWith(pluginId), ...requiredCompanions(pluginId)])],
+  companions: pluginId => shippedCompanions(pluginId, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
-  requires: pluginId => [...new Set([...enabledWith(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "required"), ...requiredCompanions(pluginId)])],
+  requires: pluginId => shippedCompanions(pluginId, "required"),
 };

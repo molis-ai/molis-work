@@ -12,7 +12,7 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import {
-  createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, readKeptPackage, spawnVcsProcess,
+  createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
   type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
 } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -203,6 +203,13 @@ test("S-git-plugin-command-scope ③ --output, -o, --show-token, -t, --body-file
     ["--web", pr("--web")],
   ];
   for (const [label, run] of cases) await refused(f, run, "vcs.option_refused", label);
+});
+
+test("S-git-plugin-command-scope ③ a pull request's title and description attached with = are the person's words even when they start with -, and an option name still is not", () => {
+  const plan = (...extra: string[]) => planVcsRun({ program: "gh", args: ["pr", "create", ...extra], hasScratchIndex: false }, "write", new Set(["gh"] as const));
+  assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
+  assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
+  assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
 });
 
 test("S-git-plugin-command-scope ④ directories outside what the call may use are refused: unknown, input for writing, outside the derived area, .., links", async () => {

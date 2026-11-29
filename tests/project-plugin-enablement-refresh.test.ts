@@ -278,3 +278,21 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
   assert.equal((await f.page()).status, 200);
   assert.equal(f.platform.runtime.list().some(install => install.plugin_id === SCHEDULE_PLUGIN_ID), false);
 });
+
+// Batch 109-3: the Home keeps one install table for every partition, and taking Git out of a project leaves its row and its derived
+// directories (UPP-03). What a round may run in is an installation this project runs now, never a row another project, or the past, left.
+test("Git taken out of a project is no longer among the installations it runs, so its derived directories are no place to run there", async t => {
+  const { home, host, project, request } = await serveHomeRuntime(t);
+  const one = await project("Git here"), two = await project("Git elsewhere");
+  const change = (target: { project_id: string }, verb: "addProjectPlugin" | "removeProjectPlugin") => host.ensureWebCatalog(home, openMolisWorkProjectCatalog)
+    .withCatalog({ homeDirectory: home }, catalog => { catalog[verb]({ project_id: target.project_id, plugin_id: "git", actor_id: "test" }); });
+  const runsGit = (target: { project_id: string }) => host.projectPluginInstalls(target.project_id).some(record => record.plugin_id === GIT_PLUGIN_ID);
+  await change(one, "addProjectPlugin");
+  for (const target of [one, two]) assert.equal((await request(`/projects/${target.project_id}/`)).status, 200);
+  if (runsGit(two)) { await change(two, "removeProjectPlugin"); assert.equal((await request(`/projects/${two.project_id}/`)).status, 200); }
+  assert.equal(runsGit(one), true, "the project that runs Git lists its installation");
+  assert.equal(runsGit(two), false, "the Home's one install table lists Git, but this project does not run it");
+  await change(one, "removeProjectPlugin");
+  assert.equal((await request(`/projects/${one.project_id}/`)).status, 200);
+  assert.equal(runsGit(one), false, "taken out, Git's installation is no longer one this project runs");
+});

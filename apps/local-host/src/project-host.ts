@@ -72,7 +72,7 @@ import { seedSceneRules, type FunctionsHostOptions } from "./judgment-rules-host
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { agentStudioOpen, releaseAgentStudio } from "./plugin-builder/agent-surface.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
-import { installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
+import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
 import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
 import fs from "node:fs";
 import path from "node:path";
@@ -91,7 +91,7 @@ import { workTerminalActionProvider } from "./work-terminal-service.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
-import { declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
+import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -727,11 +727,21 @@ export class MolisWorkLocalHost {
     return count;
   }
 
-  /** The plugin installations of an open project as recorded now; none for a project that is not open (its derived directories are no place to run). */
+  /**
+   * The plugin installations that run in an open project now; none for a project that is not open (its derived directories are no place
+   * to run). The Home's one install table lists every partition's installations and keeps a plugin taken out of this one as it was, so
+   * only what this project's platforms run counts (batch 109-3: Git removed here leaves its worktrees, none of them a place to run).
+   */
   projectPluginInstalls(projectId: string): readonly PluginInstanceRecord[] {
     const runtime = this.host.openRuntimes().find(item => item.project_id === projectId);
     if (!runtime || !runtime.store.db.open) return [];
-    return pluginInstallRecords(runtime.store.db).list();
+    const records = pluginInstallRecords(runtime.store.db).list();
+    // Without a Home the install table is this library's own (`homelessInstallDatabase`), so its states are this project's.
+    if (!this.personalPlanningHome) return records;
+    const platforms = [...currentProjectPluginPlatforms(runtime.store, projectId), currentInstalledPluginHost(runtime.store, projectId)?.platform];
+    const running = new Set(platforms.flatMap(platform => platform?.supervisor.states()
+      .flatMap(state => state.status === "running" && state.install_id ? [state.install_id] : []) ?? []));
+    return records.filter(record => running.has(record.install_id));
   }
 
   /** Does this project reach the plugin behind a provider? The one judgement actions use (`projectPluginJudge`), by the injected catalog. */
@@ -775,6 +785,9 @@ function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>,
   const membership = projectPluginMembershipActionProvider(catalogOwner, async projectId => {
     const reference = host.projects().find(project => project.project_id === projectId);
     return reference ? host.withExistingRuntime(reference, current => refreshRunningProjectPlugins(current.store, projectId)) : null;
+  }, async projectId => {
+    const reference = host.projects().find(project => project.project_id === projectId);
+    if (reference) await host.withExistingRuntime(reference, current => currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions());
   });
   for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
     for (const registration of registrations) {

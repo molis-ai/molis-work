@@ -399,9 +399,9 @@
     },
     "apps/workbench/src/styles/coding-companions.ts": {
       "count": 1,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "apps/workbench/src/styles/linear-density.ts": {
       "count": 4,
@@ -633,9 +633,9 @@
     },
     "packages/contracts/src/modules/workspace-artifacts.ts": {
       "count": 4,
-      "kind": "batch-109",
-      "reason": "第 109-2 批搬走 Git 类型后只剩变更集的两个类型标识 `diff.changeset`、`coding.changeset`（各在版本注释与取值里出现一次）；交给 109-3 随 Diff、Coding 的共用代码一起处理",
-      "decided": "2026-11-28"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/contracts/src/platform/external-tools.ts": {
       "count": 1,
@@ -873,9 +873,9 @@
     },
     "packages/design-system/src/primitives/coding-basics.ts": {
       "count": 1,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/design-system/src/styles/coss-controls.ts": {
       "count": 14,
@@ -885,9 +885,9 @@
     },
     "packages/design-system/src/styles/diff-view.ts": {
       "count": 4,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/design-system/src/styles/disclosure.ts": {
       "count": 1,
@@ -957,15 +957,15 @@
     },
     "packages/plugin-sdk/src/browser.ts": {
       "count": 7,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/plugin-sdk/src/diff-view.ts": {
       "count": 6,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/plugin-sdk/src/highlight.ts": {
       "count": 4,
@@ -999,9 +999,9 @@
     },
     "packages/plugin-sdk/src/ui/coding-basics.ts": {
       "count": 1,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/plugin-sdk/src/ui/field.ts": {
       "count": 1,
@@ -1017,9 +1017,9 @@
     },
     "packages/plugin-sdk/src/unified-diff.ts": {
       "count": 2,
-      "kind": "batch-109",
-      "reason": "工作区 Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型、`coding-*` 样式特性），随第 109 批搬进各自插件（D6=B），44C 不拆",
-      "decided": "2026-11-24"
+      "kind": "deferred",
+      "reason": "Git、Diff 与 Coding 共用的代码（差异视图、git 输出解析、变更集类型标识、`coding-*` 样式特性）第 109 批没搬进各自插件，交第 113 批处理；见 specs/post-anticorruption-roadmap/reference/deferred.md「第 109 批留下的 Git、Diff、Coding 共用代码」（统筹会话 2026-11-29 定）",
+      "decided": "2026-11-29"
     },
     "packages/ui-host/src/assistant-review-words.ts": {
       "count": 1,

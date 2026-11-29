@@ -14,7 +14,7 @@ import {
   createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, PartitionPlatformServices, partitionOverviewLibraries, partitionPluginScope,
 } from "@molis-ai/molis-work-app-local-host";
 import { DUE_ENTRY_LIMIT, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
+import { openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";

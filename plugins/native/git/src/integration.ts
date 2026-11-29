@@ -5,7 +5,7 @@ import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contr
 import { currentBranch } from "./repository.js";
 import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
-import { uncertainGitResult } from "./operations.js";
+import { uncertainGitResult, wasNotDispatched } from "./operations.js";
 import type { GitFileMode, WriterIntegrationFile, WriterIntegrationView } from "./types.js";
 import { folder, optionalGit, runFailure, runGit, scratchArgument, type GitReadContext } from "./vcs.js";
 import { createGitWorktreePort } from "./worktrees.js";
@@ -165,16 +165,24 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
   const check = async (client?: PluginVcsClient) => { await read(client); };
   return { view: prepared.view, files: prepared.files, document: integrationDocument(prepared.view, prepared.files), check: (client?: PluginVcsClient) => check(client), async execute(writer: PluginVcsWriteClient) {
     await check(writer);
+    const unconfirmed = (error: unknown) =>
+      uncertainGitResult("git.error.uncertain-integration", { detail: error instanceof Error ? error.message : gitSays("git.error.integration-unconfirmed") }, error);
     try {
       await writer.writeReviewedFiles({ directory: folder(selection.workspace_id), files: prepared.files.map(file => ({ path: file.path.join("/"),
         before_fingerprint: file.before_fingerprint ?? null, after_text: file.after_text ?? null, after_mode: file.after_text === null ? null : file.after_mode ?? null })) });
+    } catch (error) {
+      // Refused before any file was written (a file changed since the review, a link on the path): nothing changed, so nothing is uncertain.
+      if (wasNotDispatched(error)) throw error;
+      throw unconfirmed(error);
+    }
+    try {
       for (const file of prepared.files) {
         const actual = await outputSide({ ...context, vcs: writer }, selection.workspace_id, [...file.path]);
         if (!same(actual, { text: file.after_text ?? null, mode: file.after_text === null ? null : file.after_mode ?? null })) throw gitRefusal("git.error.integration-after-mismatch");
       }
     } catch (error) {
-      // Once writing starts, a failure or a failed readback is not proof that no file changed: the platform keeps that uncertainty.
-      throw uncertainGitResult("git.error.uncertain-integration", { detail: error instanceof Error ? error.message : gitSays("git.error.integration-unconfirmed") }, error);
+      // Once the files are written, a failed readback is not proof of what they hold: the platform keeps that uncertainty.
+      throw unconfirmed(error);
     }
   } };
 }

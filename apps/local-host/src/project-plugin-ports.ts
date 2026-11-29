@@ -15,7 +15,9 @@ import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
-import { ensureProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
+import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
+import { partitionMembersMoved } from "./project-workspace-actions.js";
+import { hostLog } from "./host-log.js";
 import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
@@ -88,7 +90,14 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
   if (!runner || !home) return undefined;
   return async (pluginId, off) => {
     await runner({ homeDirectory: home }, catalog => {
-      if (catalogProject(catalog, projectId)) catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
+      if (!catalogProject(catalog, projectId)) return;
+      // A personal Skill pack runs in every partition without a member row there (user decision 2026-11-28): switched off here, it gets one,
+      // so the 「停用」 kept with it holds after a restart too.
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      if (off && !current.plugins.includes(pluginId)) {
+        catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      }
+      catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
     });
   };
 }
@@ -97,19 +106,24 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
  * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
  * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
  */
-function enableInPartition(source: ProjectPluginHost, projectId: string): ((pluginId: string) => Promise<void>) | undefined {
+function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<void>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
-  return pluginId => runner({ homeDirectory: home }, catalog => {
-    if (!catalogProject(catalog, projectId)) return;
-    const current = catalog.projectPluginMembershipWithRevision(projectId);
-    // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
-    if (current.plugins.includes(pluginId)) {
-      catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
-      return;
-    }
-    catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
-  });
+  return async pluginId => {
+    const change = await runner({ homeDirectory: home }, catalog => {
+      if (!catalogProject(catalog, projectId)) return null;
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
+      if (current.plugins.includes(pluginId)) {
+        catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+        return null;
+      }
+      const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      return { before: current.plugins, after: saved.plugins };
+    });
+    // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
+    if (change) moved(partitionMembersMoved(home, projectId, change.before, change.after));
+  };
 }
 
 /**
@@ -198,8 +212,12 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const installed = await installedPluginsOf(source, reference, runtime);
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
-    const enableHere = enableInPartition(source, projectId), onlyHere = leaveOtherPartitions(source, projectId);
+    let companions = false;
+    const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
     await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
+    if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
+      .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
   });
 }
 

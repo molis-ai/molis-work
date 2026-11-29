@@ -99,6 +99,8 @@ interface Opt {
   readonly repeat?: number;
   /** The one value that may start with `-` (`commit -F -`). */
   readonly dashValue?: string;
+  /** The person's own words attached with `=` (`gh pr create --title=- fix`): may start with `-`, its own check still applies. */
+  readonly words?: true;
 }
 type Options = Readonly<Record<string, Opt>>;
 
@@ -115,6 +117,7 @@ interface Parsed {
 
 const SWITCH: Opt = { arity: 0 };
 const eq = (value: (v: string) => boolean): Opt => ({ arity: 1, form: "=", value });
+const eqWords = (value: (v: string) => boolean): Opt => ({ arity: 1, form: "=", value, words: true });
 const space = (value: (v: string) => boolean, repeat?: number): Opt => ({ arity: 1, form: "space", value, ...(repeat ? { repeat } : {}) });
 const oneOf = (...allowed: string[]) => (value: string) => allowed.includes(value);
 const plainValue = (limit: number = VCS_LIMITS.arg) => (value: string) => value.length > 0 && value.length <= limit && !value.startsWith("-") && !value.includes("\0");
@@ -190,7 +193,7 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
       if (name !== token || i + 1 >= args.length) refuseOption(token, false);
       value = args[++i]!;
     }
-    if (option!.dashValue !== undefined ? value !== option!.dashValue : (value.startsWith("-") || !option!.value?.(value))) {
+    if (option!.dashValue !== undefined ? value !== option!.dashValue : ((value.startsWith("-") && !option!.words) || !option!.value?.(value))) {
       throw vcsErrors.value_invalid("选项的值不合规", { option: name });
     }
     const list = parsed.values.get(name) ?? [];
@@ -448,9 +451,12 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
   }
   if (args[0] === "pr" && args[1] === "create") {
     if (mode !== "write") throw vcsErrors.call_unbound("gh pr create 只在审查执行里可用");
-    parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eq(plainValue(1024)),
-      // A pull request may have no description: `--body=` is how gh is told so without prompting (GH_PROMPT_DISABLED).
-      "--body": eq(value => value === "" || plainValue(64 * 1024)(value)),
+    // The title and the description are the person's words, attached with `=`: gh reads `--title=- fix` as the title, never as an option,
+    // so they may start with `-` (a description often opens with a list item). A pull request may have no description: `--body=` is how gh
+    // is told so without prompting (GH_PROMPT_DISABLED).
+    const words = (limit: number) => (value: string) => value.length <= limit && !value.includes("\0");
+    parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eqWords(value => value.length > 0 && words(1024)(value)),
+      "--body": eqWords(words(64 * 1024)),
       "--draft": SWITCH }, {});
     return plan("pr create", "write");
   }

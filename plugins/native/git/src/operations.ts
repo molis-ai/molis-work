@@ -27,8 +27,11 @@ export function uncertainGitResult(key: string, args: TextArgs, cause: unknown):
   return Object.assign(new Error(gitSays(key, args), { cause }), { code: "EFFECT_RECONCILE_REQUIRED", text: gitText(key, args) });
 }
 
-/** A refusal before any process started (the platform's own checks): nothing happened, so nothing is uncertain. */
-const wasNotDispatched = (error: unknown) => {
+/**
+ * A refusal before any process started or any file was written (the platform's own checks; a partial write it names `vcs.uncertain`):
+ * nothing happened, so nothing is uncertain.
+ */
+export const wasNotDispatched = (error: unknown) => {
   const code = (error as { code?: unknown } | null)?.code;
   return typeof code === "string" && code.startsWith("vcs.") && code !== "vcs.uncertain" && code !== "vcs.timeout";
 };
@@ -384,7 +387,10 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
       // `pinned_push_remote`: the platform builds an alias from this remote's own configuration (S-git-plugin-command-scope 7).
       try { out = await writer.run({ program: "git", directory: where, presets: [{ pinned_push_remote: name }],
         args: ["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", name, `${commit}:refs/heads/${branch}`] }); }
-      catch (error) { throw uncertainGitResult("git.error.uncertain-push", { detail: errorText(error) }, error); }
+      catch (error) {
+        if (wasNotDispatched(error)) throw error;
+        throw uncertainGitResult("git.error.uncertain-push", { detail: errorText(error) }, error);
+      }
       if (out.exit_code !== 0) throw uncertainGitResult("git.error.uncertain-push", { detail: gitRunFailed(out).message }, null);
       if (setUpstream) {
         if (await configured(writer, workspaceId, `branch.${branch}.remote`) !== branchRemote || await configured(writer, workspaceId, `branch.${branch}.merge`) !== branchMerge

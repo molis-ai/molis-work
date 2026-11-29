@@ -283,8 +283,9 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   const briefFrame = await pluginFrameBrowser(t, b, "work-brief");
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${encodeURIComponent(projectId)}/?openPlugin=work-brief` }, sessionId));
   await briefFrame.waitFor("document.body.dataset.sideHelpAvailable === '1' && !!document.querySelector('[data-help-slot] [data-mw-help-trigger]')");
-  // Trigger a dynamic header re-render inside work-brief (switch to Personal mode) and verify Help survives cleanly.
-  await briefFrame.evaluate("document.querySelector('[data-wb-act=\"mode\"][data-wb-value=\"personal\"]')?.click()");
+  // Trigger a dynamic header re-render inside work-brief (its refresh button re-renders the page while it works) and verify Help survives cleanly.
+  await briefFrame.waitFor("!!document.querySelector('[data-wb-act=\"refresh\"]:not([disabled])')");
+  await briefFrame.evaluate("document.querySelector('[data-wb-act=\"refresh\"]').click()");
   await briefFrame.waitFor("!!document.querySelector('[data-help-slot] [data-mw-help-trigger]')");
 });
 

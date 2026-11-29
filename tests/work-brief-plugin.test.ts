@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 // Work Brief in a project that has no Goals: its sources are whatever the directory offers (here Risk), read as the caller.
 
@@ -416,13 +417,29 @@ test("WBR-23 taken out of the project, what is left of Work Brief on the home is
   { timeout: 90_000 }, async t => {
   const { call, caller, change } = await fixture(t);
   const compose = () => call<SurfaceDescription>(surfaceCompositionActions.compose, { slot: { kind: "home" } }, person([...caller.permissions], caller.project_id));
-  // The person takes it out from the home they have open, where it runs and so has its row in the Home's install table. One added and
-  // taken out before the partition ever ran has no row to keep, and no card (109.md, known limitation ⑥).
+  // The person takes it out from the home they have open, where it runs and so has its row in the Home's install table.
   assert.ok((await compose()).groups.some(group => group.kind === "plugin" && group.owner_plugin_id === WORK_BRIEF_PLUGIN_ID));
   await change("DELETE", "work-brief");
   const home = await compose();
   const cards = home.groups.filter(group => group.kind === "plugin").map(group => [group.owner_plugin_id, group.state]);
   assert.deepEqual(cards.find(([owner]) => owner === WORK_BRIEF_PLUGIN_ID), [WORK_BRIEF_PLUGIN_ID, "disabled"], "what is left of it is the card that offers to add it back");
+});
+
+// WBR-23 (user 2026-11-29): one added and taken out before any partition ever ran it has no row in the Home's install table to keep; its card
+// is drawn from the build's Manifest, offering to add it back through the project's membership as the card from a row does.
+test("WBR-23 a plugin taken out of a project before it ever ran anywhere still leaves the card that offers to add it back", { timeout: 90_000 }, async t => {
+  const { home, host, project } = await serveHomeRuntime(t);
+  const here = await project("从没运行过");
+  const catalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
+  for (const verb of ["addProjectPlugin", "removeProjectPlugin"] as const) {
+    await catalog.withCatalog({ homeDirectory: home }, open => { open[verb]({ project_id: here.project_id, plugin_id: "work-brief", actor_id: "test" }); });
+  }
+  // The person who may change the project's plugins (`projects:settings`) is the one offered to add it back.
+  const composed = await host.actionClient(here.reference).invoke(person([...WORK_BRIEF_WRITE, "projects:settings"], here.project_id), ref(surfaceCompositionActions.compose),
+    { slot: { kind: "home" } }) as SurfaceDescription;
+  const card = composed.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === WORK_BRIEF_PLUGIN_ID);
+  assert.equal(card?.state, "disabled", "the card that offers to add it back");
+  assert.equal(card?.plugin_card?.enable?.kind, "project_membership", "adding it back is the project's membership, as from a row");
 });
 
 // WBR-24, batch 109: the person's briefs across partitions are the platform's overview (`overview.read@1`), not a personal brief of Work

@@ -633,14 +633,21 @@ class VcsExecutor {
     if ((liveBytes === null ? null : vcsFingerprint(liveBytes)) !== input.expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
     const next = await indexBytes(scratchIndex);
     if (!next) throw vcsErrors.scratch_invalid("准备好的暂存区不存在");
-    const [before, after] = await Promise.all([this.entries(call, place, live, liveBytes !== null), this.entries(call, place, scratchIndex, true)]);
-    const reviewed = call.review?.reviewed ?? new Set<string>();
-    for (const file of new Set([...before.keys(), ...after.keys()])) {
-      const was = before.get(file) ?? [], now = after.get(file) ?? [];
-      if (was.join("\n") === now.join("\n")) continue;
-      if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", { path: file.slice(0, 256) });
-      if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
-    }
+    // The bytes that are published are the ones checked: a copy no run can name, so another run of this execution writing the scratch index
+    // between the check and the replace cannot slip an unreviewed path in.
+    const copy = await mkdtemp(path.join(tmpdir(), "molis-vcs-index-"));
+    try {
+      const checked = path.join(copy, "index");
+      await writeFile(checked, next, { flag: "wx", mode: 0o600 });
+      const [before, after] = await Promise.all([this.entries(call, place, live, liveBytes !== null), this.entries(call, place, checked, true)]);
+      const reviewed = call.review?.reviewed ?? new Set<string>();
+      for (const file of new Set([...before.keys(), ...after.keys()])) {
+        const was = before.get(file) ?? [], now = after.get(file) ?? [];
+        if (was.join("\n") === now.join("\n")) continue;
+        if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", { path: file.slice(0, 256) });
+        if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
+      }
+    } finally { await rm(copy, { recursive: true, force: true }); }
     await replaceIndex(live, next, input.expected, async () => {
       await this.gate(call);
       await this.recheck(place);

@@ -60,7 +60,8 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
     save: record => {
       const instance = joined.running(record.plugin_id);
       // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
-      // facts reach the Home row (installed, disabled, uninstalled), never one partition's lifecycle (running, crashed, quarantined).
+      // facts reach the Home row (installed, uninstalled), never one partition's lifecycle (running, crashed, quarantined) nor its 「停用」,
+      // which is kept with the partition's member row (user decision 2026-11-28) and switches off nothing in the other partitions.
       if (instance) {
         instance.save(record);
         return;
@@ -97,8 +98,8 @@ function homeRowsFor(home: string): PluginRuntimeRepository {
   };
 }
 
-/** The states that are the installation's, kept in the Home row; any other is one partition instance's lifecycle. */
-const INSTALL_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["installed", "disabled", "uninstalled"]);
+/** The states that are the installation's, kept in the Home row; any other is one partition instance's lifecycle or switch. */
+const INSTALL_STATES: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["installed", "uninstalled"]);
 
 interface PartitionInstalls {
   /** The Home install table, opened when first needed. */

@@ -7,7 +7,7 @@ import { PLUGIN_ICON_NAMES, type PresentationFormValues } from "@molis-ai/molis-
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { currentReadCheckGeneration, currentTurn, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { currentHomeStageHalves } from "./home-plugin-http.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -115,6 +115,20 @@ function projectPackageRoute(record: PluginInstanceRecord, manifest: PluginManif
   return { kind: "package", ...stage, shell: installedStageSurface(release) };
 }
 
+/** The generation of a card drawn from the build's Manifest for a built-in plugin that never ran in this partition: no installation stands behind it. */
+export const UNSTARTED_GENERATION = "unstarted";
+
+/**
+ * A built-in plugin added to a partition and taken out before the partition ever ran it has no row in the Home's install table to keep (WBR-23,
+ * user 2026-11-29): its 「加回」 card is drawn from the build's own Manifest, switched off, as the row it would have had.
+ */
+function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
+  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_id, version: manifest.version,
+    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest),
+    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", publisher_trust: "host", state: "disabled", recovery_count: 0,
+    last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
+}
+
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
 function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const { store, reference: { project_id }, home } = ports;
@@ -124,8 +138,13 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   // The Home's one install table lists every installation (batch 109), but since 109-3 the Home runs only its own surfaces: a package
   // installed for projects is this partition's entry alone, never a second Home card over it (a partition's 「停用」 keeps its enable).
   const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_id));
+  const installedHere = installedPluginEntries(store.db);
   const entries = [
-    ...installedPluginEntries(store.db).map(item => ({ ...item, scope: "project" as const })),
+    ...installedHere.map(item => ({ ...item, scope: "project" as const })),
+    // Taken out before it ever ran here: no row to keep, so its card comes from the build's Manifest (the catalog read only when one was taken out).
+    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && membership.removed.has(entry.project_plugin_id)
+      && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_id)) : [])
+      .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
     ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled" && homeOwn.has(record.plugin_id)).map(record =>
       ({ record, manifest: home?.manifest(record.plugin_id), scope: "home" as const })),
   ];

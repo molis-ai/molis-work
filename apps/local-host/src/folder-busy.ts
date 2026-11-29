@@ -33,18 +33,6 @@ export function holdFolders(home: string, input: { readonly directories: readonl
   };
 }
 
-/**
- * `execute` with the operation's folders held while it runs, when its kind declares `writes_workspace`: for the Host's own interim
- * entries that ask the reviewed-operation port directly (the service holds its own, `plugin-reviews-service.ts`).
- */
-export function holdingWhile<A extends unknown[], T>(home: string, operation: { readonly writes_workspace: boolean; readonly directory: string; readonly quiet_directories?: readonly string[]; readonly plugin_text: OwnedTextRef },
-  execute: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
-  return async (...args) => {
-    const release = operation.writes_workspace ? holdFolders(home, { directories: [operation.directory, ...operation.quiet_directories ?? []], plugin_text: operation.plugin_text }) : () => {};
-    try { return await execute(...args); } finally { release(); }
-  };
-}
-
 /** The notice for a writer about to write in `directory`: busy when a held folder holds it or lies inside it. Null when nothing holds it. */
 export function folderBusyNotice(home: string, directory: string): PluginFolderBusyNotice | null {
   const target = resolve(directory);

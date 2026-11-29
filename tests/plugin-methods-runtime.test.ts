@@ -21,6 +21,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentD
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { roleOf } from "./fixtures/assistant-roles.js";
+import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
@@ -457,4 +458,28 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold r
     host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); await host.inspectActions(person(a.project_id), a.reference);
     assert.equal((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), false, "a tampered kept package offers no role");
   } finally { await host.close(); }
+});
+
+test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+  const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
+  const bundle = signedAgentPackage(publisher, { version: "1.1.0" });
+  for (const project of [a, b]) {
+    const client = h.host.actionClient(project.reference), caller = person(project.project_id);
+    const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
+    await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Signed text" });
+  }
+  const consumer = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost: new AgentHost({ reviews: new AgentReviewQueue() }), agentReady: async () => {}, projectTitle: async () => "正文", pages: async () => [] });
+  const offered = async (project: typeof a) => (await consumer.service.reads.methods(null, { project_ref: project.reference })).some(roleOf(PACKAGE_PLUGIN_ID));
+  assert.equal(await offered(a), true);
+  // The person takes it out of A in the project's plugin settings: a membership write, not an uninstall.
+  const catalog = h.host.projectCatalogActions.passiveClient(a.reference), caller = { ...person(a.project_id), permissions: ["projects:settings"] };
+  const exact = <A extends object>(action: A) => ({ ...action, provider_id: PROJECT_WORKSPACE_PROVIDER_ID });
+  const membership = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+  assert.ok(membership.plugins.includes(PACKAGE_PLUGIN_ID), JSON.stringify(membership.plugins));
+  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: false, expected_revision: membership.revision });
+  assert.equal(await offered(a), false, "its role goes from the project it was taken out of");
+  assert.equal(await offered(b), true, "and stays where it is still a member");
+  const removed = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: removed.revision });
+  assert.equal(await offered(a), true, "added back, it offers its role there again");
 });

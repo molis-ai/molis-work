@@ -12,6 +12,7 @@ import { BUILTIN_INSTRUCTIONS } from "../apps/local-host/dist/agent-definitions/
 
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
@@ -257,6 +258,18 @@ test("BL-b47-prompt-register-newest-fallback the person's own Skill pack replace
   await a.install(signedContentPackage(publisher, { scope: "home", version: "1.1.0", skills: [{ id: "personal-again" }] }));
   assert.deepEqual(await versions(), ["1.1.0", "1.1.0"], "replaced from A by the person's own pack: in every project again");
   assert.deepEqual(listed(), ["personal-again"]);
+});
+
+test("the person's own Skill pack switched off in a project it has no member row in is kept off there, so it stays off after a restart, and only there", async t => {
+  const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
+  await a.install(signedContentPackage(newPublisher(), { scope: "home" }));
+  await b.disable(CONTENT_PLUGIN_ID);
+  // What a restart reads back: the 「停用」 kept in the project catalog, never only the running instance's memory.
+  let kept: boolean[] = [];
+  await h.host.ensureWebCatalog(h.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: h.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) => {
+    kept = [a, b].map(project => catalog.disabledPartitionPlugins(project.project_id).includes(CONTENT_PLUGIN_ID));
+  });
+  assert.deepEqual(kept, [false, true]);
 });
 
 test("a Plugin, Module or Horizontal model port takes registered instructions, not a raw prompt string", () => {

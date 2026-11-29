@@ -932,6 +932,13 @@ export declare function joinLines(lines: readonly DiffLine[]): string;
 export { linkedArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 export { linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function localizeManifestActions(definitions: readonly ActionDefinition[], keys: Readonly<Record<string, readonly [title: string, description: string]>>): ActionDefinition[];
+
+export declare function localizeManifestPermissions(permissions: readonly PluginPermissionDeclaration[], reasons: Readonly<Record<string, {
+    readonly reason: string;
+    readonly key: string;
+}>>): PluginPermissionDeclaration[];
+
 export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_id" | "ui">>, pathname: string, query: {
     get(name: string): string | null;
 }): DeclaredPageRouteMatch | null;

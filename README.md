@@ -78,7 +78,7 @@ Plain use, and the problem each one is for.
 
 ### One base, plugins as you need them
 
-Project plugins — including Goals, Inbox, Feed, Schedule and the Coding family — are added or removed in place from the plugin switcher (new projects do not install Goals by default, and removing a plugin keeps its data). Personal plugins such as Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia work in every project. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance, object work terminals and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
+In your personal space or a project, use the plugin switcher to add or remove built-in plugins, including Goals, Inbox, Feed, Schedule and the Coding family (new projects do not install Goals by default, and removing a plugin keeps its data). You can enable Jelly (calendar and notes), Todo, Pages, Lingguang and Cognia separately in your personal space and in each project. Each keeps its own content there. Shelf is always available in the workbench side panel. Each plugin's capabilities are registered once in the shared action catalog, where pages, the Assistant, workflows and external MCP clients call them as granted. Project guidance, trusted user decisions, itemized acceptance, object work terminals and the artifact library are provided by the platform. The sections below describe the optional Goals plugin.
 
 ### See the Goal, what is done, and what to do next
 
@@ -185,7 +185,7 @@ Each architecture ships separately because Molis Work's PTY native addon must ma
 
 ## Product boundaries
 
-- Content is stored in local SQLite under the Home (one database per project, and Home-level databases for personal plugins); Molis Work does not bundle a model.
+- Content is stored in local SQLite under the Home (each partition has a main database and separate databases for plugins that declare them); Molis Work does not bundle a model.
 - Opening a page does not bind a Session, start a Runtime, or send a command.
 - Runtime integration, terminal launch, and accepted Goal changes require explicit action or confirmation.
 - All current work uses event records. A project database has one current schema and is refused, never upgraded in place, at any other version; old Claim/Run/Evidence/Review history, V3 import and old-database upgrades have been removed.

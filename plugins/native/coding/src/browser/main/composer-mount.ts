@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../session-title.js";
 import { codingComposerLabels } from "../../composer-labels.js";
@@ -6,7 +7,7 @@ import { mac } from "../matching.js";
 import { codingCommands } from "./commands.js";
 import { chooseIntent, configurationChanged, drawIntents, refreshState, rememberConfiguration } from "./configuration.js";
 import { codingImages } from "./images.js";
-import { terminal, unread } from "./composer-state.js";
+import { unread } from "./composer-state.js";
 import { controls, counts } from "./controls.js";
 import { currentSelection, failedMaterialsOf, selectionMaterialKey } from "./composer.js";
 import type { Page } from "./page.js";
@@ -22,7 +23,7 @@ import type { RoundSelection } from "./shapes.js";
 const OTHERS = 5;
 
 /** A round of the session on show is under way (paused included): words go to it, and stop and pause are offered. */
-export const roundActive = (page: Page) => Boolean(page.s.lastRun && !terminal(page.s.lastRun.phase));
+export const roundActive = (page: Page) => Boolean(page.s.lastRun && !isTerminalOrReconcilingAgentPhase(page.s.lastRun.phase));
 
 /** Every delivery while a round runs; idle, the plain send starts a round and the others say why they wait. */
 function deliveries(page: Page): ComposerDelivery {
@@ -57,7 +58,7 @@ function pauseOf(page: Page): ComposerPause | null {
 /** Stops the round on show; the Host then checks what it carried out. */
 export async function stopRound(page: Page) {
   const { readText, s } = page, run = s.lastRun;
-  if (!run || terminal(run.phase)) return;
+  if (!run || isTerminalOrReconcilingAgentPhase(run.phase)) return;
   try {
     await api(page, sessionPath(s.current) + "/control", "POST", { run_id: run.ref.run_id, kind: "stop" });
     status(page, readText("coding.run.stop-received"));
@@ -150,7 +151,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const run = s.lastRun, task = expanded ?? input.text, intent = s.intent, model = refs.composerModels.value();
   // Pictures go with the task of a new round; words sent into a round under way carry none (the round's own were fixed when it began).
   const images = refs.images?.take(input.materials) ?? [];
-  if (run && !terminal(run.phase) && images.length) return { state: "failed", message: readText("coding.images.next-round") };
+  if (run && !isTerminalOrReconcilingAgentPhase(run.phase) && images.length) return { state: "failed", message: readText("coding.images.next-round") };
   const picks = input.materials.flatMap(item => item.kind === "material" ? [{ ref: item.ref, title: item.title }] : []);
   const saved = currentSelection(page, id), materials = [...saved.materials];
   const selected = new Set(materials.map(selectionMaterialKey));
@@ -163,14 +164,14 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     rememberConfiguration(page);
     await refs.draft.flush();
     if (!page.lifetime.alive || s.current !== id) return { state: "failed", message: readText("coding.composer.cancelled") };
-    if (run && !terminal(run.phase)) status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", picks, acknowledge, commandPrompt));
+    if (run && !isTerminalOrReconcilingAgentPhase(run.phase)) status(page, await refs.inputReceipts.steer(id, run.ref.run_id, task, input.delivery ?? "next-boundary", picks, acknowledge, commandPrompt));
     else if (!await startFromComposer(page, id, task, selection, intent, model, commandPrompt)) return { state: "failed", message: readText("coding.composer.cancelled") };
     if (s.current === id) refs.prompts?.sent();
     surfaceChanged(page, id);
     void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, errorMessage(error), true));
     return { state: "sent" };
   } catch (error) {
-    const sentMaterials = run && !terminal(run.phase) ? picks : materials;
+    const sentMaterials = run && !isTerminalOrReconcilingAgentPhase(run.phase) ? picks : materials;
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {
       if (item.kind !== "material") return [];
@@ -181,7 +182,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     const stripKeys = new Set(unreadable.map(item => selectionMaterialKey(input.materials[item.index])));
     const failedKeys = failures?.map(item => item.key ?? selectionMaterialKey(sentMaterials[item.index ?? -1]));
     // startRound has drawn the saved selections' recovery. Each remaining failed choice is marked in the input's own strip.
-    const pageFeedback = s.current === id && !(run && !terminal(run.phase)) && failedKeys?.some(key => savedKeys.has(key))
+    const pageFeedback = s.current === id && !(run && !isTerminalOrReconcilingAgentPhase(run.phase)) && failedKeys?.some(key => savedKeys.has(key))
       && failedKeys.every(key => savedKeys.has(key) || stripKeys.has(key));
     return { state: "failed", message: errorMessage(error), ...(pageFeedback ? { feedback: "page" } : {}), ...(unreadable.length ? { unreadable } : {}) };
   } finally {

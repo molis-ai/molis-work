@@ -27,6 +27,27 @@ async function fixture(t: TestContext, before = 'model = "original"\n') {
   return { directory, home, config, skill, launcher, before, service };
 }
 
+test("AC-03 Runtime reads the linked configuration, distinguishes a missing target and propagates read errors", async t => {
+  const f = await fixture(t);
+  const runtime = f.service();
+  const target = join(f.directory, "linked-config.toml");
+  await rm(f.config);
+  await symlink(target, f.config);
+  const missing = await runtime.prepare("codex", "connect");
+  assert.equal(missing.status, "ready");
+  assert.equal(missing.backup_path, null);
+
+  await writeFile(target, f.before);
+  const linked = await runtime.prepare("codex", "connect");
+  assert.equal(linked.status, "ready");
+  assert.ok(linked.backup_path);
+  assert.equal(await readlink(f.config), target);
+
+  await rm(f.config);
+  await symlink(join(target, "child"), f.config);
+  await assert.rejects(runtime.prepare("codex", "connect"), { code: "ENOTDIR" });
+});
+
 test("W2-18-RUNTIME-ROLLBACK-01 preserves later config edits after failed validation", async t => {
   const f = await fixture(t);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

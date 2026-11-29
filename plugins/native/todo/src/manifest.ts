@@ -2,7 +2,8 @@ import { todoSync } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TODO_PLUGIN_ID, TODO_PROJECT_PLUGIN_ID } from "./contract.js";
 import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
 import { todoAgentManifest, todoSkills } from "./roles.js";
 import { TODO_DATABASE } from "./database.js";
@@ -29,7 +30,7 @@ export const todoManifest: PluginManifest = {
   ],
   capabilities: { provides: [], consumes: ["assistant.works.related"] },
   artifacts: { produces: [], consumes: [] },
-  actions: localizeManifestActions([...TODO_ACTIONS]), sync:todoSync,
+  actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync:todoSync,
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "todo", title: "待办", title_text: { key: "todo.read-group.todo.title" },
     description: "待办事项、它们的日期与到期提醒", description_text: { key: "todo.read-group.todo.description" },

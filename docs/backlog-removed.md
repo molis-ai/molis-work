@@ -6,6 +6,9 @@
 
 | 编号 | 处置 | 依据 / 替代 |
 | --- | --- | --- |
+| BL-b05-gate-residues | 已完成并删除 | 第 05 批遗留的两条历史金样条目已随 #2203（`7edbbeaff8`）与 #2356（`dea06dcdc0`，决定 69 Clean v1）全部移除，全仓零命中；其余门禁残留由 `UPG1-i-verify-03` 钉住不回流（[版本门禁回归](../tests/verify-release-versions.test.ts)）。 |
+| BL-unused-integration-packages | 已完成并删除 | `plugins/official-integrations/web-query/` 整包已移除，`plugins/official-integrations/youtube/` 已在第 44B 批收编进 `rss` 连接器驱动（[审查报告](../specs/quality-experience-audit/report.md) · [合同变更](../docs/system/CONTRACT-CHANGES.md) · [包产物回归](../tests/npm-package.test.ts)）。 |
+| BL-home-events-endpoint-unused | 已完成并删除 | `apps/local-host/src/home-dock-http.ts` 与 `web-request.ts` 中无调用方的 `/api/home/events` 及 `/api/home/events/open` HTTP 转发与只读放行已移除，正式动作 `home.events.read/open@1` 及 MCP 回归保留（[审查规格](../specs/quality-experience-audit/spec.md) · [动作回归](../tests/home-event-actions.test.ts) · [路由回归](../tests/home-events.e2e.test.ts)）。 |
 | BL-delegated-overview-read、BL-overview-revoke-model-context | 已修复 | [B2R-01／02](../specs/b108-review-remediation/spec.md)覆盖插件转托、逐字段撤权及后续模型输入。 |
 | BL-due-delivery-after-listener | 已修复 | [B2R-03](../specs/b108-review-remediation/spec.md)覆盖助理写入失败、中断和重投。 |
 | BL-side-enable-browser-test | 已补浏览器回归 | [Issues 侧窗用例](../tests/issue-global-navigation.e2e.test.ts)覆盖确认前、失败重试和启用后的录入。 |

@@ -10,7 +10,8 @@ import { GOALS_PAGE_ROUTES } from "./page-routes.js";
 import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./page/workbench-stage.js";
 
 import { GOALS_PLUGIN_ID } from "./identity.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
 export { GOALS_PLUGIN_ID };
 /** What the project database stores for this Plugin. */
@@ -83,7 +84,7 @@ export const goalsManifest: PluginManifest = {
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
   capabilities: { provides: [], consumes: [acceptanceActions.read.capability_id, acceptanceActions.set.capability_id] },
   demo_seed: { capability_id: goalsDemoSeedAction.capability_id, version: goalsDemoSeedAction.version },
-  actions: localizeManifestActions([...GOALS_ACTIONS, goalsWorkPromptAction, goalsDemoSeedAction, ...goalsPresentationActions]),
+  actions: localizeManifestActions([...GOALS_ACTIONS, goalsWorkPromptAction, goalsDemoSeedAction, ...goalsPresentationActions], ACTION_TEXT),
   presentation: goalsPresentation,
   work_terminals: [{ subject_kind: "goal", prompt_action: goalsWorkPromptAction.capability_id }],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).

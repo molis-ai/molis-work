@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { requestText } from "../../continuation.js";
 import { codingUsageSummary } from "../../usage.js";
 import { errorMessage } from "../dom.js";
 import { planProgress } from "../plan-progress.js";
@@ -7,7 +8,6 @@ import { subagentGroups } from "../subagents.js";
 import { taskboard } from "../taskboard.js";
 import type { BoardTarget } from "../taskboard-types.js";
 import { onShow, showBoard } from "./board.js";
-import { ownTask } from "./helpers.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
@@ -77,7 +77,7 @@ export function mountBoard(page: Page) {
   s.sessionOnShow = false;
   refs.taskboard = taskboard({
     lifetime, translate: readText, board: q("[data-coding-board]"), outline: directory.querySelector<HTMLElement>("[data-coding-board-outline]"), current: () => s.current,
-    onShow: () => onShow(page), status: s.ports.status, ownTask, from: node => refs.inputReceipts.from(node, () => showBoard(page, false)),
+    onShow: () => onShow(page), status: s.ports.status, ownTask: requestText, from: node => refs.inputReceipts.from(node, () => showBoard(page, false)),
     roleName: id => (id && s.ROLE_NAMES[id]) || id || "Agent",
     progress: text => {
       const count = q("[data-coding-view-board-count]");

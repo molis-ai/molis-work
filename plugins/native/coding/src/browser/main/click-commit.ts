@@ -1,8 +1,7 @@
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CONTINUATION_MARKER } from "../../continuation.js";
+import { CONTINUATION_MARKER, requestText } from "../../continuation.js";
 import { errorMessage } from "../dom.js";
-import { ownTask } from "./helpers.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status } from "./request.js";
 import type { RunView } from "./shapes.js";
@@ -16,7 +15,7 @@ const NUDGE_WRAPPERS: readonly (readonly [prefix: string, head: string])[] = [
 
 /** The person's own request titles the commit, unwrapped from a "let it continue" or a continuation the product composed. */
 function requestOf(run: RunView): string {
-  let request = ownTask(run.turns.find(turn => turn.kind === "user")?.text || "");
+  let request = requestText(run.turns.find(turn => turn.kind === "user")?.text || "");
   for (const [prefix, head] of NUDGE_WRAPPERS) {
     const handed = request.indexOf(head);
     if (request.startsWith(prefix) && handed >= 0) {

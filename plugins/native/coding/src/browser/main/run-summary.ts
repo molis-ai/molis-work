@@ -1,6 +1,6 @@
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "../dom.js";
-import { terminal } from "./composer-state.js";
 import { phaseRing, toInput } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
@@ -43,7 +43,7 @@ function outcomeRow(_page: Page, runId: string): HTMLElement {
 /** One row per finished round: its changes and its report, newest first. */
 export function renderOutcomes(page: Page, all: readonly RunView[]) {
   const { q, s } = page, list = q("[data-coding-outcome-list]");
-  const ended = all.filter(run => ["completed", "failed", "stopped", "cancelled"].includes(run.phase));
+  const ended = all.filter(run => isTerminalAgentPhase(run.phase));
   q("[data-coding-outcomes]").hidden = !ended.length;
   const rows = new Map(([...list.children] as HTMLElement[]).map(node => [node.dataset.codingOutcome, node]));
   for (const run of ended) {
@@ -68,7 +68,7 @@ export function renderOutcomes(page: Page, all: readonly RunView[]) {
 
 /** The header's pill names the state of a round that is still going. */
 export function renderPill(page: Page) {
-  const { q, s } = page, pill = q("[data-coding-phase]"), run = s.lastRun, live = Boolean(run) && !terminal(run!.phase);
+  const { q, s } = page, pill = q("[data-coding-phase]"), run = s.lastRun, live = Boolean(run) && !isTerminalOrReconcilingAgentPhase(run!.phase);
   pill.hidden = !live;
   if (!live || !run) return;
   pill.dataset.phase = run.phase;

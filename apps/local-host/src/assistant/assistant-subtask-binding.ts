@@ -21,7 +21,7 @@ export function assertSubtaskWork(store: AssistantStore, actor: string, binding:
 export function assertSubtaskRun(binding: AssistantSubtaskBinding, latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, operation?: "send" | "continue"): void {
   if (!latest || latest.ref.session_id !== binding.run.session_id || latest.ref.run_id !== binding.run.run_id) throw assistantErrors.stale("原子任务执行已改变，请读取后再操作");
   if (operation === "send" && isTerminalAgentPhase(latest.phase)) throw assistantErrors.stale("原执行已经结束，请明确继续此子任务");
-  if (operation === "continue" && (!isTerminalAgentPhase(latest.phase) || latest.phase === "reconcile-required")) throw assistantErrors.stale("这次执行还不能继续，请先处理原运行或核对结果");
+  if (operation === "continue" && !isTerminalAgentPhase(latest.phase)) throw assistantErrors.stale("这次执行还不能继续，请先处理原运行或核对结果");
 }
 
 /** Stored Work references locate the original graph; the graph's current assignee is still its own fact. */

@@ -9,7 +9,7 @@ import {
 import type { PluginVcsSourceRun, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentPluginOperation, type AgentPluginReviewDocument, type AgentReviewReceipt, type AgentReviewRequest, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
@@ -85,7 +85,6 @@ export interface PluginReviewsServiceOptions {
   readonly vcsWriteClientFor?: (execution: PluginReviewVcsExecution) => (PluginVcsWriteClient & { close(): Promise<void> }) | undefined;
 }
 
-const ENDED = ["completed", "failed", "cancelled", "stopped"];
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
 const FILE_LIMIT = 500, DOCUMENT_BYTES = 8 * 1024 * 1024, FIELD_LIMIT = 64, VALUE_LIMIT = 20_000;
 const invalid = (message: string) => new ActionError("actions.input_invalid", message);
@@ -362,7 +361,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   const ref = session.runs.find(run => run.run_id === source.run_id);
   if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", { reason: "run" });
   const run = await runtime.read(ref);
-  if (!ENDED.includes(run.phase) || session.latest_run && !ENDED.includes(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
+  if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
   if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的输出目录位置未核实");
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;

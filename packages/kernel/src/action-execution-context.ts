@@ -1,6 +1,6 @@
 import { ActionError, actionReachesAudience, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { CapabilityRegistry } from "./index.js";
+import type { CapabilityRegistry } from "./capability-registry.js";
 import { assertCurrentAuthority, effectGuard, runningHandlerContext } from "./action-settlement.js";
 import { rememberInDirectoryPass } from "./directory-pass.js";
 

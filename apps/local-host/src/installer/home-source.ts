@@ -1,10 +1,11 @@
+import { lstatOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { computeBuildSourceDigest, digestPaths, type MolisWorkBuildManifest } from "./fingerprint.js";
 import { REQUIRED_RELEASE_SKILL_FILES } from "./home-contract.js";
 import type { InspectedSource, RuntimeDependencyPackage } from "./home-contract.js";
-import { pathState, readText, readJsonIfPresent } from "./home-files.js";
+import { readText, readJsonIfPresent } from "./home-files.js";
 import { collectRuntimeDependencies, removedByOverrides } from "./home-dependencies.js";
 import { runtimeDependencyReleaseEntries } from "./package-release-files.js";
 import { releaseAssetPaths } from "./release-assets.js";
@@ -13,7 +14,7 @@ export async function inspectSource(
   sourceDirectory: string,
   requestedVersion: string | undefined,
 ): Promise<InspectedSource> {
-  const sourceState = await pathState(sourceDirectory);
+  const sourceState = await lstatOrNull(sourceDirectory);
   if (!sourceState?.isDirectory()) {
     throw installerErrors["installer.source.invalid"](`Molis Work 安装源不存在或不是目录: ${sourceDirectory}`);
   }
@@ -41,7 +42,7 @@ export async function inspectSource(
     ...REQUIRED_RELEASE_SKILL_FILES,
   ]) {
     const assetPath = path.join(sourceDirectory, asset);
-    if (!(await pathState(assetPath))) {
+    if (!(await lstatOrNull(assetPath))) {
       throw installerErrors["installer.source.asset_missing"](`Molis Work 安装源缺少 ${asset}: ${assetPath}`);
     }
   }
@@ -49,7 +50,7 @@ export async function inspectSource(
   const removed = await removedByOverrides(sourceDirectory);
   const runtimeDependencies = await collectRuntimeDependencies(packageJson, packageMetadata, removed);
   const bundledNodeCandidate = path.join(sourceDirectory, "runtime", "node");
-  const bundledNodeState = await pathState(bundledNodeCandidate);
+  const bundledNodeState = await lstatOrNull(bundledNodeCandidate);
   if (bundledNodeState && !bundledNodeState.isFile()) {
     throw installerErrors["installer.source.invalid"](`Molis Work bundled Node 不是文件: ${bundledNodeCandidate}`);
   }
@@ -64,8 +65,8 @@ export async function inspectSource(
 }
 
 export async function assertFreshRepositoryBuild(sourceDirectory: string): Promise<void> {
-  const srcState = await pathState(path.join(sourceDirectory, "src"));
-  const launchersState = await pathState(path.join(sourceDirectory, "apps/desktop/launchers"));
+  const srcState = await lstatOrNull(path.join(sourceDirectory, "src"));
+  const launchersState = await lstatOrNull(path.join(sourceDirectory, "apps/desktop/launchers"));
   if (!srcState?.isDirectory() && !launchersState?.isDirectory()) return;
   const manifestPath = path.join(sourceDirectory, "dist", ".molis-work-build.json");
   const manifest = await readJsonIfPresent<MolisWorkBuildManifest>(manifestPath);

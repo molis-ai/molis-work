@@ -1,5 +1,6 @@
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeAction, localizePermission } from "./action-text.js";
+import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { IMPORTED_DOCUMENT_READ_TYPES } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -52,15 +53,15 @@ export const pagesManifest: PluginManifest = {
     { route_id: "pages.delete", method: "POST", path: "/pages/:id/delete", max_body_bytes: PAGES_BODY_BYTES },
     { route_id: "pages.discard", method: "POST", path: "/pages/:id/discard", max_body_bytes: PAGES_BODY_BYTES },
   ],
-  permissions: [
+  permissions: localizeManifestPermissions([
     ...PAGES_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read").map(permission => ({ permission, reason: "读写交接内容" })),
     { permission: "storage:private", reason: "本机文档库" },
     { permission: "artifact:write", reason: "把文档存为成果" },
     { permission: "artifact:read", reason: "读取自己固定的文档以编号、恢复或对比版本" },
     { permission: "goals:read", reason: "项目启用 Goals 时选择文档所属的目标" },
-  ].map(localizePermission),
+  ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: ["goals.collection.read"] },
-  actions: [...PAGES_ACTIONS, ...Object.values(pagesContentActions)].map(localizeAction),
+  actions: localizeManifestActions([...PAGES_ACTIONS, ...Object.values(pagesContentActions)], ACTION_TEXT),
   artifacts: {
     produces: [{ artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION, title: "文档", title_text: { key: "pages.artifacts.type-title" },
       preview: { capability_id: "pages.artifacts.preview", version: /* @version action.pages.artifacts.preview */ 1 }, pin: { capability_id: "pages.artifacts.pin", version: /* @version action.pages.artifacts.pin */ 1 },

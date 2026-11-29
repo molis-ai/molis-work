@@ -1,13 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const PERMISSION_REASONS: Readonly<Record<string, { readonly reason: string; readonly key: string }>> = {
-  "storage:private": { reason: "在本地保存你的 Jelly 日程、分类和随手记", key: "jelly.permission.storage-private.reason" },
-  "jelly:read": { reason: "读取你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-read.reason" },
-  "jelly:write": { reason: "新建、修改或删除你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-write.reason" },
-};
-
-const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
+export const ACTION_TEXT = {
   "jelly.calendar.list": ["jelly.cap.calendar-list.title", "jelly.cap.calendar-list.description"],
   "jelly.item.get": ["jelly.cap.item-get.title", "jelly.cap.item-get.description"],
   "jelly.note.days": ["jelly.cap.note-days.title", "jelly.cap.note-days.description"],
@@ -30,28 +21,10 @@ const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
   "jelly.content.list": ["jelly.cap.content-list.title", "jelly.cap.content-list.description"],
   "jelly.content.read": ["jelly.cap.content-read.title", "jelly.cap.content-read.description"],
   "jelly.content.receive": ["jelly.cap.content-receive.title", "jelly.cap.content-receive.description"],
-};
+} as const;
 
-export function localizePermission(item: PluginPermissionDeclaration): PluginPermissionDeclaration {
-  const entry = PERMISSION_REASONS[item.permission];
-  if (!entry) return item;
-  return {
-    ...item,
-    reason: entry.reason,
-    reason_text: { key: entry.key },
-  };
-}
-
-export function localizeAction(definition: ActionDefinition): ActionDefinition {
-  const pair = ACTION_TEXT[definition.capability_id];
-  if (!pair) return definition;
-  return {
-    ...definition,
-    action: {
-      ...definition.action,
-      title_text: { key: pair[0] },
-      description_text: { key: pair[1] },
-    },
-  };
-}
-
+export const PERMISSION_REASONS = {
+  "storage:private": { reason: "在本地保存你的 Jelly 日程、分类和随手记", key: "jelly.permission.storage-private.reason" },
+  "jelly:read": { reason: "读取你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-read.reason" },
+  "jelly:write": { reason: "新建、修改或删除你的 Jelly 日程、分类和随手记", key: "jelly.permission.jelly-write.reason" },
+} as const;

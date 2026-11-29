@@ -21,7 +21,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import { hasSessionAdapter } from "./adapters/index.js";
 import { isSessionDirectoryAllowedByScope, type PreparedLinkedWorkspace } from "./attribution.js";
-import { type DiscoveryCoordinator, resolveLocalToolRoot } from "./discovery.js";
+import type { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionProjectSnapshot, SessionsPorts } from "./ports.js";
 import {
   assertPersonalCaller,
@@ -32,6 +32,7 @@ import {
   materializeFullRow,
   nowIso,
   resolveDerivedSnapshot,
+  resolveLocalToolRoot,
   topLevelTools,
   type SessionsCaller,
 } from "./runtime-view.js";

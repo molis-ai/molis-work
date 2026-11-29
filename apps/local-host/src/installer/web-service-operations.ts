@@ -1,21 +1,13 @@
+import { lstatOrNull, readTextOrNull } from "../file-reads.js";
 import { textWriteMatches, replaceTextFile } from "./runtime-installation-files.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { SERVICE_OWNER, SERVICE_LABEL, type MolisWorkWebServiceDetection, type WebServiceReceipt } from "./web-service-contract.js";
-import { WebServiceEnvironment, readText, writeAtomic, digest, errorMessage } from "./web-service-platform.js";
+import { WebServiceEnvironment, writeAtomic, digest, errorMessage } from "./web-service-platform.js";
 import { detectWebService } from "./web-service-detection.js";
 import { WebServiceProcess } from "./web-service-process.js";
-
-async function lstatOrNull(filePath: string): Promise<import("node:fs").Stats | null> {
-  try {
-    return await fs.lstat(filePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw error;
-  }
-}
 
 /** Runs confirmed service operations, preserving files and prior running state on failure. */
 export class WebServiceOperations {
@@ -23,9 +15,9 @@ export class WebServiceOperations {
   private detect(): Promise<MolisWorkWebServiceDetection> { return detectWebService(this.environment); }
   async install(plist: string, authority: ConfirmationAuthority = unboundConfirmation): Promise<MolisWorkWebServiceDetection> {
     authority.current();
-    const previousPlist = await readText(this.environment.plistPath);
+    const previousPlist = await readTextOrNull(this.environment.plistPath);
     authority.current();
-    const previousReceipt = await readText(this.environment.receiptPath);
+    const previousReceipt = await readTextOrNull(this.environment.receiptPath);
     authority.current();
     const detection = await this.detect();
     authority.current();
@@ -152,9 +144,9 @@ export class WebServiceOperations {
     if (!detection.owned) {
       throw installerErrors["installer.service.conflict"]("LaunchAgent 不属于 Molis Work，拒绝移除");
     }
-    const beforePlist = await readText(this.environment.plistPath);
+    const beforePlist = await readTextOrNull(this.environment.plistPath);
     authority.current();
-    const beforeReceipt = await readText(this.environment.receiptPath);
+    const beforeReceipt = await readTextOrNull(this.environment.receiptPath);
     authority.current();
     const plistIdentity = beforePlist == null ? null : await lstatOrNull(this.environment.plistPath);
     authority.current();

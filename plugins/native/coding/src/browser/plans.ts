@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, parseCodingPlanAnswer, type CodingPlanContent } from "../plan-content.js";
 import { el, errorMessage } from "./dom.js";
@@ -62,8 +63,6 @@ interface Plans {
 }
 
 type EditedStep = { title: string; acceptance: string; after?: number[]; parent?: number; story_points?: number; estimate_source?: "agent" | "human"; estimate_reason?: string };
-
-const ENDED = ["completed", "failed", "stopped", "cancelled"];
 
 const button = (state: Plans, text: string, action: () => unknown, disabled = false) => {
   const node = el("button", text, "mw-btn");
@@ -376,7 +375,7 @@ function drawRevisions(state: Plans) {
 /** Draws the panel, unless nothing it shows changed. */
 function render(state: Plans) {
   const { ports, region, runs } = state, { api, current } = ports, plan = state.plan;
-  const active = runs.some(run => !ENDED.includes(run.phase));
+  const active = runs.some(run => !isTerminalAgentPhase(run.phase));
   const planners = runs.filter(run => run.frozen.role_id === "planner" && run.phase === "completed" && readable(run));
   const key = JSON.stringify([activeUiLocale(), state.owner, plan, planners.map(run => run.ref.run_id), runs.map(run => [run.ref.run_id, run.phase]), state.busy]);
   if (key === state.renderKey) return;

@@ -3206,7 +3206,9 @@ export declare const defaultAgentRuntime: (runtimes: readonly AgentRuntimeDescri
 
 export declare const hostsAgentSessions: (runtime: AgentRuntimeDescriptor) => boolean;
 
-export declare function isTerminalAgentPhase(phase: AgentRunPhase): boolean;
+export declare function isTerminalAgentPhase(phase: string): boolean;
+
+export declare function isTerminalOrReconcilingAgentPhase(phase: string): boolean;
 
 export declare function isValidFibonacciStoryPoints(value: unknown): value is AgentStoryPoints;
 

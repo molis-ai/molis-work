@@ -1,6 +1,6 @@
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentHostCapabilities as agent, type AgentImageMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf } from "./route-selections.js";
@@ -16,26 +16,8 @@ import { codingFailure } from "./words.js";
 
 /** The largest picture a round takes; a larger one is shrunk on the page first, at the person's word. */
 export const IMAGE_MAX_BYTES = CONVERSATION_ATTACHMENT_LIMITS.image_bytes;
-/** The most pictures one round carries (the Agent Host's own bound, `RUN_IMAGES_MAX`). */
-export const ROUND_IMAGES_MAX = CONVERSATION_ATTACHMENT_LIMITS.round_images;
 /** Base64 of the largest picture, with room for its padding. */
 const DATA_MAX = Math.ceil(IMAGE_MAX_BYTES / 3) * 4 + 4; // under the action schema's 7 000 000
-
-/** A round's pictures as the page sends them: references the upload gave, checked again by the Agent Host as this installation's own. */
-export function roundImages(value: unknown): AgentImageMaterial[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > ROUND_IMAGES_MAX) throw codingFailure("coding.server.images-too-many", { n: ROUND_IMAGES_MAX });
-  return value.map(item => {
-    const one = item && typeof item === "object" ? item as Record<string, unknown> : {};
-    const attachment = one.attachment as AgentImageMaterial["attachment"] | undefined;
-    if (!attachment || typeof attachment !== "object" || typeof attachment.subject?.kind !== "string" || typeof attachment.subject?.id !== "string" || attachment.pin?.mode !== "current")
-      throw codingFailure("coding.server.image-reference");
-    const media_type = text(one.media_type, "coding.field.image", 100);
-    if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
-    return { material_id: text(one.material_id, "coding.field.image", 200), title: text(one.title, "coding.field.image", 300), media_type,
-      attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
-  });
-}
 
 export const imageRoutes = (a: CodingActivation): PluginRouteBinding[] => [
   // Keep one picture: the platform reads its type from the bytes; anything that is not a picture the model can be shown is refused.

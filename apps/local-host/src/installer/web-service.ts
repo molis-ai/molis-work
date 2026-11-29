@@ -1,9 +1,10 @@
+import { readTextOrNull } from "../file-reads.js";
 import { serializeRuntimeConfirmation } from "./runtime-integration-apply.js";
 import { type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { type MolisWorkWebServiceManagerOptions, type MolisWorkWebServiceDetection, type MolisWorkWebServiceAction, type MolisWorkWebServicePlan, type MolisWorkWebServiceResult, type MolisWorkWebServiceRestartPending, type PreparedServicePlan } from "./web-service-contract.js";
-import { WebServiceEnvironment, readText, digest } from "./web-service-platform.js";
+import { WebServiceEnvironment, digest } from "./web-service-platform.js";
 import { detectWebService } from "./web-service-detection.js";
 import { WebServiceProcess } from "./web-service-process.js";
 import { WebServiceOperations } from "./web-service-operations.js";
@@ -36,7 +37,7 @@ export class MolisWorkWebServiceManager {
   async prepare(action: MolisWorkWebServiceAction): Promise<MolisWorkWebServicePlan> {
     const detection = await this.detect();
     const expectedPlist = this.environment.plistSource();
-    const managedArtifactsAbsent = await readText(this.plistPath) == null && await readText(this.receiptPath) == null;
+    const managedArtifactsAbsent = await readTextOrNull(this.plistPath) == null && await readTextOrNull(this.receiptPath) == null;
     const status = planStatus(action, detection, managedArtifactsAbsent);
     const plan: MolisWorkWebServicePlan = {
       plan_id: `web-service-plan-${randomUUID()}`,
@@ -151,6 +152,6 @@ export class MolisWorkWebServiceManager {
   }
 
   private async snapshotHash(): Promise<string> {
-    return digest(JSON.stringify({ plist: await readText(this.plistPath), receipt: await readText(this.receiptPath) }));
+    return digest(JSON.stringify({ plist: await readTextOrNull(this.plistPath), receipt: await readTextOrNull(this.receiptPath) }));
   }
 }

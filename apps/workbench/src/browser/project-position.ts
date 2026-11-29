@@ -1,7 +1,7 @@
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { homeButton, isPlacementControl, renderPositionGroup, type HomeControl } from "./project-home-render.js";
-import { reconcileSurfaceRows } from "./project-home.js";
+import { reconcileSurfaceRows } from "./project-home-rows.js";
 import { mountDiscussionObjects } from "./project-position-discussion.js";
 import { createPositionPeek } from "./project-position-peek.js";
 import { createPositionCorrections } from "./project-position-corrections.js";

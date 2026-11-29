@@ -1,3 +1,4 @@
+import { lstatOrNull } from "../file-reads.js";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { installerErrors } from "./errors.js";
@@ -5,7 +6,6 @@ import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import { pathState } from "./home-files.js";
 import { inspectSource } from "./home-source.js";
 import { createRelease } from "./home-release.js";
 import { digestPaths } from "./fingerprint.js";
@@ -49,9 +49,9 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
 /** Packages the same self-contained release used by Home installation, without installing or starting it. */
 export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePayloadOptions): Promise<{ directory: string; version: string }> {
   const destination = path.resolve(options.destinationDirectory);
-  if (await pathState(destination)) throw installerErrors["installer.source.invalid"](`Runtime payload 输出已存在，不会覆盖: ${destination}`);
+  if (await lstatOrNull(destination)) throw installerErrors["installer.source.invalid"](`Runtime payload 输出已存在，不会覆盖: ${destination}`);
   const nodeExecutable = path.resolve(options.nodeExecutablePath);
-  if (!(await pathState(nodeExecutable))?.isFile()) throw installerErrors["installer.source.invalid"](`Runtime Node 不是文件: ${nodeExecutable}`);
+  if (!(await lstatOrNull(nodeExecutable))?.isFile()) throw installerErrors["installer.source.invalid"](`Runtime Node 不是文件: ${nodeExecutable}`);
   const distribution = options.desktopDistribution;
   let account: ReturnType<typeof parseAccountEnvironment> | undefined;
   let syncOrigin: string | undefined;

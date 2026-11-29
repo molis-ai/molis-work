@@ -7,14 +7,6 @@ import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
-export function focusEditor(page: ShelfPage): void {
-  const editor = page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]");
-  if (!editor) return;
-  editor.focus();
-  const end = editor.value.length;
-  editor.setSelectionRange(end, end);
-}
-
 /** Saves the copy being edited; saves go one after another, and a failure stays on the page with the typed text. */
 export async function saveCopy(page: ShelfPage, id: string | undefined, text: string): Promise<void> {
   if (!id) return;

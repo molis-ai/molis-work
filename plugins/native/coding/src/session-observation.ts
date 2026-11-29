@@ -1,5 +1,6 @@
+import { sessionState } from "./projection.js";
 import { codingBackgroundState } from "./background-state.js";
-import { type CodingActivation, priorityOf, sessionState } from "./route-activation.js";
+import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import type { CodingSessionRecord } from "./store.js";

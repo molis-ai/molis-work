@@ -1,5 +1,5 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineRunDecisionAction, defineRunsOverviewAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export const SCHEDULE_TASK_WAKEUP_CAPABILITY = "schedule.task.wakeup";
@@ -18,4 +18,9 @@ export const scheduleWakeupActions = {
   task: wake(SCHEDULE_TASK_WAKEUP_CAPABILITY, /* @version action.schedule.task.wakeup */ 1, "运行每日对话任务", ["agent:run"]),
   reminder: wake(SCHEDULE_REMINDER_WAKEUP, /* @version action.schedule.reminder.wakeup */ 1, "投递到期提醒", ["plugins:read", "notifications:write"]),
   operation: wake(SCHEDULE_OPERATION_WAKEUP, /* @version action.schedule.operation.wakeup */ 1, "执行到期插件操作", ["plugins:read", "actions:invoke", "notifications:write"]),
+};
+
+export const scheduleRunsActions = {
+  overview: defineRunsOverviewAction("schedule.runs.overview", /* @version action.schedule.runs.overview */ 1, "定时任务的运行概况", ["schedule:read"], "project"),
+  decide: defineRunDecisionAction("schedule.runs.decide", /* @version action.schedule.runs.decide */ 1, "处理错过的定时任务", ["schedule:read", "schedule:write"], "project"),
 };

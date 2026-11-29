@@ -1,3 +1,4 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readPagesText as localized } from "./ui-text-safe.js";
 
@@ -80,7 +81,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
   if (!joined.trim()) return [];
   const version = typeof fragment.object.version === "number" ? fragment.object.version : Number(fragment.object.version);
   // One bounded cut shared by every choice: 180000 characters never take more than 360000 units, so the whole text is not spread.
-  const text180000 = joined.length > 180_000 ? [...joined.slice(0, 360_000)].slice(0, 180_000).join("") : joined;
+  const text180000 = joined.length > 180_000 ? cutCharacters(joined, 180_000) : joined;
   return PAGES_FRAGMENT_CHOICES.filter(choice => (!choice.granularities || choice.granularities.includes(fragment.granularity))
     && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role))))
     .map(choice => ({
@@ -114,7 +115,7 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
   const text = offerId === "synthesize"
     ? localized("pages.offer.synthesize-summary", fallback, { count: targets.length, names })
     : localized("pages.offer.compare-summary", fallback, { count: targets.length, names });
-  return [...text].slice(0, 600).join("");
+  return cutCharacters(text, 600);
 }
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
@@ -129,6 +130,6 @@ function synthesizeInput(input: FragmentOffersInput): unknown {
     ? localized("pages.offer.synthesize-title", `综合：${titles.slice(0, 3).join(" · ")}`, { titles: titles.slice(0, 3).join(" · ") })
     : localized("pages.offer.synthesize-untitled", "综合文稿");
   return { request_id: input.request_id, request_hash: input.request_id, inputs,
-    title: [...rawTitle].slice(0, 80).join(""),
+    title: cutCharacters(rawTitle, 80),
     instructions: localized("pages.offer.synthesize-instructions", "提炼这些材料的共同结论、分歧和可执行建议，写成一篇结构清楚的新文档；引用时注明出自哪份材料。") };
 }

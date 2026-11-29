@@ -1,7 +1,7 @@
 import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInteractionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isTerminalAgentPhase, type AgentRunPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import { codingFollowUps, type CodingFollowUpRun } from "./next-steps.js";
@@ -50,14 +50,14 @@ export async function codingInteractionHtml<T>(body: T, interaction: PluginInter
       Promise.all(questions.map(question => interaction.questionHtml(question, { reask: true }))),
       // Coding keeps its cards and runs them; the platform only draws them.
       Promise.all(views.map(view => interaction.cardHtml(view))),
-      interaction.nextStepsHtml({ questions, cards: views, finished: isTerminalAgentPhase(run.phase as AgentRunPhase), follow_ups: codingFollowUps(run, say) }),
+      interaction.nextStepsHtml({ questions, cards: views, finished: isTerminalAgentPhase(run.phase), follow_ups: codingFollowUps(run, say) }),
     ]);
     questions.forEach((question, index) => Object.assign(question, { html: questionHtml[index] }));
     cards.forEach((card, index) => Object.assign(card, { html: cardHtml[index] }));
     Object.assign(run, { next_html: next });
     const picks = roundSkillPicks(run);
     // The Skills the round used, one line above its reply (SKL-11). 「这一轮没用技能」 is said only of a round that is over.
-    if (picks.length || isTerminalAgentPhase(run.phase as AgentRunPhase)) Object.assign(run, { skills_html: renderSkillLine({ picks, round: run.ref?.run_id ?? "", words: {
+    if (picks.length || isTerminalAgentPhase(run.phase)) Object.assign(run, { skills_html: renderSkillLine({ picks, round: run.ref?.run_id ?? "", words: {
       used: say("coding.skills.used"), auto: say("coding.skills.auto"), named: say("coding.skills.named"), none: say("coding.skills.none"), choose: say("coding.skills.choose") } }) });
   }));
   return body;

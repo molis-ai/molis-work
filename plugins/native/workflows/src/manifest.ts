@@ -2,7 +2,8 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { WORKFLOWS_PLUGIN_ID } from "./model.js";
 import { WORKFLOWS_UI_CONTRIBUTION_ID } from "./ui.js";
 import { WORKFLOWS_ACTIONS } from "./actions.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { workflowsSync } from "./replication.js";
 import { WORKFLOWS_DATABASE } from "./database.js";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
@@ -31,7 +32,7 @@ export const workflowsManifest: PluginManifest = {
   ],
   // Each handoff is reported to the work records as this installation (specs/observation-collection/design.md §4「工作流」).
   capabilities: { provides: [], consumes: [observationActions.report.capability_id] },
-  actions: localizeManifestActions(WORKFLOWS_ACTIONS),
+  actions: localizeManifestActions(WORKFLOWS_ACTIONS, ACTION_TEXT),
   databases: { partition: WORKFLOWS_DATABASE },
   routes: [
     { route_id: "workflows.list", method: "GET", path: "/workflows" },

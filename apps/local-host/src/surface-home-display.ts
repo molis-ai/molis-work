@@ -5,7 +5,6 @@ import type { SurfaceDescription, SurfaceGroup, SurfaceItem } from "@molis-ai/mo
 import { isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { readSurfaceValues } from "@molis-ai/molis-work-service-surfaces";
 import type { HomeDirectoryEntry } from "./surface-home-directory.js";
-import { availableSurfaceReceivers } from "./surface-placement.js";
 import type { withSurfaceSample } from "./surface-read-sample.js";
 
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
@@ -18,6 +17,31 @@ export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {
   return view.provider.kind === "plugin" && view.provider.plugin_id === entry.plugin.plugin_id
     && view.provider.plugin_install_id === entry.installation.install_id && view.action.scope === entry.installation.scope
     && (entry.installation.scope === "project") === (view.provider.project_id !== undefined);
+}
+
+export type SurfaceReceiver = { action: ActionView; reader: ActionView; station: string; kind: string };
+
+export const isPlacementReceiver = (view: Omit<ActionView, "availability">) => view.operation === "command" && view.action.scope === "project"
+  && view.provider.project_id !== undefined && view.action.workflow_content?.role === "receive";
+export const isSafeSurfaceReader = (view: ActionView) => view.operation === "query" && !view.action.external && view.action.execution?.cost !== "metered"
+  && !view.action.permissions.includes("model:invoke") && (view.action.effect === undefined || view.action.effect === "read");
+
+export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiver[] {
+  const installed = sample.catalog.entries.filter(entry => entry.record.state === "running" && entry.installation.scope === "project");
+  const stations = new Map<string, ActionView[]>();
+  for (const view of sample.directory) {
+    if (!view.availability.available || !isPlacementReceiver(view) || !installed.some(entry => homeOwnsView(entry, view))) continue;
+    const station = view.action.workflow_content!.id;
+    stations.set(station, [...stations.get(station) ?? [], view]);
+  }
+  const readers = sample.directory.filter(view => view.action.scope === "project" && view.provider.project_id !== undefined);
+  return [...stations].flatMap(([station, candidates]) => {
+    const [action] = candidates, kinds = action!.action.subject_kinds;
+    if (candidates.length !== 1 || kinds.length !== 1) return [];
+    const reader = findSubjectReader(readers, kinds[0]!);
+    if (reader.found !== "one" || !isSafeSurfaceReader(reader.view) || !installed.some(entry => homeOwnsView(entry, action!) && homeOwnsView(entry, reader.view))) return [];
+    return [{ action: action!, reader: reader.view, station, kind: kinds[0]! }];
+  });
 }
 
 export function ownerReader(sample: HomeReadSample, entry: HomeDirectoryEntry, subject: ActionSubject) {

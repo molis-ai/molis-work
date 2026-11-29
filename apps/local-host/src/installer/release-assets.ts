@@ -1,19 +1,19 @@
+import { lstatOrNull } from "../file-reads.js";
 import { readdir } from "node:fs/promises";
 import path from "node:path";
-import { pathState } from "./home-files.js";
 
 /** Source-side distribution assets, copied and fingerprinted by the same release owner. */
 export async function releaseAssetPaths(sourceDirectory: string): Promise<string[]> {
   const assets = await vendorReleaseAssetPaths(sourceDirectory);
   for (const entry of ["LICENSE", "README.md", "README.zh.md"]) {
-    if (await pathState(path.join(sourceDirectory, entry))) assets.push(entry);
+    if (await lstatOrNull(path.join(sourceDirectory, entry))) assets.push(entry);
   }
   return assets;
 }
 
 /** SDK code is bundled as a runtime dependency; its source archives are not runtime assets. */
 export async function vendorReleaseAssetPaths(sourceDirectory: string): Promise<string[]> {
-  if (!(await pathState(path.join(sourceDirectory, "vendor")))) return [];
+  if (!(await lstatOrNull(path.join(sourceDirectory, "vendor")))) return [];
   const assets: string[] = [];
   const visitPrologue = async (relative: string): Promise<void> => {
     for (const entry of await readdir(path.join(sourceDirectory, relative), { withFileTypes: true })) {

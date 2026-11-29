@@ -1,7 +1,7 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el, errorMessage } from "../dom.js";
 import { refreshState } from "./configuration.js";
-import { terminal } from "./composer-state.js";
 import { controls, openMaterials } from "./controls.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -230,5 +230,5 @@ export function conversationDelay(page: Page): number {
   const { s } = page, run = s.lastRun;
   if (!run) return 2500;
   if (["starting", "running", "compacting", "pausing"].includes(run.phase)) return s.liveRun ? 1200 : 350;
-  return terminal(run.phase) ? 2500 : 1000;
+  return isTerminalOrReconcilingAgentPhase(run.phase) ? 2500 : 1000;
 }

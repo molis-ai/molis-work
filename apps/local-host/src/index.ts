@@ -125,7 +125,7 @@ export {
 } from "./plugin-registry.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 export { DemoProjectLifecycle, type DemoProjectSeedPort } from "./demo-project-lifecycle.js";
-export { exists } from "./project-file-paths.js";
+export { exists } from "./file-reads.js";
 export type { CreateMolisWorkProjectInput, ManageMolisWorkDemoProjectInput, MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
@@ -269,10 +269,8 @@ export type { LocalWebPlatform } from "./web-composition.js";
 export { createLocalUninstallService } from "./local-uninstall.js";
 export { LocalMcpServer } from "./mcp-server.js";
 export type { MolisWorkMcpAudience, MolisWorkMcpToolCallContext } from "./mcp-server.js";
-export { runV1Cli } from "./cli-project.js";
 export type { V1CliOptions } from "./cli-project.js";
-export { runLocalCli } from "./cli-host.js";
-export { runLocalHomeCli } from "./cli-home.js";
+export { runLocalCli, runLocalHomeCli, runV1Cli } from "./cli-host.js";
 export { startOfToday } from "./assistant/assistant-usage-ledger.js";
 export { PROJECT_REPLICATION_SCHEMA_SQL } from "./project-replication-schema.js";
 export type { LocalCliOptions } from "./cli-host.js";

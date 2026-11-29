@@ -24,9 +24,8 @@ import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_
 import { CODING_PUBLISHER_BINDING } from "./identity.js";
 import { codingAgentManifest } from "./roles.js";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./ui.js";
-import { CODING_ACTIONS } from "./route-actions.js";
+import { CODING_ACTIONS, codingOnboardingTake } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
-import { codingOnboardingTake } from "./onboarding-take.js";
 import { codingArtifactPreview } from "./artifact-preview.js";
 import { CODING_ARTIFACT_SCHEMA_VERSIONS } from "./artifacts.js";
 import { codingSync } from './session-replication.js';

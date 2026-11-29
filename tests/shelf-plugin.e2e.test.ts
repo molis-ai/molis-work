@@ -170,6 +170,11 @@ test("Shelf opens as the side panel's first tab, extracts the sample PDF, and ke
   await click("[data-shelf-edit]");
   await waitFor("document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-edit]')?.textContent === '完成编辑'");
   assert.equal(await evaluate("document.querySelector('[data-shelf-compare-pane=source] [data-shelf-editor]') === null"), true);
+  // AC-22: comparing copies gives the editor focus at the end of the editable result.
+  assert.equal(await evaluate(`(() => {
+    const editor = document.querySelector("[data-shelf-editor]");
+    return document.activeElement === editor && editor.selectionStart === editor.value.length && editor.selectionEnd === editor.value.length;
+  })()`), true);
   await evaluate(`(() => {
     const editor = document.querySelector("[data-shelf-editor]");
     if (!editor) throw new Error("missing shelf editor");

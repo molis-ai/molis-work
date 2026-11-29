@@ -23,6 +23,7 @@ import {
   SHELF_UI_CONTRIBUTION_ID,
   renderShelfWorkbench as drawShelfWorkbench,
   shelfManifest,
+  shelfSurface,
   shelfUiContribution,
   type ShelfListModel,
   type ShelfUiModel,
@@ -345,6 +346,9 @@ test("hide keeps the copy; delete removes the copy and job folder, not the origi
 
 test("Shelf UI contribution paints stage folds and DropAgent command chrome", () => {
   const host = new UiHost();
+  // AC-20: the host registers the same surface the public Shelf API renders.
+  assert.equal(shelfSurface.manifest, shelfManifest);
+  assert.ok(shelfSurface.workbench?.contributions.includes(shelfUiContribution));
   host.register(shelfUiContribution);
   assert.equal(host.list()[0]?.contribution_id, SHELF_UI_CONTRIBUTION_ID);
   // Shelf has one surface, its tab in the side panel; the work area has no Shelf stage or directory to render.

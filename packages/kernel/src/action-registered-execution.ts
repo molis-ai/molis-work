@@ -2,7 +2,7 @@ import { ActionError, requireSynchronous, type ActionCallContext, type ActionDef
   type ActionAvailability, type ActionHandlerBinding, type ActionProvider, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
-import type { CapabilityRegistry } from "./index.js";
+import type { CapabilityRegistry } from "./capability-registry.js";
 import { actionExecutionContext, assertReadOnlyEffects, prepareSubjectStateResult } from "./action-execution-context.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { type ActionValidator, validateActionValue } from "./action-schema.js";

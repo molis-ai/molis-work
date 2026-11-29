@@ -1,9 +1,9 @@
+import { lstatOrNull } from "../file-reads.js";
 import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 
-import { pathState } from "./home-files.js";
 import { vendorReleaseAssetPaths } from "./release-assets.js";
 
 const OPTIONAL_RELEASE_DOCS = ["LICENSE", "README.md"] as const;
@@ -30,7 +30,7 @@ export async function declaredReleaseFileEntries(
   const entries: string[] = [];
   for (const entry of new Set([...declared, ...OPTIONAL_RELEASE_DOCS])) {
     const from = path.join(source, entry);
-    if (!(await pathState(from))) {
+    if (!(await lstatOrNull(from))) {
       if (!declared.includes(entry)) continue;
       throw new Error(`Missing release asset in ${metadata.name}: ${entry}`);
     }

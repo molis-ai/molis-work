@@ -32,7 +32,7 @@ import {
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { getSessionAdapter } from "./adapters/index.js";
 import { sessionKeyForIdentity, toRowSummary } from "./attribution.js";
-import { type DiscoveryCoordinator, resolveLocalToolRoot } from "./discovery.js";
+import type { DiscoveryCoordinator } from "./discovery.js";
 import type { AdapterSourceContext, ExternalSessionSourceAdapter, SessionsPorts } from "./ports.js";
 import {
   assertPersonalCaller,
@@ -45,6 +45,7 @@ import {
   materializeFullRow,
   maybeTriggerStaleDiscovery,
   resolveDerivedSnapshot,
+  resolveLocalToolRoot,
   rethrowAdapterError,
   toSummarySource,
   type RegisteredToolEntry,

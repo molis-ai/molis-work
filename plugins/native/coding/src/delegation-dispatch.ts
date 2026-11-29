@@ -1,6 +1,6 @@
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { materialArtifact, type CodingMaterial } from "./materials.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
@@ -47,3 +47,12 @@ export async function dispatchCodingDelegation(context: PluginStartContext, exec
     return { session: target, delegation: sent ? view(sent, observed, execution) : null, delivery_unconfirmed: !sent || sent.state === "queued" };
   }
 }
+
+/** A session made for a delegation starts on it with its first round: that is its acceptance. */
+export const startDelegation = async (record: CodingSessionRecord, actions: PluginActionClient, runtimeSession: string) => {
+  const letters = await actions.invoke(agent.readMessages, [record.runtime_id, runtimeSession]);
+  const incoming = letters.filter(letter => isDelegation(letter) && letter.to_session === runtimeSession).at(-1);
+  if (!incoming || !["delivered", "accepted"].includes(incoming.state) || (incoming.history ?? []).some(entry => entry.event === "started")) return;
+  if (incoming.state === "delivered") await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "accept", { note: "发送第一轮即视为接受" }]);
+  await actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, incoming.message_id, "record", { event: "started" }]);
+};

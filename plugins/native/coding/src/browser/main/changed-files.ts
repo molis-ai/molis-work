@@ -1,8 +1,8 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "../dom.js";
 import { editedPaths } from "../../timeline.js";
 import { changeTally } from "./change-tally.js";
-import { terminal } from "./composer-state.js";
 import type { Page } from "./page.js";
 
 /**
@@ -12,7 +12,7 @@ import type { Page } from "./page.js";
  */
 export function renderChanged(page: Page): void {
   const { q, s } = page, section = q("[data-coding-changed]"), list = q("[data-coding-changed-list]"), count = q("[data-coding-results-count]");
-  const run = s.lastRun, paths = run && terminal(run.phase) ? editedPaths(run) : [];
+  const run = s.lastRun, paths = run && isTerminalOrReconcilingAgentPhase(run.phase) ? editedPaths(run) : [];
   count.hidden = !paths.length;
   count.textContent = paths.length ? String(paths.length) : "";
   const baseLabel = q("[data-coding-results-label]").textContent || uiText.text("coding.results.title");

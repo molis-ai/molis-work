@@ -7,7 +7,6 @@ import {
   directoryKeyForPath,
   evaluateDerivedDirectory,
   isSessionDirectoryAllowedByScope,
-  localLocationKey,
   matchRuntimeBindingForSession,
   resolveSessionAttribution,
   sessionKeyForIdentity,
@@ -20,7 +19,7 @@ import {
   type AdapterSourceContext,
   type SessionsPorts,
 } from "./ports.js";
-import { isLocationActiveForTool, resolveDerivedSnapshot } from "./runtime-view.js";
+import { isLocationActiveForTool, resolveDerivedSnapshot, resolveLocalToolRoot } from "./runtime-view.js";
 import type { SessionsStore, StoredSourceRow } from "./store.js";
 
 export interface DiscoveryStartState {
@@ -32,20 +31,6 @@ export interface DiscoveryStartState {
   previousCompletedAt: string | null;
   root: string | null;
   rootExists: boolean;
-}
-
-export function resolveLocalToolRoot(tool: ExternalToolEntry, ports: SessionsPorts): { root: string | null; exists: boolean; locationKey: string } {
-  const discover = tool.sessions.discover;
-  const pathSpec = discover.via === "local_record" ? discover.root : (tool.data_root ?? null);
-  if (!pathSpec) {
-    return { root: null, exists: true, locationKey: localLocationKey(null) };
-  }
-  const resolved = ports.files.resolveRoot(pathSpec);
-  return {
-    root: resolved.root,
-    exists: resolved.exists,
-    locationKey: localLocationKey(resolved.root),
-  };
 }
 
 function assertCloudConnectionActive(connectionId: string | null, ports: SessionsPorts): void {

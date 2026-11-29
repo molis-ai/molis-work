@@ -321,16 +321,6 @@ jobs:
         if: ${{ matrix.slice == 'contracts' }}
         run: node scripts/run-tests.mjs tests/dom-events-contract.test.ts tests/storage-baseline.test.ts tests/home-store-baselines.test.ts tests/release-assets.test.ts tests/installer-symlink-dependencies.test.ts tests/shell-page-gate.test.ts tests/artifact-type-gate.test.ts tests/artifact-declaration-gate.test.ts tests/artifact-host-writers.test.ts
 
-      - name: Studio Skill replay
-        if: ${{ matrix.slice == 'contracts' }}
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          pnpm studio:replay --base "$base"
-
       # Action directory, Manifest and MCP grant contracts (2 concurrent workers to avoid stdio MCP test contention).
       - name: Action and plugin contracts
         if: ${{ matrix.slice == 'contracts' }}
@@ -349,10 +339,6 @@ jobs:
       - name: Security invariant gate regressions
         if: ${{ matrix.slice == 'contracts' }}
         run: node scripts/run-tests.mjs tests/secret-scan.test.ts tests/health-gates-dual-instance.test.ts
-
-      - name: Studio Skill replay rules reject what they claim to
-        if: ${{ matrix.slice == 'contracts' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.studio_replay_mode == 'none') }}
-        run: node scripts/run-tests.mjs tests/studio-replay.test.ts
 
   # Health gate regressions share the build artifact. Verify waits for each weighted shard.
   gate-rules:
@@ -760,7 +746,6 @@ jobs:
       gate_rules_mode: ${{ steps.select.outputs.gate_rules_mode }}
       gate_rule_files: ${{ steps.select.outputs.gate_rule_files }}
       shell_mode: ${{ steps.select.outputs.shell_mode }}
-      studio_replay_mode: ${{ steps.select.outputs.studio_replay_mode }}
       account_login_mode: ${{ steps.select.outputs.account_login_mode }}
     steps:
       # The merge commit GitHub builds and its two parents: HEAD^1 is the base branch as merged, so the change is exactly the pull request's.

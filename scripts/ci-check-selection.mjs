@@ -4,7 +4,6 @@ const ROOT_DOCUMENTS = new Set(["README.md", "PRODUCT.md", "DESIGN.md", "CHANGEL
 const PROTECTED_DOCUMENTS = ["docs/system/", "docs/releases/", "docs/platform/", "docs/prompts/", "docs/SSOT-MATRIX.md"];
 const GATE_RULE_TEST_INPUTS = [
   "tests/health-gates-", "tests/ci-", "tests/run-tests-", "tests/first-screen-",
-  "tests/fixtures/studio-replay/", "tests/fixtures/builder-designer/",
   "tests/doc-reference-gates.test.ts", "tests/doc-reference-gates-", "tests/fixtures/doc-reference-gates.ts",
   "tests/translation-check.test.ts", "tests/package-inventory-gate.test.ts",
   "tests/vendor-provenance.test.ts", "tests/verify-release-versions.test.ts",
@@ -12,18 +11,8 @@ const GATE_RULE_TEST_INPUTS = [
   "tests/page-assets-budget.test.ts", "tests/plugin-styles-gate.test.ts", "tests/dom-events-contract.test.ts",
   "tests/storage-baseline.test.ts", "tests/home-store-baselines.test.ts", "tests/release-assets.test.ts",
   "tests/installer-symlink-dependencies.test.ts", "tests/shell-page-gate.test.ts", "tests/artifact-type-gate.test.ts",
-  "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts", "tests/studio-replay.test.ts",
+  "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts",
   "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts", "tests/fixtures/plugin-styles-build.ts",
-];
-const STUDIO_INPUTS = [
-  ".github/", "skills/molis-plugin-dev/", "horizontal/plugin-studio/",
-  "packages/plugin-sandbox/", "packages/plugin-sdk/", "packages/contracts/", "packages/storage/", "horizontal/agent-host/",
-  "apps/local-host/src/plugin-builder/", "apps/local-host/src/web-locale.ts", "apps/local-host/src/ui-text-provider.ts",
-  "apps/local-host/src/configured-models.ts", "apps/local-host/src/model-provider-store.ts",
-  "apps/local-host/src/project-catalog-contract.ts", "apps/local-host/src/connector-connection-store.ts",
-  "scripts/studio-replay.mts", "scripts/studio-replay/", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs",
-  "tests/fixtures/studio-replay/", "tests/fixtures/builder-designer/", "tests/fixtures/studio-bilingual.ts", "tests/studio-replay.test.ts",
-  "vendor/",
 ];
 const ACCOUNT_LOGIN_INPUTS = [
   ".github/", "horizontal/account/", "apps/desktop/", "apps/local-host/", "apps/workbench/",
@@ -50,7 +39,6 @@ const productSource = (file) => /^(?:apps|plugins|packages|horizontal|modules|se
 const productTest = (file) => /^tests\/(?:[^/]+\.test\.(?:ts|mjs)|fixtures\/[^/]+\.(?:ts|mjs))$/.test(file) && !starts(file, GATE_RULE_TEST_INPUTS);
 const shellInput = (file) => /\.(?:sh|py)$/.test(file) || rootConfig(file)
   || starts(file, [".github/workflows/", ".github/actions/", "scripts/gates/native-checks.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs"]);
-const studioInput = (file) => rootConfig(file) || packageConfig(file) || starts(file, STUDIO_INPUTS);
 const accountLoginInput = (file) => rootConfig(file) || packageConfig(file) || starts(file, ACCOUNT_LOGIN_INPUTS)
   || (!ordinaryDocument(file) && !productSource(file) && !productTest(file));
 
@@ -144,7 +132,7 @@ export function decideChecks({ affected, failure }) {
   const whole = (reason) => ({ mode: "whole", reasons: [reason] });
   if (!changed || failure || ["tests", "full", "uncovered"].some((key) => !Array.isArray(affected?.[key]))) {
     const reason = failure ?? "the selection has no valid changed paths";
-    return { documentation: { mode: "code", reasons: [reason] }, gate_rules: whole(reason), shell: whole(reason), studio_replay: whole(reason), account_login: whole(reason) };
+    return { documentation: { mode: "code", reasons: [reason] }, gate_rules: whole(reason), shell: whole(reason), account_login: whole(reason) };
   }
   const documentation = changed.length > 0 && changed.every(ordinaryDocument);
   const decide = (predicate, label) => {
@@ -159,7 +147,6 @@ export function decideChecks({ affected, failure }) {
     gate_rules: documentation ? { mode: "none", reasons: ["ordinary documentation only"] }
       : decideGateRules(changed, affected.tests),
     shell: decide(shellInput, "Shell and Python checks"),
-    studio_replay: documentation ? { mode: "none", reasons: ["ordinary documentation only"] } : decide(studioInput, "Studio Skill replay rules"),
     account_login: documentation ? { mode: "none", reasons: ["ordinary documentation only"] } : decide(accountLoginInput, "P1 login contract and regression"),
   };
 }

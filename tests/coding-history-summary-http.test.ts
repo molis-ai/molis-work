@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { HISTORY_DIGEST_MARKER, digestTask } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -13,7 +13,6 @@ import { ActionError, type ActionCallContext, type ActionReference } from "@moli
 
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
   ref: { session_id: "sdk", run_id: `r${index}` }, phase: "completed", started_at: "2026-09-26T00:00:00.000Z", ended_at: "2026-09-26T00:01:00.000Z",
@@ -203,7 +202,11 @@ test("a round whose digest the model is still writing runs beside the project's 
   } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-test("PG035-07 with model:invoke switched off Coding's two drafts are refused with a code, not a 500, and the rest of Coding works", { timeout: 30_000 }, async () => {
+// Batch 109 (install means grant, user decision 2026-11-28): Coding's install holds model:invoke from the one consent at install, and a
+// start of the Host's build holds every permission it declares again (hostBuildGrants), so there is no product path that switches it
+// off. The case that switched it off in the install record and expected the two drafts refused has no such path any more; what stays is
+// that Coding, as installed, drafts both: the commit message and the digest of earlier rounds.
+test("PG035-07 Coding holds model:invoke as installed, so its two drafts run and the rest of Coding works", { timeout: 30_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), "coding-draft-grant-")), dbPath = join(root, "board.db");
   await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(store);
@@ -250,24 +253,18 @@ test("PG035-07 with model:invoke switched off Coding's two drafts are refused wi
     assert.equal(granted.status, 200, JSON.stringify(granted.body));
     assert.equal(drafts.length, 1);
 
-    // The person switches model:invoke off; the next start keeps it off (a bundled plugin keeps an optional permission left off).
+    // Restarted, the Host's build still holds model:invoke: no start leaves it off.
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
-    const repository = installRecordsOf(store.db);
-    const coding = repository.list().find(record => record.plugin_id === "io.molis.work.coding" && record.state !== "uninstalled");
-    assert.ok(coding?.grants.includes("model:invoke"));
-    repository.save({ ...coding, grants: coding.grants.filter(permission => permission !== "model:invoke") });
-
-    // The commit message: refused with the platform's code for a permission the plugin does not hold, not a 500.
-    const refused = await commitDraft();
-    assert.equal(refused.status, 400, JSON.stringify(refused.body));
-    assert.match(JSON.stringify(refused.body), /plugin\.grant_denied/);
-    // The digest of earlier rounds: the round still starts, carried by the Host's record-based digest, and the page is told why.
-    const carried = await round("把 unarchiveHabit 也补上");
-    assert.equal(carried.status, 200, JSON.stringify(carried.body));
-    assert.equal(carried.body.digest.source, "records");
-    assert.match(carried.body.digest.problem, /model:invoke/);
+    const again = await commitDraft();
+    assert.equal(again.status, 200, JSON.stringify(again.body));
+    assert.equal(drafts.length, 2);
+    const coding = pluginInstallRecords(store.db).list().find(record => record.plugin_id === "io.molis.work.coding" && record.state !== "uninstalled");
+    assert.ok(coding?.grants.includes("model:invoke"), "a start of the Host's build holds every permission it declares");
+    // The digest of earlier rounds is drafted too; the round starts.
+    const drafted = await round("把 unarchiveHabit 也补上");
+    assert.equal(drafted.status, 200, JSON.stringify(drafted.body));
+    assert.equal(drafted.body.digest.problem, undefined, JSON.stringify(drafted.body.digest));
     assert.equal(starts.length, 1);
-    assert.equal(drafts.length, 1, "no draft was asked for without the permission");
     // The rest of Coding works as before.
     const read = await fetch(`${base}?window=20`);
     assert.equal(read.status, 200);

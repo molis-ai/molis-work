@@ -39,7 +39,9 @@ export function publisherStops(c: { standing: ReturnType<typeof publisherStandin
   const suspend = async (record: PluginInstanceRecord) => {
     c.recoveryErrors.set(record.plugin_id, pluginErrors.publisher_revoked(PUBLISHER_REVOKED_MESSAGE));
     c.withdraw(record.plugin_id); c.platformFor(record.plugin_id).supervisor.revoke(record.plugin_id);
-    try { if (record.state === 'running') await c.platformFor(record.plugin_id).runtime.stop(record.install_id); }
+    // A start finds the installation `installed` (its running state is each partition instance's, in memory, batch 109-3): stopped here too, it
+    // reads `disabled` in this partition, as before the restart, and the Home's install row is left as it is.
+    try { if (record.state === 'running' || record.state === 'installed') await c.platformFor(record.plugin_id).runtime.stop(record.install_id); }
     catch (error) { c.recoveryErrors.set(record.plugin_id, pluginErrors.publisher_revoked(PUBLISHER_REVOKED_MESSAGE + '（停用没有完成：' + (error instanceof Error ? error.message : String(error)) + '）')); }
   };
   let reconciledAt = consentRevision(), stopping: Promise<void> = Promise.resolve();

@@ -228,10 +228,11 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
     '100.1', '100.2', '101.1', '101.2', '102.1', '102.2', '103.1', '103.2', '104.1', '104.2', '105.1', '105.2',
     '44B.1', '44B.2', '44B.3', '44C.1', '44C.2', '44C.3', '106.1', '106.2', '106.3', '107.1', '107.2', '108.1', '108.2', '108.3',
     '109.1', '109.2', '109.3', '110.1', '110.2', '110.3', '111.1', '111.2', '111.3', '112.1', '112.2',
+    '113.1', '113.2', '113.3', '113.4', '113.5', '113.6', '113.7', '113.8',
   ]) {
     assert.ok(nodes['90'].hard.includes(id), `90.hard missing ${id}`);
   }
-  for (const bid of ['44B', '44C', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102', '103', '104', '105', '106', '107', '108', '109', '110', '111', '112']) {
+  for (const bid of ['44B', '44C', '92', '93', '94', '95', '96', '97', '98', '99', '100', '101', '102', '103', '104', '105', '106', '107', '108', '109', '110', '111', '112', '113']) {
     const b = snapshot.batches.find(x => x.id === bid);
     assert.ok(b, `missing batch ${bid}`);
     assert.notEqual(b.stage, 'S', `batch ${bid} must not be classified as server stage S`);
@@ -258,9 +259,9 @@ test('batch 91 shows all eight deliveries and releases only 91-0c before the str
   assert.equal(D.state['104'], 'wait');
 });
 
-test('decision 66 chain 44B → 106～111 is a hard serial chain and every downstream batch waits for 111', () => {
+test('decision 66/70 chain 44B → 106～109 → 113 → 110～111 is a hard serial chain and every downstream batch waits for 111', () => {
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
-  const chain = [['44B', 3], ['106', 3], ['107', 2], ['108', 3], ['109', 3], ['110', 3], ['111', 3], ['112', 2]];
+  const chain = [['44B', 3], ['106', 3], ['107', 2], ['108', 3], ['109', 3], ['110', 3], ['111', 3], ['112', 2], ['113', 8]];
   for (const [b, n] of chain) assert.equal(snapshot.batches.find(x => x.id === b).items.length, n, `item count of ${b}`);
   // 44B-0 无前置；批内逐项串行；110-3 只等 110-1
   assert.deepEqual(nodes['44B.1'].hard, []);
@@ -275,12 +276,12 @@ test('decision 66 chain 44B → 106～111 is a hard serial chain and every downs
   assert.deepEqual(nodes['112.1'].hard, ['44B.1', '44B.2', '44B.3']);
   assert.deepEqual(nodes['112.2'].hard, ['44B.1', '44B.2', '44B.3']);
   const prevOf = { 106: ['44B.1', '44B.2', '44B.3'], 107: ['106.1', '106.2', '106.3'], 108: ['107.1', '107.2', '112.1', '112.2'],
-    109: ['108.1', '108.2', '108.3'], 110: ['109.1', '109.2', '109.3'], 111: ['110.1', '110.2', '110.3'] };
+    109: ['108.1', '108.2', '108.3'], 110: ['109.1', '109.2', '109.3', '113.8'], 111: ['110.1', '110.2', '110.3'] };
   for (const [b, prev] of Object.entries(prevOf)) assert.deepEqual(nodes[`${b}.1`].hard, prev, `${b}.1`);
-  // 链上不出现下游，也没有环：111 的祖先全在 44B、112 与 106～110
+  // 链上不出现下游，也没有环：111 的祖先全在 44B、112、106～109、113 与 110
   const seen = new Set(); const st = ['111.3'];
   while (st.length) { const x = st.pop(); if (seen.has(x)) continue; seen.add(x); st.push(...nodes[x].hard); }
-  for (const x of seen) assert.ok(/^(44B|10[6-9]|110|111|112)\./.test(x), `111 ancestor outside chain: ${x}`);
+  for (const x of seen) assert.ok(/^(44B|10[6-9]|11[0-3])\./.test(x), `111 ancestor outside chain: ${x}`);
   // 决定 66 点名的下游批次：整批或指定项等 111
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
   ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '60.1', '60.2', '63.1', '63.2', '76', '77.1', '77.2', '78', '85', '86.1', '86.2', '54',
@@ -314,4 +315,47 @@ test('batch-level hard prerequisites (b.pre) are acyclic and layout() succeeds f
   );
   const totalLaidOut = colsByStage.reduce((sum, [, count]) => sum + count, 0);
   assert.equal(totalLaidOut, snapshot.batches.length);
+});
+
+test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 with dated decision tooltips parsed', () => {
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  const b113 = byId['113'];
+  assert.ok(b113, 'missing batch 113');
+  assert.equal(b113.stage, '2');
+  assert.deepEqual(b113.items.map(i => i.id), ['1', '2', '3', '4', '5', '6', '7', '8']);
+  assert.deepEqual(nodes['113.1'].hard, []);
+  assert.deepEqual(nodes['113.2'].hard, ['109.1', '109.2', '109.3', '113.1']);
+  assert.deepEqual(nodes['113.3'].hard, ['113.2']);
+  assert.deepEqual(nodes['113.4'].hard, ['113.2']);
+  assert.deepEqual(nodes['113.5'].hard, ['113.3', '113.4']);
+  assert.deepEqual(nodes['113.6'].hard, ['113.3', '113.4']);
+  assert.deepEqual(nodes['113.7'].hard, ['113.2']);
+  assert.deepEqual(nodes['113.8'].hard, ['113.3', '113.4', '113.5', '113.6', '113.7']);
+  for (const id of ['113.1', '113.2', '113.3', '113.4', '113.5', '113.6', '113.7', '113.8']) {
+    assert.ok(nodes['57'].hard.includes(id), `M1 (57) missing ${id}`);
+    assert.ok(nodes['90'].hard.includes(id), `FINAL (90) missing ${id}`);
+    assert.ok(nodes['REL-5'].hard.includes(id), `REL-5 missing ${id}`);
+  }
+  const edgeSet = new Set(snapshot.edges.map(([p, u]) => `${p}->${u}`));
+  assert.ok(edgeSet.has('109->113'), 'missing transitive-reduced edge 109->113');
+  assert.ok(edgeSet.has('113->110'), 'missing transitive-reduced edge 113->110');
+  assert.ok(edgeSet.has('110->111'), 'missing transitive-reduced edge 110->111');
+  // 113-1 is immediately claimable even before 109 merges; 113-2 waits for 109 + 113-1; 110 waits for 109 + 113-8
+  const D = apply(snapshot, {});
+  assert.equal(D.batches.find(b => b.id === '113').ready.map(i => i.id).join(), '1');
+  assert.equal(D.state['113'], 'open');
+  assert.equal(D.state['110'], 'wait');
+  const D2 = apply(snapshot, { '109-1': '已合入', '109-2': '已合入', '109-3': '已合入', '113-1': '已合入' });
+  assert.equal(D2.batches.find(b => b.id === '113').ready.map(i => i.id).join(), '2');
+  assert.equal(D2.state['110'], 'wait');
+  const D3 = apply(snapshot, { '109-1': '已合入', '109-2': '已合入', '109-3': '已合入', '113-8': '已合入' });
+  assert.equal(D3.batches.find(b => b.id === '110').ready.map(i => i.id).join(), '1');
+  assert.equal(D3.state['110'], 'open');
+  // Dated decisions (34..70, including decision 70 · 11-28) parse into cond tooltips
+  const dec70 = b113.cond.find(c => c.startsWith('决定 70（待定）：'));
+  assert.ok(dec70 && dec70.includes('双仓全量体验瘦身'), `missing parsed Decision 70 tooltip in batch 113: ${JSON.stringify(b113.cond)}`);
+  assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68（待定）：') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
+  assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70（待定）：')), 'missing parsed Decision 70 tooltip in REL-5');
+  assert.ok(template.includes('开工时间另定，01～113 不等它'), 'template.html STAGES should cover 01～113');
 });

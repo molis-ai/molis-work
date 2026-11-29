@@ -42,7 +42,7 @@ def load(b):
     return batch[b]
 def bid(x):return re.match(r'((?:SRV|REL)-\d+|\d+[A-Z]?)',x).group(1)
 dec={}
-for m in re.finditer(r'^\| <a id="decision-(\d+)"></a>\1 \| (.*?) \|',open(f'{R}/decisions.md').read(),re.M):
+for m in re.finditer(r'^\| <a id="decision-(\d+)"></a>\1(?:\s*·[^|]*)? \| (.*?) \|',open(f'{R}/decisions.md').read(),re.M):
     dec[m.group(1)]=clean(m.group(2))
 # 波次、闭包
 sys.setrecursionlimit(5000)

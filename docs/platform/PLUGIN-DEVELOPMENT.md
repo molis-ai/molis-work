@@ -247,7 +247,7 @@ Manifest 路由可声明 `stream: "ndjson"`，只支持 POST。`bindPluginAction
 
 普通路由可返回现有 `PluginRouteResponse.bytes` 与 `filename`，Host 按原始字节下载；强制附件、octet-stream、nosniff、sandbox、no-store，插件不能通过 `mime` 或 `headers` 改成页面执行。
 
-SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UTF-8 字节（含换行），至多 10,000 行，合计 1,048,576 字节；任一超限取消调用，并以 `actions.output_invalid` 错误末行结束。没声明 `max_body_bytes` 的插件路由一律最多读 12 MiB（宿主的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，第 109 批用户 2026-11-28 定），声明了按声明读（可以更小）；显式 `max_body_bytes` 最大 45,000,000 字节。客户端断连或实例停用、撤权后，Host 结束等待并释放观察器；已经开始的外部操作由插件用取消信号清理。处理器晚到时，仍须在写入前执行 `beforeEffect()`，不得写成功、失败或其他业务记录。
+SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UTF-8 字节（含换行），至多 10,000 行，合计 1,048,576 字节；任一超限取消调用，并以 `actions.output_invalid` 错误末行结束。没声明 `max_body_bytes` 的插件路由一律最多读 12 MiB（宿主的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，第 109 批用户 2026-11-28 定），声明了按声明读（可以更小）；显式 `max_body_bytes` 最大 96 MiB（100,663,296 字节，SDK 的 `MAX_ROUTE_BODY_BYTES`）。客户端断连或实例停用、撤权后，Host 结束等待并释放观察器；已经开始的外部操作由插件用取消信号清理。处理器晚到时，仍须在写入前执行 `beforeEffect()`，不得写成功、失败或其他业务记录。
 
 ## 已受理的后台执行
 

@@ -310,7 +310,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
 });
 
 test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
-  const r = await partitionRig(t), pkg = integrationPackage(newPublisher(), { partition: true }), pluginId = pkg.payload.manifest.plugin_id, integration = "example-feed";
+  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_id, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
   const binds = (partition: string) => registry.bind(integration, "source", { source_id: "s1", connection_id: null, credential_ref: null, config: {} }, undefined, partition);

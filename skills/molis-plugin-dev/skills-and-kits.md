@@ -41,7 +41,7 @@
    - 必填：`description`（什么时候用，1–1024 字）和 `applies_to`（谁能用它：`assistant`、某个插件在 Manifest `memory_scene` 申报的场景名如 Coding 的 `coding`，或 `both`＝助理和每个插件场景）。
    - 可选：`summary`（不写取 `description` 的开头）、`when_to_use`、`when_not_to_use`、`user_invocable`（`false` 时本人不能点名）、`argument_hint`（点名时名字后面写什么，至多 80 字）、`tools`、`connector_categories`（正文里 `~~project tracker` 一类占位指的连接器类别）、`native_only_reason`（只能由本地 Agent 用时写原因）。
    - 正文：严格 UTF-8、非空白，至多 500 行、20,000 个 UTF-16 单元。正文写步骤和边界，不写死对象标识；要改数据的步骤照常经 `change-capability`，由本人确认。
-   - 取消强制 `version` 递增锁：本地技能编辑保存即时生效；分发新版内容包即视作新插件（新 UUID）。
+   - **去除 Skill 与 Character（角色）的版本概念，永远只留用最新版（决定 70）**：本地自写、导入、能力包与插件提供的 Skill 和 Character 均不再维护递增版本号、草稿/发布双轨、历史版本列表或回退链，**编辑保存即时以最新版生效**；防止误改或乱改统一交由 `UnifiedPermissionService` 的「谁能修改」权限设置控制（默认仅本人或显式授权主体可修改，未授权插件与模型仅只读调用），分发新版内容包则视作新插件（新 UUID）。
 
 3. **打包（零签名、零反向域名或 SemVer 限制）**：打包时自动分配唯一 UUID，不再要求 `io.molis.work.` 保留前缀检查、SemVer 版本号或 Ed25519 发布者密钥签名（签名属于未来独立插件市场服务）；范围 `--scope project`（默认）或 `home`（个人空间的技能，跨项目都在）。
 

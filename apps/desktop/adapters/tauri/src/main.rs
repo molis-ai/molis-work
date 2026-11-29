@@ -26,6 +26,7 @@ mod shelf_hotkeys;
 #[cfg(target_os = "macos")]
 mod shelf_hotkeys_macos;
 mod shelf_http;
+mod single_instance;
 mod traffic_lights;
 mod web_identity;
 mod web_service;
@@ -997,17 +998,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open_molis_work" => {
-                if app
-                    .state::<runtime::RuntimeState>()
-                    .host_stopped
-                    .load(Ordering::Acquire)
-                {
-                    reopen_host(app.clone());
-                } else {
-                    show_main_window(app);
-                }
-            }
+            "open_molis_work" => bring_forward(app),
             "restore_builtin_appearance" => show_appearance_recovery(app),
             "open_logs_folder" => open_logs_folder(),
             "quit_molis_work" => request_quit(app),
@@ -1102,8 +1093,29 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// A later launch of this Home (BLIND-04): the window comes forward, and a stopped Host starts again.
+fn bring_forward(app: &tauri::AppHandle) {
+    if app
+        .state::<runtime::RuntimeState>()
+        .host_stopped
+        .load(Ordering::Acquire)
+    {
+        reopen_host(app.clone());
+    } else {
+        show_main_window(app);
+    }
+}
+
 fn main() {
     let home = web_service::molis_work_home();
+    // BLIND-04: one desktop per Home. A second launch brings the running one forward and leaves.
+    let _instance = match single_instance::claim(&home) {
+        single_instance::Claim::First(instance) => instance,
+        single_instance::Claim::Running => {
+            single_instance::ask_running_to_show(&home);
+            return;
+        }
+    };
     native_language::init_from_home(&home);
     let app = tauri::Builder::default()
     .manage(WebServiceState::default())
@@ -1172,6 +1184,11 @@ fn main() {
     })
     .setup(|app| {
       build_main_window(app)?;
+      let woken = app.handle().clone();
+      single_instance::listen(&web_service::molis_work_home(), move || {
+        let shown = woken.clone();
+        let _ = woken.run_on_main_thread(move || bring_forward(&shown));
+      });
       install_molis_work_tray(app)?;
       #[cfg(target_os = "macos")]
       if let Err(error) = drop_wheel_macos::install(app.handle()) {

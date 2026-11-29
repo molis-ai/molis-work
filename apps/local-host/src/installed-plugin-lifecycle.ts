@@ -231,8 +231,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
       staged.push(stageSandboxOwnerFiles(c.home, c.project_id, previous.install_id));
-      // The discarded installation is installed nowhere, so its image slots in the Home go whichever scope installs again (S-91).
+      // The discarded installation is installed nowhere, so what it kept in the Home (its image slots, S-91, and its model choice, S-60) goes
+      // whichever scope installs again.
       staged.push(stageSandboxImageBindings(c.home, previous.install_id));
+      if (c.project_id !== null) staged.push(stageSandboxOwnerFiles(c.home, null, previous.install_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };
     let startedGeneration: number | undefined;

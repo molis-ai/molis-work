@@ -50,6 +50,7 @@ import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
+import { withSandboxModelSettings } from "./sandbox-model-settings.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 import { sandboxImageDeclaration, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
@@ -172,7 +173,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
-      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, database_statements: partitionStatements?.statements, model: pluginModelFor(options.home, definition, context, assertActive),
+      database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, database_statements: partitionStatements?.statements, model: withSandboxModelSettings(pluginModelFor(options.home, definition, context, assertActive), options.home, definition, context, assertActive),
       imageGeneration,
       materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
       sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
@@ -381,7 +382,7 @@ interface SessionParts {
   readonly database_statements: import("@molis-ai/molis-work-contracts/platform/plugin").PluginProjectStatements | undefined;
   readonly agents: import("@molis-ai/molis-work-contracts/platform/plugin").PluginAgentClient | undefined;
   readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
-  /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` and the Host runs the plugin itself (`pluginModelFor`); only `model:invoke` sends requests. */
+  /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` (`pluginModelFor`); only `model:invoke` sends requests. A signed package's also carries its own model settings (`withSandboxModelSettings`, batch 109). */
   readonly model: PluginModelClient | undefined;
   /** The instance's image connections: its Manifest's `image_generation`, or a signed package's derived from `effects.imageGeneration` (`projectImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;

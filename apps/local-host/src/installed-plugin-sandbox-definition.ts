@@ -78,7 +78,6 @@ function installedUpgradeValidator(release: InstalledRelease, manifest: PluginMa
   return async ({ from, context }: { from: { version: string }; context: PluginUpgradeContext }) => {
     if (!sources.includes(from.version)) return;
     context.assertCurrent?.();
-    assertSandboxActivationScope(context.project_id, release.permissions);
     const storage = context.services?.storage, authority = context.assertCurrent;
     let accepted: SandboxJson | undefined;
     try {
@@ -96,15 +95,6 @@ function installedUpgradeValidator(release: InstalledRelease, manifest: PluginMa
     authority?.();
     if (accepted !== true) throw pluginErrors.upgrade_validation_failed('插件拒绝迁移当前安装的数据');
   };
-}
-
-/**
- * Model selection belongs to the person's Home (BL-491). Image generation does not: a package installed in a project uses the person's image
- * connections like any plugin there (user decision 2026-11-28, batch 109), bound under the namespace the Host derives from its installation.
- */
-function assertSandboxActivationScope(projectId: string | null | undefined, approved: SandboxEffects): void {
-  if (projectId && approved.modelSettings?.length)
-    throw pluginErrors.declaration_invalid('模型设置只给装在 Home 里的插件，项目里的实例不提供');
 }
 
 /** `host.capability` serves the platform capabilities the person approved; the broker still checks each call against them. */
@@ -127,7 +117,8 @@ export function sandboxedPluginDefinition(release: InstalledRelease, approved: S
     execution: 'sandbox',
     async start(context) {
       context.requireGrant('storage:private');
-      assertSandboxActivationScope(context.project_id, approved);
+      // A package in a project has its own model settings and the person's image connections like any plugin there (user decisions 2026-11-28,
+      // batch 109): both are kept per installation in the Home (S-60, S-91), so nothing here depends on where it runs.
       // What the Host built for this activation goes to the sandbox through the broker, which checks each call against the approval.
       const identity: SandboxIdentity = { projectId: context.project_id ?? null, installationId: context.install_id, pluginId: release.pluginId, namespace: 'installed' };
       const backgroundServices = sandboxServicesFor(context.services, instructions ? { ...host, instructions } : host);

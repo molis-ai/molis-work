@@ -151,13 +151,15 @@ function forgetInstallationRules(home: string, record: PluginInstanceRecord, pro
 }
 
 /**
- * A signed package's image slots (S-91) are bound in the Home under the namespace derived from its installation, which every partition it is
- * enabled in shares: an uninstall that keeps no data takes them once the installation is installed nowhere (a Home that cannot be read keeps them).
+ * What a signed package keeps in the Home for its installation, which every partition it is enabled in shares: its image slots (S-91) and its own
+ * model choice (`<Home>/plugin-files/<installation>/.model-settings`, S-60). An uninstall that keeps no data takes them once the installation is
+ * installed nowhere (a Home that cannot be read keeps them); the person's accounts and models stay.
  */
-export function forgetSandboxImageBindingsOf(scope: SandboxOwnerFilesScope, installId: string): void {
+export function forgetSandboxHomeChoicesOf(scope: SandboxOwnerFilesScope, installId: string): void {
   if (!scope.home) return;
   if (scope.project_id !== null && installedIdentities(scope.home.directory)?.has(installId) !== false) return;
   forgetSandboxImageBindings(scope.home.directory, installId);
+  removeSandboxOwnerFiles({ home: scope.home, project_id: null }, installId);
 }
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
@@ -165,8 +167,9 @@ export function discardInstallationOwnerData(scope: SandboxOwnerFilesScope, reco
   if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Plugin 的宿主没有本安装的 KV 数据清理能力，暂不能重装");
   if (record.execution === "sandbox") {
     removeSandboxOwnerFiles(scope, record.install_id);
-    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots go in any scope (S-91).
+    // An uninstalled installation is installed nowhere (the Home's one install row), so its image slots and its model choice in the Home go in any scope.
     if (scope.home) forgetSandboxImageBindings(scope.home.directory, record.install_id);
+    if (scope.project_id !== null) removeSandboxOwnerFiles({ home: scope.home, project_id: null }, record.install_id);
   }
   if (!record.retain_private_data) deleteInstallationData?.(record.install_id);
   forgetInstallationRecords(scope, record, true);

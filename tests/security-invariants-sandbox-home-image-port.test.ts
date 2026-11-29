@@ -1,23 +1,28 @@
-import { sandboxDerivedPermissions, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
+import { effectsFromContract, sandboxDerivedPermissions, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { existsSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomePluginDatabaseDeclaration, PluginDefinition, PluginImageGenerationClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, forgetSandboxImageBindings, homeStores, pluginImageGenerationFor, installedLibrarySnapshots, openSandboxHomeLibrary, reservedHomeName, sandboxImageGenerationFor, sandboxImageNamespace, sandboxModelDeclaration, sandboxProviderId, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { SANDBOX_PACKAGE_FILES, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginImageGenerationClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
+import { MolisWorkLocalHost, forgetSandboxImageBindings, homeStores, pluginInstallActions, pluginImageGenerationFor, installedLibrarySnapshots, openSandboxHomeLibrary, reservedHomeName, sandboxImageGenerationFor, sandboxImageNamespace, sandboxModelDeclaration, sandboxProviderId, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { IMAGE_PNG } from "./fixtures/images-runtime.js";
+import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { mac, operate, operationsOf, person as installer, ref } from "./fixtures/home-sandbox.js";
+import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-491 (S-60, S-91): the names the Host derives for a sandboxed package, and the Host's side of its image connections. A package never writes a name: they come
 // from the plugin id (32 hex digits of its SHA-256) and the installation id. The pinned-origin rule is the Host's: a connection reaches only the address the person
 // used it at, and a package can neither be the first to use it nor move it. The broker's half is tests/security-invariants-sandbox-model-image-broker.test.ts; real packages in real
-// processes are tests/security-invariants-sandbox-home-signed-model.test.ts.
+// processes are the last test below (model settings of a signed package in a project) and tests/security-invariants-connection-card.test.ts (S-91 images).
 
 const PLUGIN = "com.example.imageport", OTHER = "com.example.imageother", INSTALL = "image-port", OTHER_INSTALL = "image-other";
 const refused = (code: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === code;
@@ -160,4 +165,57 @@ test("BL-491 RAC-2635 forgetting a package's image slots unbinds them all and ke
   t.after(() => rm(empty, { recursive: true, force: true }));
   forgetSandboxImageBindings(empty, INSTALL);
   assert.equal(existsSync(join(empty, "connectors")), false, "a Home that never had connectors gets none made");
+});
+
+/** A signed package that keeps its own model choice (`effects.modelSettings`), in its contract only: one read, one choice. */
+function modelSettingsPackage() {
+  return signedPackage(newPublisher(), (files, manifest) => {
+    const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
+    const selection = { type: "object", properties: { provider_id: { type: "string" }, model_id: { type: "string" } }, required: ["provider_id", "model_id"], additionalProperties: false };
+    const view = { type: "object", properties: { chosen: { type: "string" }, models: { type: "array", items: { type: "string" } } }, required: ["chosen", "models"], additionalProperties: false };
+    contract.operations.push(
+      { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false }, output: view,
+        effects: { modelSettings: ["read"] }, errors: [], examples: [{ input: {}, output: { chosen: "", models: [] } }] },
+      { id: "model.choose", kind: "command", input: selection, output: view,
+        effects: { modelSettings: ["read", "save"] }, errors: [], examples: [{ input: { provider_id: "p", model_id: "m" }, output: { chosen: "p/m", models: ["p/m"] } }] });
+    files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
+    files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nconst modelView = view => ({ chosen: view.selection ? view.selection.provider_id + '/' + view.selection.model_id : '',
+      models: view.providers.flatMap(provider => provider.models.filter(model => model.enabled).map(model => provider.provider_id + '/' + model.model_id)) });
+    Object.assign(operations, {
+      'model.view': async (_input, sdk) => modelView(await sdk.model.settings.read()),
+      'model.choose': async (input, sdk) => modelView(await sdk.model.settings.save({ provider_id: input.provider_id, model_id: input.model_id })),
+    });\n`;
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+      effects: effectsFromContract(contract) }));
+  });
+}
+
+// User decision 2026-11-28 (batch 109): a plugin installed in a project, a signed package included, may keep its own model choice. Before it
+// was refused at start (`plugin.declaration_invalid`); now the package reads and saves its choice among the models the person enabled, the
+// choice is the installation's (in the Home, next to its files), and an uninstall that keeps no data takes it with it.
+test("BL-491 S-60 a signed package installed in a project keeps its own model choice among the person's models, and loses it when uninstalled", mac, async t => {
+  const h = await openTestHome(t), project = await h.createProject("Model settings in a project");
+  await seedConfiguredModels(h.home, [{ provider_id: "p", model_id: "m" }, { provider_id: "p", model_id: "off", enabled: false }], undefined, h.withCatalog);
+  const client = h.host.actionClient(project.reference), who = installer(project.project_id);
+  const preview = await client.invoke(who, ref(pluginInstallActions.preview), { bundle: modelSettingsPackage() }) as { preview_id: string };
+  await client.invoke(who, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  const installed = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; state: string }> };
+  const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
+  assert.equal(row.state, "running", "a package with model settings starts in a project");
+  const caller = { ...who, permissions: ["model:read", "model:invoke"] };
+  const run = async (operation: string, input: unknown) => operate(client, caller, await operationsOf(client, caller), operation, input);
+  const preference = join(realpathSync(h.home), "plugin-files", row.install_id, ".model-settings", "preference.json");
+  assert.deepEqual(await run("model.view", {}), { chosen: "", models: ["p/m"] }, "it sees only the models the person enabled, and no choice yet");
+  assert.equal(existsSync(preference), false, "reading writes nothing");
+  await assert.rejects(run("model.choose", { provider_id: "p", model_id: "off" }), "a model the person did not enable cannot be chosen");
+  assert.equal(existsSync(preference), false);
+  assert.deepEqual(await run("model.choose", { provider_id: "p", model_id: "m" }), { chosen: "p/m", models: ["p/m"] });
+  assert.equal(existsSync(preference), true, "the choice is kept for the installation in the Home");
+  assert.deepEqual(await run("model.view", {}), { chosen: "p/m", models: ["p/m"] });
+  // Uninstalled from the project without keeping its data, and installed nowhere else: its choice goes; the person's models stay.
+  const trust = `/projects/${project.project_id}/api/plugin-trust`;
+  const { plugins } = await h.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Record<string, unknown> }> }>(trust + "/overview");
+  const target = plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)?.uninstall_target;
+  await h.web.post(`${trust}/installed/uninstall`, { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, ...(target ? { target } : {}) });
+  assert.equal(existsSync(preference), false, "the uninstalled package's model choice is gone");
 });

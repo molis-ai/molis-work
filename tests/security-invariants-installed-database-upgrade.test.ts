@@ -24,7 +24,7 @@ const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 type Scope = "project" | "partition";
 
 function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, version: string, options: {
-  allow?: boolean; upgradeSql?: string; validationSource?: string; modelRead?: boolean; compatible?: boolean; from?: string;
+  allow?: boolean; upgradeSql?: string; validationSource?: string; compatible?: boolean; from?: string;
 } = {}) {
   const initial = version.split("+")[0] === "1.0.0", from = options.from ?? "1.0.0";
   const database = { version: initial ? 1 : 2, schema: initial ? schema1 : schema2,
@@ -35,7 +35,6 @@ function packageAt(publisher: ReturnType<typeof newPublisher>, scope: Scope, ver
     for (const operation of contract.operations) operation.effects = scope === "partition"
       ? { database: operation.kind === "query" ? ["read"] : ["read", "write"] }
       : { projectDatabase: [operation.kind === "query" ? "read" : "write"] };
-    if (options.modelRead) contract.operations[0]!.effects.modelSettings = ["read"];
     if (!initial) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
       effects: {}, errors: [], examples: [{ input: from, output: options.allow !== false }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
@@ -375,12 +374,12 @@ test("UPG-04 UPG-05 an installed project library from a newer version stays unto
   await assertUpgradeCard(home, `/projects/${project.project_id}/`, "store_too_new");
 });
 
-test("UPG-03 a startup constraint and validator error leave the old library untouched and return no plugin text", mac, async t => {
+// Its first case was a project package asking for model settings, refused at start; since the user decision of 2026-11-28 (batch 109) a
+// package in a project may have them, so that startup constraint is gone and only the validator's refusal is left to prove.
+test("UPG-03 a validator error leaves the old library untouched and returns no plugin text", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("Activation preflight");
   const publisher = newPublisher(), initial = packageAt(publisher, "project", "1.0.0");
   await install(home, project, initial);
-  await assert.rejects(install(home, project, packageAt(publisher, "project", "1.1.0", { modelRead: true })),
-    /只给装在 Home 里的插件/);
   await assert.rejects(install(home, project, packageAt(publisher, "project", "1.2.0", {
     validationSource: "async () => { throw new Error('private-validation-text'); }",
   })), (error: Error) => /只读迁移校验未完成/.test(error.message) && !error.message.includes("private-validation-text"));

@@ -13,7 +13,7 @@ import { runWithPluginText } from "./web-locale.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { removeSandboxOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetSandboxImageBindingsOf } from "./plugin-installation-cleanup.js";
+import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
@@ -149,8 +149,8 @@ export class PluginHostExecutor implements PluginExecutor {
     // A sandboxed installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same installation id.
     if (record.execution === "sandbox" && !record.retain_private_data) {
       removeSandboxOwnerFiles({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
-      // Its image slots are the installation's, in the Home: they go once no project has it installed (S-91); the person's accounts stay.
-      forgetSandboxImageBindingsOf({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
+      // Its image slots and model choice are the installation's, in the Home: they go once no project has it installed (S-60, S-91).
+      forgetSandboxHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
     }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record);

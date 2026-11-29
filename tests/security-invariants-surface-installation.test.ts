@@ -102,7 +102,8 @@ test("S-surface-composition SCS-16 Placement can call into the project while its
 test("S-surface-composition SCS-16 the Runtime refuses a presented definition without its trusted catalog hook", async t => {
   const publisher = newPublisher(), bundle = surfacePackage(publisher);
   const definition: PluginDefinition = { manifest: readSandboxPackage(bundle.payload).manifest, execution: "sandbox", start: async () => ({ kind: "app" }) };
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set() });
+  // A signed package is installed into a partition (batch 109-3): the refusal is asked of a partition's Runtime, which takes a package that names no scope.
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", hostIds: new Set() });
   assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local", trust: { level: "pinned", publisher_key_id: publisher.identity } }),
     { code: "plugin.declaration_invalid" });
   assert.deepEqual(repository.list(), []);

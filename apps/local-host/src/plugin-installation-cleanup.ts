@@ -79,7 +79,10 @@ function pluginHeldElsewhereExcluding(home: string, pluginId: string, installId:
  */
 export function forgetInstallationRecords(scope: SandboxOwnerFilesScope, record: PluginInstanceRecord, dataGoes: boolean = !record.retain_private_data): void {
   if (!scope.home) return;
-  reconcileSkillSettings(scope.home.directory, scope.project_id ?? "home", record.install_id, null);
+  // An uninstalled installation is installed nowhere (the Home's one install row, BL-b47): its Skill settings go in every scope, the
+  // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
+  const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
+  reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
   forgetInstallationOriginalFiles(scope.home.directory, record.plugin_id, record.install_id, scope.project_id ?? null);
   forgetInstallationConnections(scope.home.directory, record.install_id, scope.project_id ? { kind: "project", project_id: scope.project_id } : { kind: "home" });
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });

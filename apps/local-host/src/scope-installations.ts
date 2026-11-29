@@ -13,6 +13,8 @@ import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-
 import { pluginTextReader, projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
+import { isPersonalSkillPack } from "./installed-plugin-common.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -88,15 +90,28 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
     try { return pluginInstallRecords(runtime.store.db).get(installId); }
     catch { return null; }
   };
+  // A personal Skill pack runs in the partition as a member of every partition, and is the person's (user decision 2026-11-28): its scope is the Home's.
   const projectInstallations: ScopeInstallation[] = (project?.rows ?? []).map((row): ScopeInstallation => ({
-    ...row, scope: "project",
+    ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project",
     readLocalePacks: () => currentWords(row.record, project!.supervisors),
     assertCurrent: currentInstallation(row.record, () => liveProjectRecord(row.record.install_id)),
   }));
+  // A personal Skill pack runs in the partitions, not in the Home's own host (user decision 2026-11-28): a Home-level read takes its verified
+  // Manifest from its kept package, so the person's own Skills are offered without a project too.
+  const packages = source.options.homeDirectory ? new SandboxPackageStore(source.options.homeDirectory) : undefined;
+  const personal = (record: PluginInstanceRecord) => {
+    const manifest = packages?.installedManifest(record);
+    return isPersonalSkillPack(manifest) ? manifest : undefined;
+  };
+  // Its Home row stays `installed` (a partition's running state is the partition's own): installed and not switched off, it is offered here.
+  const offered = (record: PluginInstanceRecord): PluginInstanceRecord => record.state === "installed" && personal(record) ? { ...record, state: "running" } : record;
   const installations = new Map<string, ScopeInstallation>([
-    ...homeRows.map(row => [row.record.install_id, { ...row, scope: "home" as const,
+    ...homeRows.map(row => [row.record.install_id, { ...row, record: offered(row.record), manifest: row.manifest ?? personal(row.record), scope: "home" as const,
       readLocalePacks: () => currentWords(row.record, [homeSupervisor]),
-      assertCurrent: currentInstallation(row.record, () => source.homePlugins()?.installation(row.record.install_id) ?? null) }] as const),
+      assertCurrent: currentInstallation(offered(row.record), () => {
+        const now = source.homePlugins()?.installation(row.record.install_id);
+        return now ? offered(now) : null;
+      }) }] as const),
     ...projectInstallations.map(row => [row.record.install_id, row] as const),
   ]);
   // Decision 67: in a partition, a catalog plugin that partition has not enabled offers nothing there. Its installation is the Home's, so

@@ -7,7 +7,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { sameInstalledRelease } from './installed-release.js';
-import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
@@ -25,6 +25,14 @@ type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition
 
 /** A row a signed package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
 export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'publisher_trust' | 'execution'>): boolean => record.publisher_trust === 'pinned' && record.execution === 'sandbox';
+
+/**
+ * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
+ * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects
+ * included. A package with code that declares the Home scope is still refused (`plugin.home_scope_unavailable`).
+ */
+export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
+  manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
 
 /** The host's own rows of the Runtime (`ours`), never an uninstalled one; `retryUninstall` also finds the one tombstone of the plugin whose clean-up did not finish (BL-915). */
 export function installedRecords(list: () => PluginInstanceRecord[], ours: (record: PluginInstanceRecord) => boolean) {

@@ -93,7 +93,9 @@ export function assertHomeScopeAllowed(manifest: PluginManifest, trust: PluginTr
 export function assertScopeFitsRuntime(manifest: PluginManifest, trust: PluginTrust, runtimeScope: "home" | "project" | undefined): void {
   if (runtimeScope === undefined || isHostTrust(trust)) return;
   const declaredHome = manifest.runtime?.scope === "home";
-  if (runtimeScope === "project" && declaredHome) {
+  // A personal Skill pack (`kind: "content"`: Skills only, no code) is installed once and is a member of every partition (user decision
+  // 2026-11-28): a partition's Runtime takes it. Code that declares the Home is not.
+  if (runtimeScope === "project" && declaredHome && manifest.kind !== "content") {
     throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 声明了 runtime.scope: home，只能装进 Home，不能装进项目");
   }
   if (runtimeScope === "home" && trust.level === "pinned" && !declaredHome) {

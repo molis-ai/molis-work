@@ -25,12 +25,12 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
 const ID = "com.example.resources";
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
-const DB = ["home-database:read", "home-database:write"], FILES = ["owner-files:read", "owner-files:write"];
-const ALL = ["storage:private", ...DB, ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
+const FILES = ["owner-files:read", "owner-files:write"];
+const ALL = ["storage:private", ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
 const CODE = `async function execute(cmd, sdk) {
   try {
-    if (cmd.op === 'db.read') return await sdk.homeDatabase.all('SELECT text FROM notes ORDER BY id');
-    if (cmd.op === 'db.write') return await sdk.homeDatabase.transaction(cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]);
+    if (cmd.op === 'db.read') return await sdk.database.all('SELECT text FROM notes ORDER BY id');
+    if (cmd.op === 'db.write') return await sdk.database.transaction(cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]);
     if (cmd.op === 'files.read') return await sdk.ownerFiles.read(cmd.path ?? 'notes.txt');
     if (cmd.op === 'files.write') { await sdk.ownerFiles.write(cmd.changes); return 'written'; }
     if (cmd.op === 'connection') return await sdk.connections.request(cmd.slot ?? 'github', { url: cmd.url ?? 'https://api.github.com/user', method: cmd.method ?? 'GET', ...(cmd.record ? {record_key:cmd.record} : {}) });
@@ -48,25 +48,24 @@ export const operations = {
   'notes.add': async (input, sdk) => { await sdk.storage.set('result', JSON.stringify(await execute(JSON.parse(input.text), sdk))); return true; },
 };`;
 
-function changeResources(files: PackageFiles, manifest: PluginManifest, options: { readonly?: boolean; services?: boolean; scope?: "project" | "home"; schema?: string; projectFiles?: boolean; binding?: "per_record" } = {}) {
+// A package with its own files and, with `services`, a connection slot and materials; batch 109-3: no library in the Home (`homeDatabase` is gone),
+// the package's library is its partition's (`partitionResources` below).
+function changeResources(files: PackageFiles, manifest: PluginManifest, options: { services?: boolean; binding?: "per_record" } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
   read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [], additionalProperties: false };
   write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"], additionalProperties: false };
-  read.effects = { storage: ["read"], homeDatabase: ["read"], ownerFiles: ["read"] };
-  write.effects = { storage: ["write"], homeDatabase: options.readonly ? ["read"] : ["read", "write"], ownerFiles: options.readonly ? ["read"] : ["read", "write"] };
-  if (options.projectFiles) { delete read.effects.homeDatabase; delete write.effects.homeDatabase; }
+  read.effects = { storage: ["read"], ownerFiles: ["read"] };
+  write.effects = { storage: ["write"], ownerFiles: ["read", "write"] };
   if (options.services) {
     read.effects.connections = ["github"]; write.effects.connections = ["github"];
     read.effects.materials = ["read"]; write.effects.materials = ["read", "fetch", "fetch_local", "original"];
     read.effects.networkDomains = write.effects.networkDomains = ["docs.t397.example"];
   }
   const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
-    ...(options.projectFiles ? {} : { runtime: { scope: "home" } as const }), upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract),
-    ...(options.projectFiles ? {} : { homeDatabase: { version: 1, schema: options.schema ?? SCHEMA } }), ownerFiles: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }],
+    upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract), ownerFiles: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }],
     ...(options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}) });
   Object.assign(manifest, rebuilt);
-  if (options.scope === "project") delete manifest.runtime;
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint] = CODE;
 }
 const bundle = (publisher = newPublisher(), options: Parameters<typeof changeResources>[2] & { id?: string } = {}) =>
@@ -77,7 +76,7 @@ const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: 
 // Batch 109-3: a signed package's own library is per partition (`databases.partition`, `sdk.database`), the same file a built-in per-partition
 // plugin opens, `<partition root>/libraries/<store>.db`; its statements run in a process the Host can kill (S-91). The package is installed into a
 // project through the project's own doors, and every check below reads the real file in that project's partition.
-const PARTITION_CODE = CODE.replaceAll("sdk.homeDatabase", "sdk.database");
+const PARTITION_CODE = CODE;
 function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[]; migratesFrom?: string } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
@@ -361,7 +360,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
   const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = newPublisher();
   // Installing granted every permission the package declares: its slot, materials and files need no further step.
-  await r.install(bundle(publisher, { services: true, projectFiles: true }));
+  await r.install(bundle(publisher, { services: true }));
   const installId = (await r.installation()).install_id;
   // The person picks the account in the project the package is installed in; the binding itself is the installation's.
   const manage = { ...person(r.projects[0]!.project_id), permissions: [CONNECTOR_MANAGEMENT_WRITE] }, managing = r.h.host.actionClient(r.projects[0]!.reference);
@@ -398,19 +397,22 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   await r.reopen();
   assert.equal(Buffer.from(await r.call({ op: "material.original", key: "original" })).toString(), "original only for this installation");
   const isolated = ID + ".recordslot";
-  await r.install(bundle(publisher, { id: isolated, services: true, projectFiles: true, binding: "per_record" }));
-  assert.equal((await r.call({ op: "connection", record: "record" }, isolated)).code, "sandbox.host_service_error");
+  await r.install(bundle(publisher, { id: isolated, services: true, binding: "per_record" }));
+  // Its per-record slot has no account for this record: the request goes out with none (S-71), never with the person's account bound above.
+  const unbound = await r.call({ op: "connection", record: "record" }, isolated);
+  assert.equal(unbound.authenticated, false); assert.equal(tls.seen.at(-1)!.authorized, false);
+  assert.doesNotMatch(JSON.stringify(unbound), /dummy-t397-resource-credential/u);
   assert.equal((await r.call({ op: "material.original", key: "original" }, isolated)).code, "sandbox.host_service_error");
 });
 
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
   // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<installation>/files/`).
-  const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher, { projectFiles: true });
+  const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher);
   await r.install(pkg);
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");
   const beside = ID + ".files-beside";
-  await r.install(bundle(publisher, { id: beside, projectFiles: true })); await r.call(writeFile("beside"), beside);
+  await r.install(bundle(publisher, { id: beside })); await r.call(writeFile("beside"), beside);
   const besideId = (await r.installation(beside)).install_id;
   const otherFile = join(r.ownerFiles(besideId), "files", "notes.txt");
   const external = mkdtempSync(join(tmpdir(), "t397-outside-")); t.after(() => rmSync(external, { recursive: true, force: true }));

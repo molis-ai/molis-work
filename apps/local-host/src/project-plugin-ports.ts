@@ -176,6 +176,10 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         requireSynchronous(caller.assert_authority_current?.());
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
         const record = read();
+        // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
+        if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
+          && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
+          throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
         if (expected.scope !== "project" || !record || record.publisher_trust !== "pinned" || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation || record.version !== expected.version
           || record.manifest_digest !== expected.manifest_digest)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -11,7 +11,8 @@ import { openTestHome } from "./fixtures/test-home.js";
  * another installation of the same plugin in the same project still holds the plugin's rules. An installation's id is the
  * plugin and the publisher's signature (`installIdentity`), so one project can hold two of them: two signatures of one plugin, or a kept
  * old one beside a new one. Cleaning one must neither take the rule row, its sample nor its key while the other holds; the last to go
- * takes them. RAC-504 and RAC-505 (`scene-default-rule-lifecycle.test.ts`) keep the other half: the same id in another project still holds.
+ * takes them. RAC-504 and RAC-505 (`scene-default-rule-lifecycle.test.ts`) keep the other half: one installation is the Home's, so its
+ * uninstall is Home-wide, and another project keeps the rule only when the plugin is removed from this one.
  */
 const KEY = "scope_shared";
 
@@ -46,7 +47,9 @@ test("RAC-504a a project holding two signatures of one plugin: cleaning one leav
   const r = rules(testHome.home, probe.id);
 
   // An installed holder: cleaning the other one that keeps nothing leaves everything.
-  await runtime.uninstall(first.install_id, { retain_private_data: false });
+  // B27-UN-02: the rule the other installation still holds is said to the person taking this one off, by kind and reason.
+  assert.deepEqual(await collectRetained(entry.project_id, first.install_id, async () => { await runtime.uninstall(first.install_id, { retain_private_data: false }); }),
+    [{ kind: "declared_rule", reason: "other_holder" }]);
   assert.equal(runtime.get(second.install_id)?.state, "installed", "the other installation is untouched");
   assert.deepEqual(r.rule(), r.declared, "the rule row, its owner and its sample are as they were");
   r.takenBy(third.id);

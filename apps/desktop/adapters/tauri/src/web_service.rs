@@ -1,5 +1,5 @@
 use crate::native_language::tr;
-use crate::runtime_env::login_shell_path;
+use crate::runtime_env::login_shell_env;
 use crate::web_identity::Answer;
 use semver::Version;
 use serde::Deserialize;
@@ -798,12 +798,14 @@ pub(crate) fn start_molis_work_web(
     // writes `run/endpoint.json`, which `wait_for_owned_web` verifies before adopting.
     let expected_port =
         start_port(crate::host_port::occupied)?.unwrap_or(crate::host_port::DEFAULT_PORT);
-    let path = login_shell_path();
+    // BLIND-02: the login shell's PATH and allow-listed network settings only (C-06).
+    let login = login_shell_env();
     let mut command = Command::new(&bin);
     command
         .args(["--home", home.to_str().unwrap_or_default()])
         .env("MOLIS_WORK_HOME", &home)
-        .env("PATH", &path);
+        .env("PATH", &login.path)
+        .envs(login.passed.iter().map(|(name, value)| (name.as_str(), value.as_str())));
     // BLIND-01: the Host's own output goes to `<Home>/logs/desktop-host.log`, not to nowhere.
     let (stdout, stderr) = crate::host_log::child_stdio(&home);
     crate::host_log::note(&home, &format!("starting {}", bin.display()));

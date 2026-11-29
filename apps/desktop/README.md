@@ -40,6 +40,7 @@ CLI 的正常回答与退出码由原命令分发器负责；入口之外的意�
 ## 壳的日常行为（第 113 批 `BLIND-01`～`07`）
 
 - **本地服务日志（`BLIND-01`）**：桌面拉起的 `molis-work-web` 的 stdout/stderr 直接追加写入 `<Home>/logs/desktop-host.log`（目录 `0700`、文件 `0600`、`O_NOFOLLOW`），超过 5 MiB 时复制到 `desktop-host.log.1` 再清空当前文件（最多两份），服务管理命令（`service status`/`install`/`restart`）的输出也写进这里；壳自己只写固定短句、程序路径和退出状态，不写环境变量、控制令牌或任何密钥（`C-02`）。日志打不开时照常启动，不因日志拒绝启动。托盘菜单有「打开日志目录」（中/英/日）。代码见 `adapters/tauri/src/host_log.rs`。
+- **代理、企业 CA 与本机模型地址（`BLIND-02`）**：从访达打开的 App 拿不到 shell 环境，起服务前用一次 login shell（固定脚本，只按固定顺序打印值）读 `PATH` 与白名单 `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY`/`NO_PROXY`（含小写）、`NODE_EXTRA_CA_CERTS`/`SSL_CERT_FILE`（须为绝对路径）、`OLLAMA_HOST`，值含控制字符或过长不传；白名单外一律不读不传，`LD_*`/`DYLD_*`/`NODE_OPTIONS`/`*_SECRET`/`*_TOKEN` 即便误加进名单也拒（`C-06`）。桌面进程自己已有的同名变量优先；shell 里没有代理时读 macOS 系统代理（`/usr/sbin/scutil --proxy`，固定参数、不经 shell，只取已启用且主机/端口规整的 HTTP/HTTPS 代理与例外表）；传了代理就把 `localhost,127.0.0.1,::1` 补进 `NO_PROXY`，宿主访问自己不走代理。代码见 `adapters/tauri/src/runtime_env.rs`。
 
 ## 本地开发
 

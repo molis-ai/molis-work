@@ -328,7 +328,7 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.deepEqual(nodes['113.2'].hard, ['109.1', '109.2', '109.3', '113.1']);
   assert.deepEqual(nodes['113.3'].hard, ['113.2']);
   assert.deepEqual(nodes['113.4'].hard, ['113.2']);
-  assert.deepEqual(nodes['113.5'].hard, ['113.3']);
+  assert.deepEqual(nodes['113.5'].hard, ['113.3', '113.4']);
   assert.deepEqual(nodes['113.6'].hard, ['113.3', '113.4']);
   assert.deepEqual(nodes['113.7'].hard, ['113.2']);
   assert.deepEqual(nodes['113.8'].hard, ['113.3', '113.4', '113.5', '113.6', '113.7']);

@@ -103,16 +103,18 @@ test("VUX-39 QEA-183 the board's Assistant section drives the shipped island thr
   await waitFor(`${frame}.contentDocument.querySelector('[data-assistant-composer] .mw-composer__status')?.textContent.includes('样例不执行这一步（模拟）')`, 15_000);
   assert.equal(await inFrame("return d.querySelector('[data-assistant-composer] .mw-composer__input').value;"), "顺便把三楼的会议室也订上");
 
-  // About code: each work keeps its own draft; Coding's surroundings are its directory, repository and its own tools.
+  // About code: each work keeps its own draft; Coding's surroundings are its directory and its own tools. The repository's state is no
+  // longer part of them (user 2026-11-28, batch 109-2): the platform names no Git, and the Assistant asks the Git plugin (`git.inspect`).
   await inFrame("d.dispatchEvent(new w.CustomEvent('molis:assistant-open', { detail: { work_id: 'board-coding' } })); return null;");
   await waitFor(ready("board-coding"), 15_000);
   await waitFor(`${frame}.contentDocument.querySelector('[data-assistant-block=environment]').textContent.includes('molis-auth')`, 15_000);
   const coding = await blocks();
-  assert.deepEqual([coding.environment, coding.tools], [["工作环境", "1 处冲突", true], ["连接与工具", "1 项要处理", true]]);
+  assert.deepEqual([coding.environment, coding.tools], [["工作环境", "", false], ["连接与工具", "1 项要处理", true]]);
   const codingText = await inFrame<{ input: string; environment: string; tools: string }>(`return { input: d.querySelector('[data-assistant-composer] .mw-composer__input').value,
     environment: d.querySelector('[data-assistant-block=environment]').textContent.replace(/\\s+/g, ' '), tools: d.querySelector('[data-assistant-block=tools]').textContent.replace(/\\s+/g, ' ') };`);
   assert.equal(codingText.input, "", "the Coding work has its own (empty) draft");
-  assert.match(codingText.environment, /~\/code\/molis-auth.*molis-ai\/molis-auth · feature\/session-cookie.*领先 2 · 3 处未提交 · 1 处冲突/);
+  assert.match(codingText.environment, /~\/code\/molis-auth/);
+  assert.doesNotMatch(codingText.environment, /领先|未提交|冲突/, "no Git summary in the surroundings");
   // The card is titled by the executor's own name (the sample's executor is "Workshop"), not by a label the Assistant wrote for it.
   assert.match(codingText.tools, /Workshop.*自己的读写与命令.*GitHub MCP.*3 项可用.*create_issue.*Linear MCP · 服务未连接/);
 

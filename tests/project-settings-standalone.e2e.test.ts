@@ -1,4 +1,4 @@
-import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PLUGIN_IDS, openHomePluginStore, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +12,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
-import { readPluginRuntimeRecords, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
 import { HOST_STAND_IN_IDS } from "./fixtures/isolated-host.js";
 
@@ -27,7 +27,8 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
       await withMolisWorkProjectCatalog({ homeDirectory }, catalog => {
         const projects = catalog.listProjects(); assert.equal(projects.length, 1);
         const project = projects[0]!;
-        const db = openTestSqlite(project.database_path);
+        // The Home's one install table (batch 109-3): a project's library keeps no installations of its own.
+        const { db } = openHomePluginStore(homeDirectory);
         try {
           const repository = new SqlitePluginRuntimeRepository(db);
           const runtime = new PluginRuntime(repository, undefined, { hostIds: HOST_PLUGIN_IDS, releaseIds: HOST_STAND_IN_IDS, scope: "project" });
@@ -68,8 +69,9 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
     const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(`.impeccable/qa/review/project-missing-plugins-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
   }
+  // Read as the project reads its installations: the Home's rows, each read on a read-only connection of its own.
   const readonly = openTestSqlite(databasePath, { readonly: true });
-  try { assert.deepEqual(readPluginRuntimeRecords(readonly).find(record => record.install_id === installed.install_id), { ...installed, state: "disabled" }); }
+  try { assert.deepEqual(pluginInstallRecords(readonly).get(installed.install_id), { ...installed, state: "disabled" }); }
   finally { readonly.close(); }
   const english = await (await fetch(origin + `/projects/${projectId}/settings/general?embed=1`, { headers: { "accept-language": "en" } })).text();
   assert.match(english, /Missing plugins/);assert.match(english, /Your synced content is kept/);

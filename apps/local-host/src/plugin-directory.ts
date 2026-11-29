@@ -44,10 +44,11 @@ function hostedPart(manifest: { readonly plugin_id: string; readonly publisher: 
   return HOSTED_SURFACES.some(surface => surface.manifest.plugin_id === manifest.plugin_id && surface.manifest.publisher.signature === manifest.publisher.signature);
 }
 
-function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions"> {
+function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
   const companions = BUILTIN_PLUGIN_REGISTRY.companions(builtin.project_plugin_id);
+  const requires = BUILTIN_PLUGIN_REGISTRY.requires?.(builtin.project_plugin_id) ?? companions;
   return { ...(builtin.manifest.runtime?.scope === "home" ? { home: true as const } : {}),
-    ...(companions.length ? { companions } : {}) };
+    ...(companions.length ? { companions, requires } : {}) };
 }
 
 /**

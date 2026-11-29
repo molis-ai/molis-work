@@ -18,7 +18,7 @@ import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger } from "@molis-ai/molis
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
@@ -166,6 +166,24 @@ test("a partition's deletion takes its due entries and evidence holds; an uninst
     assert.equal(held.isHeld(ref(1)), false, "A's holds went with A");
     assert.equal(held.isHeld(ref(2)), true, "an uninstall that keeps the data keeps its holds");
   } finally { after.close(); held.close(); }
+}));
+
+test("a partition's deletion and an uninstall without its data delete the evidence bodies nobody holds any more, and keep one still held elsewhere", async () => withHome(home => {
+  const bodies = runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
+  const [gone, shared, uninstalled] = ["只在 A 里", "A 和 B 都有", "只在 C 里"].map(text => bodies.write(text).contentRef);
+  const ledger = openEvidenceLedger(home);
+  try {
+    ledger.hold({ partition_id: "project-a", owner_install: A.install_id, holder_key: "k" }, [gone!, shared!]);
+    ledger.hold({ partition_id: "project-b", owner_install: "other-install", holder_key: "k" }, [shared!]);
+    ledger.hold({ partition_id: "project-c", owner_install: A.install_id, holder_key: "k" }, [uninstalled!]);
+  } finally { ledger.close(); }
+  forgetPartitionPlatformRecords(home, "project-a");
+  assert.equal(bodies.has(gone!), false, "the body only the deleted partition held is deleted from disk");
+  assert.equal(bodies.has(shared!), true, "a body another partition still holds stays");
+  forgetInstallationPlatformRecords(home, A.install_id, "project-c", { dataGoes: true, installedElsewhere: false });
+  assert.equal(bodies.has(uninstalled!), false, "an uninstall that does not keep its data deletes its bodies nobody else holds");
+  forgetInstallationPlatformRecords(home, "other-install", "project-b", { dataGoes: false, installedElsewhere: false });
+  assert.equal(bodies.has(shared!), true, "an uninstall that keeps its data keeps its bodies");
 }));
 
 test("UPP-34 one overview row check: what the SDK refuses to write is what the platform leaves out when it reads", () => {

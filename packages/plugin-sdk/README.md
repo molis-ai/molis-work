@@ -18,7 +18,7 @@ owner 读取完整内容时可明确抛出 `kind: unavailable`：SDK 转成不�
 
 SDK 导出 `PluginDatabaseDeclaration`、`PluginDatabase`、读事务接口和 SQL 值类型。可信 Home 目录声明当前库基线，Host 绑定路径和安装授权；业务查询归插件，写入使用 `database.transaction(caller.beforeEffect, tx => …)`，事务回调不能异步。Home 激活的 `context.provider_id` 是插件 ID，`install_id` 仍是安装身份。
 
-`services.artifacts` 是可选的：Home 没有项目成果服务，项目插件使用前应明确要求。HTTP 转动作时 `bindPluginActionRoute` 保留取消、授权复查与带来源的页面上下文，版本冲突返回 409。详见 [Home Runtime 合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#个人-home-runtime-与插件-sqlite)。
+`services.artifacts` 是可选的：Home 没有项目成果服务，项目插件使用前应明确要求。HTTP 转动作时 `bindPluginActionRoute` 保留取消、授权复查与带来源的页面上下文，版本冲突返回 409。详见 [Home Runtime 合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
 
 ## 一次典型调用
 

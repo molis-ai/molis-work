@@ -1,6 +1,6 @@
 # 第 109 批第 2 项：Workspace Git 迁入 Git 插件与开放审查种类，合同设计稿
 
-状态：设计评审三轮已过（2026-11-28），待实施；用户拍板记在第 4 节与[批次文件](../post-anticorruption-roadmap/reference/batches/109.md)「109-2」。
+状态：设计评审三轮已过（2026-11-28），已实施，随第 109 批 PR [#2371](https://github.com/molis-ai/molis-work/pull/2371) 合入；用户拍板记在第 4 节与[批次文件](../post-anticorruption-roadmap/reference/batches/109.md)「109-2」。
 
 只读调研，代码基于 `batch/109-2`（main `eab28ef02d`）。行号是此刻的，实施前再核。第三版按第二轮设计评审修订。
 

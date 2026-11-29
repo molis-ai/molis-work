@@ -25,7 +25,7 @@ import { requestedStageInstallation, sameInstalledRelease } from "./installed-st
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
-/** The project a Home route names: where its library is and whether it reaches a Home plugin (`projectReachablePlugins`); null when there is none. */
+/** The project a Home route names: where its library is and whether the plugin is enabled there (`projectReachablePlugins`); null when there is none. */
 export type HomeRouteProjectPlugins = (projectId: string) => Promise<{ readonly database_path: string; readonly display_name?: string; reaches(pluginId: string): boolean } | null>;
 
 /** Management is a Host operation. Queued requests check the original connection before changing an installation. */

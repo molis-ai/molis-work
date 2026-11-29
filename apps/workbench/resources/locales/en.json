@@ -4475,6 +4475,8 @@
     "workbench.navigation-presentation.unavailable-for-now": "unavailable for now",
     "workbench.navigation-presentation.press-again-remove": "Press again to remove · its data stays and comes back",
     "workbench.navigation-presentation.press-again-remove-also-removes-list": "Press again to remove; also removes: {list}",
+    "workbench.navigation-presentation.press-again-remove-affects-list": "Press again to remove · its data stays and comes back; affects: {affected}",
+    "workbench.navigation-presentation.press-again-remove-also-removes-affects": "Press again to remove; also removes: {list}; affects: {affected}",
     "workbench.navigation-presentation.recently-closed": "Recently closed",
     "workbench.navigation-presentation.switch-plugin-now-now": "Switch plugin · now: {now}",
     "workbench.navigation-specimens.after-group-closes-stays-six-seconds-group-s": "After a group closes it stays six seconds, in the group’s color, fixed at the visible end of the strip; ⌘⇧T works too.",

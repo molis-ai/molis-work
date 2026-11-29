@@ -72,12 +72,16 @@ function homeMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "hom
   return entry.home === true ? { home: true as const } : {};
 }
 
-/** The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys (at most {@link MAX_COMPANIONS}). */
-function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions"> {
+/**
+ * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys (at most {@link MAX_COMPANIONS}), and of
+ * those the ones it requires (absent: all of them).
+ */
+function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
   const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))].slice(0, MAX_COMPANIONS);
+  const requires = Array.isArray(entry.requires) ? companions.filter(companion => entry.requires!.includes(companion)) : undefined;
   return {
     ...homeMarks(entry),
-    ...(companions.length ? { companions } : {}),
+    ...(companions.length ? { companions, ...requires ? { requires } : {} } : {}),
   };
 }
 

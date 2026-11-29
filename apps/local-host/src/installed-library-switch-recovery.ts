@@ -24,10 +24,8 @@ import { hostLog } from "./host-log.js";
 const PARTITION_PREFIX = ".partition-library-upgrade-";
 const PROJECT_PREFIX = ".project-library-commit-";
 const PLAN = "plan.json";
-const VERSION = /* @version format.home.upgrade.installed_library_switch */ 1;
 
 interface PartitionPlan {
-  readonly schema_version: typeof VERSION;
   readonly install_id: string;
   readonly store_name: string;
   readonly manifest_digest: string;
@@ -35,7 +33,6 @@ interface PartitionPlan {
 }
 
 interface ProjectCommit {
-  readonly schema_version: typeof VERSION;
   readonly path: string;
   readonly plugin_id: string;
   readonly declared: number;
@@ -58,17 +55,17 @@ export function partitionLibrariesOnDisk(home: string, storeName: string): strin
 export function partitionSwitchWorkPrefix(home: string): string { return join(realpathSync(home), PARTITION_PREFIX); }
 
 /** Written once every copy from before exists and before any library changes in place: from here a start that finds it puts them back. */
-export function recordPartitionSwitchPlan(work: string, plan: Omit<PartitionPlan, "schema_version">): void {
-  atomicWriteFileSync(join(work, PLAN), JSON.stringify({ schema_version: VERSION, ...plan }) + "\n", { mode: 0o600, durable: true });
+export function recordPartitionSwitchPlan(work: string, plan: PartitionPlan): void {
+  atomicWriteFileSync(join(work, PLAN), JSON.stringify(plan) + "\n", { mode: 0o600, durable: true });
 }
 
 /** The copy from before of the library at `index` in the plan. */
 export function partitionSwitchBefore(work: string, index: number): string { return join(work, String(index), "before.db"); }
 
 /** The record of the gap between the Home row and the project Worker's commit; the returned call removes it once the gap is settled. */
-export function recordProjectLibraryCommit(home: string, commit: Omit<ProjectCommit, "schema_version">): () => void {
+export function recordProjectLibraryCommit(home: string, commit: ProjectCommit): () => void {
   const file = join(realpathSync(home), `${PROJECT_PREFIX}${randomUUID()}.json`);
-  atomicWriteFileSync(file, JSON.stringify({ schema_version: VERSION, ...commit }) + "\n", { mode: 0o600, durable: true });
+  atomicWriteFileSync(file, JSON.stringify(commit) + "\n", { mode: 0o600, durable: true });
   return () => {
     rmSync(file, { force: true });
     try { syncPath(dirname(file)); } catch { /* Removal is what counts; the directory sync is best-effort. */ }
@@ -89,7 +86,7 @@ function readJson(file: string): unknown {
 
 function validPlan(value: unknown): value is PartitionPlan {
   const plan = value as Partial<PartitionPlan> | undefined;
-  return !!plan && plan.schema_version === VERSION && typeof plan.install_id === "string" && typeof plan.store_name === "string"
+  return !!plan && typeof plan.install_id === "string" && typeof plan.store_name === "string"
     && typeof plan.manifest_digest === "string" && Array.isArray(plan.libraries) && plan.libraries.every(path => typeof path === "string");
 }
 
@@ -128,15 +125,17 @@ function recoverPartitionSwitch(home: string, work: string): void {
 
 function recoverProjectCommit(home: string, file: string): void {
   const commit = readJson(file) as Partial<ProjectCommit> | undefined;
-  if (!commit || commit.schema_version !== VERSION || typeof commit.path !== "string" || typeof commit.plugin_id !== "string"
+  if (!commit || typeof commit.path !== "string" || typeof commit.plugin_id !== "string"
     || typeof commit.declared !== "number" || !commit.previous || !commit.next || commit.previous.install_id !== commit.next.install_id
     || !realpathSync(commit.path).startsWith(home + sep)) throw new Error("项目插件库切换的记录无法核对");
   if (projectTablesVersion(commit.path, commit.plugin_id) !== commit.declared) {
     const { db } = openHomePluginStore(home);
     try {
       const rows = new SqlitePluginRuntimeRepository(db), now = rows.get(commit.next.install_id);
-      // Only a row still exactly the edition the switch wrote goes back; anything since is the person's later choice.
-      if (now && JSON.stringify(now) === JSON.stringify(commit.next)) {
+      // Only a row still at the edition the switch wrote goes back; anything since (another version, digest or generation) is the person's
+      // later choice.
+      if (now && now.version === commit.next.version && now.manifest_digest === commit.next.manifest_digest
+        && now.installation_generation === commit.next.installation_generation) {
         rows.save(commit.previous);
         hostLog.warn("host", "project_library_switch_restored", undefined, { owner: commit.plugin_id });
       }

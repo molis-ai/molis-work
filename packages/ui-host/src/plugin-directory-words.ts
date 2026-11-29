@@ -28,6 +28,11 @@ export interface PluginDirectoryEntry {
   /** Built-in project keys enabled together by the catalog. */
   readonly companions?: readonly string[];
   /**
+   * The companions it cannot work without: removing one of them removes this one too. A companion it only turns on with it (an optional
+   * dependency, V10: Coding's Git) is in `companions` and not here, so removing it leaves this one, affected. All of `companions` when absent.
+   */
+  readonly requires?: readonly string[];
+  /**
    * Why it depends on each plugin its Manifest names with a `reason_text` (`dependencies[]`), keyed by that plugin's id, in the current
    * language: what removing that plugin would take from this one, said where a removal names its dependents.
    */

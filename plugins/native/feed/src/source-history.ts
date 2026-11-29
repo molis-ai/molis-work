@@ -126,7 +126,7 @@ export function retireFeedSource(
     const now = new Date().toISOString();
     if (historyDecision === "delete_local_history") {
       ports.feed.commands.deleteBySource(projectId, sourceId);
-      ports.signals.deleteBySource(projectId, sourceId);
+      ports.signals.deleteBySource(sourceId);
       ports.attention.commands.deleteSubject(projectId, "source_fault", sourceId);
       ports.listener.deleteSourceState(sourceId);
     } else {

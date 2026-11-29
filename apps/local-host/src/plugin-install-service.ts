@@ -323,7 +323,9 @@ export class PluginInstallService {
     // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
     // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
     if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
-    if (manifest.databases?.home) await validateSandboxHomeSchema(manifest.databases.home);
+    // Nor does it get a library in the Home: it runs only in partitions, which give it `databases.partition` and refuse a Home library
+    // (`plugin-host-services.ts`), so one declaring it would install and then run nowhere (user 2026-11-29; the Home side goes with BL-home-sandbox-library-removal).
+    if (manifest.databases?.home) throw pluginErrors.declaration_invalid('签名包按空间运行，没有 Home 库：请把库声明为 databases.partition');
     if (manifest.databases?.partition) await validateSandboxHomeSchema(manifest.databases.partition);
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);

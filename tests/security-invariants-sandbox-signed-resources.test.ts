@@ -171,6 +171,10 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   await assert.rejects(r.install(partitionBundle(newPublisher())), { code: "plugin.definition_conflict" });
   const homeScoped = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.runtime = { scope: "home" }; }, { pluginId: ID + ".home" });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
+  // Nor does a package get a library in the Home: one declaring `databases.home` would install and run nowhere, so preview refuses it (user 2026-11-29).
+  const homeLibrary = signedPackage(publisher, (files, manifest) => { partitionResources(files, manifest); manifest.databases = { home: { ...manifest.databases!.partition! } }; }, { pluginId: ID + ".homelib" });
+  await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
+  assert.equal(existsSync(homeSqlitePath(r.h.home, partitionStore(ID + ".homelib"))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file cannot even be packaged: the SDK refuses it before a package, a publisher or a record exists.
   assert.throws(() => partitionBundle(publisher, { id: ID + ".bad", schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" }), { code: "plugin.declaration_invalid" });
   await assert.rejects(r.install(partitionBundle(publisher, { id: ID + ".foreign", schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });

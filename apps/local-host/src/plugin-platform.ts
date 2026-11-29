@@ -218,7 +218,7 @@ async function startPlatformEntries(ctx: {
     listed.add(definition.manifest.plugin_id);
   }
   assertDatabaseEntries(entries, ctx.options.home);
-  assertOwnerFilesEntries(homeOwnerFilesEntries(ctx.options.home?.directory ?? null), entries, ctx.options.home);
+  assertOwnerFilesEntries(homeOwnerFilesEntries(), entries, ctx.options.home);
   ctx.identity.remember(entries);
   const report = await ctx.supervisor.start(entries.map(entry => rememberingRestored(entry, ctx.identity.remember)), control);
   control?.assertCurrent?.();

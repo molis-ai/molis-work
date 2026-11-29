@@ -24,7 +24,7 @@ export function ownerFilesGiven(definition: PluginDefinition, given: PluginOwner
 /**
  * The same catalog used by the Home supervisor, without starting any instance. Fixtures run per partition, never in the Home.
  */
-export function homeOwnerFilesEntries(_home: string | null): PluginOwnerFilesEntry[] {
+export function homeOwnerFilesEntries(): PluginOwnerFilesEntry[] {
   return homeDefinitionEntries();
 }
 

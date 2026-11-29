@@ -150,11 +150,20 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const installing = new Set<string>();
   const packages = new SandboxPackageStore(homeDirectory);
   // A personal Skill pack is a member of every partition, later ones included (user decision 2026-11-28): installed here wherever it was installed from.
+  // Whether a release is one is read from its package once: the same release (id, publisher, version, digest) always answers the same.
+  const personalReleases = new Map<string, boolean>();
+  const personalRow = (row: PluginInstanceRecord) => {
+    const key = JSON.stringify([row.plugin_id, row.publisher_signature, row.version, row.manifest_digest]);
+    let personal = personalReleases.get(key);
+    if (personal === undefined) personalReleases.set(key, personal = isPersonalSkillPack(packages.installedManifest(row)));
+    return personal;
+  };
   const personalPack = (pluginId: string) => {
     const row = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
-    return !!row && isPersonalSkillPack(packages.installedManifest(row));
+    return !!row && personalRow(row);
   };
-  const isHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId) || personalPack(pluginId);
+  const listedHere = (pluginId: string) => !here || here.has(pluginId) || installing.has(pluginId);
+  const isHere = (pluginId: string) => listedHere(pluginId) || personalPack(pluginId);
   const readHere = async () => {
     const listed = await options.membership?.();
     here = listed ? new Set(listed.plugins) : undefined;
@@ -174,7 +183,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const listed = installedRecords(() => platform.runtime.list().map(row => {
     const own = partitionHost()?.signedPlatform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
-  }), record => isInstalledPackage(record) && isHere(record.plugin_id));
+  }), record => isInstalledPackage(record) && (listedHere(record.plugin_id) || personalRow(record)));
   const { pendingUninstalls } = listed;
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
   const owned = new Set<string>();

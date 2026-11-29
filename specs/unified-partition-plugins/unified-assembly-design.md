@@ -1,6 +1,6 @@
 # 第 109 批第 3 项：全插件合流唯一每分区装配与旧双轨清零，设计稿
 
-状态：实施中（2026-11-28，分支 `batch-109-assembly`，基线 `4456a08f8e`）。本稿只写宿主与运行时一侧（109-3 的 ①③④ 与 109-1 留下的尾巴 ①②④）；沙箱包开放 `databases.partition`、SDK `dualInstance` 路由、`plugin-cli --scope home`、`examples/` 与 `skills/molis-plugin-dev` 旧写法（109-3 的 ②）由并行分支做，Workspace Git 搬家（109-2）由另一路做，本稿不碰那些文件。实施进度与没做完的写在第 7 节。
+状态：已实施，随第 109 批 PR [#2371](https://github.com/molis-ai/molis-work/pull/2371) 合入（与 109-2 同一 PR，用户 2026-11-28 定）。本稿只写宿主与运行时一侧（109-3 的 ①③④ 与 109-1 留下的尾巴 ①②④）；沙箱包开放 `databases.partition`、SDK `dualInstance` 路由、`plugin-cli --scope home`、`examples/` 与 `skills/molis-plugin-dev` 旧写法（109-3 的 ②）由并行分支做，Workspace Git 搬家（109-2）由另一路做，本稿不碰那些文件。实施进度与没做完的写在第 7 节。
 
 依据：[统一工作分区](spec.md) §4.2、§5、§8、§9、§12 B3、UPP-05/21/22/23/29；[批次文件](../post-anticorruption-roadmap/reference/batches/109.md) `109-3` 行与「留给 109-3 的尾巴」；[第 107 批](../post-anticorruption-roadmap/reference/batches/107.md)「主会话定」的偏差移交；[决定 67](../post-anticorruption-roadmap/reference/decisions.md#decision-67)、[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)。行号是基线上的，实施时再核。
 
@@ -141,6 +141,6 @@
 待用户确认：
 
 - ~~分区里停用一个成员（移出成员表、崩溃、手动停用）只留在该分区实例的内存里~~ 已定（用户 2026-11-28，见 `specs/post-anticorruption-roadmap/reference/batches/109.md` ①）：系统自己停下的（出错、闲置）只留在该分区实例的内存里；本人在分区里「停用」记在目录库 `partition_plugins` 该分区那一行（`disabled_at`/`disabled_by`），重启后仍停用，直到本人再启用；移出分区照旧删行。Home 安装表只记安装、升级与卸载，不写 `disabled`——同一行被多个分区共用，按分区写会互相覆盖。
-- 签名包的 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），不再有「装进 Home、所有项目可用」的路；已装进 Home 的签名包不迁移（干净 v1）。
-- `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 与权限开关仍接线。）
+- 带代码的签名包声明 Home 范围（`runtime.scope: "home"`）一律拒绝安装（`plugin.home_scope_unavailable`），已装进 Home 的签名包不迁移（干净 v1）。例外是只含技能、不带代码的内容包：选个人空间的在 Home 安装表装一次，平台把它加进每个项目（个人技能包，用户 2026-11-28 定，见 `specs/post-anticorruption-roadmap/reference/batches/109.md`）。
+- `HomePluginHost.installations()` 仍列 Home 安装表里的全部行（减去按分区运行的插件），设置页 Home 段的签名包控制动作（`plugins.home.installed.*`）保留合同但宿主不再接线，调用答「这个宿主没有个人空间」。是否删去这些动作待定。（已定：用户决定删去，`batch-109-platform3` 已删 `disable`、`enable`、`uninstall`、`repair` 四个；`list` 仍接线；权限开关随「安装即授权」删去，用户 2026-11-28 定。）
 - 签名集成包（`kind: "integration"`）不再写 `runtime`，于是和别的签名包一样装进分区；集成登记（`homeIntegrationRegistry`）仍是 Home 一份。（已定：用户 2026-11-28 决定来源归安装，各分区经自己的实例使用，`batch-109-signed2` 已实现。）

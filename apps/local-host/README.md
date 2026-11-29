@@ -13,7 +13,7 @@
 包名：`@molis-ai/molis-work-app-local-host`。工作区内部包，通过仓库构建和 Host 装配使用。
 
 
-`HomePluginHost` 是同一 Local Host 的个人插件装配，安装事实为 `{home}/plugin-runtime/plugin-runtime.db`。`HomePluginExecutor` 提供受安装授权和撤销约束的 `PluginDatabase`；连接技术在 storage，业务 SQL 在插件。公共 Home 页面与项目工作台读取运行 contribution，MCP 只转发；Home 数据不随项目删除。每个分区一份的分区独立库（`databases.partition`，第 107 批起 Pages、PPT、Form、Dataset、灵光、Workflows）不在 Home 里：项目平台按实例所在的分区打开（`plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`），删项目时由 `project-deleted-owners.ts` 的分区主人整个删掉，改动后跑 `tests/security-invariants-partition-isolation.test.ts`、`tests/project-deletion-owners.test.ts`（规则见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#个人-home-runtime-与插件-sqlite)）。详见 [Home Runtime 合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#个人-home-runtime-与插件-sqlite)。
+插件按分区运行（第 109 批）：每个启用它的分区一个实例，由 `PartitionPluginHost` 装配；Home 只有一张安装表 `{home}/plugin-runtime/plugin-runtime.db`，安装、升级、卸载记一次，各分区的启用与停用在目录库的 `partition_plugins`。`HomePluginHost` 只跑平台自带入口（插件创作台、置物架）。连接技术在 storage，业务 SQL 在插件。每个分区一份的分区独立库（`databases.partition`）按实例所在的分区打开（`plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`），删项目时由 `project-deleted-owners.ts` 的分区主人整个删掉，改动后跑 `tests/security-invariants-partition-isolation.test.ts`、`tests/project-deletion-owners.test.ts`（规则见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)）。详见 [Home Runtime 合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
 
 初始化失败后释放本次资源，普通 `ready()` 保留失败结果，不因页面查询自动重试。用户从错误页点击重试，经受保护的 `POST /api/plugins/<plugin_id>/retry` 调用 `HomePluginHost.retry()`；并发重试共用一次启动，故障库不重建、不迁移。清理失败或 Host 已关闭时不可重启；恢复后仍保留用户停用意图。
 

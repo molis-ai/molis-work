@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /**
@@ -20,11 +21,11 @@ interface StartedProbe {
   readonly started: Array<Promise<unknown>>;
 }
 
-/** A Home plugin with an outer action, an inner one open to every audience, and one open to the person alone (the plugin audience reaches what agents reach). */
+/** A project plugin (batch 109-3: every plugin runs in a partition) with an outer action, an inner one open to every audience, and one open to the person alone (the plugin audience reaches what agents reach). */
 function selfCallProbe(name: string, options: { consumes?: readonly string[]; delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
   const id = `com.example.${name}`;
   const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
-    title: suffix, description: "A self call probe", kind: "operation", scope: "home", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
+    title: suffix, description: "A self call probe", kind: "operation", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });
   const actions = { outer: action("outer", ALL), inner: action("inner", ALL), userOnly: action("user_only", ["user"]) };
   const contexts: PluginStartContext[] = [], seen: Record<string, ActionExecutionContext[]> = {}, behavior: Record<string, Behavior> = {}, started: Array<Promise<unknown>> = [];
@@ -50,17 +51,14 @@ function selfCallProbe(name: string, options: { consumes?: readonly string[]; de
 type Probe = ReturnType<typeof selfCallProbe>;
 
 const OPEN: ActionDefinition = { capability_id: "self_call.open", version: 1, operation: "command", action: { title: "Open", description: "A target open to every audience", kind: "operation",
-  scope: "home", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["self_call:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
+  scope: "project", audiences: ["user", "agent", "mcp", "workflow"], permissions: ["self_call:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
 const ref = (definition: ActionDefinition): ActionReference => ({ capability_id: definition.capability_id, version: definition.version });
 
-async function setup(t: TestContext, probes: readonly Probe[], delegating: readonly Probe[] = []) {
-  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: probes.map(probe => probe.definition) } } });
+async function setup(t: TestContext, probes: readonly Probe[]) {
+  // Batch 109-3: the probes run in the project's partition, installed with every permission they declare (install means grant).
+  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: probes.map(probe => probe.definition) } } });
   const project = await served.createProject("Self call", []);
-  const platform = await served.host.homePlugins!.ready();
-  for (const probe of delegating) {
-    const install = served.host.homePlugins!.installation(probe.id)!;
-    await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private", DELEGATE, "self_call:read"]); await platform.supervisor.restart(probe.id);
-  }
+  const platform = (await grantPartitionFixture(served.host, project, probes[0]!.id)).platform;
   const client = served.host.actionClient(project.reference), targetRan: string[] = [], targetCallers: ActionExecutionContext[] = [];
   const dispose = served.host.actionRegistry().registerProvider({ provider: { provider_id: "self-call-targets", title: "Self call targets", kind: "system" }, definitions: [OPEN],
     handlers: [{ ...OPEN, handle: async (caller: ActionExecutionContext) => { targetRan.push(OPEN.capability_id); targetCallers.push(caller); return "done"; } }] });
@@ -99,7 +97,7 @@ test("RAC-584 S-73 an Agent's, an MCP client's or a workflow's call cannot reach
 
 test("RAC-585 S-73 a call another plugin made (plugin audience) stays plugin through the callee's own action, which then reaches through the action directory only what the calling plugin could", async t => {
   const callee = selfCallProbe("callee", { delegate: true }), caller = selfCallProbe("calleruser", { consumes: ["callee.outer"] });
-  const s = await setup(t, [callee, caller], [callee]);
+  const s = await setup(t, [callee, caller]);
   callee.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.inner, {}, execution) as Promise<unknown>;
   callee.behavior.inner = (context) => context.services!.actions!.directory!.invoke(ref(OPEN), {});
   caller.behavior.outer = (context, execution) => context.services!.actions!.invoke(callee.actions.outer, {}, execution) as Promise<unknown>;
@@ -139,7 +137,7 @@ test("RAC-586 S-73 a call made in a timer set up in start is the installation's 
 
 test("B27-DELEGATE-02 B27-DELEGATE-03 BL-803 only the Runtime says a call entered as the person's own, and the directory hands its target that one hop", async t => {
   const probe = selfCallProbe("entry", { delegate: true });
-  const s = await setup(t, [probe], [probe]);
+  const s = await setup(t, [probe]);
   probe.behavior.outer = (context, caller) => {
     // On an Agent's call the plugin writes the mark on its own view: that proves nothing, the directory reads the Runtime's scope.
     if (caller.audience !== "user") (caller as { direct_person_entry?: true }).direct_person_entry = true;

@@ -145,16 +145,22 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   const first = await request(route("view-revision")); assert.equal(first.headers.get("cache-control"), "no-store");
   const revision = (await first.json()).revision;
   assert.equal((await (await request(route("view-revision"))).json()).revision, revision);
-  // A project route without its own limit reads the Host's default body limit (256 KB); the Home's 12 MB image-bearing default is not a project route's.
-  const big = await request(route("save"), { method: "POST", body: { text: "x".repeat(200_000) } });
+  // A project route without its own limit reads every plugin route's default, 12 MiB, as the Home's did (batch 109, user 2026-11-28).
+  const big = await request(route("save"), { method: "POST", body: { text: "x".repeat(1_100_000) } });
   assert.equal(big.status, 200, await big.clone().text());
-  // A project instance's pages read again when the plugin says so (`services.ui.invalidate`, tests/plugin-ui-invalidate.test.ts); the Host's
-  // own refresh after a completed command reached only Home instances (project-host.ts hostCallReports), so this probe's revision is not checked here.
+  // The Host makes the plugin's pages in this project read again after its completed command, as it did a Home instance's; the probe's
+  // own handler never calls `services.ui.invalidate` (batch 109, user 2026-11-28).
   const saved = (await (await request(route("view-revision"))).json()).revision;
-  const oversized = await request(route("save"), { method: "POST", body: { text: "x".repeat(1_100_000) } });
+  assert.notEqual(saved, revision, "a completed command moves the revision");
+  assert.equal((await request(route("state"))).status, 200);
+  assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "a query moves no revision");
+  const invalid = await request(route("save"), { method: "POST", body: {} });
+  assert.equal(invalid.status, 400, await invalid.clone().text());
+  assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "a refused command moves no revision");
+  const oversized = await request(route("save"), { method: "POST", body: { text: "x".repeat(12 * 1024 * 1024) } });
   assert.equal(oversized.status, 413);
   assert.equal((await (await request(route("view-revision"))).json()).revision, saved, "the refused upload moves no revision");
-  assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note")!.length, 200_000, "the refusal writes nothing");
+  assert.equal(probe.contexts.at(-1)!.services!.storage!.get("note")!.length, 1_100_000, "the refusals write nothing");
   // W3-06-F-06/W3-06-F-07: an uninstalled installation's routes answer nothing and cannot restart or reinstall it.
   const old = probe.contexts.at(-1)!;
   await platform.runtime.stop(install.install_id);

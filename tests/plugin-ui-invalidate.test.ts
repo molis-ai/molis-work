@@ -5,7 +5,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*
@@ -91,33 +91,39 @@ test("PG061-04 a plugin whose Manifest declares no view is refused", { timeout: 
   assert.equal(await revision(probe), before);
 });
 
-test("PG061-05 PG061-03 BL411-04 a Home instance moves the Home route's revision until it is disabled", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("homeviews"), view = { contribution_id: `${probe.id}.panel`, kind: "embedded" as const, label: "面板", slots: [] };
+test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {
+  // The Host takes no Home plugin fixtures since batch 109: the same probe runs in a project, stopped and started on its own installation.
+  const probe = homeProbe("homeviews", "1.0.0", "project"), view = { contribution_id: `${probe.id}.panel`, kind: "embedded" as const, label: "面板", slots: [] };
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [view.contribution_id], views: [{ view_id: "panel", slot: "island", title: "面板" }] } };
   const start = probe.definition.start;
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: view, render: () => "<p>面板</p>" }] });
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
-  const { host, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(host, probe);
-  const route = (operation: string) => `/api/plugins/${probe.id}/${operation}`;
-  const revision = async () => (await (await request(route("view-revision"))).json() as { revision: string }).revision;
+  const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const one = await project("面板重新读取");
+  const route = (operation: string) => `/projects/${one.project_id}/api/plugins/${probe.id}/${operation}`;
+  const revision = async () => {
+    const response = await request(route("view-revision"));
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json() as { revision: string }).revision;
+  };
   const before = await revision(), running = probe.contexts.at(-1)!.services!.ui;
+  const { platform, install } = await partitionInstallation(host, one, probe.id);
   await outsideAnyCall(() => running.invalidate());
   const after = await revision();
-  assert.notEqual(after, before, "PG061-05 a Home instance's own pages read again");
-  assert.equal((await request(route("disable"), { method: "POST", body: {} })).status, 200);
+  assert.notEqual(after, before, "PG061-05 a project instance's own pages read again");
+  await platform.runtime.stop(install.install_id);
   assert.equal(await outsideAnyCall(() => running.invalidate()), undefined, "PG061-03 BL411-04 a stopped activation is refused, and throws nothing into its timer");
-  assert.equal((await request(route("enable"), { method: "POST", body: {} })).status, 200);
+  assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
   assert.equal(await revision(), after, "the refused call moved nothing");
   // Running again, it is the new activation that counts: the old one stays without effect, so the revision can only move if it is not.
   const again = probe.contexts.at(-1)!.services!.ui;
-  assert.notEqual(again, running, "enabling starts another activation");
+  assert.notEqual(again, running, "starting again starts another activation");
   assert.equal(await outsideAnyCall(() => running.invalidate()), undefined, "PG061-03 an activation that stopped stays refused once another runs");
   assert.equal(await revision(), after, "and moves nothing");
   again.invalidate();
   assert.notEqual(await revision(), after, "the running activation's call counts");
   assert.deepEqual(entries.filter(entry => entry.event === "stopped_service_call").map(entry => entry.fields),
-    [{ plugin_id: probe.id, install_id: host.homePlugins!.installation(probe.id)!.install_id, service: "ui", method: "invalidate" }],
-    "BL411-04 the Home logs the stopped instance's first call of the method, once");
+    [{ plugin_id: probe.id, install_id: install.install_id, service: "ui", method: "invalidate" }],
+    "BL411-04 the Host logs the stopped instance's first call of the method, once");
 });

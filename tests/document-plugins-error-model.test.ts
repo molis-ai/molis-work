@@ -353,7 +353,7 @@ test("W5-01-WORKFLOWS-02: real routes: Workflows' Runtime edge reads up to the 4
   assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
   const broken = await flows.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Between the Runtime's 256,000 default and the route's 400,000 a request still comes in, and the route passes on only the fields it names.
+  // Below the route's 400,000 (smaller than the 12 MiB plugin route default) a request still comes in, and the route passes on only the fields it names.
   const created = await flows.post("", { title: "边界", padding: " ".repeat(300_000) });
   assert.equal(created.status, 200, JSON.stringify(created.body));
 });
@@ -369,7 +369,7 @@ test("W5-01-PAGES-02: real routes: Pages' Runtime edge reads up to the 1 MB its 
 });
 
 test("real routes: Form's Runtime edge reads up to the 1 MB its routes declare, answers more with 413 and a broken body with 400", async t => {
-  // The Host's Form edge read 1,000,000 bytes; on the Runtime each route declares it (`max_body_bytes`), past the Runtime's 256,000.
+  // The Host's Form edge read 1,000,000 bytes; on the Runtime each route declares it (`max_body_bytes`), below the 12 MiB plugin route default.
   const forms = await formRoutes(t);
   const large = await forms.raw("", JSON.stringify({ title: "大", padding: " ".repeat(1_000_000) }));
   assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
@@ -389,7 +389,7 @@ test("real routes: Dataset's Runtime edge reads up to the 1 MB its routes declar
   assert.deepEqual([large.status, large.body], [413, { error: "请求内容过大", code: "actions.input_too_large" }]);
   const broken = await datasets.raw("", "{not json");
   assert.deepEqual([broken.status, broken.body.code], [400, "actions.input_invalid"], JSON.stringify(broken.body));
-  // Between the Runtime's 256,000 default and the route's 1,000,000, a CSV still comes in (the action takes 2,000,000 characters).
+  // Below the route's 1,000,000, a CSV of 300,000 characters still comes in (the action takes 2,000,000 characters).
   const created = await datasets.post("", { title: "导入" });
   const table = (created.body as { dataset: { id: string; version: number } }).dataset;
   const imported = await datasets.raw(`/${table.id}/import-csv`, JSON.stringify({ csv: "名称\n" + "a".repeat(300_000), expected_version: table.version }));

@@ -6,7 +6,7 @@ import test from "node:test";
 import { readLocalWebBody } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-// Schedule now uses the Runtime's shared reader, with the same 256,000-byte body limit.
+// Schedule's routes declare no `max_body_bytes`, so they read every plugin route's default: 12 MiB of UTF-8 bytes (batch 109, user 2026-11-28).
 test("W2-18-NATIVE-BODY-01 Runtime Schedule accepts Chinese within budget and refuses overflow before changing persisted tasks", async t => {
   let modelCalls = 0;
   const edge = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error('no model request expected'); } });
@@ -19,8 +19,8 @@ test("W2-18-NATIVE-BODY-01 Runtime Schedule accepts Chinese within budget and re
   const before = await (await edge.request(path + '/list')).json();
   assert.equal(before.tasks.length, 1);
   assert.equal(before.tasks[0].title, input.title); assert.equal(before.tasks[0].instructions, input.instructions);
-  const body = JSON.stringify({ ...input, padding: '中'.repeat(90_000) });
-  assert.ok(body.length < 256_000 && Buffer.byteLength(body) > 256_000);
+  const limit = 12 * 1024 * 1024, body = JSON.stringify({ ...input, padding: '中'.repeat(4_200_000) });
+  assert.ok(body.length < limit && Buffer.byteLength(body) > limit, 'counted in bytes, not characters');
   const oversized = await edge.request(path + '/tasks', { method: 'POST', raw: body });
   assert.deepEqual([oversized.status, (await oversized.json()).code], [413, 'actions.input_too_large']);
   assert.deepEqual(await (await edge.request(path + '/list')).json(), before, 'overflow leaves persistence unchanged');

@@ -9,7 +9,6 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { functionAuthoringActions as authoring, functionsActions, functionsActionProvider, publishedFunctionProvider, publishedFunctionAction, FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { withFunctionsService, withFunctionsServiceAsync } from "../apps/local-host/dist/judgment-rules-host.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { homeProbe } from "./fixtures/home-runtime.js";
 
 const owner: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: ["functions:manage", "functions:invoke"] };
 
@@ -44,9 +43,10 @@ test("AAP-06 Functions discovery reuses its connection, sees external publicatio
 test("AAP-06 closing before Home startup finishes never opens a late Functions connection", { timeout: 15_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "functions-start-close-"));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), disposing = Promise.withResolvers<void>();
-  const probe = homeProbe("slowfunctionsstart"), start = probe.definition.start;
-  probe.definition.start = async context => { entered.resolve(); await release.promise; return start(context); };
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [probe.definition] } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  // Home startup is slow: a test fixture no longer runs in the Home (batch 109-3), so the Home's own start is held until released.
+  const ready = host.homePlugins!.ready.bind(host.homePlugins);
+  t.mock.method(host.homePlugins!, "ready", async () => { entered.resolve(); await release.promise; return ready(); });
   const services = new Set<FunctionsService>(), list = FunctionsService.prototype.list, close = FunctionsService.prototype.close;
   const reads = t.mock.method(FunctionsService.prototype, "list", function(this: FunctionsService) { services.add(this); return list.call(this); });
   t.mock.method(FunctionsService.prototype, "close", function(this: FunctionsService) { services.delete(this); return close.call(this); });

@@ -121,9 +121,12 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const membership = homeMembership(ports);
   const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id);
   const halves = currentHomeStageHalves(home);
+  // The Home's one install table lists every installation (batch 109), but since 109-3 the Home runs only its own surfaces: a package
+  // installed for projects is this partition's entry alone, never a second Home card over it (a partition's 「停用」 keeps its enable).
+  const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_id));
   const entries = [
     ...installedPluginEntries(store.db).map(item => ({ ...item, scope: "project" as const })),
-    ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled").map(record =>
+    ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled" && homeOwn.has(record.plugin_id)).map(record =>
       ({ record, manifest: home?.manifest(record.plugin_id), scope: "home" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {

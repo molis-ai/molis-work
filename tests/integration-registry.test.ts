@@ -90,7 +90,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 test("RAC2880 signed data-MCP is refused by the real preview and attach, including an existing attachment", async () => {
   const home = mkdtempSync(join(tmpdir(), "t068-mcp-preview-")), registry = new IntegrationRegistry();
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  const publisher = newPublisher(), original = integrationPackage(publisher, { partition: true });
   const base = original.payload.manifest as PluginManifest;
   const manifest: PluginManifest = { ...base, connection_services: base.connection_services!.map(service => ({
     ...service, auth: { methods: [...service.auth.methods, { kind: "mcp" as const, endpoint: "https://api.example-feed.com/mcp", auth: "oauth" as const }] },
@@ -610,7 +610,7 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
 
 
 test("FSS-36 a signed connection service projects only its exact Home and current release words", async () => {
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  const publisher = newPublisher(), original = integrationPackage(publisher, { partition: true });
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_id), key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {

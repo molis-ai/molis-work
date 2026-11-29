@@ -565,10 +565,10 @@ test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action
 test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and internal declared read-only authority", { timeout: 60_000 }, async t => {
   const ownerId = "com.example.stage-authority", sourceId = "com.example.stage-source";
   const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, version: 1, operation,
-    action: { title: capability_id, description: "Stage authority probe", scope: "home", kind: operation === "query" ? "query" : "operation", audiences: ["user", "workflow"],
+    action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", audiences: ["user", "workflow"],
       permissions: ["stage-source:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...(effect ? { execution: { cost: effect } } : {}) } });
   const source = query("stage-source.read"), undeclared = query("stage-source.other"), write = query("stage-source.write", "command"), metered = query("stage-source.paid", "query", "metered");
-  const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "home");
+  const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "project");
   const stageQuery = query("stage-authority.read");
   // T405-FULL-12: discovery must retain the query dependency's authority before the real entry invokes it.
   const entry = { ...stageQuery, action: { ...stageQuery.action,
@@ -599,8 +599,9 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
       if (action === source) sourceCallers.push(caller); counts[action === source ? "source" : action === undeclared ? "other" : action === write ? "write" : "metered"]++;
       const wait = hold; hold = undefined; if (wait && action === source) { wait.entered.resolve(); await wait.release.promise; } return { value: "declared source" };
     } })) }; } });
-  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { home: [owner, producer] } });
-  const one = await project("Stage authority"), platform = await host.homePlugins!.ready(), installation = host.homePlugins!.installation(ownerId)!;
+  // Both run in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so the stage owner's read is the project's.
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner, producer] } });
+  const one = await project("Stage authority"), { platform, install: installation } = await grantPartitionFixture(host, one, ownerId);
   const narrow = bindLocalWebAction(host, one.reference, source);
   assert.deepEqual((await narrow.discover()).map(view => view.capability_id), [source.capability_id]);
   await narrow.invoke(source, {});
@@ -608,8 +609,8 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}@${ref.version}`), [`${source.capability_id}@1`]);
   assert.equal(sourceCallers[0]!.read_only_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
-  const current = () => { const row = host.homePlugins!.installation(ownerId); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
-  const stageRead = { manifest: ownerManifest, scope: "home" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
+  const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
+  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
   const other = await project("Other metadata target");
   for (const [provider_id, reference, scope, capability_id] of [["unknown-shared-permission", one.reference, "home", "stage-unknown.host"], ["system.functions", other.reference, "project", "stage-other-project.host"]] as const) {
     const definition = { ...query(capability_id), action: { ...query(capability_id).action, scope, permissions: ["functions:invoke"] } };
@@ -673,7 +674,7 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   try { await assert.rejects(bind().invoke(entry, {})); assert.equal(counts.source, 1); } finally { mock.mock.restore(); }
   hold = { entered: deferred(), release: deferred() }; const wait = hold;
   const pending = bound.invoke(entry, {}), refused = assert.rejects(pending);
-  await wait.entered.promise; const sourceInstall = host.homePlugins!.installation(sourceId)!;
-  await platform.runtime.stop(sourceInstall.install_id); await platform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
+  await wait.entered.promise; const { platform: sourcePlatform, install: sourceInstall } = await partitionInstallation(host, one, sourceId);
+  await sourcePlatform.runtime.stop(sourceInstall.install_id); await sourcePlatform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
   assert.equal(counts.source, 2, "the original in-flight source ran once and its replacement did not run");
 });

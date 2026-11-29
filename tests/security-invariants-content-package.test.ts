@@ -302,7 +302,7 @@ test("SKC-02 S-content-package in a real Host the Skills of a content package ar
 
 // Batch 109-3: a pack is installed in a partition (a Home-scope one is refused), so its Skill state is the project's, and that is what an
 // upgrade preview reads; a Home-scope upgrade is refused before any state is read.
-test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the project it is installed in, and a Home-scope pack is refused", { timeout: 90_000 }, async () => {
+test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the project it is installed in, and a version that changes scope is another Skill, not an upgrade", { timeout: 90_000 }, async () => {
   const h = await installedPackageHost();
   try {
     const publisher = newPublisher(), person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
@@ -319,10 +319,14 @@ test("SKC-04 SKC-05 an upgrade preview reads a pack's Skill state from the proje
       { runtime_scope: string; skills?: Array<{ skill_id: string; state: string }> };
     assert.equal(preview.runtime_scope, "project");
     assert.equal(preview.skills?.find(skill => skill.skill_id === MEETING_NOTES.id)?.state, "manual", "the project's manual state is what the upgrade preview shows");
-    // A Skill-only pack may be the person's own (user decision 2026-11-28): one that asks for the Home previews as the Home's, a member of every
-    // partition. A package with code that asks for the Home is still refused (security-invariants-skill-import, skill-catalog-runtime).
-    const personal = (await h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
-      { bundle: signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills }) })) as { runtime_scope: string };
-    assert.equal(personal.runtime_scope, "home");
+    // A new version that changes scope (project to the person's own, user decision 2026-11-28) is another Skill: it is never previewed as an
+    // upgrade of the installed pack, and the installed pack stays exactly as it is, neither upgraded nor removed.
+    await assert.rejects(h.client.invoke(h.person, { capability_id: pluginInstallActions.preview.capability_id, version: pluginInstallActions.preview.version },
+      { bundle: signedContentPackage(publisher, { scope: "home", version: "2.0.0", compatibleFrom: ["1.0.0"], skills }) }),
+      (error: { code?: string; details?: { reason?: string } }) => error.code === "plugin.definition_conflict" && error.details?.reason === "scope_changed");
+    const kept = (await h.client.invoke(person, { capability_id: skillCatalogActions.list.capability_id, version: skillCatalogActions.list.version }, {}) as
+      { skills: SkillCatalogEntry[] }).skills.find(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID && row.ref.skill_id === MEETING_NOTES.id);
+    assert.deepEqual([kept?.ref.source.plugin_version, kept?.pack.scope, kept?.state, kept?.ref.install_id], ["1.0.0", "project", "manual", entry.ref.install_id],
+      "the installed pack is untouched");
   } finally { await h.close(); }
 });

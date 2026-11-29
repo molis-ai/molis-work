@@ -56,7 +56,7 @@
    binding="$("$molis_cli" plugin identity receiver/trusted.pem | node -pe 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).publisher_identity')"
    ```
 
-4. **打包**：`plugin_id` 用你自己的反向域名（如 `com.acme.meeting-skills`），`io.molis.work.` 只给随宿主发布的包，用了会被拒；版本是 SemVer；范围 `--scope project`（默认）或 `home`（个人空间的技能，跨项目都在）。
+4. **打包**：`plugin_id` 用你自己的反向域名（如 `com.acme.meeting-skills`），`io.molis.work.` 只给随宿主发布的包，用了会被拒；版本是 SemVer；范围 `--scope project`（默认）或 `home`（个人技能：只装一次，自动带进每个项目，包括以后新建的；只有纯技能内容包能选）。同一个 `plugin_id` 换了范围的新版本不算升级，是另一个技能：装着的那个保持原样，预览以 `plugin.definition_conflict`（`details.reason: "scope_changed"`）拒绝把它当新版本。
 
    ```bash
    "$molis_cli" plugin pack-content my-skills author/weekly.json --plugin-id com.example.weekly --name 每周回顾 --version 1.0.0 --publisher-id example --publisher-key-id "$binding" --scope home

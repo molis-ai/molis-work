@@ -137,10 +137,22 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     if (check().state !== 'running' || generation === undefined || generation !== platform.supervisor.generation(pluginId))
       throw new ActionError('actions.provider_replaced', '原插件已退出运行，请重新查看');
   });
-  if (enable) await enable.beforeEffect();
-  await c.expose(installed, undefined, enable && assertRunning && { beforeEffect: enable.beforeEffect, assertCurrent: assertRunning });
-  if (enable) await enable.beforeEffect();
-  assertRunning?.();
+  try {
+    if (enable) await enable.beforeEffect();
+    await c.expose(installed, undefined, enable && assertRunning && { beforeEffect: enable.beforeEffect, assertCurrent: assertRunning });
+    if (enable) await enable.beforeEffect();
+    assertRunning?.();
+  } catch (error) {
+    // An enable refused at its last checks takes back at once what it started and published here (user decision 2026-11-28): the actions it
+    // offered to the catalog and to Agents go, and the installation is off in this partition again, exactly as before the enable. Only this
+    // enable's own activation is taken back; one that has since been replaced belongs to whoever replaced it.
+    if (enable && generation !== undefined && platform.supervisor.generation(pluginId) === generation) {
+      c.withdraw(pluginId); platform.supervisor.revoke(pluginId);
+      await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
+      c.registerPrompts(installed, 'disabled');
+    }
+    throw error;
+  }
   c.registerPrompts(installed, 'enabled'); c.recoveryErrors.delete(pluginId);
 }
 

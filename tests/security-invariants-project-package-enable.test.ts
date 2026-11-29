@@ -344,7 +344,11 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
   const bundle = projectedNotes("project");
   assert.equal(bundle.payload.manifest.actions?.length, 2);
   await owned.install(bundle); await owned.disable();
+  // What the catalog offers of this installation while it is switched off here: a refused enable leaves exactly this (user decision 2026-11-28).
+  const offered = async () => (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
+    .filter(view => view.provider.plugin_install_id === row.install_id).map(view => [view.capability_id, view.availability.available]);
   const row = await owned.row(), { runtime, supervisor } = observe(), gate = hold();
+  const neverEnabled = await offered();
   t.after(supervisor.observeActivation(pluginId => { if (pluginId === PACKAGE_PLUGIN_ID) waiting = gate; }));
   let allowed = true;
   const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) },
@@ -356,10 +360,11 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
     allowed = false; waiting = undefined; gate.release.resolve();
     await assert.rejects(pending, { code: "actions.forbidden" });
     assert.ok((await unrelated).find(view => view.capability_id === probe.capability_id)?.availability.available);
-    const views = (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
-      .filter(view => view.provider.plugin_install_id === row.install_id);
-    assert.equal(views.length, bundle.payload.manifest.actions?.length, "the original Runtime has the real declarations");
-    assert.ok(views.every(view => !view.availability.available), "the failed exposure publishes none of their operations");
+    const views = await offered();
+    assert.ok(views.every(([, available]) => !available), "the failed exposure publishes none of their operations");
+    assert.deepEqual(views, neverEnabled, "what the enable had published is taken back: the catalog offers what it did before the enable");
+    assert.equal(runtime.get(row.install_id).state, "disabled", "and the installation is off here again, as if never enabled");
+    assert.equal((await owned.row()).state, "disabled");
     assert.equal((await owned.row()).recovery_error, null, "caller withdrawal is not a plugin recovery failure");
   } finally { waiting = undefined; gate.release.resolve(); }
 });

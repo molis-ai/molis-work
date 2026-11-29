@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { ChildProcess } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
@@ -266,6 +267,100 @@ test("UPG-04 UPG-06 UPG-09 an interrupted SQL worker leaves the old owned schema
   assert.deepEqual(upgradeCopies(home), []);
   t.mock.restoreAll();
   assert.deepEqual(await notes(home, projects[0]!), [{ id: "1", text: projects[0]!.project_id }], "the earlier edition keeps working");
+});
+
+/**
+ * The Host going away in the middle of a confirmed switch (power lost, the process killed), user decision 2026-11-28 (断电恢复 → 自动恢复).
+ * A test cannot kill its own process, so it keeps what the Home's disk holds at the moment of the kill, lets the switch end, closes the Host and
+ * puts those files back: the Home is then exactly what a kill at that moment leaves. The next start puts it right before anything opens.
+ */
+async function restartedAfterKill(t: TestContext, home: TestHome, crashed: () => void) {
+  t.mock.restoreAll();
+  await home.close();
+  await home.host.close();
+  crashed();
+  // Closed by the test itself, before the fixture removes the Home.
+  return { ...home, host: new MolisWorkLocalHost({ homeDirectory: home.home, completeText: null }) } as TestHome;
+}
+
+test("UPG-04 UPG-09 a Host killed while partition libraries move has them put back at the next start (S-installed-database-upgrade)", mac, async t => {
+  const home = await openTestHome(t), projects = [await home.createProject("Killed switch"), await home.createProject("Second partition")];
+  const publisher = newPublisher(), initial = packageAt(publisher, "partition", "1.0.0");
+  for (const project of projects) {
+    await install(home, project, initial);
+    writeDatabase(home, project, "partition", initial, `INSERT INTO upgrade_notes (text) VALUES ('${project.project_id}')`);
+  }
+  // The first library has moved in place and the second is about to: the disk holds the copies, the plan, and one library ahead of its row.
+  const kept = mkdtempSync(join(tmpdir(), "molis-killed-switch-")), files = projects.map(project => libraryFile(home, project, "partition", initial));
+  t.after(() => rmSync(kept, { recursive: true, force: true }));
+  let live = 0;
+  watchWorkers(t, { send(worker, message) {
+    if (!movesLiveLibrary(message) || ++live < 2) return;
+    for (const name of upgradeCopies(home)) cpSync(join(home.home, name), join(kept, name), { recursive: true });
+    for (const [index, file] of files.entries()) for (const suffix of ["", "-wal"]) if (existsSync(file + suffix)) cpSync(file + suffix, join(kept, `${index}.db${suffix}`));
+    worker.kill("SIGKILL");
+    return true;
+  } });
+  await assert.rejects(install(home, projects[0]!, packageAt(publisher, "partition", "1.1.0")), { code: "plugin.upgrade_validation_failed" });
+  assert.equal(live, 2);
+  const restarted = await restartedAfterKill(t, home, () => {
+    for (const name of readdirSync(kept)) if (name.startsWith(".partition-library-upgrade-")) cpSync(join(kept, name), join(home.home, name), { recursive: true });
+    for (const [index, file] of files.entries()) {
+      for (const suffix of ["-wal", "-shm"]) rmSync(file + suffix, { force: true });
+      for (const suffix of ["", "-wal"]) if (existsSync(join(kept, `${index}.db${suffix}`))) cpSync(join(kept, `${index}.db${suffix}`), file + suffix);
+    }
+    assert.deepEqual(projects.map(project => columns(home, project, "partition", initial).length).sort(), [2, 3], "killed with one library ahead of its row");
+    assert.equal(upgradeCopies(home).length, 1);
+  });
+  try {
+    assert.deepEqual(upgradeCopies(home), [], "the leftover copy is gone");
+    for (const project of projects) {
+      assert.deepEqual(columns(home, project, "partition", initial), ["id", "text"], "every library is back at the version its row names");
+      assert.deepEqual(readDatabase(home, project, "partition", initial, "SELECT text FROM upgrade_notes"), [{ text: project.project_id }]);
+    }
+    assert.equal(installRow(home)?.version, "1.0.0");
+    assert.deepEqual(await notes(restarted, projects[0]!), [{ id: "1", text: projects[0]!.project_id }], "the earlier edition runs");
+    assert.equal((await install(restarted, projects[0]!, packageAt(publisher, "partition", "1.1.0")) as { version: string }).version, "1.1.0", "and can switch again");
+    for (const project of projects) assert.deepEqual(columns(home, project, "partition", initial), ["id", "text", "format"]);
+    assert.deepEqual(await notes(restarted, projects[1]!), [{ id: "1", text: projects[1]!.project_id }]);
+  } finally { await restarted.host.close(); }
+});
+
+test("UPG-04 UPG-09 a Host killed between the Home row and the project library commit has the row put back at the next start (S-installed-database-upgrade)", mac, async t => {
+  const home = await openTestHome(t), project = await home.createProject("Killed commit");
+  const publisher = newPublisher(), initial = packageAt(publisher, "project", "1.0.0");
+  await install(home, project, initial);
+  writeDatabase(home, project, "project", initial, "INSERT INTO upgrade_notes (text) VALUES ('kept')");
+  // The row names the new edition and the Worker has not committed: the disk holds the row, the record of the gap, and the earlier tables.
+  let gap: { name: string; text: string } | undefined;
+  watchWorkers(t, { send(worker, message) {
+    if (!message.publishUpgrade) return;
+    const name = readdirSync(realpathSync(home.home)).find(entry => entry.startsWith(".project-library-commit-"));
+    assert.ok(name, "the gap is recorded before the row is written");
+    assert.equal(installRow(home)?.version, "1.1.0");
+    gap = { name, text: readFileSync(join(realpathSync(home.home), name), "utf8") };
+    worker.kill("SIGKILL");
+    return true;
+  } });
+  await assert.rejects(install(home, project, packageAt(publisher, "project", "1.1.0")), /进程|升级/);
+  assert.ok(gap);
+  const recorded = gap;
+  assert.deepEqual(readdirSync(realpathSync(home.home)).filter(entry => entry.startsWith(".project-library-commit-")), [], "a settled gap leaves no record");
+  const restarted = await restartedAfterKill(t, home, () => {
+    const { next } = JSON.parse(recorded.text) as { next: { install_id: string } };
+    const db = new DatabaseSync(join(home.home, "plugin-runtime", "plugin-runtime.db"));
+    try { db.prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?").run(JSON.stringify(next), next.install_id); } finally { db.close(); }
+    writeFileSync(join(home.home, recorded.name), recorded.text, { mode: 0o600 });
+    assert.equal(installRow(home)?.version, "1.1.0", "killed with the row ahead of the tables");
+  });
+  try {
+    assert.equal(installRow(home)?.version, "1.0.0", "the row is back at the edition the tables have");
+    assert.equal(existsSync(join(home.home, recorded.name)), false, "the record is gone");
+    assert.deepEqual(columns(home, project, "project", initial), ["id", "text"]);
+    assert.deepEqual(await notes(restarted, project), [{ id: "1", text: "kept" }], "the earlier edition runs");
+    assert.equal((await install(restarted, project, packageAt(publisher, "project", "1.1.0")) as { version: string }).version, "1.1.0", "and can switch again");
+    assert.deepEqual(columns(home, project, "project", initial), ["id", "text", "format"]);
+  } finally { await restarted.host.close(); }
 });
 
 test("UPG-04 UPG-05 an installed project library from a newer version stays untouched and shows the newer-store reason", mac, async t => {

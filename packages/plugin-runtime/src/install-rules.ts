@@ -164,12 +164,11 @@ export function uninstallRefusal(current: PluginInstanceRecord, options: { retai
   return undefined;
 }
 
-/** The Host supplies scope-aware declaration ownership and can reserve keys that a failed version change would restore. */
-export interface DeclarationOwners {
-  (manifest: PluginManifest, installId?: string, onlySettings?: boolean): readonly DeclarationOwner[];
-  retainSettings?(previous: PluginInstanceRecord, candidate: PluginInstanceRecord, target: PluginManifest,
-    oldDefinition?: PluginManifest): (() => void) | undefined;
-}
+/**
+ * The Host supplies who holds the artifact names across the Home (S-82). Setting keys are not among them: a key is named under the plugin that
+ * declares it, so different plugins may declare the same one (user decision 2026-11-28, batch 109).
+ */
+export type DeclarationOwners = (manifest: PluginManifest, installId?: string) => readonly DeclarationOwner[];
 
 /** The old edition is checked before its record is saved and again while it is starting. */
 export interface PresentationRestoration {
@@ -190,18 +189,17 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   return admit(manifest, rollback);
 }
 
-/** A start or recovery is an enable, so it rechecks ownership of the settings it will serve. */
-export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord, owners?: DeclarationOwners, onlySettings = false): void {
+/** A start is an enable, so it rechecks the artifact names it will serve (S-82); a recovery passes no owners and keeps what it held. */
+export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord, owners?: DeclarationOwners): void {
   if (manifest.settings_entries?.entries.length && pluginManifestDigest(manifest) !== record.manifest_digest) {
     throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
   }
-  assertDeclarationsFree(manifest, record.install_id, owners, onlySettings);
+  assertDeclarationsFree(manifest, record.install_id, owners);
 }
 
-export function assertDeclarationsFree(manifest: PluginManifest, installId: string, owners?: DeclarationOwners, onlySettings = false): void {
-  const artifacts = !onlySettings && (manifest.artifacts.produces.length > 0 || !!manifest.artifacts.links?.length);
-  if (!owners || (!artifacts && !manifest.settings_entries?.entries.length)) return;
-  const refusal = declarationClaimRefusal(manifest, owners(manifest, installId, onlySettings), onlySettings);
+export function assertDeclarationsFree(manifest: PluginManifest, installId: string, owners?: DeclarationOwners): void {
+  if (!owners || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return;
+  const refusal = declarationClaimRefusal(manifest, owners(manifest, installId));
   if (refusal) throw pluginErrors.definition_conflict(refusal);
 }
 
@@ -209,15 +207,9 @@ export function assertDeclarationsFree(manifest: PluginManifest, installId: stri
 export interface DeclarationOwner {
   readonly plugin_id: string;
   readonly artifacts?: { readonly produces: readonly { readonly artifact_type_id: string }[]; readonly links?: readonly { readonly kind: string }[] };
-  readonly settings?: readonly string[];
 }
 
-function declarationClaimRefusal(manifest: PluginManifest, owners: readonly DeclarationOwner[], onlySettings: boolean): string | undefined {
-  for (const entry of manifest.settings_entries?.entries ?? []) {
-    const owner = owners.find(item => item.settings?.includes(entry.key));
-    if (owner) return `设置键 ${entry.key} 已由 ${owner.plugin_id} 声明，${manifest.plugin_id} 不能再声明`;
-  }
-  if (onlySettings) return undefined;
+function declarationClaimRefusal(manifest: PluginManifest, owners: readonly DeclarationOwner[]): string | undefined {
   for (const type of manifest.artifacts.produces) {
     const owner = owners.find(item => item.plugin_id !== manifest.plugin_id && item.artifacts?.produces.some(other => other.artifact_type_id === type.artifact_type_id));
     if (owner) return `成果类型 ${type.artifact_type_id} 已由 ${owner.plugin_id} 声明，${manifest.plugin_id} 不能再声明`;

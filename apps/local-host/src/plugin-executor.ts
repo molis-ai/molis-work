@@ -20,18 +20,9 @@ import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hoo
 
 import { commitInstalledDatabaseUpgrade, INSTALLED_UPGRADE_LIMITS } from "./plugin-sandbox-database-upgrade.js";
 import { upgradeSandboxPartitionLibraries } from "./plugin-sandbox-partition-library.js";
+import { projectTablesVersion, recordProjectLibraryCommit } from "./installed-library-switch-recovery.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
-import { pluginProjectTablesVersion, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
-
-/** The version a project library's ledger records for one plugin's tables, read without a write lock; unreadable counts as unknown. */
-function projectTablesVersion(path: string, pluginId: string): number | undefined {
-  try {
-    const db = openSqliteConnection(path, { readonly: true, timeout: 1000 });
-    try { return pluginProjectTablesVersion(db as unknown as PluginRuntimeDatabase, pluginId); } finally { db.close(); }
-  } catch { return undefined; }
-}
 
 export interface PluginHostExecutorOptions {
   project_id: string;
@@ -280,7 +271,8 @@ export class PluginHostExecutor implements PluginExecutor {
       // switch with every library put back. The package's instances in the other partitions were stopped first, so no library is open.
       const { assertCurrent, ...expected } = change;
       assertCurrent(); home.assertStorageOwner();
-      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next, INSTALLED_UPGRADE_LIMITS);
+      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next,
+        { install_id: expected.next.install_id, manifest_digest: expected.next.manifest_digest }, INSTALLED_UPGRADE_LIMITS);
       try {
         assertCurrent(); home.assertStorageOwner();
         this.options.commitInstall(expected);
@@ -301,16 +293,22 @@ export class PluginHostExecutor implements PluginExecutor {
     // then is the Home row written, and the Worker told to commit. A
     // Worker that never commits after that (killed, or its reply lost) is judged by the library itself: tables still at the earlier version
     // put the row back, so the installation never names an edition its tables do not have.
-    const staged: { undo?: () => void } = {};
+    // The gap itself is recorded first, so a Host that goes away inside it has the row put back at its next start the same way
+    // (`recoverInterruptedLibrarySwitches`, user decision 2026-11-28).
+    const staged: { undo?: () => void; settled?: () => void } = {};
     try {
       await commitInstalledDatabaseUpgrade({
         op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
         platformVersion: PROJECT_DATABASE_BASELINE.version,
-      }, () => { assertCurrent(); home.assertStorageOwner(); }, INSTALLED_UPGRADE_LIMITS, () => { staged.undo = commitInstall({ ...expected, approval: undefined }); });
+      }, () => { assertCurrent(); home.assertStorageOwner(); }, INSTALLED_UPGRADE_LIMITS, () => {
+        staged.settled = recordProjectLibraryCommit(home.directory, { path: projectLibrary.path, plugin_id: definition.manifest.plugin_id, declared,
+          previous: expected.current, next: expected.next });
+        staged.undo = commitInstall({ ...expected, approval: undefined });
+      });
     } catch (error) {
       if (staged.undo && projectTablesVersion(projectLibrary.path, definition.manifest.plugin_id) !== declared) staged.undo();
       throw error;
-    }
+    } finally { staged.settled?.(); }
   }
 
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {

@@ -5,6 +5,7 @@ import { assertPluginHomeSchema, upgradePluginHomeLibrary, type PluginInstance, 
 import { applySqliteBaseline, backupSnapshotSqlite, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile } from "@molis-ai/molis-work-storage";
 import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { partitionLibraryPath, type PartitionPluginScope } from "./partition-plugin-assembly.js";
+import { partitionLibrariesOnDisk, partitionSwitchBefore, partitionSwitchWorkPrefix, recordPartitionSwitchPlan } from "./installed-library-switch-recovery.js";
 import { pluginLibraryUpgradeInspector } from "./plugin-library-inspection.js";
 import { isolatedProjectStatements } from "./plugin-project-isolation.js";
 import { ProjectStatementProcess, type StatementLimits } from "./project-statement-process.js";
@@ -68,16 +69,6 @@ export function initializeSandboxPartitionLibrary(home: string, path: string, pl
   } finally { db.close(); }
 }
 
-/** The package's library in every partition on disk that has one; a partition root or `libraries` folder that is a link is not the Host's. */
-function partitionLibrariesOnDisk(home: string, storeName: string): string[] {
-  return partitionRootsOnDisk(realpathSync(home)).flatMap(root => {
-    const libraries = join(root, "libraries");
-    try { if (lstatSync(root).isSymbolicLink() || lstatSync(libraries).isSymbolicLink()) return []; } catch { return []; }
-    const file = partitionLibraryPath(root, storeName);
-    try { return lstatSync(file).isFile() ? [file] : []; } catch { return []; }
-  });
-}
-
 /** Runs the package's schema and declared upgrade steps on one library file, in a process the Host can kill (S-59). */
 async function upgradeLibraryFile(home: string, file: string, pluginId: string, declaration: PartitionPluginDatabaseDeclaration, limits: Partial<StatementLimits>): Promise<void> {
   const process = new ProjectStatementProcess(file, null, limits);
@@ -92,15 +83,17 @@ async function upgradeLibraryFile(home: string, file: string, pluginId: string, 
  * that has the package's library is brought to the new version now, never lazily on a later open. First each library is copied and the
  * package's declared steps are run on the copy and checked against the new declaration; one that does not pass refuses the switch with
  * nothing changed. Then each library is upgraded in place, its copy from before kept; one that fails then puts every library back as it
- * was and refuses the switch. The caller calls `restore()` when the switch does not finish after this, and `close()` either way.
+ * was and refuses the switch. The caller calls `restore()` when the switch does not finish after this, and `close()` either way. Before the
+ * first library changes in place the plan names them and the edition `commit` writes, so a Host that goes away before the switch settles
+ * has them put back at its next start unless the Home row names that edition (`recoverInterruptedLibrarySwitches`, user decision 2026-11-28).
  */
 export async function upgradeSandboxPartitionLibraries(home: string, pluginId: string, next: PartitionPluginDatabaseDeclaration,
-  limits: Partial<StatementLimits> = {}): Promise<{ restore(): Promise<void>; close(): void }> {
+  commit: { readonly install_id: string; readonly manifest_digest: string }, limits: Partial<StatementLimits> = {}): Promise<{ restore(): Promise<void>; close(): void }> {
   assertPluginHomeSchema(next.schema);
   const live = partitionLibrariesOnDisk(home, next.store_name);
-  const work = mkdtempSync(join(realpathSync(home), ".partition-library-upgrade-"));
+  const work = mkdtempSync(partitionSwitchWorkPrefix(home));
   const close = () => rmSync(work, { recursive: true, force: true });
-  const before = live.map((_file, index) => join(work, String(index), "before.db"));
+  const before = live.map((_file, index) => partitionSwitchBefore(work, index));
   const restoreUpTo = async (count: number) => {
     const failures: unknown[] = [];
     for (let index = 0; index < count; index += 1) {
@@ -117,6 +110,7 @@ export async function upgradeSandboxPartitionLibraries(home: string, pluginId: s
       try { await upgradeLibraryFile(home, copy, pluginId, next, limits); }
       catch (error) { throw pluginErrors.upgrade_validation_failed("有一个空间里的插件库没法升级到新版本，没有切换", { cause_code: (error as { code?: unknown })?.code ?? null }); }
     }
+    recordPartitionSwitchPlan(work, { install_id: commit.install_id, store_name: next.store_name, manifest_digest: commit.manifest_digest, libraries: live });
     for (const [index, file] of live.entries()) {
       try { await upgradeLibraryFile(home, file, pluginId, next, limits); }
       catch (error) {

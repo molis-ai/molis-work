@@ -1,12 +1,14 @@
 # 插件对象的状态与转换
 
-先找持久状态的主人。在插件自己的库里用一列或一个字段记录状态，页面与其他消费者读主人给出的值。平台能力的公开取值查[平台词表](../../docs/platform/STATE-VOCABULARY.md)，平台内部的流程留在拥有它的包里。插件对象的状态由该插件申报，Goals 也走这条路。
+先找持久状态的主人。在插件自己的库里用一列或一个字段记录状态，页面与其他消费者读主人给出的值。平台能力的公开取值查[平台词表](../../docs/platform/STATE-VOCABULARY.md)，平台内部的流程留在拥有它的包里。
+
+**按需自愿申报（决定 70）：** 插件的 `state_machines` 不是所有插件的必填项。简单的记录表、笔记、配置或普通 CRUD 插件可以直接省略 `state_machines`；只有当对象存在多步业务流转、多方协作或需要防止越权跳转时，才按需在 Manifest 申报状态机（Goals 也走这条路）。
 
 ## 在清单列出状态
 
-在 Manifest 的 `state_machines` 里给每台机器写 `machine_id`、正整数 `version`、`states`、`initial` 和 `terminal`。机器 ID 是插件 ID 加一段小写本地名，`platform.` 留给平台。状态 ID 使用小写字母开头，可以有数字、下划线和连字符。每个状态映射到[现有状态环家族](../../docs/platform/STATE-VOCABULARY.md#状态环家族)。初始态、终态都引用同一台机器的状态。
+需要状态机时，在 Manifest 的 `state_machines` 里给每台机器写 `machine_id`、正整数 `version`、`states`、`initial` 和 `terminal`。机器 ID 是插件 ID 加一段小写本地名，`platform.` 留给平台。状态 ID 使用小写字母开头，可以有数字、下划线和连字符。每个状态映射到[现有状态环家族](../../docs/platform/STATE-VOCABULARY.md#状态环家族)。初始态、终态都引用同一台机器的状态。
 
-`molis-work plugin validate` 只读清单、文件和声明，列出已申报的机器。校验拒绝越界 ID、重复机器、未知家族、超限或无效的初始态与终态。只在 Manifest 放静态元数据。状态文案用本插件的静态语言键，业务对象的内容及授权照各自的合同走。
+`molis-work plugin validate` 在开发/构建期读取清单、文件和声明，核对并列出已申报的机器，及早发现越界 ID、重复机器、未知家族或无效的初始态与终态。只在 Manifest 放静态元数据。状态文案用本插件的静态语言键，业务对象的内容及授权照各自的合同走。
 
 ## 在拥有状态的代码里定义转换
 
@@ -39,6 +41,6 @@ const state_machines = [collection.describe()];
 
 ## 启动核对与查询
 
-在 `start` 的返回值里交出代码运行的状态机：`state_machines: [machine.describe()]`。平台启动前把它和 Manifest 的 `state_machines` 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动，并指出是哪一台。随宿主发布的插件必须交出；本地开发的插件交出才核对；`plugin create` 的模板已带这一行。转换上的触发动作引用只作登记，不核对。
+申报了状态机的插件，在 `start` 的返回值里交出代码运行的状态机：`state_machines: [machine.describe()]`。开发与构建期通过 `molis-work plugin validate` 核对代码与 Manifest 一致；**运行期只硬拦越权或非法的实际状态转移**，清单上的次要展示微差降级为诊断告警，绝不因此阻塞或炸瘫插件启动。转换上的触发动作引用只作登记，不阻断启动。
 
-已申报的状态机可用 `state_machines.list@1`、`state_machines.get@1`（提供方 `system.state-machines`）查询，插件停用或没启动也读得到；只返回申报的五项，不含业务数据。创作台生成的插件没有自己写的状态机代码：设计里的 `states` 写明状态所在的字段、每个取值的状态家族、起始与终止取值（没有状态写空列表），宿主核对它与字段的枚举一致，并据此写出 Manifest 的 `state_machines`。机器以字段命名，状态 ID 取家族名，同一家族的第二个取值加序号（`running`、`running-2`）；状态集合、家族、起点或终点相对上一次发布有变化时，宿主给机器升版。
+已申报的状态机可用 `state_machines.list@1`、`state_machines.get@1`（提供方 `system.state-machines`）查询，插件停用或没启动也读得到；只返回申报的五项，不含业务数据。创作台生成的插件没有自己写的状态机代码：只有记录确有流转状态时，才在设计里的 `states` 写明状态字段、状态家族、起始与终止取值；无状态模型可直接省略（宿主自动补空列表，不打回设计）。宿主按声明写出 Manifest 的 `state_machines`：机器以字段命名，状态 ID 取家族名，同一家族的第二个取值加序号（`running`、`running-2`）；状态集合、家族、起点或终点相对上一次发布有变化时，宿主给机器升版。

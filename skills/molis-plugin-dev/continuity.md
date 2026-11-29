@@ -17,7 +17,7 @@
 
    handler 用 `subjectContext({ subject, revision, title, content, attached_to, open }, input)` 返回：当前正文（一次最多 32000 字；把读取器收到的 `input` 作第二个参数传进去，就能从 `input.offset` 起一页页读长文，项目资料按页读到全文；不传只给第一页并标 `truncated`）、`revision`（你自己的版本号或令牌，内容一变它就变）、挂接到的其他对象 `attached_to`（`ActionSubject[]`，如 Goal 或任意声明了读取器的插件对象），以及 `open: { surface, id }`——工作台打开它的位置（与 `host.openItem(surface, id)` 一致）。对象不存在时抛 `<plugin>.not_found`：助理据此显示“已不存在”，而不是“暂时读不到”。一种对象只能有一个提供方。
 
-2. **修改类动作说清改了哪个对象、改成了哪个版本。** `subject_kinds` 只写一种；在 `result_subject` 里声明输出中对象标识与新版本的位置，例如 `{ id: "document.id", revision: "document.version" }`（`result_subject` 必须是对象，写成字符串等别的形状会被拒绝；`id` 和 `revision` 是输出里的路径字符串，且都要在本次 `output_schema` 里写出来，没有 `output_schema` 就没有位置可指）。不声明时按下面的规则推断，只对“既不是查询也不是导航、恰好写了一种 `subject_kinds`”的动作生效：输出本身带字符串 `id` 就用它；否则用输出顶层唯一一个带字符串 `id` 的对象字段；版本取该对象的 `version`，没有就取 `revision`；输出里找不到这样的对象就看输入——输入带字符串 `id` 就指它，没有版本。平台不检查推断得对不对，所以会写东西的动作应当声明 `result_subject`。修改已有对象的动作接受 `expected_version`（或 `expected_revision`），不一致就拒绝。助理修改已有对象时必须带上读取时的版本，否则在请用户确认之前就被拒绝。
+2. **修改类动作说清改了哪个对象、改成了哪个版本。** `subject_kinds` 只写一种；在 `result_subject` 里声明输出中对象标识与新版本的位置，例如 `{ id: "document.id", revision: "document.version" }`（`result_subject` 必须是对象，写成字符串等别的形状会被拒绝；`id` 和 `revision` 是输出里的路径字符串，且都要在本次 `output_schema` 里写出来，没有 `output_schema` 就没有位置可指）。不声明时按下面的规则推断，只对“既不是查询也不是导航、恰好写了一种 `subject_kinds`”的动作生效：输出本身带字符串 `id` 就用它；否则用输出顶层唯一一个带字符串 `id` 的对象字段；版本取该对象的 `version`，没有就取 `revision`；输出里找不到这样的对象就看输入——输入带字符串 `id` 就指它，没有版本。平台不检查推断得对不对，所以会写东西的动作应当声明 `result_subject`。**版本前提按需使用（决定 70）**：只有明确需要防多端并发覆盖的写动作（例如跨设备同步编辑的 `etag`）才在自身输入里声明并使用 `expected_version` / `expected_revision`；平台不再用全局中间件把可选版本字段强升为所有修改动作的必填前提，也不因 `unreadable` 阻断用户归档或正常本地编辑。
 
 3. **页面声明当前对象。** 插件根元素写 `data-assistant-context`（契约 `AssistantSurfaceContext`，`@molis-ai/molis-work-contracts/services/assistant`）：`plugin_id`、`surface_title`、`object: { kind, id, version, title }`（`kind` 与读取动作一致）、`unsaved`、`draft_text`（未保存内容，限长）、`starters`（空输入时的起步建议，点选只填入输入框）。随选择与保存更新。这是对屏幕的说明，不是授权，也不写任何记录：只有用户发送时，它才成为这一轮的材料。没有声明时，工作台按当前标签页给出对象身份，但拿不到版本、选区和草稿。
 
@@ -41,7 +41,7 @@
 
 ## 撤销、后台任务与同一次注册
 
-动作声明里指向别的动作的地方——可撤回修改的 `undo`、会启动后台任务的 `background_job.status`、片段与事项推荐的选项目标——在 Manifest 中都必须指向同一份 `actions` 的实际动作。`definePlugin`、命令行 `validate`、Runtime 安装与升级都检查完整声明（SDK 的 `inspectActionCrossReferences`）。宿主注册时通常要求同一次 `registerProvider` 的 `definitions`；只有后台状态查询允许指向**已经注册**、提供方、项目与范围均相同的实际 query，供平台逐操作刷新时保留未变化的状态查询，不能用占位声明或跨提供方目标。其他引用仍限同一次注册。要用别的提供方的动作，写 `required_actions`，使用时按调用者核对。片段与事项推荐的选项还要与目标同一范围；事项推荐的目标须支持对应的事项种类（目标没写事项种类则不限）。
+动作声明里指向别的动作的地方——可撤回修改的 `undo`、会启动后台任务的 `background_job.status`、片段与事项推荐的选项目标——在 Manifest 中应指向同一份 `actions` 的实际动作。`definePlugin` 与命令行 `molis-work plugin validate` 在开发/构建期检查完整声明（SDK 的 `inspectActionCrossReferences`）并输出告警；运行期注册不再因次要引用差异硬拒整份插件注册（决定 70，防线前移至构建期）。要用别的提供方的动作，写 `required_actions`，使用时按调用者核对。片段与事项推荐的选项应与目标同一范围；事项推荐的目标支持对应的事项种类（目标没写事项种类则不限）。
 
 **可撤回的修改声明 `undo`：** `{ capability_id, version, input: { 字段: "输出路径" } }`，指向同一次注册里的撤销命令，以及它的输入在本次输出里的位置；需要数组时写 `["路径"]`。注册时检查：撤销命令存在、是命令、与本动作同一范围、不能是它自己；`input` 里的每个字段都是撤销命令输入 schema 的属性，撤销命令必填的输入都要填上；每个输出路径都在本动作的 `output_schema` 里写出来了（只写 `type: "object"` 的开放对象找不到，要先把字段写出来；没有 `output_schema` 就没有位置可指）。这样的修改在用户明确要求时由助理直接执行、事后可撤销，用户也可以把它设成每次确认。删除、对外发送这类撤不回的修改不要声明。样例：灵光“记下灵光”用“撤销记下灵光”撤回，`input: { id: "spark.id", expected_updated_at: "spark.created_at" }`。
 

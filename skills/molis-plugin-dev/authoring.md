@@ -126,9 +126,16 @@ JS
 
 ## 生命周期与对象状态
 
-插件的启动生命周期与对象各自管理。对象转换与旧状态升级按[状态与转换](state-machine.md)处理。
+插件的启动生命周期与对象各自管理。对象转换与旧状态升级按[状态与转换](state-machine.md)处理（状态机为按需自愿申报，运行期仅硬拦越权非法状态转移）。
 
-状态：`installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`。一个插件启动失败只影响自己。卸载不删已形成的 Artifact/Signal。崩溃可在上限内恢复。当前项目的插件市场支持 Runtime 插件手动升级：Manifest 用精确的 `upgrade_compatibility` 来源版本声明直接兼容或可迁移；可迁移版本还须实现只读 `validateUpgrade`。常规启动不写入新版本，升级保留 `install_id` 与既有 grant。独立进程沙箱和 Server entry 仍不是已上线承诺。[随包的版本升级约定](elements.md#版本升级) · [源码树的升级流程与 Manifest 片段](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)
+状态：`installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`。一个插件启动失败只影响自己，崩溃不会把用户已写好的提示词改写为 `disabled`。卸载不删已形成的 Artifact/Signal（选择清数据卸载后可解锁重选安装范围）。当前项目的插件市场支持 Runtime 插件手动升级：兼容判定采用向后兼容子集校验与 SemVer 小版本默认兼容（平台新增可选字段不破坏旧签名插件，减少权限的升级直接放行）；`quarantined` 隔离态允许原地升级自救并保留配置，同时保留 1 份旧包支持一键回退；需要数据迁移的跨代版本实现只读 `validateUpgrade`。升级保留 `install_id` 与既有 grant。独立进程沙箱和 Server entry 仍不是已上线承诺。[随包的版本升级约定](elements.md#版本升级) · [源码树的升级流程与 Manifest 片段](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件版本升级)
+
+### 发布前自查（硬门禁与防线前移软检查）
+
+平台运行期只强制守住 `C-01..C-12` 硬安全底线，不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、进程组强杀或字面风格拦截惩罚终端用户（决定 70）。发布与打包前请区分两类检查：
+
+- **硬门禁（必过）**：安全边界（无密钥泄露、无 `..` 路径逃逸、禁 npm 安装脚本、第三方 Ed25519 签名与沙箱隔离）、Manifest 基本结构合法、包体完整且插件能正常启停。
+- **构建期软检查与作者自查（防线前移）**：运行 `molis-work plugin validate` 清理全部告警，确认列表查询带索引与 `LIMIT`/分页、长耗时任务尊重 `AbortSignal` 协作取消、跨动作引用与可选状态机完整、多语词包与报错文案友好清晰、且非破坏性操作优先即时生效加撤销（完整清单见 [SKILL.md](SKILL.md#防线前移插件性能存储与顺畅体验最佳实践)）。
 
 ## 测试
 

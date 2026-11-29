@@ -13,7 +13,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | --- | --- |
 | 自己信任、需要本机试跑的 JavaScript | 用应用的 `plugin create` 建立轮询样例，再用 `plugin dev` 保存并读回一版。[安装版开发入口](authoring.md#安装版开发入口) |
 | 用户可以安装的沙箱应用或集成 | 准备相应的沙箱文件，用发布者签名分发，接收方以信任的公钥核验。[打包与签名](authoring.md#打包与签名) · [集成的接入面](integrations.md) |
-| 供助理或 Coding 使用的方法 | 写 `SKILL.md`，用应用的 `plugin pack-content` 制作只有声明的内容包。[从空目录做内容包](skills-and-kits.md#只做技能只有声明的插件) |
+| 供助理或 Coding 使用的方法 | 个人/本机技能直接在文件夹里写 `SKILL.md` 秒存即用；要跨人分发再用 `plugin pack-content` 制作内容包。[本地直存与内容包](skills-and-kits.md#只做技能只有声明的插件) |
 | 随产品构建的内置插件 | 在自己的包里登记，再由宿主装配。[宿主接线](host.md) |
 
 官方、个人、第三方和创作台生成的插件共用动作目录与质量要求。来源和签名说明由谁交付，Manifest 的 `kind` 说明包提供什么。[交付流程](process.md) · [界面质量线](ui.md#质量线所有插件) · [动作与能力](capabilities.md)
@@ -118,7 +118,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | 一级入口（底栏插件切换 / Dock） | `ui.views` slot `navigator` + plugin-stage | 第二栏 dashboard、自绘壳、全局侧栏 |
 | 不进插件切换的工具面 | slot `stage` | 硬塞进导航 |
 | 底栏右侧的个人常驻入口（岛） | slot `island` | 当成普通插件条 |
-| 当前项目的输入目录与输出目录 | `projectDirectoryActions.get`（`projects.directories.get`），Manifest 按项 consumes | 读其他插件 storage、Workspace ports、传 project_id |
+| 当前项目关联的本机目录（每目录独立只读/可读写） | `projectDirectoryActions.get`（`projects.directories.get`），Manifest 按项 consumes | 读其他插件 storage、Workspace ports、传 project_id、假设只有一个输出目录 |
 | 本机偏好 | `settings-page` → `workbench.settings` | 把 Feed 账号做成全局设置 |
 | 属于人、说明 AI 怎么做事的配置页（提示词一类；角色是宿主自己的一节设置，不是插件） | `settings` view 带 `order`（宿主分类 10–90，跟随前一个宿主分类的分组）；页面由运行中的插件渲染时声明为 `stage` view，根元素标 `data-settings-page` | 放进插件切换器；在宿主里按插件名排位置 |
 | 点按钮改数据 | HTTP + 已有 Module API 或私人库 | 抢 Module 的业务表 |
@@ -136,6 +136,17 @@ description: The single standard for building Molis Work plugins, hand-written o
 - **Runtime 插件**（登记上有 `project_runtime` 或 `runtime` 的内置插件，如 Coding、Images）：`createXPlugin` 加监督器 `start()`。`start()` 必须兑现 Manifest 每一条 view、route、action、action_scene，以及 commands、events.subscribes、ports.inputs 对应的处理器。
 - **integration**：`definePollingIntegrationPlugin` + Connector Host；OAuth/secret 见 [integrations.md](integrations.md)。
 - **第三方 / 本地样例**：安装版应用提供 `plugin create`、`validate`、`dev`、`pack`、`sign` 和 `verify`。解包获取公开依赖、试跑和签验见[安装版开发入口](authoring.md#安装版开发入口)。
+
+## 防线前移：插件性能、存储与顺畅体验最佳实践
+
+平台在运行期只强制守住 `C-01..C-12` 12 条真正的安全底线（密钥隔离、敏感路径红线、AI/插件 SSRF、防注入、跨项目隔离、不可逆外部发送/真实删除确认、撤权即停写、陌生第三方沙箱隔离与单写主人），不再用机械的 60 秒 CPU 强杀、3 秒 SQL 强杀、字面色值拒装、缺状态机拒启或繁琐弹窗替粗糙代码兜底（决定 70）。对应的工程质量纪律**全部前移到开发、创作台生成与构建期校验**，每位插件作者必须自觉做到：
+
+1. **查询必须有界、建好索引与合理分页**：列表与聚合查询一律带明确的 `LIMIT` / 分页或时间窗，高频筛选列在 v1 `schema` 里建 `INDEX`，避免全表扫描和大内存拼接；总览投影只写精简摘要行，不在单次操作里做 O(N) 嵌套查库或无界内存累积。
+2. **长耗时工作必须支持协作取消、绝不阻塞**：循环、批处理、文件读取、外部网络与模型调用必须透传并尊重 `signal`（`AbortSignal`），在异步边界检查取消并在写入前调用 `beforeEffect()`；不在主线程写同步死循环或长耗时同步阻塞计算，单次取消及时收尾而非等待宿主强杀进程。
+3. **默认顺滑、一步直存、少弹确认、多提供撤销**：日常新建、编辑、整理与个人资产（规则、技能、提示词、角色、指导、记忆等）默认一步即时生效，优先声明 `undo` 配合轻提示提供「撤销」，把确认弹窗留给真正不可逆的删除与外部发送；遇到历史记录缺省字段、未知图标、外部引用来源失效或空状态时优雅降级提示，绝不因为小瑕疵整页崩溃或拒存用户已写好的内容。
+4. **审美标准管开发期，不锁终端用户**：遵循 [ui.md](ui.md) 与 [molis-design-ui](../molis-design-ui/SKILL.md) 的语义令牌、排版与控件规范写出好界面，但严禁把色彩/暖色/对比度/字面花括号等风格规则做成运行期阻断用户保存草稿或自定义外观的硬门槛。
+5. **状态机按需自愿声明**：简单数据表和普通 CRUD 插件直接省略 `state_machines`，不必硬凑空状态机；只有存在多方协作或需防越权流转的对象才按需声明，并在开发期通过 `molis-work plugin validate` 核对完整；运行期仅硬拦越权非法状态转移，清单展示微差只告警不阻断启动。
+6. **权限统一收口、构建期先清警告**：在 Manifest 如实声明最小权限与直白理由，授权与信任判断全部交由平台统一轻量权限服务层（UnifiedPermissionService）在当前原地完成，绝不在插件或适配器里私建平行授权页或重复拦截；本机目录按「OS 授权默认可读 + 项目内每目录独立只读/可读写」两层轻模型使用；提交或打包前运行 `molis-work plugin validate` 清理全部构建期警告。
 
 ## 禁止
 

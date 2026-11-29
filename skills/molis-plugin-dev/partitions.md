@@ -6,7 +6,8 @@
 
 ## 分区存储
 
-- **一份库在每个分区**：在 `databases.partition` 写一份库声明（`store_name`、`version`、`schema`、`read_permission`、`write_permission`，与 `databases.home` 同一种写法）。平台在 `<分区根>/libraries/<store_name>.db` 给每个启用你的分区开一份，分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。
+- **分区存储与单库合并（决定 70）**：在 `databases.partition` 写一份库声明（`store_name`、`version`、`schema`、`read_permission`、`write_permission`，与 `databases.home` 同一种写法）。**内置分区插件的表统一并入当前分区的 `<分区根>/molis-work.db` 并默认开启 `WAL + synchronous=NORMAL`**，由 `tooling/gates/table-owners.json` 守住逻辑表归属、严禁跨表读写；**第三方与创作台沙箱插件**仍保持独立隔离的 `<分区根>/libraries/<store_name>.db`（守住 `C-10` 沙箱隔离）。分区根只由平台求（个人空间是 `<Home>/personal-space/`，项目是 `<Home>/projects/<id>/`）。
+- **本机目录采用两层轻模型（`D-10`）**：OS 已授权的目录默认可读，项目内按目录独立设「只读 / 可读写」开关（取消单输出目录与 4 槽硬限）；插件经 `projects.directories.get@1` 读取当前项目目录。
 - **你拿不到别的分区**：插件实例按（插件, 分区）起，只看得到自己分区的库和 `plugin-files/<安装>/`；路径写 `..`、链接或别的分区一律被拒（`S-partition-isolation`）。不要在输入里收 `partition_id` 或 `project_id` 来决定读哪份——分区由调用上下文给。
 - **删项目与确认框**：删项目时平台把这个分区的整份库删掉，插件不跑自己的代码；确认框里这一行写在 `databases.partition.deletion`（`label` 写无参词键或一行文字，`order` 定先后），不写就是「{插件名} 在这个项目里的数据」。
 - **固定成果版本**：要把对象的某一版存进成果库（`artifacts.produces`），在 `databases.partition.pinned_rows` 写记版本的那张表（`table`、`id_column`、`version_column`、`artifact_id_column`、`artifact_version_column`、`write_columns`，可选 `pending_column`）。平台把这一行和成果库的那一版放进**同一个事务**提交，你不自己附库、不写跨库语句；附进来的只会是本分区的主库。
@@ -38,7 +39,7 @@
 
 1. 在 Manifest 写 `overview_projection: { kinds: [...] }`，种类只能是 `task`（待办）、`event`（日程）、`notification`（通知）、`brief`（简报）、`background_task`（还在跑的后台工作）、`scheduled_run`（定时运行）；可选 `title_text` 给总览里的显示名。不写列名映射、不写 SQL。数据留在分区主库的插件（没有 `databases.partition`）不建这张表，而是在写业务数据的同一事务里经 `services.overview.join(tx, rows => …)` 写主库里平台管的那张（写入方安装由平台盖章，第 108 批 V17，S-49）；写法同下。
 2. 从 `@molis-ai/molis-work-contracts/platform/plugin` 导入 `OVERVIEW_TABLE_SQL`（表名 `molis_overview_rows`）原样放进 `databases.partition.schema`，少了装不上。
-3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。帮手按种类检查每一行（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、标签数、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），每个种类最多 `OVERVIEW_ROW_LIMIT`（500）行，超了以 `actions.input_invalid` 拒。
+3. 写业务数据的**同一个事务**里用 SDK 的 `overviewRows(tx)` 顺手更新：`upsert(kind, row)`、`remove(kind, rowId)`、`removePrefix(kind, prefix)`。开发期自觉保持总览摘要精简（标题长度、带时区的时刻、待办状态 `open`／`done`／`cancelled`、优先级 0–3、合法 IANA 时区、通知级别 `info`／`warning`／`urgent`），每个种类建议控制在 `OVERVIEW_ROW_LIMIT`（500）行以内；运行期若超出条数上限，只截断保留最新摘要并记录诊断告警，**绝不因总览投影条数打断或拒绝用户正常保存业务数据**。
 
 ```ts
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";

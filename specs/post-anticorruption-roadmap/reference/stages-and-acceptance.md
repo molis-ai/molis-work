@@ -83,13 +83,14 @@
 **退出条件**：
 
 - [83](batches/83.md) 的创作台整项、[84～86](batches/84.md)、[89](batches/89.md) 对应产品原验收满足（87、88 已移到服务端批）
-- [90](batches/90.md) 逐项对账全部非服务端批次（含 `44B`/`44C`、`91`/`91B`、`92`～`112`）、全谱系门禁与评测后台五大基线，确认全仓数据库处于干净 Clean v1 `version: 1` 基线交接 M1；真实未通缺口先补修复 PR 严禁带病结项，条件触发、暂停、未批准和服务端／发行批分别如实保留，不能以路线目录填满结项。
+- [90](batches/90.md) 逐项对账全部非服务端批次（含 `44B`/`44C`、`91`/`91B`、`92`～`113`）、精简 6 项真护栏、`C-01`～`C-12` Bucket C 安全底线防回流、Zero Dead Code 与评测后台五大基线，确认全仓数据库处于干净 Clean v1 `version: 1` 基线交接 M1；真实未通缺口先补修复 PR 严禁带病结项，条件触发、暂停、未批准和服务端／发行批分别如实保留，不能以路线目录填满结项。
 
-### 横向专项与加固批次（`91/91B`、`92`～`99`、`100`～`105`）
+### 横向专项与加固批次（`91/91B`、`92`～`99`、`100`～`105`、`44B`/`44C`/`106`～`113`）
 
 以下按最大号追加的批次**不等 38～89**，各自满足真实前置即可并行推进，最终全部纳入 [90](batches/90.md) 统一对账：
 
-- **[91（91A）](batches/91.md) + [91B](batches/91b.md)**：对话与执行流式丝滑化、全平台体验深度打磨、开发指引同步及确定性底线门禁（[决定 54](decisions.md#decision-54)、[决定 55](decisions.md#decision-55)、[决定 57](decisions.md#decision-57) ④、[决定 58](decisions.md#decision-58)）。
+- **[91（91A）](batches/91.md) + [91B](batches/91b.md)**：对话与执行流式丝滑化、全平台体验深度打磨、开发指引同步及确定性静态与核心主路径防回归（[决定 54](decisions.md#decision-54)、[决定 55](decisions.md#decision-55)、[决定 57](decisions.md#decision-57) ④、[决定 58](decisions.md#decision-58)、[决定 70](decisions.md#decision-70)）。
 - **[92～99](batches/92.md)**：22 条独立 Backlog 归口（[决定 56](decisions.md#decision-56)）。
-- **[100～105](batches/100.md)**：双仓全量体检与两轮红队终校横向修复与硬化——路线书终校与反效果门禁/CI 改革（`100`）、现役 P0 与生命周期止血（`101`）、壳层/iframe/Tauri/沙箱硬化（`102`）、SQLite/Host/MCP/Sessions 热路径提速（`103`）、非 Agent AI 纳管与面向非技术用户报错翻译（`104`）、防链式 RCE 审批与子代理/Mainline 缓存（`105`，前置对齐 `111`）（[决定 58](decisions.md#decision-58)、[决定 66](decisions.md#decision-66)）。
-- **[44B](batches/44b.md) + [44C](batches/44c.md) + [106～111](batches/106.md) + [112](batches/112.md)**：特殊逻辑平民化（含 `44C` 收尾）、统一工作分区架构终态与 Jelly／原生材料瘦身——Shelf 收归纯平台 `modules/shelf`（`system.shelf`）、删旧 Alchemist 与 `better-sqlite3`、退役 `jelly-whisper` 626 MB 音视频包袱并更名 `molis-material`（补 `ja-JP` OCR）、Jelly 瘦身为 4 张关系表（日历＋极简随手记）、官方集成声明式驱动化、20 个平等分区插件、空白分区默认仅开 `Schedule`、零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型版本化 Push、Clean v1 拍平及 G1～G5 门禁焊死（验收 `PSD-01～08`、`UPP-01～36`，[决定 66](decisions.md#decision-66)）；排在 `91-2`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 之前，退出条件为全部 `PSD-01～08`、`UPP-01～36`、`112` 与 G1～G5 零违规。
+- **[100～105](batches/100.md)**：双仓全量体检与两轮红队终校横向修复与硬化——路线书终校与反效果门禁/CI 改革（`100`）、现役 P0 与生命周期止血（`101`）、壳层/iframe/Tauri/沙箱硬化（`102`）、SQLite/Host/MCP/Sessions 热路径提速（`103`）、非 Agent AI 纳管与面向非技术用户报错翻译（`104`）、防链式 RCE 审批与子代理/Mainline 缓存（`105`，前置对齐 `111`）（[决定 58](decisions.md#decision-58)、[决定 66](decisions.md#decision-66)、[决定 70](decisions.md#decision-70)）。
+- **[44B](batches/44b.md) + [44C](batches/44c.md) + [106～111](batches/106.md) + [112](batches/112.md)**：特殊逻辑平民化（含 `44C` 收尾）、统一工作分区架构终态与 Jelly／原生材料瘦身——Shelf 收归纯平台 `modules/shelf`（`system.shelf`）、删旧 Alchemist 与 `better-sqlite3`、退役 `jelly-whisper` 626 MB 音视频包袱并更名 `molis-material`（补 `ja-JP` OCR）、Jelly 瘦身为 4 张关系表（日历＋极简随手记）、官方集成声明式驱动化、20 个平等分区插件（直接新建项目默认带常用预设卡片 Docs+Todo+Schedule 且可自定义或空白，对齐[决定 70](decisions.md#decision-70) `D-01`）、零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型版本化 Push（严守 `D-12` 原案）、Clean v1 拍平及 G1～G5 门禁焊死（验收 `PSD-01～08`、`UPP-01～36`，[决定 66](decisions.md#decision-66)）；排在 `91-2`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 之前，退出条件为全部 `PSD-01～08`、`UPP-01～36`、`112` 与 G1～G5 零违规。
+- **[113](batches/113.md)**：全仓体验瘦身、统一轻量权限服务层（`UnifiedPermissionService` 22→1 收口 + 目录两层极简模型）、形式主义门禁与 CI 解绑（保留 `roadmap-board-sync.yml`）、热路径 `B-01`～`B-22` 与 `D-65` 分区单库 WAL、`D-08` 插件六阶段与 `D-66` 官方内置同源轻渲染、12 类自有资产 `D-16` 秒存秒删、上游 Prologue 全量松绑与唯一一次换包，以及 Zero Dead Code / 482→45 黄金 E2E / `C-07` 补强收官（[决定 70](decisions.md#decision-70)、[总规范](../../slimming-and-unified-permissions/spec.md)，排在 `109` 之后、`110` 之前，`113-1` 零等待先行；退出条件为全部 `SLIM-01` ～ `SLIM-12` 与 `C-01` ～ `C-12` 全绿）。

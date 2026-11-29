@@ -8,7 +8,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 - `host_api_version`：与 schema 对齐，使用 `1`。
 - `plugin_id`：合法反向域名（符合 `PLUGIN_ID_PATTERN`，由小写字母、数字、点和连字符组成，最长 200 个字符）。其中 `io.molis.work.`（`HOST_PLUGIN_ID_PREFIX`）仅保留给宿主随包内置插件，第三方包使用该前缀会在安装时被 `S-reserved-host-prefix` 直接拒装；第三方与作者包应使用自己的发布者反向域名（如 `com.example.notes`，详见 [skills-and-kits.md](skills-and-kits.md)）。声明了 `ui.locales` 的，最后一段是文字键的第一段，要以小写字母开头，不能是 `common`（[text-and-appearance.md](text-and-appearance.md)）。
 - `*_PROJECT_PLUGIN_ID`：项目库短名（`feed`）。和全球 id 不是同一个字段。
-- `name`、`version`：给人看的名字；代码变化必须自己递增 version。同一 `plugin_id + version + signature` 的 Manifest 不能静默改内容。升级来源要通过 `upgrade_compatibility` 精确声明。
+- `name`、`version`：给人看的名字；代码变化必须自己递增 version。同一 `plugin_id + version + signature` 的 Manifest 不能静默改内容。升级兼容按向后兼容子集与 `upgrade_compatibility` 声明。
 - `publisher.signature` 变了 = 新身份，旧 grant 不继承。
 - `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。一等插件常用 `./index.js`。
 - `kind`：`native` | `app` | `integration` | `content`。选贡献形态，不是信任等级。
@@ -17,13 +17,12 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 > 开发前阶段（1.0 发布前）：内置插件库与格式一律锁定 `version: 1` 原地修改、零 `upgrades` 升级段，不写旧数据迁移；以下 `upgrade_compatibility` 与库升级段仅面向第三方签名包及 1.0 对外发布后的版本升级。
 
-`upgrade_compatibility` 不是版本范围或自动升级开关，而是目标发布对精确旧版本的声明：
+`upgrade_compatibility` 用于声明目标发布与旧版本的兼容或迁移关系（决定 70 起采用向后兼容子集校验与 SemVer 小版本默认兼容，不再要求每次小修订都逐字精确比对）：
 
-- `compatible_from_versions`：新代码可直接读写该版本的私人数据，并沿用旧 grant。项目重启可用兼容实现恢复，但已安装版本只在用户手动升级后更新。同版本修正文档可列出当前版本以继续运行，但不会改变安装指纹或显示成升级。
-- `migratable_from_versions`：允许用户手动升级。目标定义实现 `validateUpgrade({ from, context })`。签名沙箱包声明只读 `validateUpgrade` 查询，输入旧插件版本、输出布尔值。修改库结构时，同一 Manifest 带目标结构和逐版 SQL 升级段。
-- 来源必须是精确 SemVer；较高版本的来源必须早于当前 `version`，只有 `compatible_from_versions` 可列出与 Manifest 相同的版本。未声明的来源不能升级；升级不能降低版本。
-- Runtime 检查目标 Manifest 保留全部旧 grant 和必需权限，不会自动授予新权限。相同身份的普通安装仍要求指纹一致；同版本不同 Manifest 只有明确兼容声明才可用于继续运行，存储的版本与指纹保持不变。
-- `validateUpgrade` 的 Host 服务限于原安装的只读 `storage:private.get`。SQL 与安装版本一同提交。提交前失败时保留原版本、grant 和存储，受影响的库对应插件进入「暂不可用」。新版本在提交后无法激活时，宿主保留新版本和新库，现有「暂不可用」卡片说明原因。
+- `compatible_from_versions`：新代码可直接读写兼容来源版本的私人数据，并沿用旧 grant；平台在后续版本新增可选字段不破坏旧签名插件启动，同发布者 SemVer 小版本与减少权限的升级默认平滑兼容。`quarantined` 隔离态允许原地升级自救并保留配置，同时保留 1 份旧包供一键回退。
+- `migratable_from_versions`：跨结构变化时允许用户手动升级。目标定义实现 `validateUpgrade({ from, context })`。签名沙箱包声明只读 `validateUpgrade` 查询，输入旧插件版本、输出布尔值。修改库结构时，同一 Manifest 带目标结构和逐版 SQL 升级段。
+- 升级不会降低版本号，也不会在未告知用户的情况下静默授予更高风险的新权限；缩减权限的升级直接放行。
+- `validateUpgrade` 的 Host 服务限于原安装的只读 `storage:private.get`。SQL 与安装版本一同提交。提交前失败时保留原版本、grant 和存储，受影响的库对应插件进入「暂不可用」并支持继续升级自救或回退。
 
 内置插件（监督器条目 `trust: HOST_BUILD_TRUST`）不用这些声明：它随宿主版本升级，安装记录跟着提升。授权和其他插件同一规则：必需的总有，可选的按人留下的给，人关掉的可选权限升级后仍关着（项目设置的插件页对每项可选权限有开关，只有本人能开关，关掉立即生效、插件重启一次）；新 Manifest 不再声明的去掉，新声明的可选权限像新装一样默认打开（全新安装时可选的都默认打开）。所以给内置插件加一项可选权限，已装的人升级后就有；关了它，只是用到它的动作不可用。
 
@@ -58,7 +57,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装预览把�
 
 写的时候记住：
 
-- 随宿主发布的插件（监督器条目 `trust: HOST_BUILD_TRUST`）由宿主代为同意，不弹窗；其他等级（发布者已固定的包、没有发布者的创作台产物）必须显式同意，没有「全部允许」。
+- 随宿主发布的官方插件与本机自建包免除繁琐签名仪式，默认由宿主代为同意；陌生第三方包在当前安装抽屉内经统一轻量权限服务层（UnifiedPermissionService）提供一张清晰的**原地一次同意**确认单（支持批量勾选、一次应用，第三方插件支持沿用上次权限勾选，绝不把用户赶去设置页）。
 - 拒绝一项不阻止安装，所以被拒时插件仍要能用：别把核心流程建立在默认连线上，输入口要能手动连。
 - 同意是账本里的一行，带同意时的 Manifest 摘要和发布者签名。新版本多一条默认连线就是新的一项，要新的同意；`publisher.signature` 变了是新身份，旧同意不继承；来源插件换了发布者，默认连线的同意对不上，不绑。
 - 本人随时可以撤回，各等级一样（包括 `host` 等级的），撤回立即生效，之后宿主也不再为随它发布的插件代为同意。同意与撤回只有本人能做：agent、MCP、工作流、别的插件都调不到。
@@ -78,7 +77,7 @@ Manifest 里有两类声明会改变插件在别处的效果，安装预览把�
 
 - `ui.locales`：`{ default, available }` 声明随包提供的语言文件（`locales/<语言>.json`，推荐覆盖 `en`/`zh`/`ja` 并向 N 语种扩展；禁止写二元 `zh`/`en` 逻辑分支），详见 [text-and-appearance.md](text-and-appearance.md)。
 - `ui.contributions`：contribution id 列表。
-- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（限平台图标集，集合外的名字 Manifest 读取即被拒）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页，有 `searchRow` 的再点那一行。
+- `ui.views`：`view_id`、`slot`、`title`、`contribution_id`、`icon`（优先取平台图标集；未知图标名在 `molis-work plugin validate` 构建期告警，运行期优雅回退为默认 `package` 图标，不拒装整份清单）、`order`。可选 `accepts_objects`：这个插件的标签能按 id 打开一个对象，插件收 `molis-work:select-item`。工作台对象标签名单由宿主从运行中各插件 Manifest 写入页面的 `plugin_directory` 动态派生（BL-388 已落地），内置与运行时安装的插件声明后均可按对象开标签；不声明的，命中打开插件页，有 `searchRow` 的再点那一行。
 - **槽（合同五选一）**：`navigator` 一级入口（底栏插件切换与 Dock）、`stage` 工作区工具面、`settings` 全局设置目录、`island` 底栏右侧的个人常驻入口（项目圆钮旁）、`side` 侧栏里的一个标签（见 [ui.md](ui.md#侧栏标签side)）。不要发明第六个。
 - 没有 `ui.commands`：界面命令没有一处调用，已取消（BL-363），Manifest 写了会被拒。
 - 贡献 descriptor 的 HTML Slot：`workbench.directory` / `workbench.main` / `workbench.overlay` / `workbench.settings` / `workbench.side`。`settings-page` 只能挂 settings。
@@ -181,7 +180,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 `subagent_workspaces: "required"` 只放在只读父角色上（Coding 的协调者、并行写入）。工作目录是 Host 事实：项目的输入目录和输出目录用 `projects.directories.get` 读（见下面「当前项目设置能力」），并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。`directory_input_port` 不会让 Host 采信目录。
 
-今天三例：`plugins/native/coding`（kind `app`），以及 `plugins/native/schedule`、`plugins/native/todo`（kind `native`）。不要把 Coding 的 agent 块抄到普通内容插件。合同里还有 `compaction`、`ending_review`、`text_sources`、`skills`，只有 Coding 用了 `compaction`、`ending_review` 与 `skills`，先不要写成必填。`ending_review` 指向自己 `prompts` 里的一条：可写的一轮没有成功的改动就要结束时，宿主用它对照这一轮的事实核对最后的话（用户能在「设置 › 提示词」的「收尾核对」下改）；不声明就不核对。
+今天三例：`plugins/native/coding`（kind `app`），以及 `plugins/native/schedule`、`plugins/native/todo`（kind `native`）。不要把 Coding 的 agent 块抄到普通内容插件。合同里还有 `compaction`、`ending_review`、`text_sources`、`skills`，只有 Coding 用了 `compaction`、`ending_review` 与 `skills`，先不要写成必填。`ending_review` 指向自己 `prompts` 里的一条：仅当可写的一轮在回复中**显式声称完成了写入**、却零写工具调用时，宿主才用它对照事实核对收尾（普通问答零二次模型调用；用户可在「设置 › 提示词」调整）；不声明就不核对。
 
 ## Integration
 
@@ -189,9 +188,9 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 
 ## 当前项目设置能力
 
-项目的目录是项目设置的一项：从 `contracts/modules/projects` 导入 `projectDirectoryActions`，`get`（`projects.directories.get`）返回当前项目的 `{ project_id, directories, source_links, revision }`。`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles`（`"input"`、`"output"`，同一个文件夹既是输入又是输出时两项都有）和 `state`（`ok`、`missing`）；恰好一项带 `output`，没选过输出的项目指向默认输出目录（Home 的 `outputs/<项目>`，第一次在里面写或运行时才建）。把完整的 `capability_id` 写入 Manifest consumes，然后调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象）。不可传 project_id，不支持 key 袋或通配读取，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
+项目的目录采用**两层轻模型（决定 70）**：操作系统已授权给 Molis Work 的本机目录默认可读；在此之上，项目内每个关联目录各自拥有独立的「只读 / 可读写」两档开关（取消「唯一输出目录」与 4 目录槽硬限）。从 `contracts/modules/projects` 导入 `projectDirectoryActions`，`get`（`projects.directories.get`）返回当前项目的 `{ project_id, directories, source_links, revision }`：`directories` 每项带 `workspace_id`、`canonical_path`、`display_name`、`roles` 与 `state`（`ok`、`missing`），支持挂接多个可读写目录，也支持以只读方式挂接其他项目的目录或在只读目录打开只读终端。把完整的 `capability_id` 写入 Manifest consumes，然后调用 `invoke(projectDirectoryActions.get, {})`（输入是空对象）。不可传 project_id，不支持 key 袋或通配读取，Host 只回当前项目的目录。`projectSettingsCapabilities` 现在只剩 Agent 运行时的两项（`runtime`、`selectRuntime`）。
 
-没有「浏览目录」这项设置，也没有「首选工作区」：读写不指定目录时就是输出目录，页面在几个目录里看哪一个是页面自己的状态，不写回项目。输入目录只读，输出目录才可写：Git 的写、终端、Agent 的会话和轮次、原生 Character 在只作输入的目录里开会被拒（`projects.directory_input_only`），本人把它设为输出之后再开。改目录（`add_input`、`remove_input`、`set_output`、`repair`、`map_source`、`unmap_source`，都带读到的 `expected_revision`）只给本人，插件、Agent 与 MCP 调不到；页面里的插件要关联目录或换输出，用 `host.workspaces.add(path)`、`host.workspaces.setOutput(id)`，由宿主显示并真实确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
+没有「浏览目录」这项设置：页面在几个目录里看哪一个是页面自己的状态，不写回项目；写入操作按该目录当前是否为「可读写」判断，由统一轻量权限服务层裁决（仍严守 `C-03` 敏感路径与 `../` 越界红线），不再因“只能有一个输出目录”阻断多目录开发。目录关联与读写切换归本人通过受保护入口操作，插件页面可调 `host.workspaces.add(path)` 等入口发起请求，由宿主在原地轻确认。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。
 
 `settings` 槽只放页面，不给其他插件读权；`storage:private` 只存自己的偏好。项目指导（原项目说明）已于第 44 批迁归平台 `modules/projects`（`projects.guidance.*`），不再属 Goals。归属与例子见 `docs/platform/PROJECT-SETTINGS.md`。
 

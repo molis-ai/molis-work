@@ -10,7 +10,7 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ## 内置插件：经 Plugin Runtime 装配
 
-持久对象有显式状态时，在插件的 Manifest 申报 `state_machines`，转换和写入留在本插件。平台能力的公开词汇由 contracts 提供。见[状态与转换](state-machine.md)。
+持久对象确有复杂流转状态时，可按需在插件的 Manifest 申报 `state_machines`，转换和写入留在本插件（简单数据模型可省略，运行期仅硬拦越权非法状态转移，见[状态与转换](state-machine.md)）。平台能力的公开词汇由 contracts 提供。`memory_scene` 支持热注册生效、免重启软件；停用插件即时生效加撤销提示，权限调整支持批量勾选后一次应用并统一经平台轻量权限服务层（UnifiedPermissionService）裁决（决定 70）。渲染隔离按来源区分：官方随宿主同源签名的内置核心表面可采用轻量同源渲染，第三方与创作台插件维持 100% `srcdoc` 隔离（`C-10`）。
 
 新的内置插件（任何 kind）只走 Plugin Runtime：由监督器启动，得到安装记录、升级检查、崩溃恢复和每个安装独立的私人存储。不在宿主里为插件写 HTTP 文件，也不往构建期名单加条目；构建期名单第 44B 批起为空，见下面「构建期 Native」一节（门禁 `tests/builtin-plugin-assembly-gate.test.ts`）。
 
@@ -32,7 +32,7 @@ Home 的 `services.storage` 是 Home Runtime 库里的安装隔离 KV；升级�
 
 项目库里插件自己的表（全貌见[开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#项目库里插件自己的表)）：Manifest 写 `databases: { project: { store_name, version, schema, read_permission, write_permission } }`，`parsePluginManifest` 检查形状，两个权限必须在 `permissions` 里，自己的表两项都写 `storage:private`。`schema` 只能是 `CREATE TABLE` 与 `CREATE [UNIQUE] INDEX`，外键只指自己的表或 `project_root(project_id)`，不用 `AUTOINCREMENT`，名字不能和库里已有的对象重。宿主开库时为内置的项目级插件经平台的打开函数第一次建表、在账本 `plugin_project_databases` 记下发布者和版本，之后每次打开核对，不符只停这个插件（动作不进目录，页面说明原因），不修补、不重建；经 Plugin Runtime 启动的插件（项目里的 Runtime 插件、装进项目的插件、沙箱插件）启动时由平台用同一个打开函数建表或核对，被拒就不启动。Home 级插件没有项目库。**开发前阶段（2026-11-26 决定 69）内置插件一律保持 `version: 1`、零 `upgrades` 升级段，改表直接改 v1 `schema` 原地生效（旧开发 Home 直接清空重建，不写迁移）**；`upgrades: [{ from, sql, reduces_rows? }]` 是留待 1.0 对外发布及第三方签名安装包换版启用的通用机制（规则见开发手册同一节；签名安装包通过明确确认的版本升级运行这些段，普通启动只核对库）。新库同步记入 `docs/releases/CHECKLIST.md` §3 清单。例子：`plugins/native/coding/src/database.ts`。
 
-运行时读写自己的表用 `context.services.project_database`，与 Home 库同一个 `PluginDatabase` 接口，经 Plugin Runtime 启动、Manifest 声明了 `databases.project` 的插件才有：读用 `get`、`all`，只认 `SELECT`、`WITH`；写只在 `transaction(caller.beforeEffect, tx => …)` 里，回调同步，`tx.run` 一次一句，只认 `INSERT`、`UPDATE`、`DELETE`。每一句运行前平台用 `EXPLAIN` 带着参数核对它的步骤：只许碰本插件声明的表与索引，`project_root` 只许读（外键检查读它也算）；建、删、改表与索引，`PRAGMA`，事务控制，别的插件或平台的表，`temp` 与附加的库，都以 `plugin.project_database.statement_refused` 拒绝，语句一步也不运行。表结构只能改基线声明（开发前阶段直接改 v1 基线，1.0 起升 `version` 走升级链），运行时改不了。停用、撤权、取消之后句柄写不进去，与 Home 库相同。沙箱插件在操作的 effects 里写 `projectDatabase: ['read']` 或 `['read', 'write']`（查询只能读），人批准后经 `sdk.projectDatabase.get(sql, parameters)`、`all(sql, parameters)`、`transaction([{ sql, parameters }])` 走同一份检查；参数只许 null、有限数和字符串，BLOB 与超出 2^53 的整数传不回来，一个事务 1 到 64 句，一句被拒整个不写。沙箱侧由宿主接到异步 `services.project_statements`（不给同步 `project_database`），其中 `get(sql, parameters, { bytes }, signal)` 与 `all` 都传 512 KiB 上限，超限在 SQL Worker 内拒绝，插件收到 `sandbox.database_result_too_large`。子进程主线程独立执行单句与含提交的事务截止时间，宿主断开也杀整个进程；提交中断可能返回结果未知，不能自动重试。创作台生成的 Manifest 写不出 `databases.project`，所以生成插件用不上它；创作台防腐收尾后删除（BL-377）。
+运行时读写自己的表用 `context.services.project_database`，与 Home 库同一个 `PluginDatabase` 接口，经 Plugin Runtime 启动、Manifest 声明了 `databases.project` 的插件才有（内置分区插件的表统一并入 `<分区根>/molis-work.db` 并默认 `WAL + synchronous=NORMAL`，第三方沙箱插件保持独立库隔离，见 [partitions.md](partitions.md)）：读用 `get`、`all`，写只在 `transaction(caller.beforeEffect, tx => …)` 里，回调同步。平台仅在运行期守住真正的表隔离安全底线——只许访问本插件声明的表与受允许的平台只读表，拒绝 `ATTACH`、`LOAD_EXTENSION`、跨插件写表或修改结构（其余如索引、`LIMIT` 分页、避免慢查询与协作取消全部前移到开发指引，见 [SKILL.md](SKILL.md#防线前移插件性能存储与顺畅体验最佳实践)）；不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、120 Opcode 硬顶或版本锁死惩罚运行期用户（决定 70）。表结构只能改基线声明（开发前阶段直接改 v1 基线，1.0 起升 `version` 走升级链）。停用、撤权、取消之后句柄写不进去（`C-09`）。沙箱插件经 `sdk.projectDatabase.get/all/transaction` 通过宿主安全连接访问，单次取消向 worker 发送协作取消帧而非粗暴杀掉整个进程组；提交中断若结果未知不自动重试。创作台生成的 Manifest 写不出 `databases.project`，所以生成插件用不上它；创作台防腐收尾后删除（BL-377）。
 
 原生插件自己的文件只有一套服务：`services.ownerFiles`，声明在 Manifest 的 `owner_files`（下面一节）。旧的启动条目 `files` / `services.files` 已删（PG-102/104）；单文件字节上限、文件名规则由插件自己守，Images 在它的 provider 里限 20MB。
 
@@ -139,7 +139,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 | 插件事件总线 | 下面「接到插件事件总线」；构建期 Native 不要抄 |
 | 新 Artifact 类型 | 合同 + Artifacts Module，不要只写在插件里 |
 | 设置页 | contribution + `settings` 槽 + `settingsClient` |
-| 图标名 | 必须是 SDK `/ui` 的 `PluginIconName`（名单 `PLUGIN_ICON_NAMES` 在 `packages/plugin-sdk/src/ui/icon-names.ts`，类型由 `ui/icon.ts` 转出；design-system 的图标表 `icons.ts` 按它逐个画）（灵光用 `idea`）。写了名单之外的名字，Manifest 读取当场被拒（`plugin.declaration_invalid`，消息点名这个名字）；不写 `icon` 才落到 `package`。不要往壳层塞 SVG |
+| 图标名 | 优先使用 SDK `/ui` 的 `PluginIconName`（名单 `PLUGIN_ICON_NAMES` 在 `packages/plugin-sdk/src/ui/icon-names.ts`，类型由 `ui/icon.ts` 转出；design-system 的图标表 `icons.ts` 按它逐个画）（灵光用 `idea`）。名单之外的名字在 `molis-work plugin validate` 构建期给出告警，运行期优雅回退为默认 `package` 图标（不再因此拒装）。不要往壳层塞 SVG |
 | `agent` | 正文放在插件定义（`PluginDefinition`）的 `agent_prompts` / `agent_skills`，模型指令放 `instructions`、方法正文放 `methods`，不放在 `registration` 上；插件运行时由 Host 登记（PG-051）。Manifest 声明不等于已经提供正文，缺失由 `tests/builtin-plugin-agent-texts.test.ts` 拒绝 |
 | 重编辑器 IIFE | `apps/local-host/src/web-assets.ts` 挂 `/assets/…`，页面再引 script。只打 bundle、不挂路径，浏览器 404 |
 | 项目启用连带 | Manifest `dependencies` 里写对方插件 id 并给 `enable_with: true`（今天有 Feed→Inbox）；必选输入口的同伴由端口自动推出，不用写；宿主把两者合成目录上的 `companions` |
@@ -266,7 +266,7 @@ OAuth、目录连接器：[integrations.md](integrations.md)。
 
 ## 项目设置
 
-跨插件读当前项目配置，先在 `packages/contracts/src/modules/projects.ts` 定义具名动作，按项声明 consumes，经 `services.actions.invoke` 调，Host 在 `project-capabilities.ts` 根据 runtime.project_id 装配。当前有项目的输入与输出目录（`projects.directories.get`）和项目的 Agent 运行时。目录关联复用 catalog，项目不记浏览偏好（页面看哪个目录是页面自己的状态）；UI 在 `project-settings-pages.ts` 及对应客户端；不要建立第二份目录库。完整归属表见 `docs/platform/PROJECT-SETTINGS.md`。
+跨插件读当前项目配置，先在 `packages/contracts/src/modules/projects.ts` 定义具名动作，按项声明 consumes，经 `services.actions.invoke` 调，Host 在 `project-capabilities.ts` 根据 runtime.project_id 装配。当前有项目关联的本机目录（`projects.directories.get`，两层轻模型：OS 授权默认可读 + 项目内每目录独立只读/可读写，见 [elements.md](elements.md)）和项目的 Agent 运行时。目录关联复用 catalog，项目不记浏览偏好（页面看哪个目录是页面自己的状态）；UI 在 `project-settings-pages.ts` 及对应客户端；不要建立第二份目录库。完整归属表见 `docs/platform/PROJECT-SETTINGS.md`。
 
 
 ### 工作流内容交接

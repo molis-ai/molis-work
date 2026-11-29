@@ -10,6 +10,8 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 **产品气质**：Soft Workbench（阳光净透浅底 + 静谧瓷青深底）——明净桌面托起一张连续纯白纸页，暗色以 `1px` 顶部玻璃高光（`--edge-highlight`）立面；以**对齐六律**建立一眼整洁的几何秩序，**图标与色彩优先**取代冗长状态说明字，唯一墨青/深墨主操作，琥珀只留给「轮到你」，所有切换与流式反馈坚持**无页面刷新感的连续动效**（持久化 DOM + FLIP + 容器高度呼吸 + 光影浸润流式），克制、可中断、确定可恢复。
 
+> **关键边界（防线前移 · 决定 70）**：本 Skill 规定的色彩令牌、排版节奏、动效曲线与控件规范，是约束 **Molis Work 自身、官方内置插件与插件创作台在开发/构建期** 的工艺标准；**严禁将这些视觉审美规则做成运行期阻断用户行为的硬门槛**（例如禁止用户保存草稿、禁止应用自定义皮肤或暖色、或在运行期启动无头 Chrome 考核用户主题）。用户侧自定义只给纯数学、非阻断的可读性温和建议，并随时提供「一键恢复默认」。同时，视觉与样式防回归优先走毫秒级静态 CSS/AST 检查，浏览器 E2E 仅守核心用户主路径。
+
 ---
 
 ## 按任务读哪章（渐进披露，不要一次硬背 150 KB）
@@ -30,7 +32,7 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 ## 绝不允许触碰的十条红线
 
 1. **绝不写死颜色、字体或非标动效**：业务 CSS 只能写语义变量（`var(--paper)`、`var(--ink)`、`var(--dur-move)`、`var(--ease-quint)`）；禁止裸 `#hex`/`rgb()`、禁止私写 JS `cubic-bezier(...)`、禁止在组件内私读 `[data-resolved-theme="dark"]` 硬改颜色。
-2. **绝不用 OS 原生失控控件**：禁止 `window.confirm` / `window.alert` / `window.prompt`（改走 `host.confirm` / `.mw-dialog`）；禁止未包裹的可见原生 `<select>`（改走 `.mw-select`）、原生 `date`/`time`/`datetime-local`（改走统一日期时间增强器）、`<datalist>` 与裸 `<progress>`。
+2. **绝不用 OS 原生阻塞弹窗，优先使用目录控件**：严禁 `window.confirm` / `window.alert` / `window.prompt`（统一改走 `host.confirm` / `.mw-dialog`）；开发与构建期优先以 `.mw-select`、统一日期时间增强器等 `mw-*` 目录原语替代裸 `<select>`、原生 `date`/`time`/`datetime-local`、`<datalist>` 与裸 `<progress>`（作为设计工艺标准前移把关，不设运行期审美硬锁或无意义棘轮）。
 3. **绝不自造第二套基础体系**：不自造插件专属按钮/输入框/弹窗方言（如 `.as-*`、`.settings-switch`）、不自造第二套 Toast（统一走 `host.showToast`）、不自造第二套审批流、不写自定义滚动条（`scrollbar-width` / `::-webkit-scrollbar` 由门禁拦死）。
 4. **绝不绕过样式门禁**：插件 CSS 必须走 `workbench.stylesheet` 或平台登记样式表，禁止把整段 CSS 塞进前端 JS 字符串逃避 `tests/soft-workbench-refinement.test.ts`；绝不引用未定义的 CSS 变量。
 5. **绝不搞错色彩与形状语义**：一屏平面最多 **1 个** `mw-btn--primary`；**琥珀（`--amber` / `--amber-soft`）只留给「轮到你」**（审批/提问/决策/高危确认），严禁用于收藏、分类、普通提醒或默认高亮；状态芯片固定 `var(--r-tag, 6px)`，严禁 `999px` 球场胶囊；常态就绪保持退隐，不刷无意义绿签/蓝签。

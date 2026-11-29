@@ -12,7 +12,7 @@
 
 <a id="execution-batches"></a>
 
-## 01～112
+## 01～113
 
 2026-11-18 按未开工批次复查调整（[决定 52](reference/decisions.md#decision-52)）：新增 36A 逐屏打磨（排在 37 前）与 63A 记忆 P2（从 64 拆出），72 并入 77，各批的前提、范围与前置按代码更正，见各批次文件「11-18 复查」一节。同日新增 [91](reference/batches/91.md)（决定 54）并随后合并全产品界面／布局／行为反馈打磨与开发指引收口，拆成紧邻双段 [91（91A）](reference/batches/91.md) 与 [91B](reference/batches/91b.md)（按最大批号编在 90 后，实际前置为 35-2、36A、37-2，不等 38～89；[90](reference/batches/90.md) 仍为整条路线最终交付对账，[决定 55](reference/decisions.md#decision-55)）。
 
@@ -20,9 +20,11 @@
 
 2026-11-20 按全仓体检与决定 57 两轮红队终校调整（[决定 58](reference/decisions.md#decision-58)）：不砍任何既有批次、不做大规模拆迁、100% 保留全部 AI Harness 与 RSI 工程优化；按最大批号追加 6 个横向修复与硬化正式批次 [100](reference/batches/100.md)～[105](reference/batches/105.md)（按各自真实前置开工，**不等 38～89**），同步校准 [91](reference/batches/91.md)、[91B](reference/batches/91b.md)、[62](reference/batches/62.md) 等批次的红队护栏，第 90 批仍为整条路线最终交付对账。
 
-2026-11-22 按「特殊逻辑平民化 + 统一工作分区」终审合并拍板（[决定 66](reference/decisions.md#decision-66)；决定 64/65 规格已由 `#2259` 确立，`91-0c` 代码实现 PR 排在 `111` 之后、`91A` 与 `91B` 之前合入）：新增 [44B](reference/batches/44b.md)（已随 `#2262`/`#2279`/`#2294`/`#2308` 合入：特殊逻辑平民化，Shelf 剥离插件壳收归纯平台 `modules/shelf` / `system.shelf`、彻底删旧 Alchemist 与 `better-sqlite3`、官方集成驱动化、G1 门禁；两轮复核余项于 2026-11-24 随 `#2311` 增开 [44C](reference/batches/44c.md)）与按 V1 先加后迁再删的 6 个统一工作分区正式批次 [106](reference/batches/106.md)～[111](reference/batches/111.md)（20 个平等内置插件，零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型版本化 Push、Clean v1、G1～G5 门禁）。在途待合前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`）及 `106`（`#2314`～`#2323`）、`107`（`#2325`／`#2329`）均已合入消费；`44B`、`44C` 与 `106`～`112` 排在 `91-0c`、`91A`、`91B`、`104`、`105`、`45`～`90`、`REL-4`、`SRV` 之前，[第 90 批](reference/batches/90.md)仍为整条路线最终交付对账。
+2026-11-22 按「特殊逻辑平民化 + 统一工作分区」终审合并拍板（[决定 66](reference/decisions.md#decision-66)；决定 64/65 规格已由 `#2259` 确立，`91-0c` 代码实现 PR 排在 `111` 之后、`91A` 与 `91B` 之前合入）：新增 [44B](reference/batches/44b.md)（已随 `#2262`/`#2279`/`#2294`/`#2308` 合入：特殊逻辑平民化，Shelf 剥离插件壳收归纯平台 `modules/shelf` / `system.shelf`、彻底删旧 Alchemist 与 `better-sqlite3`、官方集成驱动化、G1 门禁；两轮复核余项于 2026-11-24 随 `#2311` 增开 [44C](reference/batches/44c.md)）与按 V1 先加后迁再删的 6 个统一工作分区正式批次 [106](reference/batches/106.md)～[111](reference/batches/111.md)（20 个平等内置插件，零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型版本化 Push、Clean v1、G1～G5 门禁）。在途待合前置 PR（`#2239`、`#2258`、`#2253`～`#2255`、`#2257`、`#2250`、`#2260`）及 `106`（`#2314`～`#2323`）、`107`（`#2325`／`#2329`）均已合入消费；`44B`、`44C` 与 `106`～`113` 排在 `91-0c`、`91A`、`91B`、`104`、`105`、`45`～`90`、`REL-4`、`SRV` 之前，[第 90 批](reference/batches/90.md)仍为整条路线最终交付对账。
 
-2026-11-25 按全量待推进批次逐批方案优化与拍板（[决定 68](reference/decisions.md#decision-68)）：专项新增 [112](reference/batches/112.md)（`112-1` 彻底删除 `jelly-whisper` 与 626 MB Whisper 模型下载链并更名 `molis-material` 补日文 OCR；`112-2` 将 `Jelly` 瘦身为 4 张关系表：日历＋极简随手记，砍除私有 AI 与独立模型台，排在 `108` 与 `54` 之前），结清决定 16（`BL-128`）、决定 18、QA 7 项待定与 `BL-812`，在 [63-2](reference/batches/63.md#batch-63-item-2) 增设按需懒加载的图形化「`设置 › 评测`」后台，并按清晰子 PR 校准阶段 2～4、`REL-1`～`5`（M1 `1.0.0` Apple Silicon `arm64` 单架构）及 `SRV-1`～`8` 全线方案。
+2026-11-25 按全量待推进批次逐批方案优化与拍板（[决定 68](reference/decisions.md#decision-68)）：专项新增 [112](reference/batches/112.md)（`112-1` 彻底删除 `jelly-whisper` 与 626 MB Whisper 模型下载链并更名 `molis-material` 补日文 OCR；`112-2` 将 `Jelly` 瘦身为 4 张关系表：日历＋极简随手记，砍除私有 AI 与独立模型台，排在 `108` 与 `54` 之前），结清决定 18、QA 7 项待定与 `BL-812`，在 [63-2](reference/batches/63.md#batch-63-item-2) 增设按需懒加载的图形化「`设置 › 评测`」后台，并按清晰子 PR 校准阶段 2～4、`REL-1`～`5`（M1 `1.0.0` Apple Silicon `arm64` 单架构）及 `SRV-1`～`8` 全线方案。
+
+2026-11-28 按双仓全量体验瘦身与统一轻量权限拍板（[决定 70](reference/decisions.md#decision-70) 与[总规范](../slimming-and-unified-permissions/spec.md)）：严守 12 条 Bucket C 硬安全底线（`C-01` ～ `C-12`）与 5 项保留边界（`D-12` 保留 `111` 星型推送原案、`D-13` B 助理摘要开关、`D-40` B 保留首跑向导与全屏更新页本体、`D-54` 不打断在途 `109`、`D-62` 与 `91` 零重复换包，并保留 `.github/workflows/roadmap-board-sync.yml`），正式新增 [113](reference/batches/113.md)（`113-1` ～ `113-8` 共 8 个正交子项，活跃总计 **120 批 / 297 项**），排在 [`109`](reference/batches/109.md) 完成之后、[`110`](reference/batches/110.md) 开工之前（`113-1` 纯文档/规范与 Skill 防线前移可零等待先行）；确立「运行期限制三问准入门槛」「目录两层极简模型 + `UnifiedPermissionService`（22→1 收口）」「内置分区单库 WAL（`D-65`）」「官方内置同源轻渲染（`D-66`）」「Zero Dead Code 与 482→45 黄金 E2E 革命」，并同步校准受影响的 51 份既有批次、关闭 5 条废弃限制 BL（含覆盖决定 16 关闭 `BL-128` 注册硬拒）。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -178,7 +180,7 @@
 |  | [交给 SDK 窗口二的缺口清单](reference/batches/61.md#batch-61-item-3) |
 | [62](reference/batches/62.md) | [`62-0` · Prologue 窗口 B 剩余能力补齐与 SDK 增量换包（有序 4 PR，PR 1，等 `91-2` 并经用户确认提交）](reference/batches/62.md#batch-62-item-0) |
 |  | [`62-1A` · 四策略与 Agent 底座核心接线（PR 2：静态工具面 `act__`、对接 `105-1` 并行波、持久压缩检查点／Clean Handoff、Clean v1 合并双 MCP 流水线）](reference/batches/62.md#batch-62-item-1) |
-|  | [`62-2/3` · 项目模型限制与出站外网边界 + 智能组合统一候选目录 + `BL-128` 注册拦截（PR 3）](reference/batches/62.md#batch-62-item-2) |
+|  | [`62-2/3` · 项目模型限制与出站外网边界 + 智能组合统一候选目录（PR 3，对齐决定 70：`BL-128` 仅留构建期警告）](reference/batches/62.md#batch-62-item-2) |
 |  | [`62-1B` · 服务矩阵缺口收口（Feed 默认搜索、操作卡三语字段等）与 48 项逐服务闭环验收（PR 4）](reference/batches/62.md#batch-62-item-3) |
 | [63](reference/batches/63.md) | [`63-1` · Piece 0 观测埋点补齐与批量证据读取合同（串行 2 PR，PR 1：结清 `BL-evaluation-read-cost` 与 `BL-b42-followups ①`，等 `111`／`91-2`／`104-1`）](reference/batches/63.md#batch-63-item-1) |
 |  | [`63-2` · 全平台评测引擎、校准裁判、Clean v1 实验账本、「设置 › 评测」图形化后台与跨批样本库（PR 2，保 `studio:replay` 离线门禁，等 `63-1`／`62-1A`）](reference/batches/63.md#batch-63-item-2) |
@@ -192,8 +194,8 @@
 | [65](reference/batches/65.md) | [`65-0` · Prologue 窗口 C 双平台 OS 真沙箱与兼容 fake-IP 本地出站域控代理换包（串行 3 PR，PR 1，经用户确认提交）](reference/batches/65.md#batch-65-item-0) |
 |  | [`65-1/2` · 公共搜索联网开关、真沙箱命令规则、隔离依赖下载与默认关闭的 AI 低风险代批（PR 2，复用共用原语零插件样式增长）](reference/batches/65.md#batch-65-item-1) |
 |  | [`65-3` · 带脚本内容指纹锁的用户 Hooks 生命周期与第 `61` 批 `G-09` 自动化建议收口（PR 3）](reference/batches/65.md#batch-65-item-3) |
-| [66](reference/batches/66.md) | [`66-1` · 写后报错当轮即时自修、有界迭代与三档依据写回同一验收卡（串行 2 PR，PR 1：日常默认轻量档零额外子代理开销）](reference/batches/66.md#batch-66-item-1) |
-|  | [`66-2` · 共享缓存前缀 5 路多代理评审（≥80 分过滤）、简化／安全专科（只出补丁不自动改）与对抗验证（PR 2，按需开启防烧钱）](reference/batches/66.md#batch-66-item-2) |
+| [66](reference/batches/66.md) | [`66-1` · 写后报错当轮即时自修、有界迭代与简明检查命令／真实结果证据写回同一验收卡（串行 2 PR，PR 1，对齐决定 70 `D-35`）](reference/batches/66.md#batch-66-item-1) |
+|  | [`66-2` · 默认「本地检查＋1 路综合 AI 评审」（共享缓存前缀 5 路多代理评审／简化与安全专科／对抗验证按需手动开启，PR 2，对齐决定 70 `D-43`）](reference/batches/66.md#batch-66-item-2) |
 | [67](reference/batches/67.md) | [`67-1A` · `git` 插件提交签名、PR Base 分支防提权清洗与紧凑 PR／CI／评论跟进（有序 3 PR，PR 1：默认只认本人触发执行，无 Git 优雅降级）](reference/batches/67.md#batch-67-item-1a) |
 |  | [`67-1B` · Coding 挂接 `system.computer` 桌面操控与共用右栏浏览器排队及三语 OCR 围栏（PR 2，守 Coding 样式零增长）](reference/batches/67.md#batch-67-item-1b) |
 |  | [`67-2` · `R12` 八大真实完整任务评估集录入「设置 › 评测」与实验账本基线（PR 3，等 `63-2`／`66`／`48`）](reference/batches/67.md#batch-67-item-2) |
@@ -207,7 +209,7 @@
 |  | [`70-4/5/6/9` · PPT 图片图表（接 `43-2`）、Pages 个人空间模板、固定版逐段差异与后端轻量导出 Word（PR C）](reference/batches/70.md#batch-70-item-4) |
 |  | [`70-7/8` · 生成内容可追溯出处与 Cognia 材料更新结论重看清单（PR D）](reference/batches/70.md#batch-70-item-7) |
 |  | [`70-10` · 规划方法系统技能扩充行业覆盖并同步三语词包（PR E）](reference/batches/70.md#batch-70-item-10) |
-| [71](reference/batches/71.md) | [`71-1` · 外观自定义、对比度与暖色硬校验、中日文 `0` 字距与助理制作 D 段（串行 2 PR，PR 1：按需懒加载结构化 JSON 皮肤，零样式注入）](reference/batches/71.md#batch-71-item-1) |
+| [71](reference/batches/71.md) | [`71-1` · 外观自定义、纯数学可读性弱提示＋一键恢复默认（对齐决定 70 `D-33` 去暖色禁应用与无头 Chrome）、中日文 `0` 字距与助理制作 D 段（串行 2 PR，PR 1）](reference/batches/71.md#batch-71-item-1) |
 |  | [`71-2` · 隔离 Home 全入口中 / 英 / 日三语 × 全部内置与自定义外观无刷新交付 E 段（PR 2，保模型工具说明稳定单语；字体分发核对在 [REL-2](#release-batch)）](reference/batches/71.md#batch-71-item-2) |
 | [72](reference/batches/72.md) | [复杂场景设计定稿 → 并入 77](reference/batches/72.md#batch-72-item-1)（2026-11-18） |
 | [73](reference/batches/73.md) | [`73-A` · 单项分享导入导出：技能包、工作流、生成插件、14 个角色样板、场景包与保存操作面（串行 2 PR，PR 1：严守签名信任与受保护提示词禁覆盖）](reference/batches/73.md#batch-73-item-1) |
@@ -236,12 +238,12 @@
 | [89](reference/batches/89.md) | [`89-A` · 情境 `W7` 与总纲收口（独立并行 3 PR，PR 1：按需懒加载保首屏预算、零 `goal` 硬编码、剔除已退役 `Files`/`Text stats`、三语）](reference/batches/89.md#batch-89-item-1) |
 |  | [`89-B` · 输入回执阶段 6 剩余场景收口（PR 2：覆盖创作台／`Schedule`／灵光／`Alchemist`／`system.shelf`／引导／`Images`，剔除 `112-2` 已砍掉的 `Jelly` AI 拆解）](reference/batches/89.md#batch-89-item-2) |
 |  | [`89-C` · 全目录 Skill 三段式评测进「`设置 › 评测`」与弱效分级治理（PR 3：内置弱效附证据修准或关默认自动，用户自建绝不自动删停）](reference/batches/89.md#batch-89-item-3) |
-| [90](reference/batches/90.md) | [`90-1` · 非服务端全路线最终交付对账、全谱系门禁总核（含 `112`／三语／五层样式／`N22-G`／评测五大基线）与 M1 前 Clean v1 `version: 1` 封板交接（真缺口禁带病签结）](reference/batches/90.md#batch-90-item-1) |
+| [90](reference/batches/90.md) | [`90-1` · 非服务端全路线（`01`～`113`）最终交付对账、精简真护栏与 Bucket C 防回流总核及 M1 前 Clean v1 `version: 1` 封板交接（真缺口禁带病签结）](reference/batches/90.md#batch-90-item-1) |
 | [91](reference/batches/91.md) | [`91-0a` · 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口](reference/batches/91.md#batch-91-item-0a)（已合入 [#2221](https://github.com/molis-ai/molis-work/pull/2221)，[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-0b` · 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 底座 + 组件板 93 节 + 设置页 30 页](reference/batches/91.md#batch-91-item-0b)（已合入 [#2222](https://github.com/molis-ai/molis-work/pull/2222) + [#2230](https://github.com/molis-ai/molis-work/pull/2230)，[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-0c` · 平台统一「列表—详情」标准容器、退役插件 `workbench.directory`／`DIRECT_WORK_SURFACE_IDS` 与顶部标签组联动底座](reference/batches/91.md#batch-91-item-0c)（规格与[决定 64](reference/decisions.md#decision-64)／[决定 65](reference/decisions.md#decision-65)已由 `#2259` 确立，共享样式去插件名已由 `#2258` 结清；排在 [`111`](reference/batches/111.md) 后、`91A` 主体前单独一个 PR 合入） |
 |  | [Design System 流式、布局与行为反馈统一底座](reference/batches/91.md#batch-91-item-1)（已随 `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 提前交付；[决定 54](reference/decisions.md#decision-54)、[决定 55](reference/decisions.md#decision-55)、[决定 60](reference/decisions.md#decision-60)） |
-|  | [平台运行流合同、Prologue 窗口 A 完整换包（补齐上游 A1/A3/A4 + `#142`～`#145`）与 Agent Host 热路径减负](reference/batches/91.md#batch-91-item-2) |
+|  | [平台运行流合同、60 FPS SSE 与 Agent Host 首轮提示词瘦身（4–8K）及热路径减负（对齐决定 70 `D-62`/`D-63`：Prologue 换包已由 `113-7` 一次完成且已删 `A4` 熔断）](reference/batches/91.md#batch-91-item-2) |
 |  | [个人助理 SSE 增量流与对话流精修](reference/batches/91.md#batch-91-item-3) |
 |  | [Coding SSE 增量流、回滚稳态与过程精修](reference/batches/91.md#batch-91-item-4) |
 |  | [后续开发指引与插件创作台规范同步更新](reference/batches/91.md#batch-91-item-5)（已随 `91-0a` [#2221](https://github.com/molis-ai/molis-work/pull/2221) + `91-0b` [#2222](https://github.com/molis-ai/molis-work/pull/2222) 与补清小修落稳，[决定 60](reference/decisions.md#decision-60)） |
@@ -287,20 +289,28 @@
 | [109](reference/batches/109.md) | [`109-1` · 主库插件删 `project_id` 列，Feed 证据迁 `horizontal/evidence`、Work Brief 迁独立库并接个人空间总览](reference/batches/109.md#batch-109-item-1)（2026-11-22 加，UPP 批 B3，允许拆 3 个串行 PR，前置 `108`，[决定 66](reference/decisions.md#decision-66)） |
 |  | [`109-2` · Workspace Git 与 `projects.workspace.writers.*` 迁入 `plugins/native/git`（D6=B）+ Agent Host 开放审查种类与非 Git 目录降级](reference/batches/109.md#batch-109-item-2) |
 |  | [`109-3` · 第三方沙箱包开放 `databases.partition`、全部插件合流唯一每分区装配并彻底删除双实例与旧平行装配](reference/batches/109.md#batch-109-item-3) |
-| [110](reference/batches/110.md) | [放置、搜索、助理个人空间上下文与记忆/角色去 `project_id: null` 业务双轨](reference/batches/110.md#batch-110-item-1)（2026-11-22 加，UPP 批 B4，前置 `109`，[决定 66](reference/decisions.md#decision-66)） |
-|  | [同步收敛（Clean v1 保 v1 拍平）、分区启用清单独立同步（V4）、零唤醒发现与门禁 G5](reference/batches/110.md#batch-110-item-2) |
-|  | [MCP 个人空间显式绑定守卫（闭合显式 `bind` 缺口）](reference/batches/110.md#batch-110-item-3) |
-| [111](reference/batches/111.md) | [`111-1` · 存储三库原子事务升级、星型单向版本化推送引擎、不预记补账、大快照分片与 CAS GC 保护](reference/batches/111.md#batch-111-item-1)（2026-11-22 加，UPP 批 C，允许拆 3 个串行 PR，前置 `110`，[决定 66](reference/decisions.md#decision-66)） |
+| [110](reference/batches/110.md) | [放置、搜索、助理个人空间上下文与记忆/角色去 `project_id: null` 业务双轨](reference/batches/110.md#batch-110-item-1)（2026-11-22 加，UPP 批 B4，前置 `109` 与 [`113-8`](reference/batches/113.md#batch-113-item-8)，[决定 66](reference/decisions.md#decision-66)、[决定 70](reference/decisions.md#decision-70)） |
+|  | [同步收敛（Clean v1 对接 `D-65` 单库 WAL）、分区启用清单独立同步（V4）、零唤醒发现与门禁 G5](reference/batches/110.md#batch-110-item-2) |
+|  | [MCP 个人空间首次原地授权确认（接入 `UnifiedPermissionService`，对齐决定 70 `D-22`）](reference/batches/110.md#batch-110-item-3) |
+| [111](reference/batches/111.md) | [`111-1` · 存储原子事务升级（内置表因 `D-65` 并表缩为 2 库、沙箱留 3 库）、星型单向版本化推送引擎、不预记补账、大快照分片与 CAS GC 保护（严守 `D-12` 原案）](reference/batches/111.md#batch-111-item-1)（2026-11-22 加，UPP 批 C，允许拆 3 个串行 PR，前置 `110`，[决定 66](reference/decisions.md#decision-66)、[决定 70](reference/decisions.md#decision-70)） |
 |  | [`111-2` · 14 个有业务对象内置插件一次完成 `push` 声明（U8）与第三方沙箱同路支持](reference/batches/111.md#batch-111-item-2) |
 |  | [`111-3` · 工作台界面定样落地（推送弹窗与占用页按需懒加载）、G1～G5 全量焊死、清空临时白名单与文档收尾](reference/batches/111.md#batch-111-item-3) |
 | [112](reference/batches/112.md) | [`112-1` · 彻底删除 `jelly-whisper` 音视频转写与 626 MB 模型下载链（结清 `BL-122`/`BL-398`），图文提取器改名 `molis-material` 并补日文 OCR](reference/batches/112.md#batch-112-item-1)（2026-11-25 用户专项新增，拆 2 个正交并行 PR；已随 [#2337](https://github.com/molis-ai/molis-work/pull/2337) `d866aa2b57` 合入，2026-11-26） |
 |  | [`112-2` · Jelly 彻底瘦身（日历日程＋纯文本/Markdown 极简随手记，砍除私有 AI 拆解/独立模型台/进展页/块级复杂结构）与标准 SQLite 关系分表重构](reference/batches/112.md#batch-112-item-2)（已随 [#2338](https://github.com/molis-ai/molis-work/pull/2338) `17face2867` 合入，2026-11-26；平台模型退役见 [#2342](https://github.com/molis-ai/molis-work/pull/2342)，本人验收见 [BL-b112-acceptance](../backlog/BL-b112-acceptance.md)） |
+| [113](reference/batches/113.md) | [`113-1`（PR0）· 路线书、需求图、双仓开发规范与 Skill 防线前移同步](reference/batches/113.md#batch-113-item-1)（2026-11-28 新增，全仓瘦身总批，排在 `109` 后、`110` 前；本项零等待先行，[决定 70](reference/decisions.md#decision-70)、[总规范](../slimming-and-unified-permissions/spec.md)） |
+|  | [`113-2`（PR1）· 形式主义门禁、冗余 CI 作业与伪安全文档前置解绑](reference/batches/113.md#batch-113-item-2)（前置 `109-1..3`、`113-1`；改门禁/CI 前先向用户确认精确 diff，明确保留 `roadmap-board-sync.yml`） |
+|  | [`113-3`（PR2）· 统一轻量权限服务层收口、目录两层极简模型与全域审批松绑](reference/batches/113.md#batch-113-item-3)（前置 `113-2`；22→1 收口 `UnifiedPermissionService`） |
+|  | [`113-4`（PR3）· 热路径纯提速、内置分区表并入单库 WAL 与前端懒加载瘦身](reference/batches/113.md#batch-113-item-4)（前置 `113-2`，与 `113-3` 并行；`B-01..16` + `D-64`/`D-65`/`D-67`/`D-68`） |
+|  | [`113-5`（PR4）· 插件运行时、沙箱、SQLite、创作台松绑与官方内置同源轻渲染](reference/batches/113.md#batch-113-item-5)（前置 `113-3`；`D-08` 六阶段重设计 + `D-66` 分层渲染） |
+|  | [`113-6`（PR5）· 20 插件、领域模块、横向服务、业务流与工作台/桌面全链路松绑](reference/batches/113.md#batch-113-item-6)（前置 `113-3`、`113-4`，与 `113-5` 并行；12 类自有资产 `D-16` 秒存秒删，严守 `D-13` B 与 `D-40` B） |
+|  | [`113-7`（PR6）· 上游 Molis Prologue 全量松绑、CI 瘦身与唯一一次换包（含窗口 A）](reference/batches/113.md#batch-113-item-7)（前置 `113-2`，上游可提前并行；经用户确认具名提交后唯一换包，免除 `91-2` 重复换包） |
+|  | [`113-8`（PR7）· 全仓 Zero Dead Code 终极清零、胶水瘦身、测试/E2E 革命与 C-07 补强](reference/batches/113.md#batch-113-item-8)（前置 `113-3..7`；482→45 黄金 E2E 与 `C-07` 补强，解锁 `110-1`） |
 
 <a id="server-batch"></a>
 
 ## 服务端批
 
-排在 01～112 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～112 不等它。后续服务端需求继续加在这一批。
+排在 01～113 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～113 不等它。后续服务端需求继续加在这一批。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -320,16 +330,16 @@
 |  | [`SRV-6-B` · 全量 20 个平等 UPP 插件（含瘦身 `Jelly`）分层协同、成员在线光标与人机任务接续（PR 2）](reference/batches/srv-6.md#srv-6-item-2) |
 |  | [`SRV-6-C` · 在途撤权、自动清退本机共享项目副本（保本人未发离线增量进 `system.shelf`）与两名真实成员完整项目验收（PR 3）](reference/batches/srv-6.md#srv-6-item-3) |
 | [SRV-7](reference/batches/srv-7.md) | [`SRV-7-A` · 共享项目获准来源采集、本机按预算有界提炼（云端零模型密钥）、矛盾并列保留分歧与撤权阻断（串行 2 PR，PR 1）](reference/batches/srv-7.md#srv-7-item-1) |
-|  | [`SRV-7-B` · 成员不可撤回二次确认发布、懒加载三语管理页（安静零通知打扰）、三类交接 Zone 4 消费与接入「`设置 › 评测`」验收（PR 2）](reference/batches/srv-7.md#srv-7-item-2) |
+|  | [`SRV-7-B` · 成员可随时收回团队记忆发布（对齐决定 70 `D-45`）、懒加载三语管理页（安静零通知打扰）、三类交接 Zone 4 消费与接入「`设置 › 评测`」验收（PR 2）](reference/batches/srv-7.md#srv-7-item-2) |
 | [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（独立并行 3 PR，PR 1）](reference/batches/srv-8.md#srv-8-item-1) |
-|  | [`SRV-8-B` · 本机端到端加密增量定时在线备份与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
+|  | [`SRV-8-B` · 本机端到端加密增量定时在线热备（对齐决定 70 `D-57` SQLite 热备不停写）与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
 |  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：接 `REL-3-A`／`70-1` 脱敏底座）](reference/batches/srv-8.md#srv-8-item-3) |
 
 <a id="release-batch"></a>
 
 ## 发行批
 
-只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～112 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
+只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～113 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -343,7 +353,7 @@
 | [REL-3](reference/batches/rel-3.md) | [`REL-3-A` · 本机脱敏日志轮转（接 `70-1`）、Node／Rust 崩溃恢复与带导出前透明预览的纯本机诊断包（串行 2 PR，PR 1：全程零联网）](reference/batches/rel-3.md#rel-3-item-1) |
 |  | [`REL-3-B` · 平台包可选默认空操作 `DiagnosticLogger` 窄口与高价值静默 `catch` 补记（PR 2，结清 `BL-812` 防全仓大震荡）](reference/batches/rel-3.md#rel-3-item-2) |
 | [REL-4](reference/batches/rel-4.md) | [`REL-4-A` · 基于 `90` Clean v1 `version: 1` 封板起点的合同过渡 `U5` 与门禁切换（独立并行 2 PR，PR 1：覆盖工作流／角色／`Blueprint`／保存操作面／MCP）](reference/batches/rel-4.md#rel-4-item-1) |
-|  | [`REL-4-B` · 秒级库级副本升级演练 `U6` 与退回上一版衔接（PR 2：仅拷全分区 SQLite 库与清单，跳过 GB 级大附件与缓存防撑爆磁盘）](reference/batches/rel-4.md#rel-4-item-2) |
+|  | [`REL-4-B` · 按需＋APFS `clonefile` 零拷贝库级副本升级演练 `U6` 与退回上一版衔接（PR 2，对齐决定 70 `D-57`）](reference/batches/rel-4.md#rel-4-item-2) |
 | [REL-5](reference/batches/rel-5.md) | [`REL-5-1` · 等 `90` Clean v1 封板后，无开发环境第二台 Apple Silicon Mac 全套真机验收与 M1（`1.0.0`）正式发行立标（封存 `golden-homes/1.0.0`）](reference/batches/rel-5.md#rel-5-item-1) |
 
 <a id="reference"></a>

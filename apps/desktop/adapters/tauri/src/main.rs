@@ -380,9 +380,45 @@ fn show_appearance_recovery(app: &tauri::AppHandle) {
     }
 }
 
-/// 点 Dock 图标（或在访达里再打开一次）时，主窗口没在显示就把它拿出来。
-fn should_show_main_on_reopen(main_visible: bool) -> bool {
-    !main_visible
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReopenAction {
+    Nothing,
+    ShowWindow,
+    RestartHost,
+}
+
+/// 点 Dock 图标（或在访达里再打开一次）时（BLIND-06）：宿主已停就重新拉起再显示；主窗口没在显示或被
+/// 最小化就把它拿出来；已经在眼前就什么都不做。
+fn reopen_action(main_visible: bool, main_minimized: bool, host_stopped: bool) -> ReopenAction {
+    if host_stopped {
+        ReopenAction::RestartHost
+    } else if !main_visible || main_minimized {
+        ReopenAction::ShowWindow
+    } else {
+        ReopenAction::Nothing
+    }
+}
+
+/// Closing a full-screen main window (BLIND-06): hiding it in full screen leaves an empty black
+/// Space behind, so full screen is left first and the window is hidden once the transition is done.
+fn hide_after_leaving_fullscreen(window: tauri::Window) {
+    let _ = window.set_fullscreen(false);
+    let _ = thread::Builder::new()
+        .name("molis-work-leave-fullscreen".into())
+        .spawn(move || {
+            for _ in 0..40 {
+                if !window.is_fullscreen().unwrap_or(false) {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+            // The Space animation finishes a moment after the window reports it left full screen.
+            thread::sleep(Duration::from_millis(200));
+            let hidden = window.clone();
+            let _ = window.run_on_main_thread(move || {
+                let _ = hidden.hide();
+            });
+        });
 }
 
 fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -> bool {
@@ -1321,6 +1357,8 @@ fn main() {
           // so clicking Cancel on the native alert leaves the user's window intact (resident-runtime-design §5).
           if !runtime::keep_running(&web_service::molis_work_home()) {
             request_quit(window.app_handle());
+          } else if window.is_fullscreen().unwrap_or(false) {
+            hide_after_leaving_fullscreen(window.clone());
           } else {
             let _ = window.hide();
           }
@@ -1332,12 +1370,23 @@ fn main() {
     app.run(|app, event| {
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = event {
-            let main_visible = app
-                .get_webview_window("main")
+            let main = app.get_webview_window("main");
+            let main_visible = main
+                .as_ref()
                 .and_then(|window| window.is_visible().ok())
                 .unwrap_or(false);
-            if should_show_main_on_reopen(main_visible) {
-                show_main_window(app);
+            let main_minimized = main
+                .as_ref()
+                .and_then(|window| window.is_minimized().ok())
+                .unwrap_or(false);
+            let host_stopped = app
+                .state::<runtime::RuntimeState>()
+                .host_stopped
+                .load(Ordering::Acquire);
+            match reopen_action(main_visible, main_minimized, host_stopped) {
+                ReopenAction::RestartHost => reopen_host(app.clone()),
+                ReopenAction::ShowWindow => show_main_window(app),
+                ReopenAction::Nothing => {}
             }
         }
         // ⌘Q and every other way out ask first when this desktop owns the running Host.
@@ -1366,9 +1415,9 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        is_molis_work_web_url, menu_bar_icon, molis_work_reload_url, should_attempt_web_recovery,
-        should_keep_window_on_close, should_show_main_on_reopen, stop_owned_web_service,
-        upgrade_opening_url, waits_off_main_thread, WebServiceState,
+        is_molis_work_web_url, menu_bar_icon, molis_work_reload_url, reopen_action,
+        should_attempt_web_recovery, should_keep_window_on_close, stop_owned_web_service,
+        upgrade_opening_url, waits_off_main_thread, ReopenAction, WebServiceState,
     };
     use crate::native_language::builtin_language;
     use crate::web_service::{desktop_owns_web_service, Started};
@@ -1509,10 +1558,14 @@ mod tests {
         assert!(!desktop_owns_web_service(&state));
     }
 
+    // BLIND-06: the Dock brings back a hidden or minimized window and restarts a stopped Host.
     #[test]
-    fn dock_reopen_brings_back_a_hidden_main_window_only() {
-        assert!(should_show_main_on_reopen(false));
-        assert!(!should_show_main_on_reopen(true));
+    fn blind06_dock_reopen_unminimizes_and_restarts_a_stopped_host() {
+        assert_eq!(reopen_action(false, false, false), ReopenAction::ShowWindow);
+        assert_eq!(reopen_action(true, true, false), ReopenAction::ShowWindow);
+        assert_eq!(reopen_action(true, false, false), ReopenAction::Nothing);
+        assert_eq!(reopen_action(true, false, true), ReopenAction::RestartHost);
+        assert_eq!(reopen_action(false, true, true), ReopenAction::RestartHost);
     }
 
     #[test]

@@ -747,7 +747,6 @@
     "action.memory.upkeep.run": 1,
     "action.memory.write": 1,
     "action.model.generate": 1,
-    "action.model.generate.home": 1,
     "action.models.connection.switch": 1,
     "action.models.connection.usages": 1,
     "action.objects.open": 1,

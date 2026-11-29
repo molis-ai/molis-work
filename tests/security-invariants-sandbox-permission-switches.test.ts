@@ -1,27 +1,30 @@
 // BL-701, install means grant (user decision 2026-11-28): what a signed sandboxed package's Manifest has no row for (sites, secrets, platform
 // capabilities, background starts, an integration's source account) the Host projects from the verified release as rows of their own. They
 // are listed with the rest, counted in the grant ceiling and, like every declared permission, held from the install the person consented to:
-// there is no switch for them afterwards, and the operation that uses one runs through any door.
+// there is no switch for them afterwards, and the operation that uses one runs through any door. Batch 109-3: a signed package is installed
+// once into the Home's one install table and runs in the projects it is added to, so every case installs it into a project.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { actionReachesAudience } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DatabaseSync } from "node:sqlite";
 import { SANDBOX_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { platformPermissionMeaning, type PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { pluginComponentChoices, type PluginComponentNode, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
 import { sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
-import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
-import { fixture, mac, operate, operationsOf } from "./fixtures/home-sandbox.js";
+import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 
 const ID = "com.example.switches";
 
 /** The notes package, plus `probe`, which counts its own runs and then calls `capability`, answering what became of the call, and `runs`. */
-const switchesPackage = (capability: string) => signedPackage(newPublisher(), (files, manifest) => {
-  manifest.runtime = { scope: "home" };
+const switchesPackage = (capability: string) => signedPackage(newPublisher(), files => {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   contract.operations.find(operation => operation.id === "notes.add")!.effects.storage = ["read", "write"];
   const none = { type: "object", properties: {}, required: [], additionalProperties: false } as const;
@@ -39,19 +42,26 @@ const switchesPackage = (capability: string) => signedPackage(newPublisher(), (f
 operations.probe = async (_input, sdk) => { await sdk.storage.set('runs', String(Number((await sdk.storage.get('runs')) ?? '0') + 1)); try { await sdk.capability.call(${JSON.stringify(capability)}, {}); return 'allowed'; } catch (error) { return error.code ?? String(error); } };\n`;
 }, { pluginId: ID });
 
+/** A read in the project that a plugin may call and that needs no input. */
+const plainRead = async (client: { discover(caller: ActionCallContext): Promise<readonly ActionView[]> }, caller: ActionCallContext) => {
+  const read = (await client.discover(caller)).find(view => view.action.kind === "query" && view.action.scope === "project" && actionReachesAudience(view.action, view.capability_id, "plugin")
+    && view.availability.available !== false && !view.action.permissions.length && !(view.action.input_schema as { required?: string[] }).required?.length);
+  assert.ok(read, "the Host offers a read in the project");
+  return read;
+};
+
+/** The package's record in the Home's one install table (batch 109-3). */
+const installRecordIn = (store: <Result>(read: (db: DatabaseSync) => Result) => Result) => store(db => readPluginRuntimeRecords(db).find(item => item.plugin_id === ID)!);
+
 async function rig(t: TestContext) {
   const h = await fixture(t);
-  await h.host.homePlugins!.ready();
-  const caller = h.homeCaller();
-  // A read of the Home's that a plugin may call and that needs no input.
-  const read = (await h.homeClient().discover(caller)).find(view => view.action.kind === "query" && view.action.scope === "home" && actionReachesAudience(view.action, view.capability_id, "plugin")
-    && view.availability.available !== false && !view.action.permissions.length && !(view.action.input_schema as { required?: string[] }).required?.length);
-  assert.ok(read, "the Host offers a read of the Home's");
+  const caller = h.projectCaller();
+  const read = await plainRead(h.projectClient(), caller);
   let served = await serveTestHost(null, { home: h.home, host: h.host });
   t.after(() => served.close());
-  const record = () => h.host.homePlugins!.installation(ID)!;
-  const list = async () => (await served.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.find(plugin => plugin.plugin_id === ID)!.permissions;
-  const run = async (operation: string, input: unknown = {}) => operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, ID), operation, input);
+  const record = () => installRecordIn(h.store);
+  const list = async () => (await h.projectClient().invoke(person(), ref(pluginInstallActions.installed), {}) as { plugins: PluginInstalledView[] }).plugins.find(plugin => plugin.plugin_id === ID)!.permissions;
+  const run = async (operation: string, input: unknown = {}) => operate(h.projectClient(), caller, await operationsOf(h.projectClient(), caller, ID), operation, input);
   await h.install(switchesPackage(read.capability_id));
   return { list, run, record, runs: () => run("runs") as Promise<number>, get served() { return served; },
     async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
@@ -73,7 +83,7 @@ test("B27-PERM-01 BL-701 a projected row is listed with its platform meaning, he
   assert.deepEqual(await r.run("notes.list", {}), [{ id: "1", text: "kept" }], "the plugin's data is kept");
   const after = r.record();
   assert.deepEqual([after.install_id, after.manifest_digest, after.publisher_signature, after.version], [before.install_id, before.manifest_digest, before.publisher_signature, before.version]);
-  // Settings has no switch for it.
+  // The Host's settings have no switch for it (the project's door is checked below, on a project the served Home lists).
   const answered = await fetch(r.served.origin + "/api/settings/plugin-permissions/set", { method: "POST", headers: { origin: r.served.origin, "content-type": "application/json",
     "x-molis-work-control-token": r.served.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify({ install_id: after.install_id, permission: "capabilities:call", granted: false }) });
   assert.equal(answered.status >= 400, true, "there is no switch to turn it off");
@@ -82,31 +92,40 @@ test("B27-PERM-01 BL-701 a projected row is listed with its platform meaning, he
 
 // QEA-138: the original page uses the protected component action gateway.
 test("B27-PERM-02 BL-701 the plugin's own page runs the operation that uses a projected row through the component gateway; the retired call route stays refused", mac, async t => {
-  const r = await rig(t);
-  const { origin, controlToken } = r.served;
+  const f = await serveHomeRuntime(t), project = await f.project("Projected rows"), prefix = `/projects/${project.project_id}`;
+  const client = f.host.actionClient(project.reference), caller = person(project.project_id);
+  const read = await plainRead(client, caller);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: switchesPackage(read.capability_id) }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  const runs = async () => operate(client, caller, await operationsOf(client, caller, ID), "runs", {}) as Promise<number>;
   const postFromPage = async (path: string, body: unknown) => {
-    const page = await fetch(origin + `/plugins/${ID}?frame=workbench`);
+    const page = await f.request(prefix + `/plugins/${ID}?frame=workbench`);
     assert.equal(page.status, 200);
     const pageId = /"page_id":"([^"]+)"/u.exec(await page.text())?.[1];
     assert.ok(pageId);
-    return fetch(origin + path, { method: "POST", headers: {
-      origin, "content-type": "application/json", "x-molis-work-control-token": controlToken,
-      "x-molis-work-idempotency-key": randomUUID(), "x-molis-plugin-page": pageId,
-    }, body: JSON.stringify(body) });
+    return f.request(prefix + path, { method: "POST", headers: { "x-molis-plugin-page": pageId }, body });
   };
   const retired = await postFromPage(`/api/plugins/${ID}/call`, { operation: "probe", input: {} });
   assert.equal(retired.status, 403);
   assert.equal((await retired.json()).code, "actions.forbidden");
-  assert.equal(await r.runs(), 0);
+  assert.equal(await runs(), 0);
   const accepted = await postFromPage("/api/host/plugin-page-actions", { mode: "component_submit", component_id: "probe", payload: {} });
   assert.equal(accepted.status, 200, await accepted.clone().text());
   assert.equal(await accepted.json(), "allowed");
-  assert.equal(await r.runs(), 1);
+  assert.equal(await runs(), 1);
+  // The project's settings door has no switch either, with the page's header or without it, and the operation still runs.
+  const installId = (await client.invoke(caller, ref(pluginInstallActions.installed), {}) as { plugins: PluginInstalledView[] }).plugins.find(row => row.plugin_id === ID)!.install_id;
+  const asked = { install_id: installId, permission: "capabilities:call", granted: false };
+  const plain = await f.request(prefix + "/api/plugin-trust/permissions/set", { method: "POST", body: asked });
+  assert.equal(plain.status, 404, await plain.clone().text());
+  const fromPage = await postFromPage("/api/plugin-trust/permissions/set", asked);
+  assert.ok(fromPage.status === 404 || fromPage.status === 403, await fromPage.clone().text());
+  assert.equal(await (await postFromPage("/api/host/plugin-page-actions", { mode: "component_submit", component_id: "probe", payload: {} })).json(), "allowed");
+  assert.equal(await runs(), 2);
 });
 
-/** A Home package with `fetch` (one site) and `signed` (the same site with a saved secret); each counts its runs before doing anything else. */
-const sitesPackage = () => signedPackage(newPublisher(), (files, manifest) => {
-  manifest.runtime = { scope: "home" };
+/** A package with `fetch` (one site) and `signed` (the same site with a saved secret); each counts its runs before doing anything else. */
+const sitesPackage = () => signedPackage(newPublisher(), files => {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const none = { type: "object", properties: {}, required: [], additionalProperties: false } as const;
   for (const [id, effects] of [["fetch", { storage: ["read", "write"], networkDomains: ["api.example.test"] }], ["signed", { storage: ["read", "write"], networkDomains: ["api.example.test"], secretRefs: ["token"] }]] as const) {
@@ -121,10 +140,9 @@ operations.signed = async (_input, sdk) => count(sdk, 'signed');\n`;
 
 test("B27-PERM-02 BL-701 an operation that reaches a site and one that also sends a secret both run from the install, with no switch turned on", mac, async t => {
   const h = await fixture(t);
-  await h.host.homePlugins!.ready();
   await h.install(sitesPackage());
-  const caller = h.homeCaller(), run = async (operation: string) => operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, ID), operation, {});
-  assert.deepEqual(h.host.homePlugins!.installation(ID)!.grants, ["network:request", "secret:use", "storage:private"]);
+  const caller = h.projectCaller(), run = async (operation: string) => operate(h.projectClient(), caller, await operationsOf(h.projectClient(), caller, ID), operation, {});
+  assert.deepEqual(installRecordIn(h.store).grants, ["network:request", "secret:use", "storage:private"]);
   assert.equal(await run("fetch"), 1);
   assert.equal(await run("signed"), 1);
 });

@@ -12,7 +12,7 @@ import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import { directoryWordResolver } from "./ui-text-provider.js";
+import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
 import { isPersonalSkillPack } from "./installed-plugin-common.js";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
 
@@ -35,14 +35,19 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
   };
 }
 
-function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[]) {
+/**
+ * The words of an installation: its running instance's, else, for a part this build ships, its registered language files when the
+ * installed declaration is the build's (`registeredInstallationText`). Since 109-3 no Home host runs a hosted surface such as Shelf, and a
+ * partition may list its installation without running it there, so a running instance alone would leave its name and summary unread.
+ */
+function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[]): PluginTextReader | null {
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && source.activation.install_id === record.install_id && source.activation.installation_generation === record.installation_generation
       && source.manifest.version === record.version && source.manifest.publisher.signature === record.publisher_signature
       && pluginManifestDigest(source.manifest) === record.manifest_digest) return pluginTextReader(source.activation);
   }
-  return null;
+  return registeredInstallationText(record);
 }
 
 /**

@@ -183,18 +183,18 @@ function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
       return record ? new SandboxPackageStore(homeDirectory).installedManifest(record) : undefined;
     }) ?? undefined;
   };
+  const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
+    if (!dependency.enable_with || dependency.plugin_id === pluginId || (only === "required" && dependency.optional)) return [];
+    const builtin = builtinPluginByManifestId(dependency.plugin_id);
+    if (builtin) return [builtin.project_plugin_id];
+    return installed(dependency.plugin_id) ? [dependency.plugin_id] : [];
+  });
   return {
     has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,
     initial: projectId => BUILTIN_PLUGIN_REGISTRY.initial?.(projectId) ?? [],
-    companions: pluginId => {
-      if (BUILTIN_PLUGIN_REGISTRY.has(pluginId)) return BUILTIN_PLUGIN_REGISTRY.companions(pluginId);
-      return (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
-        if (!dependency.enable_with || dependency.plugin_id === pluginId) return [];
-        const builtin = builtinPluginByManifestId(dependency.plugin_id);
-        if (builtin) return [builtin.project_plugin_id];
-        return installed(dependency.plugin_id) ? [dependency.plugin_id] : [];
-      });
-    },
+    companions: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? BUILTIN_PLUGIN_REGISTRY.companions(pluginId) : enabledWith(pluginId, "all"),
+    // An optional companion may be removed alone (V10); only what a member cannot work without takes it along.
+    requires: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? (BUILTIN_PLUGIN_REGISTRY.requires?.(pluginId) ?? []) : enabledWith(pluginId, "required"),
   };
 }
 

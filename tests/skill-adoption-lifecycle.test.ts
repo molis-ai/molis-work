@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SKILL_AUTHORED_PLUGIN_IDS, SKILLS_PERMISSIONS, skillDraftActions, type SkillDraft, type SkillDraftAdoptResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { LocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, PluginInstallService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-workbench";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { mac } from "./fixtures/signed-package-host.js";
@@ -13,6 +13,12 @@ const api = (f: Awaited<ReturnType<typeof serveHomeRuntime>>, locale: "zh" | "en
   const response = await f.request(`/projects/${project}/api/${route}`, { method: "POST", body, signal, headers: { cookie: `${LOCALE_COOKIE}=${locale}` } });
   return { status: response.status, body: await response.json() as Result };
 };
+
+/**
+ * The installation an adoption makes. Since batch 109-3 the Home's plugin host installs nothing: a draft's Skill pack is installed in the
+ * project it is adopted from, through the install service's confirm (`installInProject`). Every confirm these cases hold is an adoption's.
+ */
+const install = PluginInstallService.prototype.confirm;
 
 /** Let the real exposure read finish, then hold the final directory refresh for the running candidate. */
 function holdHomeSkillRefresh(t: Parameters<typeof serveHomeRuntime>[0], f: Awaited<ReturnType<typeof serveHomeRuntime>>, version: string) {
@@ -53,15 +59,13 @@ for (const { stage, upgrade } of [{ stage: "before", upgrade: false }, { stage: 
   const draft = created.body as SkillDraft;
   const revised = post<SkillDraft>(a.project_id, "skills/drafts/revise", { draft_id: draft.draft_id, expected_revision: 1, instruction: "补一个步骤" });
   await modelEntered.promise;
-  const home = f.host.homePlugins!, install = home.installPackage;
   const refresh = stage === "refresh" ? holdHomeSkillRefresh(t, f, upgrade ? "2.0.0" : "1.0.0") : undefined;
   // The other project uses its own language's catalog, so it can reach the draft while this refresh is waiting.
   const other = api(f, "en");
   let installs = 0;
-  t.mock.method(home, "installPackage", async (...args: Parameters<typeof install>) => {
-    if (args[0].packaged?.manifest.plugin_id !== SKILL_AUTHORED_PLUGIN_IDS.home) return install.apply(home, args);
+  t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
     if (stage === "before") { installEntered.resolve(); await installRelease.promise; }
-    const result = await install.apply(home, args); installs++;
+    const result = await install.apply(this, args); installs++;
     return result;
   });
   const adopting = post<SkillDraftAdoptResult>(a.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: 1 });
@@ -117,9 +121,7 @@ test("QEA-105 a failed adoption releases only its draft after refusing all its w
   holdModel = true;
   const replaying = post<{ code: string }>(a.project_id, "skills/drafts/trial", trialInput);
   await modelEntered.promise;
-  const home = f.host.homePlugins!, install = home.installPackage;
-  const blocked = t.mock.method(home, "installPackage", async (...args: Parameters<typeof install>) => {
-    if (args[0].packaged?.manifest.plugin_id !== SKILL_AUTHORED_PLUGIN_IDS.home) return install.apply(home, args);
+  const blocked = t.mock.method(PluginInstallService.prototype, "confirm", async () => {
     installEntered.resolve(); await installRelease.promise;
     throw new Error("fixture installation refused");
   });
@@ -171,11 +173,9 @@ test("QEA-105 cancelling the real adoption request before installation retains t
   const opened = await post<SkillDraft>(a.project_id, "skills/drafts/create", { scope: "home", target: { kind: "new" }, fields });
   assert.equal(opened.status, 200);
   const draft = opened.body;
-  const home = f.host.homePlugins!, install = home.installPackage;
-  const delayed = t.mock.method(home, "installPackage", async (...args: Parameters<typeof install>) => {
-    if (args[0].packaged?.manifest.plugin_id !== SKILL_AUTHORED_PLUGIN_IDS.home) return install.apply(home, args);
+  const delayed = t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
     entered.resolve(); await release.promise;
-    try { return await install.apply(home, args); } finally { settled.resolve(); }
+    try { return await install.apply(this, args); } finally { settled.resolve(); }
   });
   const adopting = post(a.project_id, "plugin-trust/skills/drafts/adopt", { draft_id: draft.draft_id, expected_revision: 1 }, controller.signal);
   const cancelled = assert.rejects(adopting, /fixture cancel adoption/);
@@ -221,11 +221,11 @@ for (const stage of ["new", "upgrade", "committed"] as const) test(`QEA-119 disc
   const committed = stage === "committed";
   const refresh = committed ? undefined : holdHomeSkillRefresh(t, f, old ? "2.0.0" : "1.0.0");
   const entered = deferred(), release = deferred(), abortSeen = deferred(), settled = deferred();
-  const install = home.installPackage;
-  const delayReceipt = committed ? t.mock.method(home, "installPackage", async (...args: Parameters<typeof install>) => {
-    await install.apply(home, args);
+  const delayReceipt = committed ? t.mock.method(PluginInstallService.prototype, "confirm", async function (this: PluginInstallService, ...args: Parameters<typeof install>) {
+    const result = await install.apply(this, args);
     entered.resolve();
     await release.promise;
+    return result;
   }) : undefined;
   const actionClient = f.host.actionClient;
   const observe = t.mock.method(f.host, "actionClient", (...args: Parameters<typeof actionClient>) => {

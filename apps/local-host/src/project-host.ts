@@ -554,6 +554,14 @@ export class MolisWorkLocalHost {
     return this.host.inspectActions(caller, reference);
   }
 
+  /**
+   * The directory as the project's providers are registered now, none prepared first: for the ports a project's own start runs on (its installed
+   * packages' catalog), where preparing the providers would wait on that same start (RAC-2621.1).
+   */
+  inspectRegisteredActions(caller: ActionCallContext, reference?: LocalHostProjectReference) {
+    return this.host.inspectActions(caller, reference);
+  }
+
   private async prepareInspection(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<void> {
     caller.signal?.throwIfAborted();
     await this.prepareHomeActions();

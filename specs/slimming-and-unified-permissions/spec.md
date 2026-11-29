@@ -1,6 +1,6 @@
 # 全仓体验瘦身、插件大一统、统一长期权限服务层与防线前移总规范
 
-状态：在做的（2026-11-29 按用户补充裁决再修订：登录仍为必需并撤回 `BLIND-09`；跨空间勾选即长期且双向生效；外部插件直接用本机文件/网络在安装时问一次；判断规则去草稿/发布双轨、保存即生效；合同与身份先行见 §7.1。同日复查删去本次修订自带的多余确认与流程（致崩自动停用、预设切片、设计评审前置等）；外来包撞上已装插件身份时问一次替换（用户裁决）；补入 §5.8 代码复查补漏清单 `SUP-01` ～ `SUP-11`。此前：2026-11-28 决定 70 批准并经大一统终审修订，2026-11-29 补入平台-插件彻底解耦与全场景 Manifest 统一协议、跨空间极简化与个人空间特例规则及全量文档/Skill 随代码重写闭环，随第 113 批实施）
+状态：在做的（2026-11-29 按用户补充裁决再修订：登录仍为必需并撤回 `BLIND-09`；跨空间勾选即长期且双向生效；外部插件直接用本机文件/网络在安装时问一次；判断规则去草稿/发布双轨、保存即生效；合同与身份先行见 §7.1。同日复查删去本次修订自带的多余确认与流程（致崩自动停用、预设切片、设计评审前置等）；外来包撞上已装插件身份时问一次替换（用户裁决）；补入 §5.8 代码复查补漏清单 `SUP-01` ～ `SUP-11`；同一目录可被多个项目共用、本人亲手做的跨项目引用不做严格限制（用户裁决）。此前：2026-11-28 决定 70 批准并经大一统终审修订，2026-11-29 补入平台-插件彻底解耦与全场景 Manifest 统一协议、跨空间极简化与个人空间特例规则及全量文档/Skill 随代码重写闭环，随第 113 批实施）
 
 本规范是 Molis Work 与上游 Molis Prologue 双仓全量瘦身、插件彻底大一统、平台-插件彻底解耦（统一协议 ＋ 插件 Manifest 按需自主提供，刷新与业务限额主权归插件）、默认长期统一权限服务层收口、双仓 41 项高价值 P0 不必要区分清零、开发规范防线前移、Zero Dead Code 清零与测试/门禁/CI 提速的持久化单一事实来源，由路线书[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)确立，并通过[第 113 批](../post-anticorruption-roadmap/reference/batches/113.md)（`113-1` ～ `113-8`）分步实施。上游 `molis-prologue` 的逐模块施工明细（含 163 项松绑与 12 项 P0 去分类）由上游仓库 `docs/slices/slimming-batch-113.md` 承接。
 
@@ -67,6 +67,7 @@
    - 彻底废除「全项目只能有唯一 1 个输出目录、其余全是只读输入（`projects.directory_input_only`）」「每项目 4 个目录硬顶」「`SourceKind` 3 分类与 `bound_by` 魔术前缀（`D1-06`）」「目录 `device+inode` 变动静默撤权」与「跨子代理重复目录授权仪式」；
    - 目录授权按**规范路径 / 稳定 `dir_id`** 长期持久化（重克隆、Time Machine 恢复、目录替换同路径绝不静默删权）；
    - 项目内每个关联目录各自独立配置一个轻量开关：**「只读」**或**「可读写」**；支持只读挂他项目输出、原目录存在时直接改指向、在只读目录打开只读终端、软链接界面明确展示真实路径（`realpath`）；
+   - **同一个目录可以被多个项目同时关联（2026-11-29 用户裁决）**：包括多个项目把输出指向同一个目录、一个项目关联另一个项目的输出目录；各项目各自独立设「只读 / 可读写」，平台不做「一个目录只属于一个项目」的限制（拆除 `modules/projects/src/workspace.ts` 的「这是另一个项目的默认输出目录，不能关联到这个项目」拒绝与同类 `directory_duplicate` 分支），真并发写入仍由 `C-12` 兜底；
    - 同步彻底删除 `apps/workbench/src/browser/project-directory-chooser.ts`、`apps/workbench/src/terminal/client-guard.ts`（含伴生死样式 `apps/workbench/src/styles/settings-task-grants.ts`）与伪安全不变量 `S-directory-output-only`。
 
 ### 2.2 统一轻量权限服务层总体架构、`22 → 1` 收口与脆弱失权清零
@@ -131,7 +132,7 @@ flowchart TD
    - **个人空间（`personal`）是唯一特殊空间**：默认同样不跨进其他项目空间（默认盲）；登录仍为必需（2026-11-29 用户裁决，原「免登录本机直用」读法撤回）；
    - **个人空间「空间配置」直观显式开关（勾选即长期、双向生效）**：直接在个人空间的「空间配置」页下提供一目了然的「允许跨空间使用」总开关 ＋ 允许使用的具体空间多选清单（含可选全选/自动涵盖新建个人项目）。勾选某空间后长期有效、不再按次询问，且两个方向都放开：① 个人空间（含个人助理、个人总览与个人工作流）可读该空间的摘要与正文并联动；② 在该空间内可使用个人空间的技能、角色、记忆与已连服务。取消勾选即时收回两个方向；
    - **收口入统一权限服务并废除逐字段矩阵**：该开关与所选空间清单统一经 `UnifiedPermissionService` 持久化（`scope: "partition:personal"`，`lifespan: "permanent"`，关闭开关或取消勾选即时触发 `onRevoked` 阻断在途读取守 `C-09`，切换绝不抹空历史对话根治 `AST-29`），彻底废除原先深藏于「设置 › 助理」里的逐项目 × 逐字段 `assistant.overview_grants` 复杂配置矩阵。
-   - **本人亲手建立的跨项目显式引用不算「跨空间」**：`D-11` ③ 跨项目只读引用定版成果、`D-10` 只读挂载他项目输出目录，都是本人对某一个对象或目录做的显式动作，按行为即授权保留；它只开那一个对象/目录、不开放整个空间，在「权限与放行」页可见可撤。
+   - **本人亲手建立的跨项目显式引用不算「跨空间」，不做严格限制（2026-11-29 用户裁决）**：`D-11` ③ 跨项目引用定版成果、`D-10` 关联另一个项目的目录（含多个项目共用同一个输出目录），都是本人对某一个对象或目录做的显式动作，按行为即授权直接生效、不要求先在「空间配置」勾选；它只开那一个对象/目录、不开放整个空间，在「权限与放行」页可见可撤。
 
 ### 2.4 `UnifiedPermissionService` 公开 API 合同（对齐 `113-3` 与 Prologue `113-7`）
 
@@ -328,7 +329,7 @@ export interface UnifiedPermissionService {
 | **D-07** | A | **`113-1`** (`AGENTS.md`/Skill) + **`113-5`** + `48-5`, `BL-state-machine-migration` | 状态机改按需自愿申报；运行期仅硬拦越权非法状态转移，清单次要展示微差降级告警绝不导致插件启动崩溃。 |
 | **D-08** | 彻底推翻 | **`113-1`** + **`113-5`** + **`113-8`** | 彻底拆除 60s 累计 CPU `SIGKILL`、3s SQL 强杀、单次取消杀进程组、禁 `IF NOT EXISTS`/日期函数与 macOS-only `packages/plugin-sandbox` Seatbelt；落地 §5.2 六阶段重设计（统一单扩展进程 `ExtensionHost` + 统一懒加载 `srcdoc` + 零签名/无版本），质量约束全面前移。 |
 | **D-09** | **A（UUID 同名 AI 判断）** | **`113-5`** + **`113-6`** (`AST-21`/`PA-05`) | 全链路以唯一 `plugin_uuid` 路由并**允许插件与动作同名**：`CapabilityRegistry` 按 `(plugin_uuid, capability_id, project_id)` 建键；清零 `provider_ambiguous`/`subject_ambiguous` 与 14 处 `found !== "one"` 硬失败；`find-capabilities` 取消 8 条截断完整返回 `{ plugin_uuid, name, official, summary, capabilities }` 交 AI 判断；多文档保存 UI 弹轻量选单；所有插件产出/设置/工作流站统一按 `plugin_uuid` 隔离防撞车；连接器冲突单插件隔离绝不拖垮宿主。 |
-| **D-10** | A（目录两层模型） | **`113-1`** + **`113-3`** | 落实 §2.1 本机目录极简两层模型：OS 授权即永久可读（自动刷 bookmark、默认读 `AGENTS.md`、支持目录默认项目绑定）；项目内每目录独立「只读 / 可读写」开关（拆唯一输出、4 槽、`SourceKind`/`bound_by`、`inode` 静默撤权）；支持只读挂他项目输出、原目录还在时改指向、只读目录开只读终端、软链展示真实路径。 |
+| **D-10** | A（目录两层模型） | **`113-1`** + **`113-3`** | 落实 §2.1 本机目录极简两层模型：OS 授权即永久可读（自动刷 bookmark、默认读 `AGENTS.md`、支持目录默认项目绑定）；项目内每目录独立「只读 / 可读写」开关（拆唯一输出、4 槽、`SourceKind`/`bound_by`、`inode` 静默撤权）；支持只读挂他项目输出、原目录还在时改指向、只读目录开只读终端、软链展示真实路径；同一个目录可被多个项目同时关联（含共用输出目录），不做独占限制。 |
 | **D-11** | A | **`113-6`** + **`113-4`** (`D2-01`/`D2-02`/`DSK-17`) | ① 默认开放 Shelf `copy_out`；② 合并 Artifact 与 ProcessItem 为单库 `visibility`（`D2-01`），补齐内置插件成果输入与过程项单行 `UPDATE` 一键定版；③ 跨项目只读引用定版成果（`MOD-CL-01`）；④ 6 套平行 CAS 统一收敛至 `packages/storage` 唯一 Home CAS（`D2-02`，停用项目 SQLite 存 base64）；⑤ 放宽 2MB/32MB 与按模型窗口动态缩放资料读取。 |
 | **D-12** | **C（保留原案）** | **`111`** (`111-1..3`), `69`, `70` | 100% 严守现行第 `111` 批星型版本化推送原案；因撤销原 `D-65` 并表改为全员独立分库，全部有状态插件走完全同一条 3 库原子提交与零唤醒发现链（零内置 2 库 vs 第三方 3 库双轨）。 |
 | **D-13** | **2026-11-29 修订（勾选即长期、双向）** | **`113-3`** + **`113-6`** + `52-1`, `64-3` | 个人空间默认看不见各项目；在个人空间「空间配置」打开开关并勾选空间后长期有效、不再按次询问，且双向生效（个人空间读该空间的摘要与正文；该空间内可用个人空间的技能、角色、记忆与已连服务）；同步拆除 `AST-29` 切换字段抹空历史对话缺陷。 |
@@ -766,7 +767,7 @@ export interface InvalidateTarget {
 
 1. **`113-3A` 合同与身份先行**（`113-3` 的第一个小 PR，`113-4`/`113-5`/`113-6` 的共同前置）：只加合同与类型、不改行为。内容：铸造并落地唯一 `plugin_uuid`（开工时全仓代码里该标识出现 0 处，而 `113-3` 的权限键和 `113-4` 的分库路径都要用它）、`CallPrincipal`/`EffectClass`、`PluginRefreshPolicy`/统一 `refresh`/`InvalidateTarget`/游标分页类型、`local_access` 声明，以及一页**终态包清单与五条主链定义**（哪些包留、并、删，写进 `docs/system/PACKAGE-BOUNDARIES.md`；各子 PR 对照它验收，`113-8` 只做对账而不是首次定义）。
 2. **`113-5` 与 `113-6` 不是整体正交**：`113-6` 里「20 个原生插件适配统一刷新与分页」「工作台改运行期动态目录」「下线 Skill/Character 版本界面」三项，排在 `113-5` 对应部分合入之后；其余仍并行。`113-4` 的外部 MCP 默认同域授权（`BLIND-14`）排在 `113-3` 的 `scope_default` 之后。
-3. **大项可以拆 PR**：`113-5`、`113-6` 体量大，由批次主会话按主题拆成几个能独立合入的 PR 即可，不在此预设切片名与数量。
+3. **并行与拆 PR（用户 2026-11-29 定）**：8 个子项是验收与记账单位，不要求一项一个 PR；按文件归属分线、按依赖分波并行推进，PR 按「能独立合入、合入后 main 保持绿」切，纯删除随到随合、不留开关。线、波、串行卡点与会话安排以[第 113 批「并行执行方案」](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)为准。
 4. **验收口径**：本规范里的「N 处 / N 文件 / N 行」是开工时的盘点参考，不是验收数字，也不为这些数字写测试；验收看行为（对应限制确实没了、`C-01..C-12` 的拒绝还在）。
 5. **`specs/` 现行规范同步**：受影响的现行规范（`plugin-platform-v2`、`skill-packs`、`capability-pack`、`state-machine-platform`、`agent-approval`、`shell-page-exceptions`、`action-architecture`、`plugin-equal-standing` 等）随对应子 PR 改写或按 `specs/README.md` 归档，`113-8` 逐份核对状态句，不留与决定 70 相抵的「现行规范」。
 
@@ -779,7 +780,7 @@ export interface InvalidateTarget {
 | **SLIM-01** | `113-1` | 决定 70、本规范（`SLIM-01` ～ `SLIM-20`）、`batches/113.md`、受影响既有批次、5 条 BL 墓碑、双仓 `AGENTS.md`/三大 Skill（全量清理未动子文件签名/版本/旧设置/旧委托残留）/核心手册与评审提示词过渡头注/Studio 提示词（含不干涉原则、平台-插件彻底解耦与 `S01..S22` Manifest 协议、域内跨能力默认放行、跨空间极简与个人空间特例规则及 Studio 重塑方向）、Issue `#1743` 与 `gh-pages` 需求图（含修复 `build_data.py` 决定正则后无环 `layout()`）全部同步通过，且 `pnpm studio:replay` ＋ 隔离 `smoke` 与现行文档门禁全绿。 |
 | **SLIM-02** | `113-2` | 经用户确认 diff 裁撤 54+ 废门禁（含 `tooling/versions.json` 及 5 个版本/Schema 校验脚本）、135 份门禁快照、`visual-audit.yml` 与门禁自测/视觉爬虫后，`pnpm health:check` 在 30 秒内通过极简 6 项真护栏，`ci.yml` PR 并发压至 7–9 Runner，`.github/workflows/roadmap-board-sync.yml` 保持正常同步，且 `PARALLEL-DEVELOPMENT.md`/`REPOSITORY-HYGIENE.md`/门禁 README 与 `docs/prompts/` 评审提示词同步完成终态重写。 |
 | **SLIM-03** | `113-3` | 全栈所有域权限裁决、11 个跨时间业务模块与主体识别（`CallPrincipal` + 唯一 `isDirectHuman()`、单一必填 `EffectClass`、6→1 内部回环网关）100% 经唯一 `UnifiedPermissionService`（`check`/`recordGrant`/`onRevoked`）出入；授权按稳定 `(scope, subjectKey, capability)` 持久化且默认 `permanent` 长期有效（仅显式 `once` 为单次），跨重启/升级/切分支/工作树变动/卸载与清数据卸载后重装绝不清理（清零 10 处卸载清权、15 处人工 TTL 与 14 处环境/哈希/inode 自动作废），10 类自然行为落实行为即授权零二次弹窗；**落地跨空间极简规则**（普通项目默认不跨空间，个人空间通过「空间配置」开关 ＋ 允许空间多选清单统一落库 `UnifiedPermissionService`，废除深藏助理设置的 `assistant.overview_grants` 逐字段矩阵）与 **Skill/Character 修改权限（「谁能修改」默认仅本人或显式授权主体，防未授权乱改）**；放宽不杀在途、手动撤销即时停写（`C-09`），全仓零平行 `*-authority.ts`。求值顺序以 §2.4 `check()` 注释为唯一权威，授权事实只存本服务一处（Prologue 侧不自持久化）；跨空间勾选即长期且双向生效、不再按次询问。 |
-| **SLIM-04** | `113-3` | 目录两层极简模型（OS 授权默认永久可读 + 项目每目录独立只读/可读写，删 `SourceKind`/`bound_by` 魔术前缀与 `inode` 撤权）及 `D-20` ～ `D-27`/`D-29`/`D-35`/`D-44`/`D-60` ①③/`J6-01`/`J6-02`/`J8-01`/`J8-02`/`J8-09` 全部行为畅通：人类 UI 点本地可逆 Git/文件/终端/回退免批直行，远端/破坏操作无 24h TTL，pre-commit 失败零锁仓，OAuth 后聊天续话零 `commit_held`，后台满 5 任务改排队不拒单。 |
+| **SLIM-04** | `113-3` | 目录两层极简模型（OS 授权默认永久可读 + 项目每目录独立只读/可读写，删 `SourceKind`/`bound_by` 魔术前缀与 `inode` 撤权）及 `D-20` ～ `D-27`/`D-29`/`D-35`/`D-44`/`D-60` ①③/`J6-01`/`J6-02`/`J8-01`/`J8-02`/`J8-09` 全部行为畅通：人类 UI 点本地可逆 Git/文件/终端/回退免批直行，远端/破坏操作无 24h TTL，pre-commit 失败零锁仓，OAuth 后聊天续话零 `commit_held`，后台满 5 任务改排队不拒单。 同一个目录可被多个项目同时关联（含共用输出目录）并各自设只读/可读写，全仓无「目录已属于另一个项目」类拒绝。 |
 | **SLIM-05** | `113-4` | 剩余 6 个遗留插件（`goals`/`feed`/`coding`/`schedule`/`risk`/`inbox`）全部迁出 `molis-work.db` 进 `<partition>/libraries/<plugin_uuid>.db` 并全员启用 `WAL + NORMAL` + 懒打开连接池，彻底删除 `databases.project`/`databases.home` 与双套宿主（仅留唯一 `PartitionPluginHost`，`shelf` 归纯平台服务）；Platform Home 69 存储入口收敛为 4 块内聚存储（`home.db`/`search.db`/`observation.db`/`blobs/`+`security/`+`agent-runtime/`）；完成 Artifact+ProcessItem 合表、6→1 Home CAS（撤 `horizontal/evidence`、Shelf 切 CAS）、4→1 调度表、消灭 160 条动态哈希 `sdk.artifacts.*`，以及消除 `"personal"` 四义碰撞、`local`/`personal` 功能互斥与 `personal-space/` 异形目录（统一 `<Home>/projects/personal/`）。 |
 | **SLIM-06** | `113-4` | `B-01` ～ `B-16`（含 `B-04` `host-complete-text` 单次开 `models.db`）与 `D-64` 独占记忆 `<5ms`、观测去重及日常裁判 `n=1` 实测达标；前端首屏与无限分屏仅渲染当前可见 N 格（后台隐藏不预建）、移除对所有 iframe 无条件注入 404 KiB `/desktop/pty-client.js`、构建期 `esbuild`/gzip/brotli 预压缩与指纹资源 `immutable` 强缓存及 `<80KB` 外壳核心词包落地生效。 |
 | **SLIM-07** | `113-5` | 100% 删除全仓运行期与安装期签名/Ed25519/发布者公钥/信任分级/吊销体系（16 整文件 + 47 文件剥离 + DROP 2 表 + 10 错误码 + 5 动作 + 4 CLI 命令 + 99 三语词条，仅展示层可选 `official` 标签）；废止双轨执行与 macOS-only Seatbelt（删 `packages/plugin-sandbox` 与 4,232L 重复 `installed-*` 宿主），全员插件统一跑在同 1 个独立 `ExtensionHost` 扩展进程（密钥/DB/权限留 `local-host` 守 `C-02`、全平台一致）；将 `goals` 迁入 `clientFactory`，全员插件 100% 统一按需懒加载 `srcdoc` iframe（无限分屏仅挂可见 N 格，创作台/外部插件共享同一完整前端渲染能力），新 `C-10` 隔离拒绝测试全绿。声明 `local_access` 的插件安装时问一次、同意后长期有效，未持有该授权的插件代码无法直接触达文件与网络（有拒绝测试）；`official` 与官方 UUID 只认自带清单，外来包撞上已装插件身份且内容不同时问一次替换、重装同一份包不问（有测试）；扩展进程崩溃自动重启（§3.2 ③、§3.4）。 |

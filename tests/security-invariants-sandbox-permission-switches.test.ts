@@ -43,7 +43,7 @@ operations.probe = async (_input, sdk) => { await sdk.storage.set('runs', String
 }, { pluginId: ID });
 
 /** A read in the project that a plugin may call and that needs no input. */
-const plainRead = async (client: { discover(caller: ActionCallContext): Promise<readonly ActionView[]> }, caller: ActionCallContext) => {
+const plainRead = async (client: { discover(caller: ActionCallContext): readonly ActionView[] | Promise<readonly ActionView[]> }, caller: ActionCallContext) => {
   const read = (await client.discover(caller)).find(view => view.action.kind === "query" && view.action.scope === "project" && actionReachesAudience(view.action, view.capability_id, "plugin")
     && view.availability.available !== false && !view.action.permissions.length && !(view.action.input_schema as { required?: string[] }).required?.length);
   assert.ok(read, "the Host offers a read in the project");

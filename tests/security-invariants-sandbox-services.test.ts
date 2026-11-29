@@ -146,7 +146,7 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   assert.deepEqual(started, [], "the sandboxed plugin's start never ran");
   // A project's platform has no process to run a sandboxed package's Home statements in: a package that declares a library there is stopped before its code starts (BL-490).
   const homeLibrary = { store_name: "sbxhomelib", version: 1, read_permission: "sbxhomelib:read", write_permission: "sbxhomelib:write", schema: "CREATE TABLE sbxhomelib_rows (id INTEGER PRIMARY KEY);" };
-  const withHome = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition(`${PLUGIN_ID}.withhome`, "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission, true), permission(homeLibrary.write_permission, true)]), plugin_id: `${PLUGIN_ID}.withhome` } },
+  const withHome = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition(`${PLUGIN_ID}.withhome`, "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission), permission(homeLibrary.write_permission)]), plugin_id: `${PLUGIN_ID}.withhome` } },
     deployment: "local", grants: ["storage:private", homeLibrary.read_permission, homeLibrary.write_permission] }).install;
   await assert.rejects(runtime.start(withHome.install_id), { code: "plugin.executor_failed" });
   assert.equal(runtime.get(withHome.install_id).state, "crashed");

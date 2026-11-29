@@ -18,12 +18,12 @@ test("RAC-996 S-75 the project's and the Home's Runtime run the Host's fixtures 
   const home = await mkdtemp(join(tmpdir(), "in-process-host-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "进程内", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const given = probePlugin("inproc"), givenHome = homeProbePlugin("inproc-home"), other = probePlugin("outsider"), otherHome = homeProbePlugin("outsider-home");
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [givenHome.definition], project: [given.project] } });
+  const given = probePlugin("inproc"), other = probePlugin("outsider"), otherHome = homeProbePlugin("outsider-home");
+  // Batch 109-3: the Home runs only the platform's own surfaces, with `host` trust; it is given no fixture, so it runs no unsigned code at all.
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [given.project] } });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
 
   const homePlatform = await host.homePlugins!.ready();
-  assert.equal(homePlatform.supervisor.state(givenHome.id)?.status, "running", homePlatform.supervisor.state(givenHome.id)?.message ?? "the Home's fixture runs");
   await host.localPersonContext(reference); // looking at the project's actions starts its Runtime
   const projectPlatform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
   assert.ok(projectPlatform, "the project's platform is running");
@@ -34,5 +34,5 @@ test("RAC-996 S-75 the project's and the Home's Runtime run the Host's fixtures 
     assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === definition.manifest.plugin_id), [], `${where}: nothing of it was installed`);
   }
   // Being the same plugin by name is not being the fixture: a copy of a fixture's definition is another object.
-  assert.throws(() => homePlatform.runtime.install({ definition: { ...givenHome.definition }, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), denied);
+  assert.throws(() => projectPlatform.runtime.install({ definition: { ...given.project }, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), denied);
 });

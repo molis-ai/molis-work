@@ -197,7 +197,9 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
   const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
-  // A Host fixture runs in every partition without being added to the project.
+  // A Host fixture runs in every partition without being added to the project. A project offers a view's `creates` only for a plugin it
+  // shows, and a fixture cannot be added to it, so the creation entry the Home fixture contributed is not asserted here any more (batch
+  // 109-3); `project-page-shown-plugins` and `work-placement-plugins.e2e` cover a shown plugin's creation entry.
   await actions.invoke(scheduleActions.createTask, { title: "Unrelated stage", instructions: "Keep the actual Schedule consumer", time: "08:00" });
   const calls: string[] = [], actionClient = host.actionClient.bind(host);
   t.mock.method(host, "actionClient", (reference: Parameters<typeof actionClient>[0]) => {
@@ -222,7 +224,6 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
     if (path.includes("refresh")) assert.match(html, /id="molis-work-data"/);
     if (!path.includes("momentum")) {
       assert.match(html, /Actual Goal owner/);
-      assert.match(html, /data-placement-create="fragment-notes"/, "the actual installed Home plugin still contributes its input creation entry");
     }
     assert.equal(calls.filter(id => id === "goals.stage.read").length, 1, `${path}: the Goal fragment retains its actual owner read`);
     assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 0, `${path}: a Goal fragment must not read the unrelated Schedule stage`);

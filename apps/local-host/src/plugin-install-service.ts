@@ -66,7 +66,6 @@ export interface PluginInstallPorts {
   packages: SandboxPackageStore;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
-  /** Installs a release in the Home: one instance every project shares, which a package asks for in its Manifest (`runtime.scope`, BL-628). */
   /** The names of the keys already saved for a plugin where the package installs (a project, or the Home: null); never a value. A Host without it says none. */
   savedSecrets?(projectId: string | null, pluginId: string): Promise<readonly string[]>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;

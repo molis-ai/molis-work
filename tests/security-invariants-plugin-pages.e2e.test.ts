@@ -3,9 +3,7 @@ import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { homeProbe } from "./fixtures/home-runtime.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { homePagePlugin, serveHomePageBundle } from "./fixtures/home-page-plugin.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
@@ -62,7 +60,7 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(`/projects/${browser.projectId}` + path)},{method:'POST',body:'{}'}).then(response=>response.status)`), 403, path);
   }
   for (const operation of ["contextual/prepare", "contextual/attach", "placement/convert", "plugins/io.molis.work.todo/items"]) {
-    const path = `/projects/${browser.projectId}/api/${operation}`;
+    const path: string = `/projects/${browser.projectId}/api/${operation}`;
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)},{method:'POST',headers:{'x-molis-context-page':'invented'},body:'{}'}).then(response=>response.status)`), 403,
       "a child cannot turn its ordinary fetch into a trusted toolbar callback");
   }
@@ -124,13 +122,14 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "cognia");
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
-  const other = (await createProject(browser.web, "另一个项目")).project_id;
-  await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, sessionId));
+  const other = (await createProject(browser.web, "另一个项目")).project_id, projectId = browser.projectId;
+  assert.ok(projectId);
+  await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=cognia` }, sessionId));
   await browser.surfaceReady("cognia"); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
   await evaluate("window.__ownerMarker='owner-page'");
   const follow = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
   const before = await evaluate<string>("location.href");
-  for (const refused of [`/projects/${other}/?openSurface=settings`, `/projects/${other}/desk`, `/projects/${other}/#x`, `/projects/${other}`, `/projects/${browser.projectId}/`, `/projects/%${browser.projectId.charCodeAt(0).toString(16)}${browser.projectId.slice(1)}/`]) {
+  for (const refused of [`/projects/${other}/?openSurface=settings`, `/projects/${other}/desk`, `/projects/${other}/#x`, `/projects/${other}`, `/projects/${projectId}/`, `/projects/%${projectId.charCodeAt(0).toString(16)}${projectId.slice(1)}/`]) {
     await follow(refused);
     await child.evaluate("new Promise(resolve=>setTimeout(resolve,100))");
     assert.deepEqual(await evaluate("[location.href, window.__ownerMarker]"), [before, "owner-page"], `${refused} moved nothing`);
@@ -219,48 +218,6 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
   await browser.waitFor("!document.querySelector('iframe[data-plugin-embedded]')");
 });
 
-// W2-18-HOME-LOCALE-01: the standalone Home settings host consumes the same restricted request.
-test("SYS-15 S-47 standalone Home settings reject invalid addresses and accept the existing connection pages", { timeout: 60_000 }, async t => {
-  // Since batch 109-1 the build ships no Home plugin (Work Brief's was the last standalone Home page), so a Host fixture stands for one
-  // until the page goes in 109-3. It draws no view of its own, so the page's settings host is all there is to wait for.
-  const standalone = homeProbe("settingspage");
-  const b = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, {}, { home: [standalone.definition] }); if (!b) return;
-  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/locale?lang=en&next=${encodeURIComponent(`/plugins/${standalone.id}`)}` }, b.sessionId));
-  await b.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-home-model-settings]')", 20_000);
-  const address = await b.evaluate("location.href");
-  const refuse = () => b.evaluate(`(async () => {
-    const fetch = window.fetch, requests = [], field = document.querySelector('[data-model-base-url]');
-    window.fetch = function(url, init) { requests.push(String(url)); return fetch.call(this, url, init); };
-    try {
-      for (const detail of [undefined, null, {}, {href:null}, {href:42}, {href:'http://['},
-        {href:'https://example.invalid/settings/models'}, {href:'/settings/appearance'},
-        {href:'/projects/another-project/settings'}, {href:'/api/plugins/io.molis.work.issues/list'}]) {
-        document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', {detail}));
-      }
-      await Promise.resolve();
-      return {requests, open:document.querySelector('[data-home-model-settings]').open, address:location.href,
-        draft:field?.value ?? null, sameField:field === document.querySelector('[data-model-base-url]')};
-    } finally { window.fetch = fetch; }
-  })()`);
-  assert.deepEqual(await refuse(), { requests: [], open: false, address, draft: null, sameField: true }, "unsupported settings requests neither fetch, open nor navigate");
-  await b.evaluate("document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', {detail:{href:'/settings/models'}}))");
-  await b.waitFor("document.querySelector('[data-home-model-content] [data-model-settings]')", 15_000);
-  await b.click("[data-model-template=deepseek]");
-  await b.waitFor("document.querySelector('[data-model-base-url]')");
-  assert.deepEqual(await b.evaluate("[...document.querySelectorAll('[data-model-prompt-cache] option')].map(one => [one.value, one.textContent])"),
-    [["off", "Off"], ["best-effort", "Best effort"]]);
-  const draft = "https://example.invalid/unsaved-model";
-  await b.evaluate(`(() => { const field = document.querySelector('[data-model-base-url]'); field.value = ${JSON.stringify(draft)}; field.dispatchEvent(new Event('input', {bubbles:true})); })()`);
-  assert.deepEqual(await refuse(), { requests: [], open: true, address, draft, sameField: true }, "unsupported settings requests preserve the open settings draft");
-  await b.click("[data-home-model-close]"); await b.waitFor("!document.querySelector('[data-home-model-settings]').open");
-  for (const href of ["/settings/connectors", "/capabilities/connections"]) {
-    await b.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', {detail:{href:${JSON.stringify(href)}}}))`);
-    await b.waitFor("document.querySelector('[data-home-model-settings]').open && document.querySelector('[data-home-model-content] [data-connectors-settings]') && document.querySelector('[data-home-model-status]').hidden", 15_000);
-    assert.equal(await b.evaluate("location.href"), address);
-    await b.click("[data-home-model-close]"); await b.waitFor("!document.querySelector('[data-home-model-settings]').open");
-  }
-});
-
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true); if (!browser) return;
   await pluginFrameInitScript(t, browser, `
@@ -329,13 +286,12 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
 });
 
 test("S-ui-text-page FSS-08 a replacement document before first connection never receives the frame port", { timeout: 120_000 }, async t => {
-  const probe = homePagePlugin();
-  const browser = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, {}, { home: [probe.definition] }); if (!browser) return;
-  serveHomePageBundle(browser.server);
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
   const { command, sessionId, origin, waitFor, evaluate, navigate } = browser;
-  // A standalone Home page with a plugin frame: the test Home plugin's, since no built-in Home plugin draws one after batch 108.
+  // A project's plugin frame (Cognia's): the standalone Home page that framed the test Home plugin went with the Home runtime in batch 109-3.
+  const probe = { key: "cognia", frame: 'iframe[data-plugin-frame="cognia"]' };
   const child = await pluginFrameBrowser(t, browser, probe.key);
-  const open = (search = "") => navigate(() => command("Page.navigate", { url: `${origin}/plugins/${probe.key}${search}` }, sessionId));
+  const open = (search = "") => navigate(() => command("Page.navigate", { url: `${origin}/projects/${browser.projectId}/?openPlugin=${probe.key}${search}` }, sessionId));
   await open();
   await child.waitFor("document.readyState === 'complete' && Boolean(document.body)", 20_000);
   const forged = `<!doctype html><title>Replacement frame</title><script>
@@ -357,7 +313,7 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
       this.src = URL.createObjectURL(new Blob([${JSON.stringify(forged)}], {type:'text/html'}));
     } });
   }` }, sessionId);
-  await open("?frame-handshake=replaced");
+  await open("&frame-handshake=replaced");
   await waitFor("frameHandshakeTrace.includes('replacement-loaded')", 12_000);
   await waitFor(`!document.querySelector(${JSON.stringify(probe.frame)})`, 15_000);
   assert.deepEqual(await evaluate("frameHandshakeTrace"), ["replacement-loaded"], "loading at the current frame window is insufficient to receive any config or port");

@@ -169,7 +169,8 @@ test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner
 
 test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed startup remain different", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
-  await setMember(f, f.crashing.id, true);
+  // The crashing fixture is no catalog plugin: a Host fixture runs in each partition and is enabled where it runs (batch 109-3,
+  // `partitionPluginMembers`), so only the catalog's Inbox is added here.
   await setMember(f, "inbox", true);
   await f.warm();
   const read = await f.read();

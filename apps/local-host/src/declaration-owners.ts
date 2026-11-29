@@ -6,6 +6,7 @@ import { systemSettingOwners } from "./system-setting-owners.js";
 import { HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
 import { heldInstalls, sameInstallScope, type InstallScope } from "./plugin-holders.js";
 import { shippedParts } from "./plugin-registry.js";
+import { fixtureDeclarationsFor } from "./home-side.js";
 
 const settingKeys = (manifest: PluginManifest): string[] => manifest.settings_entries?.entries.map(entry => entry.key) ?? [];
 
@@ -54,6 +55,11 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
   const packages = home ? new SandboxPackageStore(home) : undefined;
   const projectSettings = current.scope.kind === "project" ? { home: true, projects: new Set([current.scope.project_id]) } : undefined;
   const unreadable = (record: PluginInstanceRecord) => new Error(`读不到已装插件 ${record.plugin_id} 的 Manifest`);
+  // The one install table holds every partition's installations (batch 109-3), each checked by the Runtimes of the Home and of every other
+  // partition. A definition the Host was handed to run in-process (a test's fixture; none in production, RAC-995) keeps no release row, so
+  // a Runtime that does not run it reads its Manifest from the list the Host was given, still only when it is the exact installed edition.
+  const given = (record: PluginInstanceRecord) => home === null ? undefined
+    : fixtureDeclarationsFor(home, "project").find(entry => entry.definition.manifest.plugin_id === record.plugin_id)?.definition.manifest;
 
   const owners: DeclarationOwners = (manifest, installId, onlySettings) => {
     const artifacts = !onlySettings && !shippedIds.has(manifest.plugin_id) && (manifest.artifacts.produces.length > 0 || !!manifest.artifacts.links?.length);
@@ -68,7 +74,7 @@ export function declarationOwnersFor(home: string | null, current: NonNullable<P
       return [...onlySettings ? [] : shipped, ...settings ? systemSettings() : [], ...held.map(item => {
         // Signed packages keep their manifest in their verified bundle, including before their supervisor starts.
         const readable = item.manifest ?? (sameInstallScope(item.scope, current.scope) ? exactDefinition(running(item.record.plugin_id), item.record) : undefined)
-          ?? exactDefinition(packages?.installedManifest(item.record), item.record);
+          ?? exactDefinition(packages?.installedManifest(item.record), item.record) ?? exactDefinition(given(item.record), item.record);
         if (!readable) throw unreadable(item.record);
         return { plugin_id: item.record.plugin_id,
           ...(artifactOwner(item.record) ? { artifacts: readable.artifacts } : {}),

@@ -62,7 +62,7 @@ node tooling/plugin-cli/dist/main.js validate examples/plugin-sample/manifest.js
 
 ## 内容包
 
-`pack-content <skills-directory> <output.json>` 把一个目录下的各个技能目录（每个是 `<skill_id>/SKILL.md`，附带文件只能放在 `references/`、`scripts/`、`assets/` 下）打成只有声明的插件（`kind: "content"`）的未签名内容包。必填 `--plugin-id`、`--name`、`--version`、`--publisher-id`、`--publisher-key-id`，可选逗号分隔的 `--compatible-from`；没有范围可选：签名包只装进项目的分区（第 109 批），`--scope` 按未知参数拒绝。每个技能的声明从 `SKILL.md` 的 frontmatter 读（SDK 的 `skillDeclarationFromFrontmatter`：只认下划线写法的键，`argument-hint` 一类带连字符的写法点名拒绝；多行值拒绝；`description`、`applies_to` 必填），资源的大小与 SHA-256 由命令算出；Manifest 由 SDK 的 `skillFromFolder` / `contentPackagePayload` 生成，与宿主「从本机导入技能」是同一个打包函数。
+`pack-content <skills-directory> <output.json>` 把一个目录下的各个技能目录（每个是 `<skill_id>/SKILL.md`，附带文件只能放在 `references/`、`scripts/`、`assets/` 下）打成只有声明的插件（`kind: "content"`）的未签名内容包。必填 `--plugin-id`、`--name`、`--version`、`--publisher-id`、`--publisher-key-id`，可选逗号分隔的 `--compatible-from`；范围用 `--scope project|home`（默认 project）。`home` 是个人技能：只装一次，自动带进每个项目，包括以后新建的（用户 2026-11-28 定）；只有纯技能、不带代码的内容包能选它，带代码的签名包只装进项目的分区（第 109 批）。换了范围的新版本不算升级，是另一个技能：预览不会把它当作已装那个的新版本。每个技能的声明从 `SKILL.md` 的 frontmatter 读（SDK 的 `skillDeclarationFromFrontmatter`：只认下划线写法的键，`argument-hint` 一类带连字符的写法点名拒绝；多行值拒绝；`description`、`applies_to` 必填），资源的大小与 SHA-256 由命令算出；Manifest 由 SDK 的 `skillFromFolder` / `contentPackagePayload` 生成，与宿主「从本机导入技能」是同一个打包函数。
 
 符号链接、既不是文件也不是目录的条目、其他位置的文件、超过上限（一个包至多 128 个技能）都拒绝，不写输出、也不悄悄丢掉。输出不能覆盖。随后用既有 `sign`、`verify` 命令签名与核验，再从插件设置安装（`plugins.install.preview`／`confirm`，与别的包同一条路）。
 

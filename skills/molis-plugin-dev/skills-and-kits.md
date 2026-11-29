@@ -50,7 +50,7 @@
    "$molis_cli" plugin pack-content my-skills weekly.bundle.json --name 每周回顾 --scope home
    ```
 
-   打包时检查 Manifest 与技能声明并阻止 `..` 目录穿越或越界指向敏感路径（本机导入支持指向已授权目录内文件的符号链接），附带文件的大小与 SHA-256 由命令算好写进声明。想单独看生成的 Manifest，把包里的 `manifest` 存成 `manifest.json`，跑 `"$molis_cli" plugin validate manifest.json`。
+   打包时检查 Manifest 与技能声明并阻止 `..` 目录穿越或越界指向敏感路径（本机导入支持指向已授权目录内文件的符号链接），附带文件的大小与 SHA-256 由命令算好写进声明。想单独看生成的 Manifest，把包里的 `manifest` 存成 `manifest.json`，跑 `"$molis_cli" plugin validate manifest.json`。范围 `--scope project`（默认）或 `home`（个人技能：只装一次，自动带进每个项目，包括以后新建的；只有纯技能内容包能选）。技能包不分版本：同一个插件再装一次，就用新的取代旧的，换了范围也一样。
 
 4. **安装（行为即授权、长期有效）**：在 Molis Work 的「设置 › 插件」里「安装插件」选这个文件，或 `molis-work plugin install weekly.bundle.json <project-id> --confirm`（先不带 `--confirm` 看预览，零发布者固定仪式）。点击安装属于行为即授权，安装后默认开启并**长期有效**（卸载重装同一插件 UUID 不清理技能启用偏好与权限）。
 

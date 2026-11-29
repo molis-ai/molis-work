@@ -284,13 +284,14 @@ test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the s
     await writeSkill(folder, "notes", good("notes"), { "references/template.md": "## 模板\n" });
     const out = { stdout: (value: string) => lines.push(value), stderr: (value: string) => lines.push(value) };
     const options = ["--plugin-id", "com.example.packed-skills", "--name", "打包的技能", "--version", "1.0.0", "--publisher-id", "example", "--publisher-key-id", publisher.identity];
-    // A signed package is installed into a project's partition and nowhere else (batch 109-3): there is no scope to choose, `--scope` is unknown.
-    for (const scope of ["home", "project"]) {
-      lines.length = 0;
-      assert.equal(await runPluginCli(["pack-content", folder, join(h.root, `scoped-${scope}.json`), ...options, "--scope", scope], out), 1);
-      assert.match(lines.join(""), /参数未知/u);
-      assert.equal(existsSync(join(h.root, `scoped-${scope}.json`)), false, "nothing is written");
-    }
+    // `--scope home` packs the person's own Skill pack, a member of every partition (user decision 2026-11-28); any other scope is refused.
+    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "personal.json"), ...options, "--scope", "home"], out), 0, lines.join(""));
+    const personal = JSON.parse(await readFile(join(h.root, "personal.json"), "utf8")) as PluginPackageBundle;
+    assert.deepEqual(parseContentPackage(personal.payload).manifest.runtime, { scope: "home" });
+    lines.length = 0;
+    assert.equal(await runPluginCli(["pack-content", folder, join(h.root, "scoped-elsewhere.json"), ...options, "--scope", "elsewhere"], out), 1);
+    assert.match(lines.join(""), /scope 只能是 project 或 home/u);
+    assert.equal(existsSync(join(h.root, "scoped-elsewhere.json")), false, "nothing is written");
     lines.length = 0;
     assert.equal(await runPluginCli(["pack-content", folder, output, ...options], out), 0, lines.join(""));
     const bundle = JSON.parse(await readFile(output, "utf8")) as PluginPackageBundle;

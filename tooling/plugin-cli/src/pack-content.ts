@@ -18,6 +18,8 @@ export interface PackContentOptions {
   version: string;
   publisherId: string;
   publisherKeyId: string;
+  /** `home`: the person's own Skill pack, a member of every partition (user decision 2026-11-28). Only `pack-content` takes it. */
+  scope?: 'project' | 'home';
   upgradesFrom?: string[];
   nameText?: PluginManifest['name_text'];
   summary?: string;
@@ -80,7 +82,7 @@ export async function contentDraftFromFolder(directory: string, options: Omit<Pa
   const draft = contentPackageDraft({ plugin_id: options.pluginId, version: options.version, name: options.name,
     ...(options.nameText !== undefined ? { name_text: options.nameText } : {}), ...(options.summary ? { summary: options.summary } : {}),
     ...(options.summaryText !== undefined ? { summary_text: options.summaryText } : {}),
-    ...(localeSource ? { locales: localeSource.declaration } : {}),
+    ...(localeSource ? { locales: localeSource.declaration } : {}), scope: options.scope ?? 'project',
     ...(options.upgradesFrom ? { compatible_from: options.upgradesFrom } : {}), skills });
   if (!localeSource) return draft;
   const manifest = parsePluginManifest({ ...draft.manifest, publisher });
@@ -90,11 +92,12 @@ export async function contentDraftFromFolder(directory: string, options: Omit<Pa
 }
 
 /**
- * The publishing choices `pack-content` takes; the Manifest is written from them and from the Skills, never taken from the author. There is no
- * scope to choose: a signed package is installed into a project's partition and nowhere else (batch 109-3), so `--scope` is an unknown option.
+ * The publishing choices `pack-content` takes; the Manifest is written from them and from the Skills, never taken from the author.
+ * `--scope home` packs the person's own Skill pack, installed once and a member of every partition (user decision 2026-11-28); a Skill-only
+ * content package is the only kind that may ask for it.
  */
 export function contentPackOptions(args: readonly string[]): PackContentOptions {
-  const allowed = new Set(['plugin-id', 'name', 'version', 'publisher-id', 'publisher-key-id', 'compatible-from']);
+  const allowed = new Set(['plugin-id', 'name', 'version', 'publisher-id', 'publisher-key-id', 'scope', 'compatible-from']);
   const fields = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i]?.slice(2), value = args[i + 1];
@@ -102,6 +105,8 @@ export function contentPackOptions(args: readonly string[]): PackContentOptions 
     fields.set(key, value!);
   }
   const need = (key: string) => fields.get(key)?.trim() || invalid('pack-content 缺少 --' + key);
-  return { pluginId: need('plugin-id'), name: need('name'), version: need('version'), publisherId: need('publisher-id'), publisherKeyId: need('publisher-key-id'),
+  const scope = fields.get('scope') ?? 'project';
+  if (scope !== 'project' && scope !== 'home') return invalid('scope 只能是 project 或 home');
+  return { pluginId: need('plugin-id'), name: need('name'), version: need('version'), publisherId: need('publisher-id'), publisherKeyId: need('publisher-key-id'), scope,
     ...(fields.has('compatible-from') ? { upgradesFrom: fields.get('compatible-from')!.split(',') } : {}) };
 }

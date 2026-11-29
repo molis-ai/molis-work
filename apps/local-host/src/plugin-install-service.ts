@@ -321,6 +321,7 @@ export class PluginInstallService {
     // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
     // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
     if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
+    await this.assertSameScope(manifest, who.project_id);
     if (manifest.databases?.home) await validateSandboxHomeSchema(manifest.databases.home);
     if (manifest.databases?.partition) await validateSandboxHomeSchema(manifest.databases.partition);
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
@@ -385,6 +386,26 @@ export class PluginInstallService {
   /** Read what the person would have seen at preview, with the same owner and expiry checks as confirmation. */
   readPreview(previewId: string, who: PreviewOwner): PluginInstallPreviewResult {
     return structuredClone(requireHeldPreview(this.held.get(previewId), who).view);
+  }
+
+  /**
+   * A new version that changes scope (project ↔ the person's own, user decision 2026-11-28) is another Skill, not an upgrade: it is never
+   * offered as a new version of the installed pack, and the installed one stays exactly as it is. The Home's one install table holds one
+   * installation per plugin id, so the other one cannot be installed beside it (`plugin.definition_conflict`, `details.reason: "scope_changed"`).
+   */
+  private async assertSameScope(manifest: KeptSandboxPackage['manifest'], projectId: string): Promise<void> {
+    const rows = [...await this.ports.installed(projectId, manifest.plugin_id), ...await (this.ports.homeInstalled?.(manifest.plugin_id) ?? [])];
+    for (const { record, manifest: listed } of rows) {
+      if (record.plugin_id !== manifest.plugin_id || record.state === 'uninstalled' || record.publisher_trust !== 'pinned') continue;
+      let installed = listed;
+      if (!installed) {
+        try { installed = this.ports.packages.load(record.plugin_id, record.publisher_signature, record.version).packaged?.manifest; }
+        catch { continue; }
+      }
+      if (!installed || scopeOf(installed) === scopeOf(manifest)) continue;
+      throw pluginErrors.definition_conflict('这个包换了范围（项目与个人空间之间），是另一个技能，不是已装技能的新版本；已装的保持原样',
+        { reason: 'scope_changed', plugin_id: manifest.plugin_id, installed_scope: scopeOf(installed), package_scope: scopeOf(manifest) });
+    }
   }
 
   private assertPublisherStanding(keyId: string): PluginPublisherPin | undefined {
@@ -462,6 +483,8 @@ export class PluginInstallService {
     const { runtime_scope, publisher: { key_id } } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
+    // The installed one may have been installed in the other scope since the preview.
+    await this.assertSameScope(held.pkg.manifest, held.project_id);
     // Another package may have taken one of its ids since the preview.
     await this.assertIntegrationsFree(held.pkg.manifest);
     this.assertPublisherStanding(key_id);

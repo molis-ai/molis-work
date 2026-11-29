@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionDefinition, SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
@@ -12,6 +12,7 @@ import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-hos
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 const captures = reviewEvidenceUrl("home-offer-actions/");
 
 test("RAC-214: Home renders and executes unknown plugin offers and Inbox status without restoring the retired Talk entry", { timeout: 120_000 }, async t => {
@@ -53,7 +54,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
       const result = store.db.prepare("UPDATE fixture_home_tags SET tag = ?, revision = revision + 1 WHERE id = ? AND revision = ?").run(input.tag, input.id, input.revision);
       assert.equal(result.changes, 1); writes++; return read();
     } }] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  const runtime = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   await runtime.start(installed.install_id);
   // The original Inbox offers and another provider's offer use the same Peek and the same execution gateway.

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -13,6 +13,7 @@ import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { CODING_COMPOSER, CODING_OPEN, codingAdd, codingType } from "./fixtures/coding-composer.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("Character and Coding discover authorized unknown actions, preserve exact selections and explain withdrawn providers", { timeout: 180_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
@@ -33,7 +34,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
     async start() { return { kind: "app", actions: [read, write].map(def => ({ ...def, handle: () => "原笔记" })) }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(b.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(project), project_id: projectId } });
+  const runtime = new PluginRuntime(installRecordsOf(b.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(project), project_id: projectId } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;
   await runtime.start(install.install_id);
   // Stopped once in the middle of the test to withdraw the provider; the store is closed by then.

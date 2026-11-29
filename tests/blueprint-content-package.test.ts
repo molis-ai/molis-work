@@ -7,11 +7,12 @@ import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprin
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_PAGE_CONTENT_TYPE, HOME_PAGE_DRAFT_SCHEMA, homePageActions } from "@molis-ai/molis-work-contracts/services/home";
 import { SandboxPackageStore, homeAgentDefinitions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import { parseContentPackage, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTENT_PLUGIN_ID, contentPackageParts, contentPayload, signedContentPackage } from "./fixtures/content-package.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const titleKey = "meeting-skills.pack.title", alternateKey = "meeting-skills.pack.alternate";
 const title = { key: titleKey };
@@ -174,7 +175,7 @@ test("SPC-C04/SPC-C05: a real signed Blueprint-only package installs with unavai
     files["blueprint.en.json"] = JSON.stringify({ ...blueprint("en"), steps: [] });
   });
   const invokePreview = (bundle: typeof bad) => h.client.invoke(h.person, ref(pluginInstallActions.preview), { bundle });
-  const records = () => h.host.withProject(h.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list().filter(record => record.plugin_id === CONTENT_PLUGIN_ID));
+  const records = () => h.host.withProject(h.reference, runtime => installRecordsOf(runtime.store.db).list().filter(record => record.plugin_id === CONTENT_PLUGIN_ID));
   function ref({ capability_id, version }: ActionDefinition) { return { capability_id, version }; }
   await assert.rejects(invokePreview(bad), { code: "plugin.declaration_invalid" });
   assert.equal(existsSync(join(h.home, "plugin-packages")), false);

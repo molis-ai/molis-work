@@ -9,7 +9,7 @@ import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -29,6 +29,7 @@ import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/br
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /*
  * The side panel as a platform capability (specs/archive/side-panel §3.3, D11, D13): the file source protocol, the `side`
@@ -149,7 +150,7 @@ test("real Host: the file tab lists and previews plugin files through the action
         { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
         { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
       ] }; } });
-    const repository = await host.withProject(ref, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
+    const repository = await host.withProject(ref, projectRuntime => installRecordsOf(projectRuntime.store.db));
     runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(ref), project_id: ref.project_id } });
     const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
     await runtime.start(installId);
@@ -221,7 +222,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     type Page = { entries: unknown[]; next_cursor: string | null };
     type Listed = { id: string; kinds: Array<{ kind: string }>; state?: string; page?: Page; error?: string; reason?: string };
     const get = async <Body>(path: string) => { const response = await fetch(`${origin}/projects/${a.project_id}${path}`); return { status: response.status, body: await response.json() as Body }; };
-    const repository = await host.withProject(ref, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
+    const repository = await host.withProject(ref, projectRuntime => installRecordsOf(projectRuntime.store.db));
     runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(ref), project_id: ref.project_id } });
     for (const name of ["good", "broken", "unset"] as const) {
       const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];

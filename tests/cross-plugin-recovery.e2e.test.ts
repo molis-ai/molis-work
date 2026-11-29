@@ -4,9 +4,10 @@ import test from 'node:test';
 import { openCharacters } from '@molis-ai/molis-work-module-characters';
 import { CHARACTER_PLUGIN_ID } from '@molis-ai/molis-work-contracts/modules/characters';
 import type { PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
+
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { openTestShelfStore } from './shelf-direct-actions.js';
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test('Characters still lists the person\'s drafts in a project that keeps the removed Characters plugin\'s install record', { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, true); if (!b) return;
@@ -19,7 +20,7 @@ test('Characters still lists the person\'s drafts in a project that keeps the re
     version: '1.6.0', publisher_id: 'io.molis.work', publisher_signature: 'builtin', manifest_digest: 'sha256:left-behind', deployment: 'local',
     selected_entrypoint: 'builtin', grants: ['artifact:read', 'artifact:write'], execution: 'host', publisher_trust: 'host', state: 'running', recovery_count: 0, last_error_code: null,
     installed_at: '2026-10-01T00:00:00.000Z', updated_at: '2026-10-01T00:00:00.000Z', uninstalled_at: null, retain_private_data: true };
-  const repository = new SqlitePluginRuntimeRepository(b.store.db);
+  const repository = installRecordsOf(b.store.db);
   repository.save(left);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   // Characters' page is Settings › 角色 (specs/archive/page-interaction-flow), now a section of the Host's own settings.

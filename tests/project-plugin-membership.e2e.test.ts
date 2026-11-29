@@ -4,11 +4,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningProjectPlatform, type PluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openAuditBrowser, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
 
 const index = "/api/settings/project-plugins";
@@ -35,11 +34,17 @@ const status = "document.querySelector('[data-market-status]').textContent";
 const retryVisible = `(() => { const button = document.querySelector('${retry}'), box = button.getBoundingClientRect();
   return !button.hidden && box.width > 0 && box.top >= 0 && box.bottom <= innerHeight; })()`;
 
-function failScheduleStop(db: SqliteDatabase): () => void {
-  db.exec(`CREATE TEMP TRIGGER refuse_schedule_stop BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'fixture Schedule stop failed'); END`);
-  return () => db.exec("DROP TRIGGER refuse_schedule_stop");
+/**
+ * Schedule's stop fails where it writes its stopped record. The installation is the Home's (batch 109) and a partition's instance keeps its
+ * lifecycle in its own records, so the write refused is the instance's, not a row of the project's library.
+ */
+function failScheduleStop(platform: PluginPlatform): () => void {
+  const records = platform.installRecords, save = records.save;
+  records.save = record => {
+    if (record.plugin_id === SCHEDULE_PLUGIN_ID && record.state === "disabled") throw new Error("fixture Schedule stop failed");
+    save.call(records, record);
+  };
+  return () => { records.save = save; };
 }
 
 async function capture(browser: AuditBrowser, name: string) {
@@ -55,9 +60,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
   const { localHost, projectId } = browser;
   assert.ok(localHost && projectId);
   const reference = molisWorkHostProjectReference({ projectId, databasePath: browser.databasePath });
-  const { platform, db } = await localHost.withProject(reference, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, projectId), db: runtime.store.db,
-  }));
+  const platform = await localHost.withProject(reference, runtime => runningProjectPlatform(runtime.store, projectId));
   assert.ok(platform);
   const installation = platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(installation);
@@ -69,7 +72,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
 
   await browser.setViewport(390, 844);
   const ordinaryToastLayer = await browser.evaluate("getComputedStyle(document.querySelector('[data-toast]')).zIndex");
-  const allowStop = failScheduleStop(db);
+  const allowStop = failScheduleStop(platform);
   try {
     await browser.click("[data-plugin-picker-toggle]");
     await browser.click("[data-plugin-toggle=schedule]");
@@ -158,9 +161,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
   };
   await openOther();
   const otherRef = molisWorkHostProjectReference({ projectId: other.project_id, databasePath: other.database_path });
-  const { platform: otherPlatform, db: otherDb } = await localHost.withProject(otherRef, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, other.project_id), db: runtime.store.db,
-  }));
+  const otherPlatform = await localHost.withProject(otherRef, runtime => runningProjectPlatform(runtime.store, other.project_id));
   const otherInstall = otherPlatform?.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(otherPlatform && otherInstall);
   const beforeStop = await membership(browser, other.project_id);
@@ -190,7 +191,7 @@ test("SPC-C08 picker and market save from their own observations, report committ
     catch (error) { if (args[0] === otherInstall && faultInReceipt) failReadback = true; throw error; }
   });
   await browser.setViewport(390, 844);
-  const allowOtherStop = failScheduleStop(otherDb);
+  const allowOtherStop = failScheduleStop(otherPlatform);
   try {
     await browser.click(marketButton("schedule"));
     await browser.waitFor(retryVisible);

@@ -5,9 +5,10 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { pluginLocaleReader, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // surface-composition §14.6: a protected home response's words, read in another language without composing again.
 const route = "/api/host/surface-home";
@@ -98,7 +99,7 @@ test("SCS-12 a home word grant is refused once forged, misused, replaced, releas
   assert.equal((await f.request(f.prefix + "/api/ui/locales?" + new URLSearchParams({ locale: "en", surface_text: ref }))).status, 403,
     "a caller without the original browser session cannot read it");
 
-  const records = await f.host.withProject(f.created.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.created.reference, runtime => installRecordsOf(runtime.store.db));
   const original = records.list().find(item => item.plugin_id === f.dual.id)!;
   records.save({ ...original, installation_generation: original.installation_generation + 1 });
   try { assert.equal((await f.locales({ locale: "en", surface_text: ref })).status, 403, "a replaced installation keeps none of the old words"); }

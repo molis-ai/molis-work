@@ -31,6 +31,7 @@ import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEve
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -375,7 +376,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(new SqlitePluginRuntimeRepository(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
       maxRecoveryAttempts: 1,
     });
     const supervisorA = new PluginSupervisor(runtimeA);
@@ -409,7 +410,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
     failRecovery = false;
     const dbB = openTestSqlite(databasePath);
     try {
-      const runtimeB = new PluginRuntime(new SqlitePluginRuntimeRepository(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
         maxRecoveryAttempts: 1,
       });
       const supervisorB = new PluginSupervisor(runtimeB);
@@ -503,7 +504,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(new SqlitePluginRuntimeRepository(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const supervisorA = new PluginSupervisor(runtimeA);
     await supervisorA.start([{ definition: failing }, { definition: parked }]);
     const failingInstall = supervisorA.state(failingId)?.install_id;
@@ -515,7 +516,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
     allow = false;
     const dbB = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeB = new PluginRuntime(new SqlitePluginRuntimeRepository(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
       const supervisorB = new PluginSupervisor(runtimeB);
       const report = await supervisorB.start([{ definition: failing }]);
       assert.deepEqual(report.running, []);
@@ -542,7 +543,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
 
     const dbC = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeC = new PluginRuntime(new SqlitePluginRuntimeRepository(dbC), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeC = new PluginRuntime(installRecordsOf(dbC), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
       runtimeC.install({ trust: { level: "unsigned" }, definition: parked, deployment: "local", grants: [PROBE_PERMISSION] });
       const stopped = await runtimeC.stop(parkedInstall);
       assert.equal(stopped.install.state, "disabled");

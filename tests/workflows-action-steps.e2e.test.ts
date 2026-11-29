@@ -1,7 +1,7 @@
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { defineAction, definePlugin } from '@molis-ai/molis-work-plugin-sdk';
-import { PluginRuntime, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
+import { PluginRuntime } from '@molis-ai/molis-work-plugin-runtime';
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import { workflowsActions as w, WORKFLOWS_ACTION_PERMISSIONS, type WorkflowInstance } from '@molis-ai/molis-work-plugin-workflows';
 import { molisWorkHostProjectReference, runWithLocale } from '@molis-ai/molis-work-app-local-host';
@@ -14,6 +14,7 @@ import { openGoalBrowser } from './fixtures/goal-browser.js';
 import { openTestShelfStore } from './shelf-direct-actions.js';
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test('real browser creates a Feed → Shelf action workflow, maps fields, and writes the original material', { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, 'seeded', undefined, null);
@@ -247,7 +248,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(b.store.db), undefined,
+  const runtime = new PluginRuntime(installRecordsOf(b.store.db), undefined,
     { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: b.localHost!.actionRegistry(reference), project_id: b.projectId } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: 'local', grants: [] }).install;
   await runtime.start(installed.install_id);

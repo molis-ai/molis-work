@@ -12,9 +12,10 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectReplicationOwner } from "@molis-ai/molis-work-module-projects";
-import { readPluginRuntimeRecords, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { readPluginRuntimeRecords, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
 import { HOST_STAND_IN_IDS } from "./fixtures/isolated-host.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /** 项目设置 in the first place's list: from 960px the right end has no project, so this is where a person opens it (POLISH-05 as rewritten, POLISH-71). */
 const PROJECT_SETTINGS = "[data-top-corner-list] [data-directory-open=project-settings]";
@@ -29,7 +30,7 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
         const project = projects[0]!;
         const db = openTestSqlite(project.database_path);
         try {
-          const repository = new SqlitePluginRuntimeRepository(db);
+          const repository = installRecordsOf(db);
           const runtime = new PluginRuntime(repository, undefined, { hostIds: HOST_PLUGIN_IDS, releaseIds: HOST_STAND_IN_IDS, scope: "project" });
           installed = runtime.install({ definition: { manifest: githubIntegrationManifest, execution: "sandbox", async start() { starts++; throw new Error("inspection must not start plugin code"); }, async stop() {} },
             trust: { level: "unsigned" }, grants: [], deployment: "local" }).install;
@@ -68,7 +69,8 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
     const shot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     await writeFile(`.impeccable/qa/review/project-missing-plugins-${width}-${theme}.png`, Buffer.from(shot.data, "base64"));
   }
-  const readonly = openTestSqlite(databasePath, { readonly: true });
+  // The installation is the Home's (batch 109): read its one install table, `<Home>/plugin-runtime/plugin-runtime.db`, read-only.
+  const readonly = openTestSqlite(join(databasePath, "..", "..", "..", "plugin-runtime", "plugin-runtime.db"), { readonly: true });
   try { assert.deepEqual(readPluginRuntimeRecords(readonly).find(record => record.install_id === installed.install_id), { ...installed, state: "disabled" }); }
   finally { readonly.close(); }
   const english = await (await fetch(origin + `/projects/${projectId}/settings/general?embed=1`, { headers: { "accept-language": "en" } })).text();

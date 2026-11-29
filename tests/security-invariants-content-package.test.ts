@@ -7,13 +7,14 @@ import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginConsentLedger, PluginRuntime, SqlitePluginRuntimeRepository, resolvePluginActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, PluginRuntime, resolvePluginActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginInstallService, SandboxPackageStore, homeAgentDefinitions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentPackageParts, contentPayload, forgedBundle, signedContentPackage, type ContentPackageOptions } from "./fixtures/content-package.js";
 import { caller, installedPackageHost } from "./fixtures/signed-package-host.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { newPublisher } from "./fixtures/sandbox-package.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // S-content-package (batch 08, 08-6): a plugin with only declarations is installed from its signed content package through the one install
 // path (`plugins.install.preview` / `confirm`), and the Host reads that package only as its Manifest declares it. A file the Manifest does
@@ -237,7 +238,7 @@ test("SKC-02 SKP-01 S-content-package in a real Host a content package installs 
 
     await h.install(signedContentPackage(publisher));
     assert.deepEqual((await ours()).map(item => [item.version, item.state]), [["1.0.0", "running"]]);
-    const record = await h.host.withProject(h.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID));
+    const record = await h.host.withProject(h.reference, runtime => installRecordsOf(runtime.store.db).list().find(item => item.plugin_id === CONTENT_PLUGIN_ID));
     assert.deepEqual([record?.selected_entrypoint, record?.execution, record?.publisher_trust, record?.grants], ["", "sandbox", "pinned", []]);
     assert.deepEqual(await actions(), before, "no action, so no MCP tool either");
     assert.deepEqual(skills().map(item => item.name), ["meeting-notes"]);

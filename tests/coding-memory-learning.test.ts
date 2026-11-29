@@ -8,6 +8,7 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const coding = "/api/plugins/io.molis.work.coding";
 function formation(request: CodingProviderRequest) {
@@ -153,7 +154,7 @@ for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${r
     const { SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
     const storage = new LocalSqliteStorage(f.project.database_path);
     try {
-      const records = new SqlitePluginRuntimeRepository(storage.db), original = records.get(payload.owner.install_id); assert.ok(original);
+      const records = installRecordsOf(storage.db), original = records.get(payload.owner.install_id); assert.ok(original);
       records.save({ ...original, installation_generation: randomUUID() });
     } finally { storage.close(); }
   }

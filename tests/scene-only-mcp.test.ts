@@ -8,11 +8,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, sceneConfigurationActions, type ActionDefinition, type ActionSceneBinding, type ActionSceneTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("scene-only plugin receives exact MCP configuration grants through existing settings and updates its original storage", { timeout: 90_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "scene-only-mcp-")), token = "scene-only-mcp-configuration-control-token";
@@ -58,7 +59,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
         return { saved: true };
       },
     }] }; } });
-  const repository = new SqlitePluginRuntimeRepository(db);
+  const repository = installRecordsOf(db);
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: project.project_id } });
   const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
   const caller = { actor_id: "owner", project_id: project.project_id, audience: "user" as const, permissions: ["only:run", "only:configure", "judgment:run"] };

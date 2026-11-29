@@ -7,7 +7,7 @@ import os from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { LOCALE_COOKIE, readUiLocale, UI_LOCALE_RELATIVE_PATH, WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE, pluginInstallRecords, readUiLocale, UI_LOCALE_RELATIVE_PATH, WebSessions } from "@molis-ai/molis-work-app-local-host";
 import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
 // The production single-Home core: the installation's front door shows sign-in until an account is chosen, then hands each request to the chosen Home's core, so this is where `/locale` runs.
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -118,17 +118,28 @@ test("S-ui-locale-memory FSS-20 project preview cannot initialize unopened plugi
   t.after(() => db.close());
   const version = () => db.prepare("PRAGMA data_version").get()?.data_version;
   const before = version();
-  assert.deepEqual(readPluginRuntimeRecords(db), []);
+  // The project's installations are kept in the Home's one install table (batch 109), and whether one runs in this project is its partition
+  // instance's, read through the project as every reader of it reads it.
+  const installFile = join(f.home, "plugin-runtime", "plugin-runtime.db");
+  const installs = () => {
+    if (!existsSync(installFile)) return [];
+    const store = new DatabaseSync(installFile, { readOnly: true });
+    try { return readPluginRuntimeRecords(store); } finally { store.close(); }
+  };
+  const running = () => f.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(row => row.state === "running"));
+  const installedBefore = installs();
+  assert.deepEqual(await running(), []);
   const present = () => f.request(route, { authorized: false, headers: { ...headers, "x-molis-work-ui-locale": "en" } });
   const denied = await present();
   assert.equal(denied.status, 503, await denied.text());
   assert.deepEqual(denied.headers.getSetCookie(), []);
   assert.equal(version(), before, "no project writes, including installation/authoring initialization");
-  assert.deepEqual(readPluginRuntimeRecords(db), [], "the preview did not start Goals or any other plugin");
+  assert.deepEqual(installs(), installedBefore, "the preview installed nothing");
+  assert.deepEqual(await running(), [], "the preview did not start Goals or any other plugin");
   assert.equal(readUiLocale(f.home), null);
   const opened = await f.request(route, { authorized: false, headers });
   assert.equal(opened.status, 200, await opened.text());
-  assert.ok(readPluginRuntimeRecords(db).some(row => row.state === "running"));
+  assert.ok((await running()).length > 0);
   const afterOpening = version(), prepared = await present();
   assert.equal(prepared.status, 200, await prepared.clone().text());
   assert.match(await prepared.text(), /<html lang="en"/u);

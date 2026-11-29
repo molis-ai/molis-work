@@ -18,6 +18,7 @@ import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { APPROVED, person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 import { presentingPackage } from "./fixtures/surface-home-sandbox.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 const endpoint = "/api/host/surface-home", pageActions = "/api/host/plugin-page-actions";
@@ -177,7 +178,7 @@ test("S-surface-composition SCS-11 project signed form resolves its actual edito
   await refuseChanged(await f.click({ ...form, installation: { ...form.installation, install_id: "other-installation" } }));
   await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "home")));
 
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => installRecordsOf(runtime.store.db));
   const record = records.get(form.installation.install_id);
   assert.ok(record?.state === "running");
   try {

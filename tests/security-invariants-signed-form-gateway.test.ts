@@ -4,11 +4,12 @@ import test, { type TestContext } from "node:test";
 import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { APPROVED, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 const holdAction = { capability_id: "fixture.signed_form_wait", version: 1 };
@@ -62,7 +63,7 @@ operations["notes.add"] = async (input, sdk) => {
   const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Fixture publisher" });
   assert.ok(installed);
   const { records, storage } = await f.host.withProject(project.reference, runtime => ({
-    records: new SqlitePluginRuntimeRepository(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+    records: installRecordsOf(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
   }));
   const installation = () => scope === "home" ? f.host.homePlugins?.installation(PACKAGE_PLUGIN_ID) : records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const installId = installation()?.install_id;

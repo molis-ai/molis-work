@@ -7,13 +7,14 @@ import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { savedText } from "./fixtures/assistant-saved-text.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // S-51 (specs/archive/repository-anti-corruption PG-036, C8-1): the Assistant calls a work's executor as the person at this computer, through
 // the same installation-grant checks the person's own page goes through, and a dispatch (a Send, a follow-up's round) binds the
@@ -83,7 +84,7 @@ test("S-51 a follow-up scheduled before its executor plugin's grant is revoked, 
   });
   await runWithMolisWorkHome(home, async () => {
     // The executor plugin is one of the project's executors beside Coding; the work this test hands over names it by its plugin id.
-    const repository = await local.withProject(reference, project => new SqlitePluginRuntimeRepository(project.store.db));
+    const repository = await local.withProject(reference, project => installRecordsOf(project.store.db));
     runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: local.actionRegistry(reference), project_id: reference.project_id } });
     installId = runtime.install({ trust: { level: "unsigned" }, definition: executor.definition, deployment: "local", grants: [USE] }).install.install_id;
     await runtime.start(installId);

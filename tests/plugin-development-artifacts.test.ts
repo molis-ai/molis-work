@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { bindProjectArtifacts, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, runLocalPluginDevelopment,
+import { bindProjectArtifacts, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, pluginInstallRecords, runLocalPluginDevelopment,
   runPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { CHARACTER_ARTIFACT_TYPE } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,6 +12,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // `molis-work plugin dev` lists the 成果 versions the run's plugin published. A personal 成果 belongs to the Home's person whoever
@@ -65,7 +66,11 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
     try {
       const versions = openProjectVersionStores(store);
       assert.deepEqual(versions.artifacts.query.listArtifacts("plugin-development"), []);
-      const installed = new SqlitePluginRuntimeRepository(store.db).list().filter(row => row.plugin_id === "com.example.notes");
+      // The run's installation is kept in the development state's Home install table (batch 109), not in its library.
+      const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "plugin-runtime"));
+      const installed = (() => {
+        try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "com.example.notes"); } finally { installs.close(); }
+      })();
       assert.equal(installed.length, 1);
       assert.equal(installed[0].state, "uninstalled");
       assert.deepEqual(versions.artifacts.query.listArtifactVersions("plugin-development", `${installed[0].install_id}:sample-result`), []);
@@ -95,7 +100,8 @@ function developmentRig(directory: string, failure?: "start" | "stop") {
     seedDemoBoard(file);
     store = new LocalProjectDatabase(file);
     const versions = openProjectVersionStores(store);
-    const repository = new SqlitePluginRuntimeRepository(store.db), privateStorage = new SqlitePluginPrivateStorage(store.db);
+    // A Home-less library's installations are kept in the install store beside it (batch 109).
+    const repository = pluginInstallRecords(store.db), privateStorage = new SqlitePluginPrivateStorage(store.db);
     const actions = pluginActions(store, DEMO_PROJECT_ID), ui = new UiHost();
     const options = { project_id: DEMO_PROJECT_ID, actor_id: "local-plugin-developer", repository, ...versions, actions, ui,
       projectLibrary: { db: store.db, path: file },
@@ -177,7 +183,7 @@ test("W3-07-6-01 A3-DEV-03: a throwing binding callback preserves its error and 
     assert.deepEqual(rig.actions.registry.registry.descriptors(), []);
     const reopened = new LocalProjectDatabase(join(directory, "project.db"));
     try {
-      assert.equal(new SqlitePluginRuntimeRepository(reopened.db).list()[0].state, "uninstalled", "the cleanup survives reopening the real installation owner");
+      assert.equal(pluginInstallRecords(reopened.db).list()[0].state, "uninstalled", "the cleanup survives reopening the real installation owner");
       assert.deepEqual(openProjectVersionStores(reopened).artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
     } finally { reopened.close(); }
   } finally { rig.store.close(); rmSync(directory, { recursive: true, force: true }); }

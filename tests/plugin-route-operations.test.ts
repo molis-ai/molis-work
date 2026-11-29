@@ -12,6 +12,7 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
  * The HTTP operations every Runtime plugin shares (restart, release-quarantine, upgrade, "not running", the view revision, then the
@@ -47,7 +48,7 @@ async function withCrashedCoding(run: (api: {
     const projectId = (await created.json()).project.project_id;
     assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
     db = openTestSqlite(path.join(root, "projects", projectId, "molis-work.db"));
-    const repository = new SqlitePluginRuntimeRepository(db);
+    const repository = installRecordsOf(db);
     const current = createCodingPlugin();
     const failing = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); },
       manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };

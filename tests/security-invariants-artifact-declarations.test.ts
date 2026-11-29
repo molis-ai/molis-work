@@ -9,7 +9,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import type { PluginTrust } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -20,6 +20,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifact
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // ac-artifacts A3 step 4 (slices/ac-artifacts.md §3.3, §3.5). RAC-415 the display registry follows the supervisors' installs;
 // RAC-416 / S-81 a project's writes are judged by that project's own supervisors, by the Manifest of the installation in effect
@@ -143,7 +144,7 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   let starts = 0;
   const start = definition.start;
   definition.start = async context => { starts += 1; return start(context); };
-  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(r.p.store.db);
+  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db));
   releases.save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}"));
   // Another release declares the forbidden type; the target still has v1, so v2 must not authorize it.
   releases.save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note", "example.secret"]).manifest, "export {}"));
@@ -186,7 +187,7 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
 test("RAC-416-R2 S-81 production restore refuses a missing exact release and an unreadable installation table without writes", async t => {
   const r = await restoreTarget(t), definition = plugin(PRODUCER, "1.0.0", ["example.note"]);
   r.p.install(definition); // A real persisted install with no corresponding captured release.
-  new SqlitePluginRuntimeReleaseArtifactRepository(r.p.store.db).save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note"]).manifest, "export {}"));
+  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db)).save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note"]).manifest, "export {}"));
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), { ...undeclared, message: /Manifest|查不到/ });
   assert.deepEqual(r.state(), before);
@@ -388,8 +389,8 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   pa.supervisor.revoke(PRODUCER);
   // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
   const y = plugin(OTHER, "1.0.0", ["example.note"]);
-  new SqlitePluginRuntimeReleaseArtifactRepository(pb.store.db).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
-  new PluginRuntime(new SqlitePluginRuntimeRepository(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: y, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(pb.store.db)).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: y, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
   assert.equal(state.code, "plugin.definition_conflict");
@@ -398,7 +399,7 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("com.example.unkept", "1.0.0", ["example.unkept"]);
-  new PluginRuntime(new SqlitePluginRuntimeRepository(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
   assert.throws(() => pa.install(plugin("com.example.third", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_id && held.manifest === null), true);
 });
@@ -438,7 +439,7 @@ test("RAC-417 S-82 development installations start again after a restart over th
 test("RAC-417 S-82 a development installation stands in only by the version its record is at", { timeout: 180_000 }, async t => {
   const home = bareHome(t), p = project(t, home);
   await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  const owners = (version: string) => declarationOwnersFor(home, { db: p.store.db, scope: { kind: "project", project_id: p.projectId } },
+  const owners = (version: string) => declarationOwnersFor(home, { db: installDatabaseFor(p.store.db), scope: { kind: "project", project_id: p.projectId } },
     id => id === PRODUCER ? plugin(PRODUCER, version, ["example.note"]).manifest : undefined)(plugin(OTHER, "1.0.0", ["example.other"]).manifest);
   assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest at the record's version holds its names");
   assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 com\.example\.notes 的 Manifest/ }, "a Manifest of another version is not the record's");

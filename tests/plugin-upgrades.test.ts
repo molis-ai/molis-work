@@ -5,19 +5,14 @@ import test from "node:test";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import type { IntegrationProviderPort, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  MemoryPluginRuntimeRepository,
-  PluginRuntime,
-  PluginSupervisor,
-  SqlitePluginRuntimeRepository,
-  pluginManifestDigest,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-github";
 import { CODING_PLUGIN_ID, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /** A real ServerResponse whose `writeHead` and `end` record the status and body instead of writing to a socket. */
 function recordedResponse(): { response: ServerResponse; recorded: { statusCode: number; body: string } } {
@@ -149,7 +144,7 @@ test("a bundled plugin's older install moves up when the project starts, so the 
       ...currentDefinition,
       manifest: { ...currentDefinition.manifest, version: "0.9.0", upgrade_compatibility: undefined },
     };
-    const oldRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation: admitPresentation });
+    const oldRuntime = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation: admitPresentation });
     const oldInstall = oldRuntime.install({ trust: { level: "host" },
       definition: olderDefinition,
       deployment: "local",
@@ -172,7 +167,7 @@ test("a bundled plugin's older install moves up when the project starts, so the 
     const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string; installed_version: string; target_version: string; mode: string; can_upgrade: boolean; project_plugin_id: string }>;
     // Coding ships with the Host (2026-10-04): its 0.9.0 install moved up to the Host's version when the project started.
     assert.equal(updates.find(item => item.plugin_id === CODING_PLUGIN_ID), undefined);
-    assert.equal(new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).get(oldInstall.install.install_id).version, currentDefinition.manifest.version);
+    assert.equal(new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).get(oldInstall.install.install_id).version, currentDefinition.manifest.version);
   } finally {
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     store.close();
@@ -198,7 +193,7 @@ for (const shape of ["above the build's version", "at the build's version with a
           : { ...currentDefinition.manifest, name: "An earlier build of the same version", upgrade_compatibility: undefined },
       };
       assert.notEqual(pluginManifestDigest(earlierDefinition.manifest), pluginManifestDigest(currentDefinition.manifest));
-      const earlier = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation: admitPresentation }).install({ trust: { level: "host" },
+      const earlier = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation: admitPresentation }).install({ trust: { level: "host" },
         definition: earlierDefinition,
         deployment: "local",
         grants: currentDefinition.manifest.permissions.map(item => item.permission),
@@ -215,7 +210,7 @@ for (const shape of ["above the build's version", "at the build's version with a
       const updates = JSON.parse(recorded.body).updates as Array<{ plugin_id: string }>;
       assert.equal(updates.find(item => item.plugin_id === CODING_PLUGIN_ID), undefined, "the market has nothing to confirm for a bundled plugin");
 
-      const installs = new SqlitePluginRuntimeRepository(store.db).list().filter(item => item.plugin_id === CODING_PLUGIN_ID);
+      const installs = installRecordsOf(store.db).list().filter(item => item.plugin_id === CODING_PLUGIN_ID);
       assert.deepEqual(installs.map(item => item.install_id), [earlier.install_id], "the same install, so its private data stays attached");
       const record = installs[0]!;
       assert.equal(record.state, "running", "the plugin starts on the Host's build");

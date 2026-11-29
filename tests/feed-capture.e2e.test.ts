@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
@@ -17,6 +17,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("RAC-2518 a late authoring create cannot revive an old source, and an explicit retry recovers that exact draft after hide/reopen", { timeout: 90000 }, async t => {
   const provider: TypeSafeProvider = { async evaluate(_key, record) { return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
@@ -82,7 +83,7 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
   // Since batch 109-1 Feed has no Home half. Install means grant, so a person has no switch for functions:manage; the test narrows the project
   // installation through the Runtime's own grant() to prove the page and the action directory follow what the installation holds.
-  const installation = new SqlitePluginRuntimeRepository(store.db).list().find(row => row.plugin_id === "io.molis.work.feed" && row.state !== "uninstalled"); assert.ok(installation);
+  const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "io.molis.work.feed" && row.state !== "uninstalled"); assert.ok(installation);
   // Changing the installation's grants ends the authority of its open page, so the person opens Feed again after each change.
   const switchHome = async (granted: boolean) => {
     const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "io.molis.work.feed");
@@ -164,7 +165,7 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  const runtime = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install;
   await runtime.start(install.install_id);
   const section = `[data-feed-out-rules="${source.source_id}"]`;

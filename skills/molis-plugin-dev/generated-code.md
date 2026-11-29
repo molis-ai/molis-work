@@ -33,6 +33,7 @@
 - **非阻塞、避免死循环**：绝不写无退出条件的同步忙等循环或重 CPU 阻塞计算；批量处理保持轻量步长，网络与模型调用做好边界保护与超时/异常降级。
 - **优雅容错与清晰错误**：读取已有记录时对缺失的可选字段自然补默认值（绝不因旧数据少字段崩溃）；外部接口非 2xx、返回畸形或网络异常时抛出合同声明的错误 `code`，让界面清晰提示且保留用户草稿。
 - **顺畅体验、少打断**：常规写入直接落盘返回最新结果，不做多余校验阻断；只把破坏性删除或外部发送留给明确确认。
+- **按需适配 `S01..S22` 平台协议，自控刷新与业务规模**（Studio **Advanced Settings** `platformIntegration` 可选软指引，可在隔离测试沙箱直接验证）：按实际需求在 Manifest 自愿（Opt-In）声明参与的平台协作块（不参与即省略）；需要主动更新时声明自控 `refresh` 策略（`manual`/`event`/`interval`/`push`）、实现统一 `refresh` 动作与前端 `onRefresh`，变更后发精准作用域 `invalidate(target)`（**禁手写固定 `setInterval` 盲轮询与 `location.reload()`**）；列表使用 `{ cursor, page_size }` 游标分页、大文件/媒体/导出走流式或 `BlobHandle` 旁路，绝不在数据层静默截断（视觉溢出交由 CSS 处理，详见 [elements.md](elements.md#manifest-scenarios)）。
 
 ## 调用平台能力
 

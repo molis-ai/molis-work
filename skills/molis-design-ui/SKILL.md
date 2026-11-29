@@ -10,7 +10,9 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 
 **产品气质**：Soft Workbench（阳光净透浅底 + 静谧瓷青深底）——明净桌面托起一张连续纯白纸页，暗色以 `1px` 顶部玻璃高光（`--edge-highlight`）立面；以**对齐六律**建立一眼整洁的几何秩序，**图标与色彩优先**取代冗长状态说明字，唯一墨青/深墨主操作，琥珀只留给「轮到你」，所有切换与流式反馈坚持**无页面刷新感的连续动效**（持久化 DOM + FLIP + 容器高度呼吸 + 光影浸润流式），克制、可中断、确定可恢复。
 
-> **关键边界（不干涉原则与防线前移 · 决定 70）**：本 Skill 规定的色彩令牌、排版节奏、动效曲线与控件规范，是约束 **Molis Work 自身与开发/构建期的软工艺标准**；平台恪守**【不干涉原则 / 不越俎代庖】**——**不干涉插件的使用过程、行为、决定与表现**（不向插件 iframe 盲注全局 DOM/事件/滚动条劫持脚本，基础样式走 `@layer` + `:where()`、触控增强按 `@media (pointer: coarse)` 生效，尊重插件自定义视觉表达，绝不将视觉审美规则做成运行期阻断保存、拒装、拒渲或起无头 Chrome 审丑的硬门槛），**插件也不替用户做判断**（不拒存未完成草稿、不藏本该开放的入口）。在 **Plugin Studio（特化 Coding Agent）** 中，视觉与交互规范以用户可自由开关和编辑的 **Advanced Settings** 注入 Builder Prompt，在隔离测试沙箱实时预览，告警永不阻断安装。所有审批卡片采用**默认长期有效**的主按钮（「允许（长期有效）」）＋ 次按钮（「仅允许本次」），自然 UI 操作**行为即授权**（零二次弹窗）。视觉防回归优先走毫秒级静态 CSS/AST 检查，浏览器 E2E 仅守核心用户主路径。
+> **关键边界（不干涉原则与防线前移 · 决定 70）**：本 Skill 规定的色彩令牌、排版节奏、动效曲线与控件规范，是约束 **Molis Work 自身与开发/构建期的软工艺标准**；平台恪守**【不干涉原则 / 不越俎代庖】**——**不干涉插件的使用过程、行为、决定与表现**（不向插件 iframe 盲注全局 DOM/事件/滚动条劫持脚本，基础样式走 `@layer` + `:where()`、触控增强按 `@media (pointer: coarse)` 生效，尊重插件自定义视觉表达，绝不将视觉审美规则做成运行期阻断保存、拒装、拒渲或起无头 Chrome 审丑的硬门槛），**插件也不替用户做判断**（不拒存未完成草稿、不藏本该开放的入口）。在 **Plugin Studio（特化 Coding Agent）** 中，视觉、交互与平台 Manifest 场景适配规范（含 `platformIntegration` 可选段）以用户可自由开关和编辑的 **Advanced Settings** 注入 Builder Prompt，在隔离测试沙箱实时预览，告警永不阻断安装。所有审批卡片采用**默认长期有效**的主按钮（「允许（长期有效）」）＋ 次按钮（「仅允许本次」），自然 UI 操作**行为即授权**（零二次弹窗）。视觉防回归优先走毫秒级静态 CSS/AST 检查，浏览器 E2E 仅守核心用户主路径。
+>
+> **平台-插件界面与刷新彻底解耦（2026-11-29 硬性要求）**：工作台外壳、首页、总览、侧栏、标签条与全局搜索在全量 `S01..S22` 多插件协作场景中只提供统一容器与原语（单条复用 SSE、统一 `refresh` 按钮与事件、精准作用域 `invalidate(target)`、前端 `onRefresh`、游标分页、`BlobHandle` 与 CSS 溢出裁剪），**严禁**硬编码具体插件名、SSR 静态插件图标/路由表、1-of-20 私有注册钩子、固定业务轮询周期、`location.reload()` 或静默截断业务数据；所有插件通过可序列化 Manifest 按需（Opt-In）声明刷新策略、图标、顶栏动作、徽标与卡片（完整契约见 [`molis-plugin-dev/elements.md`](../molis-plugin-dev/elements.md#manifest-scenarios)），视觉溢出 100% 交给 CSS 裁剪与展开/分页处理。
 
 ---
 
@@ -39,7 +41,7 @@ description: Complete UI, visual design, color/skin, Sans+Chinese typography, co
 6. **绝不让输入框、次按钮退回无边灰块**：输入框与次按钮保持「纸面精微边框 + 轻贴面投影 + 雾蓝焦点光晕」材质；弹窗与表单底栏永远 **左取消、右主动作**；不可逆删除永远 `mw-btn--danger` + 具体动词，禁用「确定 / 提交」。
 7. **绝不挤压中文或混排日文字形**：中文/日文界面正文 `letter-spacing: 0`（严禁全局 `-0.011em` 挤压方块字），开启 `text-autospace: normal`，使用真实 `400 / 500 / 600` 三字重（`F1 Inter Variable + 思源黑体 400/500/600`），`:lang(ja)` 经全部 4 套字体方案优先回落系统日文字体栈（+0 字体字节，杜绝简中汉字配日文假名混排），等宽数字用 `.mw-num` / `tabular-nums`。
 8. **绝不忽略容器响应与独立壳完整度**：插件舞台响应用 `@container plugin-stage` 三档断点，禁止在插件内写视口布局 `@media (max-width/min-width)`；所有 HTML 入口（Workbench、Settings、IM、插件独立文档、侧栏、Home 插件、组件板子 iframe）必须带齐 `appearanceHead()`、正确的 `<html lang>`（走 `htmlLang()`）、无延迟主题引导脚本与共享微交互脚本。
-9. **绝不吞错、冻屏、硬编码文案或零延迟瞬闪**：异步按钮用 `window.molisBusy`（`< 250ms` 静默，禁止手写灰死或整页 `inert` 冻屏）；失败温和交代现状、保留草稿并给出口，**结果未知永不自动重放**；共用 `mw-*` 原语禁止写死默认中文；禁止二元 `zh`/`en` 分支、禁止闭包缓存译文或拿译文做 `if`/过滤判断、禁止在 CSS `content:` 写死单语文案；动态界面必须响应 `molis-work:language-changed`。
+9. **绝不吞错、冻屏、硬编码文案、盲轮询或静默截断**：异步按钮用 `window.molisBusy`（`< 250ms` 静默，禁止手写灰死或整页 `inert` 冻屏）；失败温和交代现状、保留草稿并给出口，**结果未知永不自动重放**；刷新与更新遵循插件自控 `refresh` 策略、前端 `onRefresh` 与精准作用域 `invalidate(target)`（单条复用 SSE，严禁手写 `setInterval` 盲轮询与 `location.reload()`）；文本溢出仅用 CSS 裁剪并可展开，严禁数据层静默截断；共用 `mw-*` 原语禁止写死默认中文；禁止二元 `zh`/`en` 分支、禁止闭包缓存译文或拿译文做 `if`/过滤判断、禁止在 CSS `content:` 写死单语文案；动态界面必须响应 `molis-work:language-changed`。
 10. **绝不触碰安全与桌面红线**：跨模块通信走 `packages/contracts/src/platform/dom-events.ts`；桌面占位页严守无 `'unsafe-inline'` 静态 CSP（只用外部 CSS）；顶部安全区一律读 `var(--desktop-window-safe-inline-start, 88px)`，严禁硬编码 `84px`；改完公开 UI 合同或设计系统基线，**同一 PR 同步更新本 Skill**。
 
 ---

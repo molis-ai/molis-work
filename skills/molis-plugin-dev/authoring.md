@@ -24,7 +24,7 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 | `storage` | 声明了 `storage:private`，安装持有授权 | get/set/delete；可选 `compareAndSet`。需要冲突检测时 Host 没有该方法就拒绝，不要用 get+set 假装原子 |
 | `artifacts` | 有真实项目的执行器；Home 不提供 | publish 固定一版成果：除内容外必须写 `origin`（`{kind:"pinned", subject:{kind,id}, revision}` 或导入文件 `{kind:"imported", file_name}`）、`title`、真实 `media_type`，可选 `trace`（来自哪些过程项）；按 id+version read 成果或过程项；`listConsumable()` 返回所有可消费固定版本摘要（成果在前、过程在后），每行带平台记下的生产插件 UUID，不含正文/owner/路径；传 `{ producer_plugin_id }` 或 `{ artifact_type_id }` 只取某一家或某一类，条件只缩小名单。Host 绑定项目、用户、生产者。有分区库的插件另有 `join(transaction, writer => …)`：在自己独立分区库的写事务里固定成果版本，与自己的行同一次提交或回滚；动作要是并发的、声明 `artifact:write`，写入器每次都重新认调用方，事务结束后失效 |
 | `processItems` | 有真实项目的执行器；方法按权限与声明检查 | 项目执行器的 `record` 记下过程项（不进成果库）；`head/readOwn` 核对提供方 UUID 与个人 owner 后读取自己的记录供恢复，允许归档/unavailable，不要求 consumes；读需 `artifact:read`。端口 `outputs.publish` 也是过程项 |
-| `ui` | 一直在 | register/unregister Manifest 声明过的 contribution；`invalidate()` 让自己已打开的页面重新读取（声明了 `ui.views` 就能调，激活停了再调被拒，见 [ui.md](ui.md)） |
+| `ui` | 一直在 | register/unregister Manifest 声明过的 contribution；`invalidate(target?)` 按精准作用域（`topics` / `subjects` / `revision`，取代无参全局广播风暴）通知受影响的视图或聚合面刷新，前端配合 `host.onRefresh` 与统一 `refresh` 动作响应（声明了 `ui.views` 就能调，激活停了再调被拒，见 [elements.md](elements.md#manifest-scenarios) 与 [ui.md](ui.md)） |
 | `events` | 声明了 publishes | `publish({ event_type_id, type_version, payload })`。没声明就没有这个 client |
 | `inputs` / `outputs` | 声明了端口 | 输入读绑定和 `selectedGroup`。输出是 `publish`、`invalidate`、`retain`。`scope_key` 由 Host 创建 client 时附上，见 [elements.md](elements.md) |
 | `actions` | 一直在 | 发现并调用本分区已启用插件与平台的公开动作（同分区默认以插件权限为准放行 `scope_default`，仅守 `C-01..C-12` 硬安全底线）；HTTP 用 `bindPluginActionRoute` 薄转发，不另写业务实现 |
@@ -33,6 +33,8 @@ import { definePlugin, definePollingIntegrationPlugin } from "@molis-ai/molis-wo
 动作处理器的 `ActionCallContext.actor_id` 是可信调用主体，MCP 授权按此客户端身份判断。`audit_actor_id` 由可信 Host 写入本次写入的作者：经 MCP 是 `<客户端>:<会话>`，助理是 `assistant:<work_id>`，生成插件是「插件「名称」」；声明 `authorship: "session"` 的动作从这里读作者。它不参与授权，不得从业务 JSON 覆盖。跨进程 Host 只根据固定客户端和可信会话元数据推导审计作者，不接受任意作者 ID。`actor_kind` 是可信审计分类，`null` 表示可信调用方不知道，不授予用户决策权限。公共输入只声明业务数据，项目、权限及身份从调用上下文取得。Goals 的目录/创建/便笺可通过其 `goalsActions` 引用；创建 Goal 的来源由调用主体决定：`audience` 不是 `user` 的调用一律记为 runtime，指定别的渠道会被拒绝；本人不指定时记为 web。
 
 作者不碰 Store、SQL、数据库路径。缺权限、停用的旧上下文、未声明的类型/界面都会被 owner 拒绝。
+
+**按需适配 `S01..S22` 平台场景与自控刷新/限额**：平台只提供统一协议与原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 安全底线），绝不替插件硬编码刷新周期、条数/字节/长度上限或静默截断数据。作者按需在 Manifest 中声明所参与的平台场景（省略未参与块即零成本零唤醒），在清单与代码里自主掌控 `refresh` 策略（`manual` / `event` / `interval` / `push`）和业务分页/大小边界，禁止手写 `setInterval` 轮询平台路由或调用 `location.reload()`（全量 22 场景速查见 [elements.md](elements.md#manifest-scenarios)）。
 
 `PluginDefinition` 还可带 `event_types`、`agent_prompts`、`agent_skills`、`instructions`、`methods`：Agent 块声明的每段 Prompt 都要在 `agent_prompts` 里有正文，模型指令与给别的 Agent 的方法正文也都随定义走，插件运行时 Host 登记它们（PG-051）。可选 `stop` / `health`。
 
@@ -113,7 +115,7 @@ pnpm --dir packages/plugin-sdk pack --pack-destination "$plugin_packages_dir"
 平台恪守**【不干涉原则】**，运行期只强制守住 `C-01..C-12` 硬安全底线与 `UnifiedPermissionService`（含同域跨能力默认放行），不再干涉插件的行为、决定与表现，不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、进程组强杀、插件签名仪式或字面风格拦截惩罚插件与用户（决定 70）。发布与打包前请区分两类检查：
 
 - **硬门禁（必过）**：仅限真安全边界（无密钥泄露 `C-02`、无 `..` 路径逃逸 `C-03`、禁 npm 安装脚本、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界 `C-10`）与包体可正常加载启停。
-- **开发期软指引与创作台 Advanced Settings（防线前移）**：列表查询带索引与 `LIMIT`/分页、长耗时任务尊重 `AbortSignal` 协作取消、可选状态机、多语词包与报错文案友好清晰、不替用户做判断（非破坏性操作即时生效加撤销）；在 Plugin Studio（特化 Coding Agent）中，以上标准以 **Advanced Settings** 形式由用户自由开关与定制并直接注入 Builder Prompt，在隔离测试沙箱中自主验证，告警绝不阻断试装或安装（完整清单见 [SKILL.md](SKILL.md#不干涉原则防线前移与插件创作台coding-agent)）。
+- **开发期软指引与创作台 Advanced Settings（防线前移）**：按需通过 Manifest 适配 `S01..S22` 平台场景、自主声明 `refresh` 策略与统一刷新动作/精准 `invalidate(target)`（禁野生 `setInterval` 盲轮询与 `location.reload()`）、用游标分页与流式/`BlobHandle` 自控业务规模并交由 CSS 处理视觉溢出（零静默截断）、列表查询带索引与 `LIMIT`/分页、长耗时任务尊重 `AbortSignal` 协作取消、可选状态机、多语词包与报错文案友好清晰、不替用户做判断（非破坏性操作即时生效加撤销）；在 Plugin Studio（特化 Coding Agent）中，以上标准（含 `platformIntegration` 适配段）以 **Advanced Settings** 形式由用户自由开关与定制并直接注入 Builder Prompt，在隔离测试沙箱中自主验证（含模拟平台发起 `refresh`、校验游标分页与精准失效推送），告警绝不阻断试装或安装（完整清单见 [SKILL.md](SKILL.md#不干涉原则防线前移与插件创作台coding-agent) 与 [elements.md](elements.md#manifest-scenarios)）。
 
 ## 测试
 

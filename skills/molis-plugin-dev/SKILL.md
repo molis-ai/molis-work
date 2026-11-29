@@ -31,7 +31,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 | 生成插件的说明书怎么设计 | [generated-design.md](generated-design.md) |
 | 生成插件的 AI 边界（创作台直接挂载） | [generated-ai.md](generated-ai.md) |
 | 生成插件的代码怎么写 | [generated-code.md](generated-code.md) |
-| 字段词典 | [elements.md](elements.md) |
+| 字段词典 | [elements.md](elements.md)（含 [22 类平台协作场景按需 Manifest 适配与自控刷新/限额手册](elements.md#manifest-scenarios)） |
 | 画面、槽、客户端 | [ui.md](ui.md)（视觉令牌、4 套皮肤、F1 字体、动效反馈与完整前端守则见 [molis-design-ui](../molis-design-ui/SKILL.md)） |
 | 界面文字、语言文件、颜色和字体变量；给模型的内容用哪种语言 | [text-and-appearance.md](text-and-appearance.md)（同一套语言文件和 SDK） |
 | 接到本仓库产品 | [host.md](host.md) |
@@ -147,6 +147,10 @@ description: The single standard for building Molis Work plugins, hand-written o
 5. **状态机按需自愿声明**：简单数据表和普通 CRUD 插件直接省略 `state_machines`，不必硬凑空状态机；只有存在多方协作或需防越权流转的对象才按需声明，并在开发期通过 `molis-work plugin validate` 核对完整；运行期仅硬拦越权非法状态转移，清单展示微差只告警不阻断启动。
 6. **默认长期授权 ＋ 行为即授权 ＋ 同域跨能力默认放行 ＋ 跨时间全收口**：所有授权（含定时/后台/工作流/Coding/同步等跨时间权限）一律收口至平台统一轻量权限服务层（UnifiedPermissionService）——点击安装/启用、OS 选目录、设目录可读写等自然操作属于**行为即授权**；一经授予即**默认长期有效**（跨重启、升级、切分支、插件卸载重装绝不清理），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`，即时停写）才失效；**同分区已启用插件之间及调用工具/平台服务/技能/MCP 默认以插件权限为准放行（`scope_default`），除 `C-01..C-12` 安全底线外不做额外授权**，子代理/工作流/定时/技能同理继承，取消 `capabilities.consumes` 二次白名单与 25+ 微权限税；绝不在插件或适配器里私建平行授权页、私有 TTL 或重复拦截；本机目录按「OS 授权默认可读 + 项目内每目录独立只读/可读写」两层轻模型使用。
 7. **唯一 UUID ＋ 允许同名交 AI ＋ 精简契约**：插件以唯一 UUID 识别、不设版本号、允许同名，写清 `name` 与 `summary` 便于助理遇到同名插件时自然分辨；不新增无意义的插件版本检查、休眠升级链、运行期 `output_schema` 强拦或 `additionalProperties: false` 硬锁。
+8. **平台-插件彻底解耦：通过 Manifest 按需（Opt-In）适配 `S01..S22` 协作场景，自主掌控刷新与业务限额**：平台只提供统一协作协议与基础设施原语（统一 `refresh` 动作与事件、游标分页 `{ cursor, page_size }`、二进制流式与 `BlobHandle` 旁路、单条复用 SSE、精准作用域 `invalidate(target)` 及 Bucket C 与真物理/DoS 安全底线），绝不硬编码具体插件名、1-of-20 编译期私有注册钩子、固定业务刷新周期或任意业务条数/长度/载荷/速率硬顶，也不静默截断插件数据。写插件时按产品需求自愿在 Manifest 声明参与的平台协作场景（完整 22 场景 `S01..S22` 速查与类型蓝图见 [elements.md · 平台协作场景按需适配](elements.md#manifest-scenarios)）：
+   - **刷新主权归插件**：在参与的 Manifest 块（如 `home`、`ui.views`、`search`、`overview_projection`、`mainline`、`badges`）上声明自己的 `refresh` 策略（`manual` | `event` | `interval` | `push`，可选 `interval_ms`、`revalidate_on_visible`、`revalidate_on_focus`、`triggers`），实现统一 `refresh` 动作与前端 `onRefresh` 回调，数据变动时调用精准作用域 `services.ui.invalidate(target)`（携带 `topics` / `subjects` / `revision`，随壳层单 SSE 推送）；**禁止**在插件前端手写固定 `setInterval` 轮询平台接口或调用 `location.reload()`。
+   - **业务限额与分页主权归插件**：列表与读取接口支持标准游标分页 `{ cursor, page_size }`，大文件、图片与数据导出走二进制流式或 `BlobHandle` 旁路，视觉溢出交给 CSS 裁剪而绝不在数据层静默丢字；长耗时操作按实际业务声明超时偏好与协作 `AbortSignal`，不依赖平台魔法上限。
+   - **严格 Opt-In 与创作台 `Advanced Settings` 适配**：不参与某平台协作场景就直接省略对应 Manifest 块（零参与、零唤醒、零副作用，绝不填占位空壳）。在 Plugin Studio 中，上述能力以 `Advanced Settings` 可选段（`platformIntegration`：`manifestCapabilities` / `refreshDiscipline` / `paginationAndStreaming`）透明暴露给用户自由开关，并在隔离测试沙箱中直接模拟统一 `refresh`、游标分页与精准 `invalidate` 验证。
 
 ## 禁止
 
@@ -162,6 +166,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 - 改了结果合同的枚举或字段却留历史兼容读取：合同只认现行取值；直接改现行基线与所有读写方、不写旧值兼容或旧数据迁移。
 - 给构建期 Native 插件抄 `events:` 块指望投递。总线只在 Plugin Runtime（`apps/local-host/src/plugin-platform.ts` 的 `createPluginPlatform`）启动的插件里跑。
 - 为未发生的失败预埋兼容层；为「以后可能有」声明空 ports / 空 events，或私自引入插件签名/版本号/多余分类双轨。
+- 在平台代码里硬编码具体插件名、1-of-20 编译期私有注册钩子、固定业务轮询周期或业务大小/条数/长度/速率硬顶与静默截断；在插件里手写固定 `setInterval` 盲轮询平台接口或调用 `location.reload()`。
 - 用低等级证据宣称可发布。改了可见 UI：浏览器把主路径点一遍。
 
 ## 改平台时更新本 Skill
@@ -182,6 +187,7 @@ description: The single standard for building Molis Work plugins, hand-written o
 - 选区动作（`fragment_offer_choices`）、创建入口 `intake`、追加 `attach`、选项的 `places`、侧栏视图的 `objects`（[contextual.md](contextual.md)）
 - 技能声明（`methods`、`SKILL.md` frontmatter）、内容包打包、技能目录的三档，以及能力包的条目、上报与导出导回（[skills-and-kits.md](skills-and-kits.md)）
 - 统一工作分区的 Manifest 字段：`databases.partition`、`overview_projection` 与 SDK `overviewRows`、`push`、`market`、`dependencies`、`person_settings`（[partitions.md](partitions.md)）
+- 平台聚合与协作协议（`S01..S22` Opt-In Manifest 块、统一 `refresh` 策略与动作、前端 `onRefresh`、精准作用域 `invalidate(target)`、游标分页/流式/`BlobHandle` 原语及 Plugin Studio `Advanced Settings` 平台适配指引，[elements.md](elements.md#manifest-scenarios)）
 
 只改实现、合同没变：不必改 Skill。合同变了只改代码：任务没完。
 

@@ -131,7 +131,8 @@
 
 本工作树（`batch-109-signed2`，签名包收尾）做到的：
 
-- 裁定 (a) 的提交点：确认换版且分区独立库版本变化时，新版本须声明 `migratable_from_versions` 与 `validateUpgrade`。安装宿主先停下这个包在别的分区里的实例（`beforeLibrarySwitch`，关掉各自的库），Runtime 在自己的锁里校验后调用执行器的 `commitDatabaseUpgrade`；它的分区分支跑 `upgradeSandboxPartitionLibraries`（每份库先在副本上升级核对，全部通过才原地升级），再经平台给的 `commitInstall` 核对 Home 安装表里的行仍是换版开始时那一行、写入 `change.next`，并把批准写进本分区的批准存储。任何一份库不过或安装行已变就拒绝换版，已升级的库按副本恢复：此时各分区的实例都已停下，没有进程开着这些库，`backupSnapshotSqlite` 写回不再失败。提交点前被拒（`plugin.upgrade_validation_failed`）时没有库被改，Runtime 把旧版本重新启动而不记崩溃；之后别的分区的实例按当时装着的版本重新启动（`afterLibrarySwitch`）。安装宿主不再在 Runtime 之外先升级库。
+- 裁定 (a) 的提交点：确认换版且分区独立库版本变化时，新版本须声明 `migratable_from_versions` 与 `validateUpgrade`。安装宿主先停下这个包在别的分区里的实例（`beforeInstallationChange`，关掉各自的库），Runtime 在自己的锁里校验后调用执行器的 `commitDatabaseUpgrade`；它的分区分支跑 `upgradeSandboxPartitionLibraries`（每份库先在副本上升级核对，全部通过才原地升级），再经平台给的 `commitInstall` 核对 Home 安装表里的行仍是换版开始时那一行、写入 `change.next`，并把批准写进本分区的批准存储。任何一份库不过或安装行已变就拒绝换版，已升级的库按副本恢复：此时各分区的实例都已停下，没有进程开着这些库，`backupSnapshotSqlite` 写回不再失败。提交点前被拒（`plugin.upgrade_validation_failed`）时没有库被改，Runtime 把旧版本重新启动而不记崩溃；之后别的分区的实例按当时装着的版本重新启动（`afterInstallationChange`）。安装宿主不再在 Runtime 之外先升级库。
+- 一个安装是 Home 的唯一一份，所有运行它的分区共用（BL-b47）：不论从哪个项目升级或卸载、有没有库要搬，都先停下它在别的分区里的实例（`beforeInstallationChange`），之后这些实例跟着安装走（`afterInstallationChange`）：按新装的版本重新启动，本人在那个分区停用的仍是停用；安装已卸下的，经 Runtime 对卸载记录的重放放下它在那个分区里的代码、授权与登记，连同提供的动作、技能和 Agent 定义。没有项目继续提供旧版本。
 - 第 4 项：依赖在本分区的启动。`startNewlyHere` 把监督器对从未在此启动的插件答的 `null` 当成「已在此」而跳过；改为只跳过监督器认得的。依赖经 `enable_with` 带进分区时沿用安装已批准的权限（用户决定 ①）。
 - 用户决定 ③：签名集成包在分区实例里由 `sandboxedIntegrationDefinition` 运行，启动后登记进 Home 的集成登记。登记按安装声明一次来源，各分区的实例按分区挂上（`attach`/`detach` 带分区），`bind` 带分区时走那个分区的实例，连接器来源拉取按目标项目带上分区；一个分区停用只摘下那里的实例，最后一个摘下时来源才放开。
 - 测试：`security-invariants-sandbox-signed-resources` 的「UPG-02 UPG-03 109-3 ruling (a)」「109-3 item 4」转绿，新增「109-3 user decision (3)」。

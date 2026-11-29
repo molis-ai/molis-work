@@ -172,9 +172,16 @@ export function installedPackageRecovery(ctx: {
       return;
     }
     // A packaged release starts under the pin it was installed with, read back from its verified package, as its install did (S-75).
-    const report = await platform.start([{ definition: ctx.definition(release, approved), grants: record.grants, ...trust }], { assertCurrent });
+    const definition = ctx.definition(release, approved);
+    const report = await platform.start([{ definition, grants: record.grants, ...trust }], { assertCurrent });
     assertCurrent?.();
-    if (report.running.includes(record.plugin_id)) await ctx.expose(release);
+    // An instance this partition's platform stopped and revoked (it followed the installation's change in another partition) starts again on
+    // the release now installed, its code registered as an enable registers it, as an install starts one the Supervisor still remembers revoked.
+    const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
+    if (revoked) platform.runtime.register(definition);
+    const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
+    assertCurrent?.();
+    if (running) await ctx.expose(release);
     else {
       ctx.registerPrompts(release, 'disabled');
       throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');

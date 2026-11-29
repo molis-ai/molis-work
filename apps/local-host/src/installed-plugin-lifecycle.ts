@@ -54,10 +54,16 @@ export interface InstalledLifecycleContext {
   discardPartitionLibraries?(record: PluginInstanceRecord): void;
   /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
   platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
-  /** Before a version switch moves the package's partition libraries (ruling (a)): its instances in the other partitions stop, closing their libraries. */
-  beforeLibrarySwitch?(pluginId: string): Promise<void>;
-  /** After that switch, whether it went through or was refused: those instances start again, on whichever version is now installed. */
-  afterLibrarySwitch?(pluginId: string): Promise<void>;
+  /**
+   * Before the one installation changes for every partition it runs in (a version switch, ruling (a), or an uninstall, batch 109-3): its instances
+   * in the other partitions stop, closing their libraries and withdrawing what they offered.
+   */
+  beforeInstallationChange?(pluginId: string): Promise<void>;
+  /**
+   * After that change, whether it went through or was refused: those instances follow the installation, starting again on whichever version is now
+   * installed (off where the person switched it off there), or letting go of an installation that is no longer installed.
+   */
+  afterInstallationChange?(pluginId: string): Promise<void>;
   /** The verified Manifest an installation was made from, while its kept package is readable. */
   installedManifest?(record: PluginInstanceRecord): PluginManifest | undefined;
   secrets: PluginSecrets;
@@ -192,7 +198,10 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       }
     }
     c.withdraw(release.pluginId); platform.supervisor.revoke(release.pluginId);
-    if (!attempt) { await removeInstallation(c, release.pluginId, record, keepData); return true; }
+    if (!attempt) {
+      await removeEverywhere(c, release.pluginId, () => removeInstallation(c, release.pluginId, record, keepData));
+      return true;
+    }
     if (undone) throw undone;
     await cleanUpInstallation(c, release.pluginId, { ...record, retain_private_data: keepData === true });
     return true;
@@ -423,5 +432,19 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
   c.withdraw(pluginId); c.platform.supervisor.revoke(pluginId);
-  return await removeInstallation(c, pluginId, record, record.state === 'uninstalled' ? input.keepData : input.keepData === true, target, input.assertCurrent);
+  const keepData = record.state === 'uninstalled' ? input.keepData : input.keepData === true;
+  return await removeEverywhere(c, pluginId, () => removeInstallation(c, pluginId, record, keepData, target, input.assertCurrent));
+}
+
+/**
+ * The person's uninstall takes off the Home's one installation, whichever partition it is asked from (batch 109-3): its instances in the other
+ * partitions stop first and, once it is off, let it go there too, so no project keeps offering it. One that was refused starts there again.
+ */
+async function removeEverywhere<T>(c: InstalledLifecycleContext, pluginId: string, remove: () => Promise<T>): Promise<T> {
+  await c.beforeInstallationChange?.(pluginId);
+  try {
+    return await remove();
+  } finally {
+    await c.afterInstallationChange?.(pluginId);
+  }
 }

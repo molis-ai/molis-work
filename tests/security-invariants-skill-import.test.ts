@@ -284,9 +284,18 @@ test("SKC-10 S-skill-import CLI pack-content packs a folder of Skills with the s
     await writeSkill(folder, "notes", good("notes"), { "references/template.md": "## 模板\n" });
     const out = { stdout: (value: string) => lines.push(value), stderr: (value: string) => lines.push(value) };
     const options = ["--plugin-id", "com.example.packed-skills", "--name", "打包的技能", "--version", "1.0.0", "--publisher-id", "example", "--publisher-key-id", publisher.identity];
+    // A signed package is installed into a project's partition and nowhere else (batch 109-3): there is no scope to choose, `--scope` is unknown.
+    for (const scope of ["home", "project"]) {
+      lines.length = 0;
+      assert.equal(await runPluginCli(["pack-content", folder, join(h.root, `scoped-${scope}.json`), ...options, "--scope", scope], out), 1);
+      assert.match(lines.join(""), /参数未知/u);
+      assert.equal(existsSync(join(h.root, `scoped-${scope}.json`)), false, "nothing is written");
+    }
+    lines.length = 0;
     assert.equal(await runPluginCli(["pack-content", folder, output, ...options], out), 0, lines.join(""));
     const bundle = JSON.parse(await readFile(output, "utf8")) as PluginPackageBundle;
     assert.deepEqual(parseContentPackage(bundle.payload).manifest.methods!.map(method => method.skill_id), ["notes"]);
+    assert.equal(parseContentPackage(bundle.payload).manifest.runtime, undefined, "packed for a project's partition");
     // The import's packer makes the same package from the same folder.
     const files = new Map([["SKILL.md", Buffer.from(good("notes"))], ["references/template.md", Buffer.from("## 模板\n")]]);
     assert.deepEqual(contentPackagePayload({ plugin_id: "com.example.packed-skills", version: "1.0.0", name: "打包的技能", scope: "project",

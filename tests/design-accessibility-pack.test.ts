@@ -119,5 +119,11 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
     await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
     assert.equal(existsSync(join(out, "bundled")), false);
+    // No scope to choose (batch 109-3): a signed package is installed into a project's partition only, so `scope` is a key it does not take.
+    for (const scope of ["home", "project"]) {
+      await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope }));
+      await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+      assert.equal(existsSync(join(out, "bundled")), false);
+    }
   } finally { await rm(out, { recursive: true, force: true }); }
 });

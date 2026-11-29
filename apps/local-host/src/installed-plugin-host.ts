@@ -42,6 +42,7 @@ import { installedApprovals, installedCatalog, installedOffers, installedRecords
 import { forgetInstallationConnections } from './plugin-installation-cleanup.js';
 import { forgetTaskGrantSubjects } from './task-grant-subjects.js';
 import { RecoveryErrors } from './installed-recovery-errors.js';
+import { hostLog } from './host-log.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 
 export const INSTALLED_MODEL_KEY = 'plugin-builder:agent-studio:model';
@@ -240,10 +241,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     records,
   });
   const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
-    beforeLibrarySwitch: async pluginId => {
+    beforeInstallationChange: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
     },
-    afterLibrarySwitch: async pluginId => {
+    afterInstallationChange: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
     home: homeDirectory, library: store.path, project_id: projectId, storage, privateStorage, secrets, recoveryErrors, closed: () => closed, trusted: standing.trusted, recordFor, releaseFor, approvedFor, definition, expose, withdraw, registerPrompts,
@@ -288,29 +289,59 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
   };
   /**
-   * Another partition switches this package's version and moves its libraries (ruling (a)): its instance here stops first, so no process
-   * holds its library here, and starts again afterwards on whichever release is then installed.
+   * Another partition changes the Home's one installation of this package (a version switch, ruling (a), or an uninstall, batch 109-3): its
+   * instance here stops first, so no process holds its library here and nothing here offers the release being replaced, and afterwards follows
+   * the installation: it starts again on whichever release is then installed, under that release's approval (install means grant), and off
+   * where the person switched it off here; an installation that is no longer installed is let go here as where it was taken off.
    */
-  const suspended = new Set<string>();
+  const suspended = new Map<string, string>();
+  const stopHere = async (pluginId: string, installId: string) => {
+    withdraw(pluginId);
+    declared.release(pluginId);
+    const running = platformNow(pluginId);
+    running.supervisor.revoke(pluginId);
+    // On the partition's platform the instance lives in its Runtime: it stops before the installation changes under it, as a close stops it, not as
+    // a switch-off (the person's 停用 here stays what `partition_plugins` says).
+    if (running === platform) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId) ?? installId, []);
+    await partitionHost()?.stopSigned(pluginId, projectId);
+  };
   const reloading = { home: resolve(homeDirectory), projectId,
     async suspend(pluginId: string) {
-      if (closed || !owned.has(pluginId) || !recordFor(pluginId)) return;
-      suspended.add(pluginId);
-      withdraw(pluginId);
-      declared.release(pluginId);
-      platformNow(pluginId).supervisor.revoke(pluginId);
-      await partitionHost()?.stopSigned(pluginId, projectId);
+      const record = recordFor(pluginId);
+      if (closed || !owned.has(pluginId) || !record) return;
+      suspended.set(pluginId, record.install_id);
+      await stopHere(pluginId, record.install_id);
     },
     async reload(pluginId: string) {
+      const stopped = suspended.get(pluginId);
       suspended.delete(pluginId);
       const record = recordFor(pluginId);
-      if (closed || !record || !owned.has(pluginId)) return;
-      withdraw(pluginId);
-      declared.release(pluginId);
-      platformNow(pluginId).supervisor.revoke(pluginId);
-      await partitionHost()?.stopSigned(pluginId, projectId);
+      if (closed || !owned.has(pluginId)) return;
+      if (!record) {
+        // The uninstall itself stands, asked from another partition: what this one could not let go of is noted in the Host log, not that uninstall's failure.
+        if (stopped !== undefined) await letGo(pluginId, stopped).catch(error => hostLog.warn("plugins", "partition_let_go_failed", error, { plugin_id: pluginId, install_id: stopped }));
+        return;
+      }
+      await stopHere(pluginId, record.install_id);
+      const release = releaseFor(pluginId);
+      if (release) storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
       try { await recovery.restoreOne(record); } catch (error) { recoveryErrors.set(pluginId, error); }
     } };
+  /**
+   * An installation taken off from another partition goes here too, by the Runtime's own uninstall of its tombstone: without the Host's clean-up
+   * it writes nothing and runs this partition's executor clean-up (what the installation was granted and kept here), and the Runtime here lets
+   * go of its implementation, so the same package can be installed again. Then what the Host holds for it here, and its approval here.
+   */
+  const letGo = async (pluginId: string, installId: string) => {
+    owned.delete(pluginId);
+    recoveryErrors.delete(pluginId);
+    try {
+      await platform.runtime.uninstall(installId);
+    } finally {
+      storage.delete(APPROVED_KEY + pluginId);
+      await lifecycleContext.forget(pluginId, installId);
+    }
+  };
   live.add(reloading);
   const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, standing, stops, releaseFor, approvedFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
     heldOffHere: record => switchedOff.has(record.plugin_id),

@@ -49,10 +49,11 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   // start again afterwards: on the new version when the switch went through, on the earlier one when it was refused.
   const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
   if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
-  if (!partitionLibrariesMove) return switchVersion();
-  await c.beforeLibrarySwitch?.(pluginId);
+  // The switch is the Home's one installation's, whichever partition asks for it (batch 109-3): with or without a library to move, the package's
+  // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
+  await c.beforeInstallationChange?.(pluginId);
   try { await switchVersion(); }
-  finally { await c.afterLibrarySwitch?.(pluginId); }
+  finally { await c.afterInstallationChange?.(pluginId); }
 
   async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;

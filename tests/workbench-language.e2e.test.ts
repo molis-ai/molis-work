@@ -1802,14 +1802,13 @@ test("FSS-35 catalog Agent display retains a real role and prompt draft through 
   await b.evaluate("releaseCatalogPrompts()");
   await b.waitFor(`document.querySelector(${JSON.stringify(row + " textarea")})?.value.length > 0`);
   const words = `(() => { const row = document.querySelector(${JSON.stringify(row)}); return [catalogRole.querySelector('strong').textContent, catalogRawRole.querySelector('strong').textContent,
-    document.querySelector('.prompt-role-focus-copy strong').textContent, row.querySelector('.prompt-row-copy strong').textContent, row.querySelector('.prompt-row-copy .settings-muted').textContent, row.querySelector('textarea').getAttribute('aria-label')]; })()`;
+    document.querySelector('.prompt-role-focus-copy strong').textContent, row.querySelector('.mw-object-row__copy > strong').textContent, row.querySelector('.prompt-row-where').textContent, row.querySelector('textarea').getAttribute('aria-label')]; })()`;
   const english = ["Personal assistant in comments", "评论中的个人助理", "Personal assistant in comments", "Base constraints", "Composes role: Personal assistant in comments", "Edit Base constraints"];
   assert.deepEqual(await b.evaluate(words), english);
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(row + " textarea")}).value`), originalBody);
-  await b.evaluate(`void (() => { const row = document.querySelector(${JSON.stringify(row)}), area = row.querySelector('textarea'), history = row.querySelector('.prompt-history');
-    area.value = '未保存草稿 <raw> English'; area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); area.setSelectionRange(2, 9, 'backward'); history.open = true;
-    window.catalogEditor = { body: document.body, row, area, history, banner: document.querySelector('.prompt-role-focus-copy strong') }; })()`);
-  await b.waitFor("!!catalogEditor.history.querySelector('ul')");
+  await b.evaluate(`void (() => { const row = document.querySelector(${JSON.stringify(row)}), area = row.querySelector('textarea');
+    area.value = '未保存草稿 <raw> English'; area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); area.setSelectionRange(2, 9, 'backward');
+    window.catalogEditor = { body: document.body, row, area, banner: document.querySelector('.prompt-role-focus-copy strong') }; })()`);
   const before = reads.slice();
   for (const locale of ["zh", "en"] as const) {
     await select(locale); await b.waitFor(`document.documentElement.lang === '${locale === "zh" ? "zh-CN" : "en"}'`);
@@ -1817,12 +1816,12 @@ test("FSS-35 catalog Agent display retains a real role and prompt draft through 
       : ["评论中的个人助理", "评论中的个人助理", "评论中的个人助理", "基础约束", "组成角色：评论中的个人助理", "编辑：基础约束"]);
     // Since batch 36 Settings › 角色 is a settings document: while the prompts page shows, it waits in the Settings cache (the roots
     // a language change retitles in place), not in the document; the same row nodes must still be the ones that cache holds.
-    assert.deepEqual(await b.evaluate(`(() => { const { body, row, area, history, banner } = catalogEditor;
+    assert.deepEqual(await b.evaluate(`(() => { const { body, row, area, banner } = catalogEditor;
       const cached = selector => (globalThis.molisWorkSettingsLanguageRoots?.() ?? []).map(root => root.querySelector(selector)).find(Boolean) ?? null; return [body === document.body, row === document.querySelector(${JSON.stringify(row)}),
-      row.querySelector('textarea') === area, row.querySelector('.prompt-history') === history, banner === document.querySelector('.prompt-role-focus-copy strong'),
+      row.querySelector('textarea') === area, banner === document.querySelector('.prompt-role-focus-copy strong'),
       cached(${JSON.stringify(link)}) === catalogRole, cached(${JSON.stringify(raw)}) === catalogRawRole,
-      history.open, document.activeElement === area, area.value, area.selectionStart, area.selectionEnd, area.selectionDirection]; })()`),
-    [true, true, true, true, true, true, true, true, true, "未保存草稿 <raw> English", 2, 9, "backward"]);
+      document.activeElement === area, area.value, area.selectionStart, area.selectionEnd, area.selectionDirection]; })()`),
+    [true, true, true, true, true, true, true, "未保存草稿 <raw> English", 2, 9, "backward"]);
   }
   assert.deepEqual(reads, before, "the existing previews retitle in place without another Agent definitions read");
 });

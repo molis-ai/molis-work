@@ -129,7 +129,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         if (owner === before) owner = after;
       },
     };
-    globalThis.molisWorkBindPromptSettings?.(root, { search: root.dataset.settingsSearch || "", hash: root.dataset.settingsHash || "" });
+    globalThis.molisWorkBindPromptSettings?.(root, { search: root.dataset.settingsSearch || "" });
     globalThis.molisWorkBindAssistantSettings?.(root);
     globalThis.molisWorkBindAuthorizationSettings?.(root);
     globalThis.molisWorkBindLocalDirectorySettings?.(root, { search: root.dataset.settingsSearch || "" });

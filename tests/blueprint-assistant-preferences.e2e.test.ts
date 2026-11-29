@@ -13,7 +13,7 @@ import { openBoardBrowser } from "./fixtures/board-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { homePagePlugin, serveHomePageBundle } from "./fixtures/home-page-plugin.js";
 
-test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prompt simplification, and Scheme A on-demand help work end-to-end", async t => {
+test("ONB-22/23/28, PWA-36, PF-A15, VUX-54/55/56, ONB-48: settings, whole-prompt editing, and Scheme A on-demand help work end-to-end", async t => {
   // The test Home plugin gives P1-4 a standalone Home page with a plugin frame (no built-in Home page has one after batch 108).
   const probe = homePagePlugin();
   const b = await openBoardBrowser(t, "user", undefined, null, undefined, undefined, {}, { home: [probe.definition] });
@@ -93,34 +93,18 @@ test("ONB-22/23/28, PWA-36, PF-A14, PF-A15, VUX-54/55/56, ONB-48: settings, prom
   await click("[data-budget-inherit]");
   await waitFor("document.querySelector('[data-assistant-budget-input]')?.value === '' && document.querySelector('[data-budget-preset=\"0\"]')?.getAttribute('aria-pressed') === 'true'");
 
-  // PF-A14: simplified prompt editing preserves locked JSON format contracts and rejects broken full-text overrides with targeted errors.
+  // Batch 113: one text edits the whole prompt; nothing checks its format, only an empty text is refused. 恢复默认 brings the default back.
   const promptKey = "system:skills/skills.revise";
-  const promptDetail = await b.web.get<{ prompt: { key: string; body: string; user: { revision: number } | null }; editor: { editable: string; locked_format: string; required_keys: string[]; format_intact: boolean } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`);
-  assert.ok(promptDetail.editor.locked_format.includes("JSON"), "server splits locked JSON contract");
-  assert.equal(promptDetail.editor.format_intact, true);
-  const savedSimple = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } }; editor: { editable: string; format_intact: boolean } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
-    mode: "simplified",
-    guidance: "请用要点形式写出简洁的改动说明。",
+  const promptDetail = await b.web.get<{ prompt: { key: string; body: string; user: { revision: number } | null } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`);
+  const saved = await b.web.post<{ prompt: { body: string; effective: string; user: { revision: number } } }>(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
+    body: "直接用纯文字回答即可",
     expected_revision: promptDetail.prompt.user ? promptDetail.prompt.user.revision : null,
   });
-  assert.equal(savedSimple.prompt.effective, "user");
-  assert.equal(savedSimple.editor.editable, "请用要点形式写出简洁的改动说明。");
-  assert.equal(savedSimple.editor.format_intact, true);
-  assert.ok(savedSimple.prompt.body.includes(promptDetail.editor.locked_format), "simplified edit preserves locked JSON format verbatim");
-  await assert.rejects(
-    () => b.web.post(`/api/agent-definitions/prompt?key=${encodeURIComponent(promptKey)}`, {
-      mode: "full",
-      body: "直接用纯文字回答即可",
-      validate_format: true,
-      expected_revision: savedSimple.prompt.user.revision,
-    }),
-    /JSON/u,
-    "full-text validation points out missing JSON format",
-  );
-  const resetRes = await b.web.post<{ prompt: { effective: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
-    expected_revision: savedSimple.prompt.user.revision,
+  assert.deepEqual([saved.prompt.effective, saved.prompt.body], ["user", "直接用纯文字回答即可"], "a prompt without its JSON format is saved as written");
+  const resetRes = await b.web.post<{ prompt: { effective: string; body: string } }>(`/api/agent-definitions/prompt/reset?key=${encodeURIComponent(promptKey)}`, {
+    expected_revision: saved.prompt.user.revision,
   });
-  assert.equal(resetRes.prompt.effective, "default");
+  assert.deepEqual([resetRes.prompt.effective, resetRes.prompt.body], ["default", promptDetail.prompt.body]);
 
   // VUX-55 / ONB-48: settings page mounts Scheme A Help, expanded button shows --nav-active wash, Esc closes and returns focus without losing input.
   const assistantHelp = '[data-mw-help-trigger][data-help-topic="settings-assistant"]';

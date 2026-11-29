@@ -8,6 +8,7 @@ import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contra
 import { parsePorcelainStatus } from "./porcelain.js";
 import { projectGit } from "./projection.js";
 import { gitErrors } from "./errors.js";
+import { gitSays } from "./review-text.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { gitPlatform, inspectRepository, prepareIndexReview, prepareOperationReview, readIndexResults, readOperations, reconcileIndex } from "./reviewed-actions.js";
 import type { GitOperation, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitSummary } from "./types.js";
@@ -56,7 +57,9 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     const asked = typeof id === "string" && id ? id : null;
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
     const selected = named ?? (!asked || fallback ? all.directories.find(item => item.roles.includes("output")) : undefined);
-    if (!selected) throw gitErrors.invalid(asked && !fallback ? "这个文件夹已不在当前项目里，请刷新 Git" : "这个项目还没有输出目录，请在项目设置的「输入与输出」里指定");
+    // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
+    if (!selected && asked && !fallback) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
+    if (!selected) throw gitErrors.invalid("这个项目还没有输出目录，请在项目设置的「输入与输出」里指定");
     return { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
   };
   const read = async (query: WorkspaceGitQuery) => {

@@ -195,7 +195,11 @@ test("an Agent round carries the number of the call that started it: its tool ca
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) } };
     },
   });
-  const starter = await roundStarter(localHost, reference, await localHost.withProject(reference, runtime => runtime.store), "numbers"), client = starter.actions;
+  // The starter runs beside the project, its installation in a library of its own (a partition's library keeps no install table since
+  // batch 109-3); it starts rounds in the project as itself.
+  const startersDirectory = await mkdtemp(join(tmpdir(), "agent-call-id-starters-")), starters = new LocalProjectDatabase(join(startersDirectory, "starters.db"));
+  t.after(async () => { starters.close(); await rm(startersDirectory, { recursive: true, force: true }); });
+  const starter = await roundStarter(localHost, reference, starters, "numbers", home), client = starter.actions;
   owner = starter.owner;
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [ping],
     handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });

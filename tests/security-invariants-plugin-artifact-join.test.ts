@@ -242,13 +242,15 @@ test("S-100 an installation stopped, or stopped and its artifact:write revoked, 
   }
   // The Runtime changes a grant only on a stopped installation; this is the stored grant changing under one that runs, inside the write body,
   // after the plugin's own row. The join's first check asks the transaction, which asks the caller again, and the dispatcher's own check of the
-  // provider sees the required grant gone: the join refuses as the call's provider, before its S-68 gate reads the installation record.
+  // action sees a grant it needs gone: the join refuses as the call's provider, before its S-68 gate reads the installation record. Batch 109
+  // (install means grant) took the provider-wide "a required grant was revoked" answer away with `required`; no person can narrow a grant any
+  // more, but the Host's own `runtime.grant` still can, and the per-action check of the stored grant answers it with the same code.
   const f = await platform(t), name = "installation-stored", install = f.installOf(f.main), records = installRecordsOf(f.store.db);
   f.main.gate.hook = () => { const record = records.get(install)!; records.save({ ...record, grants: record.grants.filter(permission => permission !== WRITE) }); };
   const outcome = await outcomeOf(f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name, step: "mid" }));
   for (const said of [outcome, f.main.gate.inner]) {
     const { code, message } = said as { code?: string; message?: string };
-    assert.deepEqual({ code, message }, { code: "actions.plugin_permission", message: "插件所需授权已撤销" }, `${name}: the join itself refused, after the plugin's own row went in`);
+    assert.deepEqual({ code, message }, { code: "actions.plugin_permission", message: "插件缺少能力所需授权" }, `${name}: the join itself refused, after the plugin's own row went in`);
   }
   assert.equal(f.nothing(name), true, `${name}: the plugin's row of the same transaction rolled back`);
 });

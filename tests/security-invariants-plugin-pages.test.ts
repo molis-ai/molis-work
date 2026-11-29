@@ -475,16 +475,18 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
   }
 });
 
-test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for a declared route's shape and the plugin's own 404 for any other path", { timeout: 30_000 }, async t => {
+test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for a declared route's shape and the project's 404 for any other path", { timeout: 30_000 }, async t => {
   // No page header: the guard lets the request by and `dispatchRuntimePluginRoute` decides (T-043, #1391). This already holds on main; it pins the project
-  // prefix (a plugin's routes are a partition's, batch 109-3) and the function the dispatch now shares with the page guard.
+  // prefix (a plugin's routes are a partition's, batch 109-3) and the function the dispatch now shares with the page guard. A path the plugin did not
+  // declare is not its route: the dispatch falls through, and the project's last route answers 404 (the Home plugin host that answered its own 404
+  // runs no ordinary plugin since 109-3).
   const { f, id, answered } = await serveItemPage(t, "plainbad");
   const declared = await f.request(`/api/plugins/${id}/items/%E0%A4%A`);
   assert.equal(declared.status, 400, await declared.clone().text());
   assert.equal((await declared.json()).code, "host.request_path_invalid");
   const other = await f.request(`/api/plugins/${id}/not-declared/%E0%A4%A`);
   assert.equal(other.status, 404, await other.clone().text());
-  assert.equal((await other.json()).error, "找不到对应的功能入口，刷新页面后再试一次。");
+  assert.equal((await other.json()).error, "页面或接口不存在");
   assert.deepEqual(answered, [], "the route's handler did not run for a malformed path");
   assert.equal((await f.request(`/api/plugins/${id}/items/abc`)).status, 200, "a well-formed path still reaches the route");
   assert.deepEqual(answered, ["abc"]);

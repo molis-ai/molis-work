@@ -166,7 +166,7 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
 
     // Upgrade: the Home last ran an older build of the plugin. The next start moves the same installation onto this build.
     await served.shut();
-    const db = new DatabaseSync(plugin.scope === "home" || partitioned(plugin.plugin_id) ? homeSqlitePath(home, "plugin-runtime") : project.database_path);
+    const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime")); // every installation is the Home's (batch 109)
     try {
       const records = new SqlitePluginRuntimeRepository(db), stored = records.get(first.install_id);
       assert.ok(stored);

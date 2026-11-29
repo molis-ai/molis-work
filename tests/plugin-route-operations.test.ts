@@ -10,7 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -27,7 +28,7 @@ const CODING = "io.molis.work.coding";
 async function withCrashedCoding(run: (api: {
   base: string;
   request: (url: string, method?: string, body?: unknown, authorized?: boolean) => Promise<Response>;
-  repository: SqlitePluginRuntimeRepository;
+  repository: PluginRuntimeRepository;
   installId: string;
 }) => Promise<void>): Promise<void> {
   const root = await mkdtemp(path.join(tmpdir(), "plugin-route-operations-"));
@@ -65,7 +66,7 @@ async function withCrashedCoding(run: (api: {
 }
 
 test("a plugin that is not running answers 503 with its own reason, a retry needs a POST, and the restart brings it back (route operations)", async () => {
-  await withCrashedCoding(async ({ base, request, repository, installId }) => {
+  await withCrashedCoding(async ({ base, request }) => {
     const route = (operation: string) => `${base}/api/plugins/${CODING}/${operation}`;
     // The first request starts the project's platform; the plugin comes up crashed and says why.
     assert.match(await (await request(base)).text(), /Plugin 当前状态 crashed 不能直接启动/);
@@ -79,11 +80,12 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
       assert.equal(refused.status, 405, operation);
       assert.deepEqual(await refused.json(), { error: sentence });
     }
-    assert.equal(repository.get(installId)!.state, "crashed", "a refused retry changes nothing");
+    // The project's instance keeps the plugin's lifecycle (batch 109): its state route says what the Home's install row does not.
+    assert.match((await (await request(route("state"))).json()).error, /当前状态 crashed/, "a refused retry changes nothing");
     const restarted = await request(route("restart"), "POST", {});
     assert.equal(restarted.status, 200, await restarted.clone().text());
     assert.equal((await restarted.json()).state.status, "running");
-    assert.equal(repository.get(installId)!.state, "running");
+    assert.equal((await request(route("state"))).status, 200, "the restarted plugin answers its state route");
     // The Coding surface follows the restart: the page that showed the failure shows the plugin.
     const page = await (await request(base)).text();
     assert.doesNotMatch(page, /请检查插件状态后重新打开/);

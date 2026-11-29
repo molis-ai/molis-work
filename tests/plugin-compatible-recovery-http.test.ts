@@ -10,6 +10,7 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -49,24 +50,26 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     await assert.rejects(oldRuntime.start(installed.install_id), /Plugin entrypoint 启动失败/);
     if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), /已隔离/);
     const base = `/projects/${projectId}`;
+    // The project's running instance keeps the plugin's lifecycle (batch 109); the Home's install row keeps its durable fields.
+    const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("io.molis.work.coding", projectId)?.installRecords.get(installId);
     const ordinaryRetry = `${base}/api/plugins/io.molis.work.coding/restart`;
     const retry = quarantined ? `${base}/api/plugins/io.molis.work.coding/release-quarantine` : ordinaryRetry;
     assert.match(await (await request(base)).text(), /Plugin 当前状态 (crashed|quarantined) 不能直接启动/);
     assert.equal((await request(retry, "POST", {}, false)).status, 403);
     assert.equal((await request(retry)).status, 405);
     if (quarantined) assert.equal((await request(ordinaryRetry, "POST", {})).status, 409);
-    assert.equal(repository.get(installed.install_id)!.state, quarantined ? "quarantined" : "crashed");
+    assert.equal(lifecycle(installed.install_id)?.state, quarantined ? "quarantined" : "crashed");
     const recovered = await request(retry, "POST", {});
     assert.equal(recovered.status, 200, await recovered.text());
     const record = repository.get(installed.install_id)!;
-    assert.equal(record.state, "running");
-    assert.equal(record.recovery_count, quarantined ? 0 : 1);
+    assert.equal(lifecycle(installed.install_id)?.state, "running");
+    assert.equal(lifecycle(installed.install_id)?.recovery_count, quarantined ? 0 : 1);
     // Coding ships with the Host, so the restored install comes back at the Host's version (2026-10-04) with its grants.
     assert.equal(record.version, current.manifest.version);
     assert.equal(record.manifest_digest, pluginManifestDigest(current.manifest));
     assert.deepEqual(record.grants, installed.grants);
     assert.equal((await request(`${base}/api/plugins/io.molis.work.coding/release-quarantine`, "POST", {})).status, 409);
-    assert.equal(repository.get(installed.install_id)!.state, "running");
+    assert.equal(lifecycle(installed.install_id)?.state, "running");
     const diffResponse = await request(`${base}/api/plugins/io.molis.work.diff/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.

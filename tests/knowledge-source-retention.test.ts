@@ -132,7 +132,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const lifecycleEvidence: Array<{ event: string; call_id?: string; audience?: string; audit?: string; available?: boolean; aborted?: boolean }> = [];
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { PluginRuntime } = await import("@molis-ai/molis-work-plugin-runtime");
   let version = 0;
   const definition = (withState: boolean) => definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.a4-source", version: `1.0.${version++}`, name: "A4 owner",
     kind: "app", publisher: { publisher_id: "example", signature: "a4-source" }, ...(version > 1 ? { upgrade_compatibility: { compatible_from_versions: Array.from({ length: version - 1 }, (_, index) => `1.0.${index}`) } } : {}), entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -202,7 +202,7 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
 test("A4-K a current legacy reader without a search source keeps the raw-subject reading contract", { timeout: 30_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
+  const { PluginRuntime } = await import("@molis-ai/molis-work-plugin-runtime");
   const { defineSubjectContextAction, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const home = await openTestHome(t, { catalogPolicy: false }), project = await home.createProject("reader only");
   const host: MolisWorkLocalHost = home.host;

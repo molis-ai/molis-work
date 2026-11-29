@@ -126,20 +126,23 @@ test("S-ui-locale-memory FSS-20 project preview cannot initialize unopened plugi
     const store = new DatabaseSync(installFile, { readOnly: true });
     try { return readPluginRuntimeRecords(store); } finally { store.close(); }
   };
-  const running = () => f.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list().filter(row => row.state === "running"));
+  const running = () => f.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).list()
+    .filter(row => row.state === "running").map(row => row.plugin_id).sort());
   const installedBefore = installs();
-  assert.deepEqual(await running(), []);
+  // A Home-level plugin (the shelf) runs for the whole Home before any project is opened; none of this project's runs yet.
+  const runningBefore = await running();
+  assert.ok(runningBefore.every(pluginId => pluginId.startsWith("system.")), `only Home-level plugins run before the project opens: ${runningBefore.join(", ")}`);
   const present = () => f.request(route, { authorized: false, headers: { ...headers, "x-molis-work-ui-locale": "en" } });
   const denied = await present();
   assert.equal(denied.status, 503, await denied.text());
   assert.deepEqual(denied.headers.getSetCookie(), []);
   assert.equal(version(), before, "no project writes, including installation/authoring initialization");
   assert.deepEqual(installs(), installedBefore, "the preview installed nothing");
-  assert.deepEqual(await running(), [], "the preview did not start Goals or any other plugin");
+  assert.deepEqual(await running(), runningBefore, "the preview did not start Goals or any other plugin");
   assert.equal(readUiLocale(f.home), null);
   const opened = await f.request(route, { authorized: false, headers });
   assert.equal(opened.status, 200, await opened.text());
-  assert.ok((await running()).length > 0);
+  assert.ok((await running()).some(pluginId => !runningBefore.includes(pluginId)), "opening the project starts its plugins");
   const afterOpening = version(), prepared = await present();
   assert.equal(prepared.status, 200, await prepared.clone().text());
   assert.match(await prepared.text(), /<html lang="en"/u);

@@ -151,7 +151,6 @@ for (const reinstalled of [false, true]) test(`MEM-V0-C2 queued Host restart ${r
   await f.host.close();
   if (reinstalled) {
     const { LocalSqliteStorage } = await import("@molis-ai/molis-work-storage");
-    const { SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
     const storage = new LocalSqliteStorage(f.project.database_path);
     try {
       const records = installRecordsOf(storage.db), original = records.get(payload.owner.install_id); assert.ok(original);

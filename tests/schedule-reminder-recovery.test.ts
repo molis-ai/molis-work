@@ -7,10 +7,9 @@ import { join } from "node:path";
 import { bindActionClient, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { getScheduleReminder, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, reminderActions, type ScheduleJobView } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, seedDemoBoard, scheduleServiceFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginInstallRecords, seedDemoBoard, scheduleServiceFor, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { scheduledOwnerPlugin, scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const confirmation = (view: ScheduleJobView) => ({ job_id: view.job_id,
   expected_installation_id: view.reminder!.installation!.installation_id, expected_generation: view.reminder!.installation!.generation });
@@ -33,7 +32,7 @@ async function fixture(t: Parameters<typeof scheduleRuntimeFixture>[0]) {
 }
 
 test("recovery respects the current installation's reminder limit and requires a running unique target", async t => {
-  const f = await fixture(t), installed = await f.record(), repository = installRecordsOf(f.db);
+  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.db);
   const at = new Date(Date.now() + 86400000).toISOString();
   const { id, job } = await setBeforeReinstall(f.db, f.sdk, f.person, at), input = confirmation(await f.view(job.job_id));
   repository.save({ ...installed, state: "disabled" });
@@ -54,7 +53,7 @@ test("recovery respects the current installation's reminder limit and requires a
 });
 
 test("W3-02-E: inactive or foreign installations cannot set or cancel reminders and receive coded failures", async t => {
-  const f = await fixture(t), installed = await f.record(), repository = installRecordsOf(f.db);
+  const f = await fixture(t), installed = await f.record(), repository = pluginInstallRecords(f.db);
   const at = new Date(Date.now() + 86400000).toISOString(), refused = { code: "schedule.job_invalid", kind: "invalid" };
   const unissued = bindActionClient(f.client, () => ({ ...f.caller, actor_id: "plugin:" + f.id, audience: "plugin", permissions: [], plugin_install_id: installed.install_id }));
   await assert.rejects(unissued.invoke(reminderActions.add, { at, text: "复习" }), { code: "host.plugin_caller_invalid" });
@@ -72,7 +71,7 @@ test("W3-02-E: inactive or foreign installations cannot set or cancel reminders 
 });
 
 test("reminder recovery rechecks consent, rolls back atomically and preserves cadence across restart", async t => {
-  const f = await fixture(t), repository = installRecordsOf(f.db), original = await f.record();
+  const f = await fixture(t), repository = pluginInstallRecords(f.db), original = await f.record();
   const at = new Date(Date.now() + 3600000).toISOString();
   const daily = await setBeforeReinstall(f.db, f.sdk, f.person, at, "daily"), once = await setBeforeReinstall(f.db, f.sdk, f.person, at);
   const enable = (enabled: boolean) => f.person.invoke(scheduleActions.setJobEnabled, { job_id: daily.job.job_id, enabled });
@@ -132,7 +131,9 @@ test("Schedule reminder recovery can be cancelled and re-reviewed after reinstal
   const { click, evaluate, waitFor } = await pluginFrameBrowser(t, b, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: projectId! });
   await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId!, audience: "user", permissions: [] }, ref);
-  const repository = installRecordsOf(store.db), original = repository.list().find(row => row.plugin_id === ownerPlugin.id)!;
+  // The installation as the Host's project sees and changes it (batch 109): the Home's row, its lifecycle kept by the instance running it.
+  const repository = await b.localHost!.withProject(ref, runtime => pluginInstallRecords(runtime.store.db));
+  const original = repository.list().find(row => row.plugin_id === ownerPlugin.id)!;
   const person = bindActionClient(b.localHost!.actionClient(ref), () => ({ actor_id: "web-user", project_id: projectId!, audience: "user", permissions: SCHEDULE_ACTION_PERMISSIONS }));
   const schedule = scheduleServiceFor(store.db);
   const { id: reminderId, job } = await setBeforeReinstall(store.db, ownerPlugin.actions(projectId!), person, new Date(Date.now() + 86_400_000).toISOString());

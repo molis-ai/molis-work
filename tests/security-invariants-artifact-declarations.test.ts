@@ -57,7 +57,9 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
       finally { store.close(); }
     } };
-  t.after(() => rig.close());
+  const closers = closeBeforeRemoval.get(t);
+  if (closers) closers.push(() => rig.close());
+  else t.after(() => rig.close());
   return rig;
 }
 const write = (versions: ReturnType<typeof openProjectVersionStores>, projectId: string, producerId: string, type: string, artifactId: string) => versions.artifacts.commands.registerVersion({
@@ -79,9 +81,20 @@ function productSources(directory: string, found: string[] = []): string[] {
   }
   return found;
 }
+/**
+ * The projects of a test's bare Homes close before those Homes' folders go: a closing project stops its plugins and saves their records in the
+ * install store beside its library, which a removed folder no longer takes. Hooks run in the order they were added, and a Home comes first.
+ */
+const closeBeforeRemoval = new WeakMap<TestContext, (() => Promise<void>)[]>();
 const bareHome = (t: TestContext) => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-artifact-declarations-")));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let closers = closeBeforeRemoval.get(t);
+  if (!closers) closeBeforeRemoval.set(t, closers = []);
+  const projects = closers;
+  t.after(async () => {
+    for (const close of projects.splice(0).reverse()) await close();
+    rmSync(home, { recursive: true, force: true });
+  });
   return home;
 };
 const types = () => declaredArtifactTypes().map(type => type.artifact_type_id);
@@ -191,13 +204,13 @@ test("RAC-416-R2 S-81 production restore refuses a missing exact release and an 
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), { ...undeclared, message: /Manifest|查不到/ });
   assert.deepEqual(r.state(), before);
-  // Break and restore the real table inside the isolated test database; the restore's new connection must observe the refusal.
-  r.p.store.db.exec("ALTER TABLE plugin_runtime_installs RENAME TO unavailable_test_installs");
+  // Break and restore the real install table (the Home's, batch 109) in the isolated test Home; the restore's new connection must observe the refusal.
+  installDatabaseFor(r.p.store.db).exec("ALTER TABLE plugin_runtime_installs RENAME TO unavailable_test_installs");
   try {
     await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "unreadable-installs")] }, r.home),
       { ...undeclared, message: /查不到/ });
     assert.deepEqual(r.state(), before);
-  } finally { r.p.store.db.exec("ALTER TABLE unavailable_test_installs RENAME TO plugin_runtime_installs"); }
+  } finally { installDatabaseFor(r.p.store.db).exec("ALTER TABLE unavailable_test_installs RENAME TO plugin_runtime_installs"); }
 });
 
 test("RAC-417-R1 S-82 a missing catalog project's library refuses installs and keeps another version's rule and user sample through real cleanup", async t => {

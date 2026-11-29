@@ -1,13 +1,12 @@
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 
 import { SCHEDULE_PLUGIN_ID, scheduleActions, SCHEDULE_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-schedule";
 import { openTestHome } from "./fixtures/test-home.js";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // The real settings endpoint returns after withdrawing the activation, not merely after hiding its UI.
 test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preserve tasks and restore the same installation", { timeout: 60_000 }, async t => {
@@ -17,7 +16,7 @@ test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preser
   const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const client = f.host.actionClient(project.reference);
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "Morning brief", instructions: "Summarize supplied facts", time: "08:30" });
-  const store = await f.host.withProject(project.reference, runtime => runtime.store), records = installRecordsOf(store.db);
+  const store = await f.host.withProject(project.reference, runtime => runtime.store), records = pluginInstallRecords(store.db);
   const before = records.list().find(record => record.plugin_id === SCHEDULE_PLUGIN_ID)!;
   assert.equal(before.state, "running");
   const clock = scheduleServiceFor(store.db), job = clock.get(created.task.job_id!)!;
@@ -34,7 +33,7 @@ test("SYS-15-S7: new projects enable Schedule; settings stop its Runtime, preser
   await f.host.closeProject(project.reference);
   assert.ok(!(await client.discover(caller)).some(view => view.provider.plugin_id === SCHEDULE_PLUGIN_ID), "reopening reads the persisted disabled membership");
   await change("POST");
-  const restored = await f.host.withProject(project.reference, runtime => installRecordsOf(runtime.store.db).get(before.install_id));
+  const restored = await f.host.withProject(project.reference, runtime => pluginInstallRecords(runtime.store.db).get(before.install_id));
   assert.equal(restored!.state, "running"); assert.equal(restored!.installation_generation, before.installation_generation);
   const listed = await client.invoke(caller, scheduleActions.list, {});
   assert.deepEqual(listed.tasks.map(task => task.task_id), [created.task.task_id]);

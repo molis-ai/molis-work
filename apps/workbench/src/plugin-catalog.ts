@@ -198,8 +198,8 @@ export function pluginDirectoryFor(running?: PluginDirectory): PluginDirectory {
 
 function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
   return { id, surface: id, label: view.slot === "stage" ? entry.name : view.title, glyph: view.icon ?? "package",
-    // There is no 个人 group (batch 109-3): every plugin is enabled per partition, and a view does not put itself in one.
-    group: view.group === "personal" ? null : view.group ?? null,
+    // The group the view declares (W5-06 2b); `personal` is the 计划与整理 group, a view's own placement, not a mark of the person's plugins.
+    group: view.group ?? null,
     // Only a plugin the project chooses can be the backbone or an extend entry, whoever built the directory.
     rail: entry.chosen ? view.rail ?? null : null, chosen: entry.chosen };
 }

@@ -506,13 +506,18 @@ export class PluginInstallService {
         this.ports.ledger.pinPublisher({ key_id, public_key_spki_base64: held.spki, label, pinned_at: this.now(), pinned_by: actorId });
         consentsChanged();
       }
-      const directory = this.ports.packages.save(held.bundle, held.pkg);
+      // A Skill pack whose version is kept with other content replaces it (user decision 2026-11-28: only the latest stays); a package with code
+      // is refused as before.
+      const replaceSkillPack = held.pkg.manifest.kind === 'content' && this.ports.packages.keepsOther(held.bundle, held.pkg)
+        ? () => { this.ports.packages.save(held.bundle, held.pkg, true); } : undefined;
+      const directory = replaceSkillPack ? this.ports.packages.keptDirectory(held.pkg) : this.ports.packages.save(held.bundle, held.pkg);
       const release = packagedRelease(held.pkg, directory, this.now());
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
       const sharedSecrets = chosen.secrets.length ? { secrets: chosen.secrets } : {};
-      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets };
+      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets,
+        ...replaceSkillPack ? { replaceSkillPack } : {} };
       const discardScopes: InstallScope[] = [
         ...(held.kept.home ? [{ kind: 'home' as const }] : []),
         ...(held.kept.project ? [{ kind: 'project' as const, project_id: held.project_id }] : []),

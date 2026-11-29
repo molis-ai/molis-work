@@ -64,6 +64,14 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
           reload_href: upgrade.reason === 'upgrade_activation_failed' ? `${prefix}/settings/plugins` : null },
       } }];
     }
+    // One that did not come back (its approval gone, its start refused) keeps its entry, and its stage is the Host's placeholder saying why, as
+    // the Home's was (RAC-2623). One switched off, or whose publisher the person took back, leaves the tool bar (RAC-2622, RAC-2622.1).
+    const reason = installed.recoveryErrors.get(item.plugin_id);
+    const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
+    if (reason !== undefined && code !== 'plugin.publisher_revoked' && item.state !== 'disabled' && item.state !== 'quarantined'
+        && words.ui.views.some(view => view.slot === 'stage')) {
+      return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: { surface, label, scope: 'project', reason, plugin_id: item.plugin_id, code, restart: null } }];
+    }
     if (item.state !== 'running' || installed.recoveryErrors.has(item.plugin_id)
         || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
     return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, surface, label, prefix, icon: words.ui.views.find(view => view.slot === 'stage')?.icon, installation: installedStageIdentity("project", item) }) }];

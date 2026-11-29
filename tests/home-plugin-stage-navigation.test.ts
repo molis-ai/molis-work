@@ -136,9 +136,11 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
   assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 200, "and its page opens");
 });
 
-test("RAC-2623 a package that did not come back draws no stage, and its page says why instead of framing it", mac, async t => {
+test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", mac, async t => {
   const h = await navHome(t);
   await h.install();
+  const surface = packageSurface((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID);
+  assert.ok(surface, "it draws its stage while it runs");
   // Its approval is gone, as when a project was copied without it: the package is installed and cannot start. The approval is the project's.
   await h.home.close(); await h.home.host.close();
   const db = new DatabaseSync(h.project.database_path);
@@ -153,7 +155,12 @@ test("RAC-2623 a package that did not come back draws no stage, and its page say
     assert.match(opened.text, reason, "the page says why");
     assert.ok(!opened.text.includes('"mode":"installed"'), "and is not the package's page");
     assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
-    assert.equal(entryOf(project.text, PACKAGE_PLUGIN_ID), undefined, "and the switcher offers none");
+    assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
+    assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"`, "u"), "with its button");
+    assert.match(project.text, reason, "the project's placeholder says why");
+    // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
+    const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";
+    assert.match(project.text, new RegExp(`<[^>]*(?:${at}[^>]*${mark}|${mark}[^>]*${at})`, "u"));
   } finally { await served.close(); await host.close(); }
 });
 

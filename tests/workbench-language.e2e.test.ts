@@ -509,7 +509,7 @@ test("FSS-35 FSS-36 FSS-38 the open Artifact library retitles exact saved versio
   const visit = (path: string) => b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + path }, b.sessionId));
   const pages = openPagesStore(b.homeDirectory, project), decks = openPptStore(b.homeDirectory, project);
   const marker = "固定正文校验标记", excerpt = marker + " & <示例>";
-  const body = { type: "doc", content: Array.from({ length: 40 }, (_, index) => ({
+  const body: Parameters<typeof pages.create>[0]["body"] = { type: "doc", content: Array.from({ length: 40 }, (_, index) => ({
     type: "paragraph", content: [{ type: "text", text: String(index) + " " + (excerpt + " ").repeat(5) }],
   })) };
   const note = pages.create({ title: "文档", body });
@@ -960,12 +960,15 @@ test("FSS-35 FSS-36 an opened Git review retitles the retained view without anot
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, b.sessionId));
   await b.waitFor("typeof molisWorkRequest === 'function' && typeof molisWorkRetitleRegion === 'function'");
   const date = "2026-11-09T12:34:00Z", raw = "回执保持原样", original = "<git> 文件原文";
-  const request: AgentReviewRequest = { reference: { owner: { kind: "agent-review" as const, project_id: "fixture", plugin_id: "io.molis.work.git", install_id: "install" }, id: "known", version: "proposal-1" }, review_id: "known", project_id: "fixture", plugin_id: "io.molis.work.git", kind: "git-index",
-    run: null, requested_at: date, expires_at: null, operation: { kind: "git-index", workspace_id: "review-ws", operation_id: "review-op" },
-    document: { kind: "git-index", action: "stage", workspace_name: "Review fixture", files: [{ path: "原路径", before_text: "before", after_text: original, before_mode: "100644", after_mode: "100644" }] } };
+  const request: AgentReviewRequest = { reference: { owner: { kind: "agent-review" as const, project_id: "fixture", plugin_id: "io.molis.work.git", install_id: "install" }, id: "known", version: "proposal-1" }, review_id: "known", project_id: "fixture", plugin_id: "io.molis.work.git", kind: "file-changes",
+    // Batch 109-2: Git's index review is a kind Git declares (`services.reviews`), shown in the platform's file-changes shape; its reconcile action answers the inspection.
+    run: null, requested_at: date, expires_at: null, operation: { kind: "git-index", workspace_id: "review-ws", operation_id: "review-op", writes_workspace: true, directory: "/review-ws",
+      plugin_text: { literal: "Git" }, reconcile_action: { capability_id: "git.reviews.reconcile", version: 1 } },
+    document: { kind: "file-changes", title_text: { literal: "Review fixture" }, action_text: { literal: "stage" },
+      files: [{ path: "原路径", before_text: "before", after_text: original, before_mode: "100644", after_mode: "100644" }] } };
   const view: AgentReviewRecoveryView = { review_id: request.review_id, message: { owner: "workbench", key: "workbench.agent-review.recovery-matches-before" },
     receipt: { review_id: request.review_id, status: "approved", decided_by: "tester", decided_at: date, note: null, effect_settled: false, effect_error: null, effect_uncertain: raw },
-    observation: { revision: "exact", observed_at: date, files: [{ path: "原路径", text: original, mode: "100644" }], matches_before: true, matches_after: false }, can_confirm_not_happened: true };
+    observation: { revision: "exact", observed_at: date, matches_before: true, matches_after: false }, can_confirm_not_happened: true };
   const rows = [{ request, receipt: view.receipt, decisions: { approve: { available: true as const }, reject: { available: true as const } } }];
   const payload = (locale: string) => runWithLocale(locale, () => ({ reviews: rows,
     html: renderAgentReviewSurface({ rows, primitives: { escape: escapeHtml, icon, formatDate: at => format.date(at, "datetime") } }),
@@ -990,10 +993,10 @@ test("FSS-35 FSS-36 an opened Git review retitles the retained view without anot
     await showReview();
   })()`);
   await b.click("[data-review-fixture] [data-agent-review-inspect]");
-  await b.waitFor("document.querySelector('[data-review-recovery-view] [role=status]')?.textContent.includes('当前暂存区与操作前一致')");
+  // The recovery view is one for every plugin's operation (batch 109-2): the kind's reconcile answer in the platform's words, without the observed files.
+  await b.waitFor("document.querySelector('[data-review-recovery-view] [role=status]')?.textContent.includes('当前内容与操作前一致')");
   await b.evaluate(`(() => {
     window.reviewPanel=document.querySelector('[data-review-recovery-view]');window.reviewInput=reviewPanel.querySelector('textarea');
-    window.reviewDetail=reviewPanel.querySelector('details');reviewDetail.open=true;
     reviewPanel.querySelector('input[type=checkbox]').click();
     reviewInput.value='  核对依据 · exact  ';reviewInput.dispatchEvent(new Event('input',{bubbles:true}));
     reviewInput.focus();reviewInput.setSelectionRange(2,8,'backward');
@@ -1003,16 +1006,16 @@ test("FSS-35 FSS-36 an opened Git review retitles the retained view without anot
   await chooseEnglishInSettings(t,b);
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
   await b.evaluate("reviewOwner.hidden=false; showReview()");
-  await b.waitFor("reviewPanel.querySelector('[role=status]').textContent.startsWith('The current Git index matches its state before')");
+  await b.waitFor("reviewPanel.querySelector('[role=status]').textContent.startsWith('The current contents match their state before')");
   const kept = `[reviewPanel===document.querySelector('[data-review-recovery-view]'), reviewInput===reviewPanel.querySelector('textarea'),
-    reviewInput.value,reviewInput.selectionStart,reviewInput.selectionEnd,reviewInput.selectionDirection,reviewDetail.open,
-    reviewPanel.querySelector('input[type=checkbox]').checked, reviewPanel.querySelector('pre').textContent,
+    reviewInput.value,reviewInput.selectionStart,reviewInput.selectionEnd,reviewInput.selectionDirection,
+    reviewPanel.querySelector('input[type=checkbox]').checked,
     reviewRequests.filter(request=>request.includes('/recovery')), reviewRequests.filter(request=>request.startsWith('POST '))]`;
-  const expected = [true,true,"  核对依据 · exact  ",2,8,"backward",true,true,original,["GET /api/agent/reviews/recovery"],[]];
+  const expected = [true,true,"  核对依据 · exact  ",2,8,"backward",true,["GET /api/agent/reviews/recovery"],[]];
   assert.deepEqual(await b.evaluate(kept), expected, "the hidden view is current when shown, without rerunning an inspection");
   await b.evaluate("reviewInput.focus({preventScroll:true})");
   await chooseEnglishInSettings(t,b,"zh");
-  await b.waitFor("reviewPanel.querySelector('[role=status]').textContent.startsWith('当前暂存区与操作前一致')");
+  await b.waitFor("reviewPanel.querySelector('[role=status]').textContent.startsWith('当前内容与操作前一致')");
   assert.deepEqual(await b.evaluate(kept), expected);
   assert.equal(await b.evaluate("document.activeElement===reviewInput"), true);
 });
@@ -1547,7 +1550,8 @@ test("FSS-20 FSS-27 FSS-35 FSS-36 discussion retitles the open conversation and 
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(project) }, b.sessionId));
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'zh' && !!document.querySelector('[data-side-tabs]') && document.querySelector('a[data-ui-language=en]')?.getClientRects().length");
   await choose("en");
-  assert.deepEqual(reads, [], "a discussion that has never opened costs no language reads");
+  // A copy, so the assertion does not narrow the list to an empty one for the reads asserted below.
+  assert.deepEqual([...reads], [], "a discussion that has never opened costs no language reads");
   await choose("zh");
   assert.equal(await b.evaluate("fetch('/im?embedded=1',{headers:{'x-molis-work-ui-locale':'en'}}).then(answer=>answer.status)"), 403);
   await b.click("[data-side-tab=discussion]");

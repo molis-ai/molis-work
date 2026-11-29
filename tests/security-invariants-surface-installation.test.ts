@@ -101,7 +101,7 @@ test("S-surface-composition SCS-16 Placement can call into the project while its
 test("S-surface-composition SCS-16 the Runtime refuses a presented definition without its trusted catalog hook", async t => {
   const publisher = newPublisher(), bundle = surfacePackage(publisher);
   const definition: PluginDefinition = { manifest: readSandboxPackage(bundle.payload).manifest, execution: "sandbox", start: async () => ({ kind: "app" }) };
-  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set() });
+  const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { scope: "project", hostIds: new Set() });
   assert.throws(() => runtime.install({ definition, grants: ["storage:private"], deployment: "local", trust: { level: "pinned", publisher_key_id: publisher.identity } }),
     { code: "plugin.declaration_invalid" });
   assert.deepEqual(repository.list(), []);
@@ -138,7 +138,8 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
 });
 
 test("S-sandbox-presentation a signed integration cannot carry presentation, read protocols or external action metadata", () => {
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  // An integration package writes no runtime scope since batch 109-3 (`partition`): it installs into a project partition.
+  const publisher = newPublisher(), original = integrationPackage(publisher, { partition: true });
   assert.equal(readSandboxIntegrationPackage(original.payload).manifest.kind, "integration");
   for (const mutate of [
     (contract: SandboxPluginContract) => { contract.presentation = { objects: [] }; },

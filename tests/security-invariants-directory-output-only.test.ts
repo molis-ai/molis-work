@@ -54,10 +54,14 @@ async function openHost(t: TestContext) {
   return {
     projectId: f.projectId, ids, actions, reviews: f.agent.agentHost.reviews,
     git: (name: string, ...args: string[]) => gitIn(repos[name]!, ...args),
-    /** The person makes the input the output; the former output stays in the project as an input only. */
+    /**
+     * The person makes the input the output; the former output stays in the project as an input only, under its own folder id. It is made an
+     * input as well first: an output that is nothing else leaves the project when another becomes the output, and adding it back is another
+     * folder (a review names its folder by id since batch 109-2, so that one would be refused as gone, not as only an input).
+     */
     async swapOutput() {
-      await person.invoke(f.person, projectDirectoryActions.setOutput, { workspace_id: inputId, expected_revision: (await directories()).revision });
       await person.invoke(f.person, projectDirectoryActions.addInput, { workspace_path: f.repo, expected_revision: (await directories()).revision } as never);
+      await person.invoke(f.person, projectDirectoryActions.setOutput, { workspace_id: inputId, expected_revision: (await directories()).revision });
       const now = await directories();
       assert.deepEqual(now.directories.find(row => row.canonical_path === f.repo)?.roles, ["input"], "the former output is only an input");
     },
@@ -155,8 +159,10 @@ async function openAgentHost(t: TestContext) {
   const host = new MolisWorkLocalHost({ completeText: null, workspacesFor, workspaceFor, directoriesFor });
   const reference = molisWorkHostProjectReference({ databasePath: join(f.root, "project.sqlite"), projectId: "project" });
   const composition = composeAgentHost({ localHost: host, workspaceFor, workspacesFor, directoriesFor });
-  const store = new LocalProjectDatabase(join(f.root, "plugins.sqlite"));
-  t.after(async () => { await composition.dispose(); await host.close(); store.close(); });
+  t.after(async () => { await composition.dispose(); await host.close(); });
+  // The plugin is installed beside the project's own library, so the Host reads it among the project's installations (`projectPluginInstalls`)
+  // and finds the worktrees made under its installation (batch 109-2: a Host worktree is an installation's derived directory of the output).
+  const store = await host.withProject(reference, runtime => runtime.store);
   const sessions: unknown[] = [], starts: AgentStartRequest[] = [];
   let owner: AgentSessionOwner | undefined;
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
@@ -174,7 +180,7 @@ async function openAgentHost(t: TestContext) {
   const context = plugin.context("project");
   owner = { project_id: "project", plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };
   const at = (folder: { canonical_path: string }) => ({ canonical_path: folder.canonical_path, realpath_verified: true as const });
-  return { ...f, actions: plugin.actions("project"), sessions, starts, at };
+  return { ...f, actions: plugin.actions("project"), sessions, starts, at, installId: context.install_id };
 }
 
 test("S-directory-output-only SSC-15 an Agent session does not open in a folder that is only an input: the Runtime is not asked", { timeout: 60_000 }, async t => {
@@ -201,8 +207,8 @@ test("S-directory-output-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Ag
   execFileSync("git", ["init", "-q", h.output.canonical_path]);
   gitIn(h.output.canonical_path, "add", "README.md");
   gitIn(h.output.canonical_path, "commit", "-q", "-m", "fixture");
-  // Git makes the worktree in its derived directory beside the output (batch 109-2); the Host finds it there for Git's installation.
-  const worktrees = testWorktreePort(h.output.canonical_path), made = await worktrees.create(writerId("worktree-use"));
+  // A plugin makes the worktree in its derived directory beside the output (batch 109-2); the Host finds it there for that installation.
+  const worktrees = testWorktreePort(h.output.canonical_path, { install_key: h.installId }), made = await worktrees.create(writerId("worktree-use"));
   t.after(() => worktrees.vcs.close());
   const tree = { canonical_path: made.directory, realpath_verified: true as const };
   const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输出目录里", directory: h.at(h.output) }]);

@@ -7,37 +7,36 @@ import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { streamLines, streamProbe } from "./fixtures/plugin-stream.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
-for (const scope of ["home", "project"] as const) {
-  test(`W5-01-STREAM-01 ${scope} HTTP hands action progress on before its sole result and preserves JSON`, { timeout: 60_000 }, async t => {
-    const probe = streamProbe(scope), release = deferred(), entered = deferred();
-    const { request, project } = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition] } });
-    const current = scope === "project" ? await project("Stream project") : undefined;
-    const prefix = `${current ? `/projects/${current.project_id}` : ""}/api/plugins/${probe.id}`;
-    const original = probe.behavior.action;
-    probe.behavior.action = async (caller, context) => {
-      caller.on_progress?.({ stage: "entered", progress: 0 }); entered.resolve(); await release.promise;
-      return original(caller, context);
-    };
-    try {
-      const response = await request(`${prefix}/run`, { method: "POST", body: {} });
-      await entered.promise;
-      const reader = response.body!.getReader(), first = await reader.read();
-      assert.deepEqual(JSON.parse(new TextDecoder().decode(first.value)), { type: "progress", stage: "entered", progress: 0 });
-      release.resolve();
-      let rest = "";
-      for (;;) { const part = await reader.read(); if (part.done) break; rest += new TextDecoder().decode(part.value); }
-      const lines = rest.trim().split("\n").map(line => JSON.parse(line));
-      assert.deepEqual(lines.map(line => line.type), ["progress", "result"]);
-      assert.equal(lines[0].text_delta, "正文");
-      assert.deepEqual(lines[1].result, { project_id: current?.project_id ?? null, value: "saved" });
-      assert.equal(probe.contexts.at(-1)!.services!.storage!.get("result"), "saved");
-      probe.behavior.action = original;
-      const plain = await request(`${prefix}/json`, { method: "POST", body: {} });
-      assert.match(plain.headers.get("content-type")!, /application\/json/);
-      assert.deepEqual(await plain.json(), lines[1].result);
-    } finally { release.resolve(); }
-  });
-}
+// Only a project's partition runs an ordinary plugin (batch 109-3): the Home variant of this case went with the Home plugin runtime.
+test("W5-01-STREAM-01 project HTTP hands action progress on before its sole result and preserves JSON", { timeout: 60_000 }, async t => {
+  const probe = streamProbe("project"), release = deferred(), entered = deferred();
+  const { request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const current = await project("Stream project");
+  const prefix = `/projects/${current.project_id}/api/plugins/${probe.id}`;
+  const original = probe.behavior.action;
+  probe.behavior.action = async (caller, context) => {
+    caller.on_progress?.({ stage: "entered", progress: 0 }); entered.resolve(); await release.promise;
+    return original(caller, context);
+  };
+  try {
+    const response = await request(`${prefix}/run`, { method: "POST", body: {} });
+    await entered.promise;
+    const reader = response.body!.getReader(), first = await reader.read();
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(first.value)), { type: "progress", stage: "entered", progress: 0 });
+    release.resolve();
+    let rest = "";
+    for (;;) { const part = await reader.read(); if (part.done) break; rest += new TextDecoder().decode(part.value); }
+    const lines = rest.trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(lines.map(line => line.type), ["progress", "result"]);
+    assert.equal(lines[0].text_delta, "正文");
+    assert.deepEqual(lines[1].result, { project_id: current.project_id, value: "saved" });
+    assert.equal(probe.contexts.at(-1)!.services!.storage!.get("result"), "saved");
+    probe.behavior.action = original;
+    const plain = await request(`${prefix}/json`, { method: "POST", body: {} });
+    assert.match(plain.headers.get("content-type")!, /application\/json/);
+    assert.deepEqual(await plain.json(), lines[1].result);
+  } finally { release.resolve(); }
+});
 
 // The probes below run in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin); `servePartition` asks each route
 // under that project's path.

@@ -485,7 +485,6 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.equal(parsed.overview_projection?.rolling_window, true);
   assert.throws(() => assertContributionMatchesManifest(parsed, { kind: "app" }), { code: "plugin.contribution_unredeemed" });
   assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { kind: "app", onDue: async () => ({}) }));
-  assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { kind: "app" }, { partial: true, outside_project: true }));
   assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), /rolling_window/u);
   assert.deepEqual(parsed.overview_projection?.title_text, { key: "sample-todo.overview.title" });
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "待办" } } })), "literal TextRef accepted consistently");

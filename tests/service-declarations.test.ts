@@ -7,8 +7,10 @@ import { defineSettingsActions, parsePluginManifest } from "@molis-ai/molis-work
 import { IMAGES_IMAGE_GENERATION } from "@molis-ai/molis-work-plugin-images";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
+import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P3: a plugin's image connections are declared in its
 // Manifest (`image_generation`) and nowhere else. A Manifest's own model choice (`settings_entries.model_configuration`) was retired with its
@@ -58,11 +60,19 @@ test("RAC-312 Images' image connections are its own Manifest's declaration and n
 const declaring = (definition: PluginDefinition, extra: Record<string, unknown>): PluginDefinition => ({ ...definition, manifest: { ...definition.manifest, ...extra,
   permissions: [...definition.manifest.permissions, { permission: "model:invoke", reason: "用模型" }] } });
 
+// Batch 109-3: no plugin is installed into the Home's runtime any more (it runs the Host's own surfaces); a plugin runs in each project it is
+// added to. A definition installed beside the Host's start list there (the test admits the object to the process, S-75 ⑥) that declares image
+// connections is still refused to start with its own code: it is not given the service, and it is not started without it.
 test("RAC-313 a definition that declares image connections and is not on the Host's start list is refused to start with its own code", async t => {
-  const listed = ownerFilesProbe("listedset"), installed = new Set<PluginDefinition>();
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [listed.entry()], installed } });
-  const platform = await host.homePlugins!.ready();
-  const name = "besideimages", beside = ownerFilesProbe(name);
+  const listed = ownerFilesProbe("listedset", "project"), installed = new Set<PluginDefinition>();
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [listed.withoutFiles()], installed } });
+  const project = await f.project("Images beside the start list");
+  // Reaching the project's actions opens its plugins' platform.
+  await f.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: [] });
+  const store = await f.host.withProject(project.reference, runtime => runtime.store);
+  const platform = await runningProjectPlatform(store, project.project_id);
+  assert.ok(platform, "the project's platform runs");
+  const name = "besideimages", beside = ownerFilesProbe(name, "project");
   const definition = declaring(beside.withoutFiles(), { image_generation: { store_name: name, read_permission: beside.read, write_permission: beside.write, generate_permission: beside.write } });
   installed.add(definition); // the test acts as the Host's code here: it admits this one object to the process (S-75 ⑥)
   const { install } = platform.runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [...beside.permissions, "model:invoke"] });

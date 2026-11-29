@@ -4,10 +4,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
+import type { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
 
 test("project folders are readable through one action id by the person and by exactly granted clients", { timeout: 60_000 }, async t => {
@@ -18,13 +19,16 @@ test("project folders are readable through one action id by the person and by ex
   await writeFile(join(folder, "docs", "plan.md"), "# 发布计划\n先修导出。\n");
   await writeFile(join(root, "outside.txt"), "不属于工作目录");
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: folder });
-  const workspace = { workspace_id: "workspace-read", canonical_path: folder, realpath_verified: true, display_name: "repository" };
-  // The folder reads are the Host's own, so no installed plugin makes them unavailable; this policy switches them off to try a grant the Host refuses.
+  // The folder reads are the Host's own and the Git plugin's, both of the folder the person linked to the project (its directory list), so no
+  // installed plugin makes them unavailable; this policy switches the file read off to try a grant the Host refuses.
   let reading = true;
-  const home = await openTestHome(t, { host: { workspacesFor: async () => [workspace], actionAvailability: (_caller, action) => reading || action.capability_id !== workspaceReadActions.file.capability_id
+  const home = await openTestHome(t, { host: { actionAvailability: (_caller, action) => reading || action.capability_id !== workspaceReadActions.file.capability_id
     ? { available: true } : { available: false, code: "fixture.reads_offline", reason: "文件读取暂不可用" } } });
   const { host } = home;
-  const project = await home.createProject("读取");
+  // The repository read is the Git plugin's (`git.inspect`, batch 109-2), so the project has Git enabled.
+  const project = await home.createProject("读取", ["git"]);
+  const workspace = await home.withCatalog({ homeDirectory: home.home }, (catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>) =>
+    catalog.addWorkspaceProject({ canonical_path: folder, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
   const reference = project.reference;
   const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["workspace:read"] };
   const client = host.actionClient(reference);

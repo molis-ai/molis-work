@@ -1,11 +1,9 @@
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { sceneConfigurationActions, ActionError, bindActionClient, type ActionDefinition, type ActionSceneDefinition, type ActionSceneBinding, type ActionSceneHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalActionGatewayClient, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
@@ -14,7 +12,7 @@ import { functionContextActions, publishedFunctionAction } from "@molis-ai/molis
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { grantMcpActions, revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 test("PFG-19: unknown registered scenes can be authored in the real editor, support one-step publish and enable, retain missing references, and report actual plugin-owned usages", { timeout: 120_000 }, async t => {
   const inputs: string[] = [];
@@ -22,7 +20,9 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     async evaluate(_key, record, input) { inputs.push(input); return { primitive: "noul", noul: 0.9, choice: null,
       score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } };
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, functions); if (!browser) return;
+  // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
+  const admitted = new Set<PluginDefinition>();
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, functions, undefined, {}, { installed: admitted }); if (!browser) return;
   const { localHost, store, projectId, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate, reloadPage, origin, web } = browser;
   assert.ok(localHost); assert.ok(projectId);
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
@@ -75,7 +75,8 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     async start() { return { kind: "app", actions: [{ ...read, handle: () => note() }, { ...write, handle: (_caller, value) => {
       store.db.prepare("UPDATE fixture_review_notes SET state = ? WHERE id = 'note-1'").run((value as { state: string }).state); return note();
     } }], action_scenes: [handler(scene), handler(nextVersion), handler(other)] }; } });
-  const runtime = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  admitted.add(plugin);
+  const runtime = await projectPluginRuntime(localHost, reference);
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;
   await runtime.start(install.install_id);
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "审核新笔记", function_key: "review_note" }), functions);

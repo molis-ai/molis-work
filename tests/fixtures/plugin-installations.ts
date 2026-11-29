@@ -1,5 +1,5 @@
 import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installDatabaseOf, openHomePluginStore, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { installDatabaseOf, openHomePluginStore, pluginInstallRecords, runningProjectPlatform, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact, type PluginRuntimeDatabase, type PluginRuntimeReleaseArtifactDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
 import path from "node:path";
@@ -49,4 +49,15 @@ export function recordInstallation(library: InstallDatabase, manifest: PluginMan
     publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "host", manifest_digest: artifact.manifest_digest, deployment: "local",
     selected_entrypoint: "main", grants: [], execution: "host", state, recovery_count: 0, last_error_code: null, installed_at: at, updated_at: at, uninstalled_at: null, retain_private_data: true };
   new SqlitePluginRuntimeRepository(db).save(record);
+}
+
+/**
+ * The Runtime of a project's own plugin platform, where a test installs a plugin it admitted to the process (`pluginFixtures.installed`,
+ * S-75 ⑥). A partition runs its plugins on its platform over the Home's one install table (batch 109), so a test builds no second Runtime
+ * over the partition's records: one would keep the plugin's lifecycle where no reader of the partition sees it.
+ */
+export async function projectPluginRuntime(host: MolisWorkLocalHost, reference: Parameters<MolisWorkLocalHost["withProject"]>[0]) {
+  const platform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, reference.project_id), { activatePlugins: true });
+  if (!platform) throw new Error(`the plugins of ${reference.project_id} do not run`);
+  return platform.runtime;
 }

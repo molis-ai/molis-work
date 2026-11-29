@@ -66,11 +66,6 @@ async function openPluginPage(t: TestContext, fixture: "permissions" | "enable" 
         json(409, { code: "actions.provider_replaced", error: "原项目插件安装已变化，请重新查看" });
         return;
       }
-      if (fixture === "enable" && url === "/api/settings/plugin-permissions/enable") {
-        seen.push({ url, body: JSON.parse(text) });
-        json(200, { plugin_id: homePlugin.plugin_id, state: "running" });
-        return;
-      }
       json(404, { code: "actions.not_found", error: "stub" });
     });
   });
@@ -108,7 +103,7 @@ async function openPluginPage(t: TestContext, fixture: "permissions" | "enable" 
     while (seen.length < count && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 40));
     return seen;
   };
-  return { page, seen, requests, prefix, projectPlugin, homePlugin };
+  return { page, seen, requests, prefix, projectPlugin };
 }
 
 test("RAC-959 S-94 the 插件 page, run in a browser, lists every permission a plugin asked for with no switch", { timeout: 120_000 }, async t => {
@@ -122,13 +117,13 @@ test("RAC-959 S-94 the 插件 page, run in a browser, lists every permission a p
   assert.deepEqual(seen, [], "showing the permissions sends nothing");
 });
 
-test("SCS-08 settings enable sends the displayed project release and keeps the Home request separate", { timeout: 120_000 }, async t => {
+test("SCS-08 settings enable sends the displayed project release; a Home row has no enable step", { timeout: 120_000 }, async t => {
   const browser = await openPluginPage(t, "enable"); if (!browser) return;
-  const { page, prefix, projectPlugin, homePlugin, requests, seen } = browser;
+  const { page, prefix, projectPlugin, requests, seen } = browser;
   const project = "[data-plugin-trust-list] .plugin-trust-actions button:first-child";
-  const home = "[data-plugin-trust-home] .plugin-trust-actions button:first-child";
   assert.equal(await page.evaluate(`document.querySelector('${project}').textContent`), "启用");
-  assert.equal(await page.evaluate(`document.querySelector('${home}').textContent`), "启用");
+  // A signed package is switched on in the partition it is installed in (batch 109-3): the Home's own row draws no such button.
+  assert.equal(await page.evaluate("document.querySelector('[data-plugin-trust-home] .plugin-trust-actions button')"), null);
   projectPlugin.installation_generation = "new-generation";
   projectPlugin.manifest_digest = "b".repeat(64);
   await page.click(project);
@@ -138,7 +133,4 @@ test("SCS-08 settings enable sends the displayed project release and keeps the H
     plugin_id: projectPlugin.plugin_id, expected_installation: { scope: "project", install_id: "project-install",
       installation_generation: "shown-generation", version: "1.0.0", manifest_digest: "a".repeat(64) },
   } }], "the refused request cannot read a newer row and retry");
-  await page.click(home);
-  await requests(2);
-  assert.deepEqual(seen[1], { url: "/api/settings/plugin-permissions/enable", body: { plugin_id: homePlugin.plugin_id } });
 });

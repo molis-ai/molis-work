@@ -289,8 +289,10 @@ class VcsExecutor {
     if (!this.programs.has(program)) return false;
     let known = this.versions.get(program);
     if (!known) {
+      // Only a program found is remembered: one missing is asked again, so installing it (as the page says to) needs no restart.
       known = this.probeVersion(program);
       this.versions.set(program, known);
+      void known.then(found => { if (!found && this.versions.get(program) === known) this.versions.delete(program); });
     }
     return known;
   }

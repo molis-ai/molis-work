@@ -129,7 +129,7 @@ test("VUX-40: with a real repository, Git's changes, branches, commit and confli
   assert.deepEqual(await evaluate<string[]>(HAN_IN("[data-companion=git]")), [], "Git in English");
   assert.match(await evaluate<string>("document.querySelector('[data-companion=git] [data-git-pr-support]').textContent"), /^The remote “origin” is a local path \(.*english-remote\.git\), not on GitHub\./, "VUX-40: the note names the remote and its path in English");
   assert.deepEqual(await evaluate("gitPrAnswers.at(-1)"), { outcome: "pr-support", tool: "unsupported", host: null,
-    message: `远端「origin」是本机路径（${remote}），不在 GitHub 上；目前只支持经 GitHub CLI 建 PR`, local_remote: { name: "origin", url: remote } });
+    message: `Remote “origin” is a local path (${remote}), not on GitHub. Pull requests are currently opened only through the GitHub CLI`, local_remote: { name: "origin", url: remote } });
   assert.equal(await evaluate("document.querySelector('[data-git-pr-create]').disabled"), true);
   assert.equal(await evaluate("document.querySelector('[data-companion=git] [data-git-commit]').textContent"), "Commit 1 staged file…", "one staged file reads as one (VUX-40 counts)");
   git("add", "todo.md");
@@ -153,20 +153,20 @@ test("VUX-40: with a real repository, Git's changes, branches, commit and confli
     assert.equal(await evaluate("document.querySelector('[data-git-pr-create]').disabled"), tool !== "ready");
   };
   git("remote", "remove", "origin");
-  await readPR("unsupported", null, "这个仓库还没有远端", "This repository has no remote yet");
+  await readPR("unsupported", null, "This repository has no remote yet", "This repository has no remote yet");
   git("remote", "add", "origin", "https://gitlab.example.com/acme/demo.git");
-  await readPR("unsupported", "gitlab.example.com", "远端在 gitlab.example.com，目前只支持经 GitHub CLI 建 PR", "The remote is on gitlab.example.com. Only opening PRs through the GitHub CLI is supported for now.");
+  await readPR("unsupported", "gitlab.example.com", "The remote is on gitlab.example.com. Pull requests are currently opened only through the GitHub CLI", "The remote is on gitlab.example.com. Only opening PRs through the GitHub CLI is supported for now.");
   git("remote", "set-url", "origin", "https://github.com/acme/demo.git");
   const bin = join(homeDirectory, "fixture-bin"), gh = join(bin, "gh"), originalPath = process.env.PATH;
   await mkdir(bin);
-  const cli = (version: number, auth: number) => writeFile(gh, `#!/bin/sh\ncase "$*" in\n  --version) exit ${version};;\n  "auth status --hostname github.com") exit ${auth};;\nesac\nexit 99\n`, { mode: 0o755 });
+  const cli = (version: number, auth: number) => writeFile(gh, `#!/bin/sh\ncase "$*" in\n  --version) exit ${version};;\n  "auth status --hostname=github.com") exit ${auth};;\nesac\nexit 99\n`, { mode: 0o755 });
   try {
     await cli(127, 1); process.env.PATH = bin + delimiter + originalPath;
-    await readPR("missing", "github.com", "这台电脑没有安装 GitHub CLI（gh），装好并登录后即可建 PR", "GitHub CLI (gh) isn’t installed on this computer. Install it and sign in, then you can open a PR.");
+    await readPR("missing", "github.com", "The GitHub CLI (gh) is not installed on this computer. Install it and sign in to open pull requests", "GitHub CLI (gh) isn’t installed on this computer. Install it and sign in, then you can open a PR.");
     await cli(0, 1);
-    await readPR("unauthenticated", "github.com", "GitHub CLI 还没有登录 github.com；在终端运行 gh auth login 后即可建 PR", "The GitHub CLI isn’t signed in to github.com. Run gh auth login in a terminal, then you can open a PR.");
+    await readPR("unauthenticated", "github.com", "The GitHub CLI is not signed in to github.com. Run gh auth login in a terminal to open pull requests", "The GitHub CLI isn’t signed in to github.com. Run gh auth login in a terminal, then you can open a PR.");
     await cli(0, 0);
-    await readPR("ready", "github.com", "可以经 GitHub CLI 在 github.com 建 PR", "You can open a PR on github.com through the GitHub CLI");
+    await readPR("ready", "github.com", "Pull requests can be opened on github.com through the GitHub CLI", "You can open a PR on github.com through the GitHub CLI");
   } finally { process.env.PATH = originalPath; }
 
   // The project folder's own reader (the side panel's 资料; the Files page it replaced retired in batch 06) speaks English too.

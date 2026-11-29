@@ -108,7 +108,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
-import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { commandFromPluginPage, homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { homePluginEntries } from "./plugin-registry.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { hostLog, logSearchIndexFailure, repeatingFailure } from "./host-log.js";
@@ -767,12 +767,14 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     host.callLog?.record(caller, action, outcome);
     // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
     // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
-    const provider = action.provider_id, projectId = caller.project_id;
+    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; coordinator 2026-11-29): the
+    // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
+    const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller);
     if (outcome.ok && action.operation === "command" && provider) {
       host.search?.changed(provider, projectId);
       refreshAfterScheduledAction(caller, action, () => {
         host.homePlugins?.invalidateView(provider);
-        if (projectId) partitionCommandCompleted(home(), projectId, provider);
+        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);
       });
     }
   } };

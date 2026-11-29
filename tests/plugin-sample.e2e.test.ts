@@ -1,7 +1,6 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -437,10 +436,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
     const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
     const installId = installed.install.install_id;
-    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied");
+    // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
+    assert.deepEqual([...installed.install.grants].sort(), definition.manifest.permissions.map(permission => permission.permission).sort());
     assert.equal(artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 0);
     assert.deepEqual(ui.list(), []);
-    runtime.grant(installId, definition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(installId);
     const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user",
       permissions: definition.manifest.permissions.map(permission => permission.permission) };

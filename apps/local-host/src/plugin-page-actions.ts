@@ -108,7 +108,7 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
       ? await request.person() : undefined;
     if (person) { await request.beforeEffect(); check(undefined, view.action.permissions); }
     const route = projectRouteControl(pluginRouteControl(request.signal, options.caller.assertActive, request.assertCurrent),
-      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() });
+      request.project_id, options.client, request.beforeBackgroundEffect, person, { id: randomUUID() }, { plugin_id: manifest.plugin_id });
     try {
       const result = await options.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id,
         operation: view.operation, action: view.action }, request.input, route.control);

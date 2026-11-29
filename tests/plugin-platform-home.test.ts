@@ -119,7 +119,8 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       assert.equal(declarations.has(closed.typeId), false);
       assert.equal(declarations.get(open.typeId)?.plugin_id, open.pluginId);
       assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_id === closed.pluginId), false);
-      assert.equal(installedArtifacts.known().has(closed.pluginId), false);
+      // Its installation is the Home's (one install table, batch 109): still known to the open project, though nothing of it is in effect there.
+      assert.equal(installedArtifacts.known().has(closed.pluginId), true);
       assert.equal(installedArtifacts.known().has(open.pluginId), true);
       assert.equal(await open.options.actions.client.invoke(asUser(open.options.project_id), open.action, {}), `hello from ${open.pluginId}`);
     } finally {

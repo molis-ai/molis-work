@@ -1,13 +1,11 @@
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
@@ -17,7 +15,7 @@ import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
-import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { installRecordsOf, projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 test("RAC-2518 a late authoring create cannot revive an old source, and an explicit retry recovers that exact draft after hide/reopen", { timeout: 90000 }, async t => {
   const provider: TypeSafeProvider = { async evaluate(_key, record) { return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
@@ -147,7 +145,9 @@ test("RAC-2910 the actual Feed page obeys whether its installation holds Functio
 });
 
 test("Feed discovers an installed plugin judgment, previews without admission, saves and really consumes it on desktop and narrow screens", { timeout: 90000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
+  // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
+  const admitted = new Set<PluginDefinition>();
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { installed: admitted }); if (!b) return;
   const { localHost, store, projectId, homeDirectory, command, sessionId, navigate, origin } = b;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, b, "feed");
   assert.ok(localHost); assert.ok(projectId);
@@ -165,7 +165,8 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
-  const runtime = new PluginRuntime(installRecordsOf(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  admitted.add(plugin);
+  const runtime = await projectPluginRuntime(localHost, reference);
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install;
   await runtime.start(install.install_id);
   const section = `[data-feed-out-rules="${source.source_id}"]`;

@@ -176,8 +176,8 @@ export function perPartitionPlugins(home: string): ReadonlySet<string> {
  * A command of this provider completed in this partition: the pages of the plugin behind it there read again, without the plugin calling
  * `services.ui.invalidate` (batch 109, user 2026-11-28; a Home instance's did, `HomePluginHost.invalidateView`). Nothing runs here: nothing moves.
  */
-export function partitionCommandCompleted(home: string | undefined, partitionId: string, providerId: string): void {
-  existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId);
+export function partitionCommandCompleted(home: string | undefined, partitionId: string, providerId: string, askedByPage?: string): void {
+  existingPartitionPluginHost(home)?.invalidateProviderViews(partitionId, providerId, askedByPage);
 }
 
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */
@@ -482,12 +482,14 @@ export class PartitionPluginHost {
   /**
    * The pages of the running plugin whose actions this provider registers in this partition read again (`partitionCommandCompleted`). Matched
    * by the provider its installation registers (`resolveActionProviderId`): the plugin_id of one that ships with the Host, else its installation.
+   * `askedByPage` is the plugin whose own page sent the command (`commandFromPluginPage`): that page reads itself again, so its pages are left out.
    */
-  invalidateProviderViews(partitionId: string, providerId: string): void {
+  invalidateProviderViews(partitionId: string, providerId: string, askedByPage?: string): void {
     for (const platform of this.allPlatforms(partitionId)) {
       for (const state of platform.supervisor.states()) {
         const installId = state.install_id;
-        if (state.status !== "running" || !installId || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
+        if (state.status !== "running" || !installId || state.plugin_id === askedByPage
+          || ![state.plugin_id, installId, sandboxProviderId(state.plugin_id)].includes(providerId)) continue;
         let provider: string;
         try { provider = resolveActionProviderId(platform.runtime.get(installId)); } catch { continue; }
         if (provider === providerId) platform.invalidateView(state.plugin_id);

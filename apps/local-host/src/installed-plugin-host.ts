@@ -398,11 +398,13 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
        * upgraded first when the package is newer (its partition libraries then move in every partition, ruling (a)).
        */
       installPackage: async (release: InstalledRelease, input: { consent: true; enableHere?: (pluginId: string) => Promise<void>; onlyHere?: (pluginId: string) => Promise<void> } & InstalledPackageControl) => {
-        const { enableHere, onlyHere, ...control } = input, pluginId = release.pluginId, next = release.packaged?.manifest;
+        const { enableHere, onlyHere, replaceSkillPack, ...control } = input, pluginId = release.pluginId, next = release.packaged?.manifest;
         const standing = platform.runtime.list().find(item => item.plugin_id === pluginId && isInstalledPackage(item) && item.state !== 'uninstalled');
-        // A Skill pack has no versions (user decision 2026-11-28): one that changes scope or is not a higher version replaces the installed pack.
+        // A Skill pack has no versions (user decision 2026-11-28): one that changes scope, is not a higher version, or is other content under a
+        // version already kept replaces the installed pack.
         const standingScope = standing && packages.installedManifest(standing)?.runtime?.scope === 'home' ? 'home' : 'project';
-        const replacing = next && standing && isSkillPackReplacement(next, { version: standing.version, scope: standingScope, here: isHere(pluginId) }) ? standing : undefined;
+        const replacing = next && standing && ((replaceSkillPack && next.kind === 'content')
+          || isSkillPackReplacement(next, { version: standing.version, scope: standingScope, here: isHere(pluginId) })) ? standing : undefined;
         const elsewhere = !replacing && !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
         try {
@@ -411,6 +413,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
             // The installed pack comes off as an uninstall does, in every partition (BL-b47), its Skill settings with it; the new one is installed
             // in its own scope. The person's own pack that becomes a project's is in this partition alone: the partitions it was a member of leave it.
             await uninstallInstalledRecord(lifecycleContext, pluginId, { keepData: false, ...control.assertCurrent ? { assertCurrent: control.assertCurrent } : {} });
+            // Only the latest stays: the replaced pack's kept package goes from the store, or is written over when it is kept under the same version.
+            // An upgrade keeps its earlier packages, which the person's own and imported Skills count their identities and versions from.
+            if (replacing.version !== next.version) packages.discardReplacedSkillPack(pluginId, replacing.publisher_signature, replacing.version);
+            replaceSkillPack?.();
             await lifecycle('install', release, { ...control, refresh: refreshPublicActions });
             if (standingScope === 'home' && !isPersonalSkillPack(next)) await onlyHere?.(pluginId);
           } else if (elsewhere && elsewhere.version === installedVersion(release)) {
@@ -420,7 +426,10 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
             await recovery.restoreOne(recordFor(pluginId) ?? elsewhere, control.assertCurrent);
             await refreshPublicActions();
             control.complete?.();
-          } else await lifecycle(recordFor(pluginId) ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
+          } else {
+            replaceSkillPack?.();
+            await lifecycle(recordFor(pluginId) ? 'upgrade' : 'install', release, { ...control, refresh: refreshPublicActions });
+          }
           await enableHere?.(pluginId);
           if (here) here = new Set([...here, pluginId]);
         } finally { installing.delete(pluginId); }

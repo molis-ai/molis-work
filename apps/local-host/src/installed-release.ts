@@ -21,13 +21,19 @@ export interface InstalledPackageControl {
   complete?(): void;
   /** The keys the person typed in the confirmation, each for a reference the release declares; the lifecycle seals them. */
   secrets?: readonly PackageInstallSecret[];
+  /**
+   * The Skill pack's package kept at this version is another one (user decision 2026-11-28: only the latest stays): the installed pack is
+   * replaced, never kept or enabled elsewhere as the same version, and this writes the new package over the kept one once the installed
+   * pack has come off (or before the install when none is installed).
+   */
+  replaceSkillPack?: () => void;
 }
 
 /** One key the person typed for a package: the reference the package names, the request header it goes in, and its value. */
 export interface PackageInstallSecret { readonly name: string; readonly header: string; readonly value: string }
 
 /** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'secrets' | 'expectedKeptGeneration' | 'afterInstall'>;
+export type PackageInstallChoices = Pick<InstalledPackageControl, 'secrets' | 'expectedKeptGeneration' | 'afterInstall' | 'replaceSkillPack'>;
 
 export const HOME_INSTALL_SCOPE = '~home';
 

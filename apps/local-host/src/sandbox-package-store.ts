@@ -6,7 +6,7 @@ import { sandboxPackageBuildId } from '@molis-ai/molis-work-plugin-sdk';
  * a content package whose files no longer match its declarations (a body, a resource's digest) is not read back, and does not run.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { atomicWriteFileSync, readSnapshotFile } from "@molis-ai/molis-work-storage";
 import { join } from 'node:path';
 import { pluginErrors, SANDBOX_PACKAGE_FILES, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -54,13 +54,18 @@ export class SandboxPackageStore {
     return join(this.home, 'plugin-packages', sandboxEditionKey(pluginId, keyId, version));
   }
 
-  /** Writes a verified package. The same package again changes nothing; other content under the same plugin, publisher and version is refused. */
-  save(bundle: PluginPackageBundle, pkg: KeptPackage): string {
+  /**
+   * Writes a verified package. The same package again changes nothing; other content under the same plugin, publisher and version is refused,
+   * except a Skill pack's replacing the installed one (`replaceSkillPack`, user decision 2026-11-28: only the latest stays), which takes its place.
+   */
+  save(bundle: PluginPackageBundle, pkg: KeptPackage, replaceSkillPack = false): string {
     const { manifest } = pkg, directory = this.directory(manifest.plugin_id, manifest.publisher.signature, manifest.version);
     const text = JSON.stringify(bundle);
     const bundlePath = join(directory, BUNDLE_FILE);
     if (lstatSync(bundlePath, { throwIfNoEntry: false })) {
-      if (readSnapshotFile(bundlePath, 64 * 1024 * 1024).toString('utf8') !== text) throw pluginErrors.package_invalid('这个版本已经有一份内容不同的包，不能覆盖');
+      if (readSnapshotFile(bundlePath, 64 * 1024 * 1024).toString('utf8') === text) return directory;
+      if (!replaceSkillPack || !isContentPackage(pkg)) throw pluginErrors.package_invalid('这个版本已经有一份内容不同的包，不能覆盖');
+      atomicWriteFileSync(bundlePath, text, { mode: 0o400, durable: true });
       return directory;
     }
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -70,6 +75,22 @@ export class SandboxPackageStore {
     if ('entrypoint' in pkg) write(SANDBOX_PACKAGE_FILES.entrypoint, pkg.entrypoint);
     write(BUNDLE_FILE, text);
     return directory;
+  }
+
+  /** Where this package is kept under its plugin, publisher and version, whether or not it is there yet. */
+  keptDirectory(pkg: KeptPackage): string {
+    return this.directory(pkg.manifest.plugin_id, pkg.manifest.publisher.signature, pkg.manifest.version);
+  }
+
+  /** Whether another package than this one is kept under its plugin, publisher and version. */
+  keepsOther(bundle: PluginPackageBundle, pkg: KeptPackage): boolean {
+    const { manifest } = pkg, bundlePath = join(this.directory(manifest.plugin_id, manifest.publisher.signature, manifest.version), BUNDLE_FILE);
+    return !!lstatSync(bundlePath, { throwIfNoEntry: false }) && readSnapshotFile(bundlePath, 64 * 1024 * 1024).toString('utf8') !== JSON.stringify(bundle);
+  }
+
+  /** Removes a replaced Skill pack's kept package (user decision 2026-11-28: only the latest stays); nothing else is removed from the store. */
+  discardReplacedSkillPack(pluginId: string, keyId: string, version: string): void {
+    rmSync(this.directory(pluginId, keyId, version), { recursive: true, force: true });
   }
 
   /**

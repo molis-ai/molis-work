@@ -7,8 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
@@ -137,7 +137,9 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
           updated_at: null, content: "context", open: { surface: "newcomer", id: "n1" } }]) },
         { ...reader, handle: () => subjectContext({ subject: { kind: "newcomer-note", id: "n1" }, revision: "1", title: "新来的笔记", content: "插件自己的正文里有鲸鱼" }) },
       ] }; } });
-    const repository = await host.withProject(refA, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
+    // The project's own reader of its installations (batch 109): what this Runtime saves is what the project's readers, the person's
+    // authority among them, see, as an instance's own records are.
+    const repository = await host.withProject(refA, projectRuntime => pluginInstallRecords(projectRuntime.store.db));
     runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(refA), project_id: refA.project_id } });
     const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
     await runtime.start(installId);

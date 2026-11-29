@@ -139,7 +139,8 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
 });
 
 test("S-sandbox-presentation a signed integration cannot carry presentation, read protocols or external action metadata", () => {
-  const publisher = newPublisher(), original = integrationPackage(publisher);
+  // A signed integration writes no runtime scope: it is installed in a partition (batch 109-3).
+  const publisher = newPublisher(), original = integrationPackage(publisher, { partition: true });
   assert.equal(readSandboxIntegrationPackage(original.payload).manifest.kind, "integration");
   for (const mutate of [
     (contract: SandboxPluginContract) => { contract.presentation = { objects: [] }; },

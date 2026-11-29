@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { pluginInstallActions, type MolisWorkProjectRuntime, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -31,7 +31,8 @@ async function body<T>(response: Response, status = 200): Promise<T> {
 
 type Navigation = { kind: "stage"; installation: SurfaceInstallationRef; frame_path: string; shell_key: string; selection: { surface: string; id: string; panel?: string; intent: "open" } };
 
-async function fixture(t: TestContext, scope: "project" | "home", delegated: readonly ActionDefinition[] = [], distinctForms = false, objectCard = false) {
+// A signed package is installed into a project's partition (batch 109-3): every signed card here is a project installation's.
+async function fixture(t: TestContext, scope: "project", delegated: readonly ActionDefinition[] = [], distinctForms = false, objectCard = false) {
   const available = { available: true } as const;
   let hold: { action: string; entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const f = await serveHomeRuntime(t, { actionAvailability: (_caller, view) => {
@@ -64,7 +65,6 @@ async function fixture(t: TestContext, scope: "project" | "home", delegated: rea
     await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Homepage fixture" });
   };
   await install();
-  if (scope === "home") await addProjectPlugin(f.web, project.project_id, owner);
   const post = (path: string, value: unknown, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body: value, headers });
   const description = () => post(endpoint, {}).then(answer => body<SurfaceDescription>(answer));
   const card = async (): Promise<SurfacePluginCard> => {
@@ -221,28 +221,28 @@ test("S-surface-composition SCS-11 project signed form resolves its actual edito
   await body(await f.click(reinstalled));
 });
 
-test("S-surface-composition SCS-11 Home signed lazy document never changes scope or adopts a reinstall during the GET", mac, async t => {
-  const f = await fixture(t, "home"), card = await f.card();
+// A signed package is installed into a project's partition and runs there (batch 109-3): the Home's own host never runs one, so its card and
+// lazy document are the project installation's and neither takes the Home's scope. A reinstall written to the Home's one install table
+// during the GET is not adopted.
+test("S-surface-composition SCS-11 a signed lazy document never takes the Home's scope or adopts a reinstall during the GET", mac, async t => {
+  const f = await fixture(t, "project"), card = await f.card();
   assert.ok(card.open && card.start?.[0]?.kind === "form", JSON.stringify(card));
-  assert.equal(card.open.installation.scope, "home");
+  assert.equal(card.open.installation.scope, "project");
+  assert.equal(f.host.homePlugins?.manifest(owner), undefined, "the Home's own host does not run a signed package");
+  await refuseChanged(await f.click({ ...card.start[0], installation: { ...card.start[0].installation, scope: "home" } }));
   const navigation = await body<Navigation>(await f.click(card.start[0]));
-  await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "project")));
+  await refuseChanged(await f.request(oppositeScope(navigation.frame_path, "home")));
   const database = new DatabaseSync(join(f.home, "plugin-runtime", "plugin-runtime.db"));
   try {
     const records = new SqlitePluginRuntimeRepository(database), record = records.get(card.open.installation.install_id);
     assert.ok(record);
     const replacement: PluginInstanceRecord = { ...record, installation_generation: randomUUID() };
-    try { await interleavedGet(f, navigation.frame_path, () => records.save(replacement), "home"); }
+    try { await interleavedGet(f, navigation.frame_path, () => records.save(replacement), "project"); }
     finally { records.save(record); }
   } finally { database.close(); }
   const page = await f.open(navigation);
   assert.deepEqual(await f.read(page), []);
   await body(await f.close(page));
-  await body(await f.request("/api/plugins/" + owner + "/disable", { method: "POST", body: {} }));
-  const disabled = await f.card();
-  assert.equal(disabled.enable?.kind, "home_plugin_settings");
-  assert.deepEqual(await body(await f.click(disabled.enable)), { kind: "settings", section: "plugins" });
-  assert.equal(f.host.homePlugins?.installation(owner)?.state, "disabled", "Home settings navigation does not enable the plugin");
 });
 
 
@@ -300,8 +300,11 @@ test("S-surface-composition SCS-11 a real delegated form opens with its componen
   await body(await f.close(page));
 });
 
-test("S-protected-position-commands IUI-08: preparing and cancelling a real signed Home card does not write title or belonging", mac, async t => {
-  const f = await fixture(t, "home", [], false, true);
+// A signed package is installed into a project's partition (batch 109-3): its card is the project's, and using it in another project is
+// the same protected placement a Home card had.
+test("S-protected-position-commands IUI-08: preparing and cancelling a real signed card's placement does not write title or belonging", mac, async t => {
+  const f = await fixture(t, "project", [], false, true);
+  await createProject(f.web, "Another project");
   const start = (await f.card()).start?.[0];
   assert.ok(start);
   const page = await f.open(await body<Navigation>(await f.click(start)));
@@ -316,7 +319,7 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real sign
     headers: { cookie, "x-molis-work-page-session": token, connection: "close" } });
   const display = await body<SurfaceHomeDisplay>(await post("", {}));
   const original = display.display.rows.find(row => row.owner === owner);
-  assert.ok(original?.read.state === "ok" && original.installation.scope === "home");
+  assert.ok(original?.read.state === "ok" && original.installation.scope === "project", "the signed card is the project installation's");
   await body(await post("", { correct: { correction: "form", form: "card", subject: original.subject, expected_revision: display.corrections_revision } }));
   const changed = await body<SurfaceHomeDisplay>(await post("", {})), row = changed.display.rows.find(row => row.owner === owner);
   assert.equal(changed.groups.find(group => group.owner_plugin_id === owner)?.items[0]?.form, "card");
@@ -329,8 +332,8 @@ test("S-protected-position-commands IUI-08: preparing and cancelling a real sign
   assert.deepEqual(initial, { titles: [], belonging: [] });
   const prepared = await body<{ kind: string; offers: { prepared: string; choices: { key: string }[] } }>(await post("/click", { owner_plugin_id: owner,
     target: { kind: "place", subject: row.subject, revision: row.read.revision, installation: row.installation } }));
-  assert.equal(prepared.kind, "placement");
-  assert.ok(prepared.offers.choices.length > 0, "the original Home reader reached a real current project choice");
+  assert.equal(prepared.kind, "placement", JSON.stringify(prepared));
+  assert.ok(prepared.offers?.choices.length > 0, "the original reader reached a real current project choice");
   assert.deepEqual(placement(), initial);
   await body(await post("", { offer: { intent: "cancel", prepared: prepared.offers.prepared } }));
   await body(await post("", { offer: { intent: "confirm", prepared: prepared.offers.prepared, choice: prepared.offers.choices[0]!.key } }), 409);

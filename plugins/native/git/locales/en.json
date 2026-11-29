@@ -487,7 +487,13 @@
     "git.error.integration-same": "The main working tree already has the same content, so there is nothing to integrate. This does not show that an earlier operation succeeded",
     "git.error.integration-staged-conflict": "This file already has staged changes in the main working tree that conflict with the sub-task’s result. Commit or unstage them before integrating",
     "git.error.integration-merge-clean": "The main working tree also changed this file after the sub-task started. The three-way merge has no conflicts; confirm the merged result to integrate it",
-    "git.error.integration-merge-conflicts": "The main working tree also changed this file after the sub-task started. The three-way merge has {count} conflicts; resolve them before integrating",
+    "git.error.integration-merge-conflicts": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The main working tree also changed this file after the sub-task started. The three-way merge has {count} conflict; resolve it before integrating",
+        "other": "The main working tree also changed this file after the sub-task started. The three-way merge has {count} conflicts; resolve them before integrating"
+      }
+    },
     "git.error.integration-diverged": "The same path in the main working tree has moved away from the original base (not text, or a different file mode). Handle the conflict first",
     "git.error.integration-unavailable": "This item cannot be integrated for now",
     "git.error.integration-head-moved": "The main branch changed while it was being read. Refresh the result",

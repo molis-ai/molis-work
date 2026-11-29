@@ -7524,6 +7524,7 @@
     "workbench.settings-plugins.retry-uninstall": "アンインストールを再試行",
     "workbench.settings-plugins.plugin-uninstalled-count-left-place": "{plugin}をアンインストールしました · {count}件を保持",
     "workbench.settings-plugins.everything-else-deleted": "その他のデータはすべて削除されました。",
+    "workbench.settings-plugins.everything-else-kept": "その他のデータは保持されています。同じプラグインを再度インストールすると引き継げます。",
     "workbench.settings-plugins.also-personal-space-project-s-content-here": "個人スペースにも別途あります。本プロジェクト分はここ、個人分は下の「個人スペースのプラグイン」に表示",
     "workbench.session-source-specimens.title": "外部セッション",
     "workbench.session-source-specimens.permit-states": "プロジェクト許可行 · 保存中・オン・オフ・未保存：結果はスイッチを押した行にそのまま表示",

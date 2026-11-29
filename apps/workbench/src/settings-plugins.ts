@@ -165,7 +165,7 @@ try {
 const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
 // What an uninstall left stays where its row was until 「知道了」 (BL-915, option A); nothing left is the usual toast.
-if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, fresh: true };
+if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
 else toast(done);
 await load();
 } catch (failure) {
@@ -253,7 +253,8 @@ done.addEventListener("click", () => { const was = outcome; outcome = null; load
 const target = $(was.list), rows = [...target.children], next = (rows[was.index] ?? rows[was.index - 1])?.querySelector("summary");
 if (next) next.focus(); else { target.tabIndex = -1; target.focus(); }
 }).catch(fail); });
-actions.append(done); alert.append(list, el("p", "settings-muted", readText("workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
+// Taken off in a project with its data kept (user decision 2026-11-28), the rest stays there for the same plugin; otherwise the rest is gone.
+actions.append(done); alert.append(list, el("p", "settings-muted", readText(outcome.kept ? "workbench.settings-plugins.everything-else-kept" : "workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
 const target = $(outcome.list), empty = target.children.length === 1 && !target.firstElementChild.querySelector("details");
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }

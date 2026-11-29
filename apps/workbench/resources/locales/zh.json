@@ -7679,6 +7679,7 @@
     "workbench.settings-plugins.retry-uninstall": "重试卸载",
     "workbench.settings-plugins.plugin-uninstalled-count-left-place": "已卸载 {plugin} · 有 {count} 项留下了",
     "workbench.settings-plugins.everything-else-deleted": "其余数据已经删除。",
+    "workbench.settings-plugins.everything-else-kept": "其余数据都保留着，以后再装同一个插件时会接着用。",
     "workbench.settings-plugins.also-personal-space-project-s-content-here": "个人空间里也有一份：这个项目的内容在这里，你的个人内容在下面「个人空间里的插件」",
     "workbench.session-source-specimens.title": "外部会话",
     "workbench.session-source-specimens.permit-states": "项目许可行 · 保存中、已开、已关、没存上：回执留在按过开关的这一行",

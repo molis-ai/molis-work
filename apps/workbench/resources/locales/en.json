@@ -8268,6 +8268,7 @@
     "workbench.settings-plugins.retry-uninstall": "Retry uninstall",
     "workbench.settings-plugins.plugin-uninstalled-count-left-place": "{plugin} is uninstalled · {count} left in place",
     "workbench.settings-plugins.everything-else-deleted": "Everything else was deleted.",
+    "workbench.settings-plugins.everything-else-kept": "Everything else was kept; installing the same plugin again picks it up.",
     "workbench.settings-plugins.also-personal-space-project-s-content-here": "Also in your personal space: this project’s content is here; your personal content is under “Plugins in your personal space” below",
     "workbench.session-source-specimens.title": "External sessions",
     "workbench.session-source-specimens.permit-states": "Project permit row · saving, on, off, not saved: the receipt stays on the row whose switch was pressed",

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -110,11 +110,14 @@ test("S-71 RAC-863 a Home that cannot be read all the way through keeps the bind
   const w = await world(t, 3), id = await w.install(0);
   const slot = pluginBindingScope({ install_id: id });
   w.bind(w.probe.id, slot, "account");
-  // Project 2's library is gone from disk: whether it installs this plugin cannot be told.
+  // Batch 109-3: every installation is in the Home's one install table, and a partition's library holds none, so a project library gone from
+  // disk hides nothing. What cannot be read is that table itself: a fresh read of it is refused (the running platform's own connection stays).
+  const table = join(w.home, "plugin-runtime", "plugin-runtime.db");
   rmSync(w.projects[2]!.database_path, { force: true });
+  chmodSync(table, 0o000);
   const entries: HostLogEntry[] = [], restore = captureHostLog(entries);
   let retained: unknown;
-  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { restore(); }
+  try { retained = await collectRetained(w.projects[0]!.project_id, id, async () => { await w.uninstall(0, id, false); }); } finally { restore(); chmodSync(table, 0o600); }
   assert.equal(w.bound(w.probe.id, slot, "account"), true, "the slot is kept: a binding left is an unused row, one taken from an installation in use is not");
   assert.deepEqual(retained, [{ kind: "installation_binding", reason: "inventory_unavailable" }], "B27-UN-02: and the person taking it off is told why");
   assert.ok(entries.some(entry => entry.area === "connections" && entry.event === "installation_holders_unreadable"), JSON.stringify(entries));

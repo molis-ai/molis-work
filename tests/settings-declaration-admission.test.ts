@@ -15,11 +15,11 @@ const conflict = (key: string) => (error: unknown) =>
   error instanceof ActionError && error.code === "plugin.definition_conflict" && error.message.includes(`设置键 ${key} 已由`);
 
 function definition(name: string, key: string, options: {
-  scope?: "home" | "project"; next?: true; link?: string; start?(): Promise<void>; preflight?(): Promise<void>;
+  next?: true; link?: string; start?(): Promise<void>; preflight?(): Promise<void>;
 } = {}): PluginDefinition {
   const plugin_id = `com.example.admission.${name}`;
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
-  const { read, write } = defineSettingsActions({ scope: options.scope ?? "project", read: action("read"), write: action("write") });
+  const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
   return {
     manifest: { schema_version: 1, host_api_version: 1, kind: "app", plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
       publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
@@ -62,6 +62,10 @@ function usingDb<T>(path: string, run: (db: DatabaseSync) => T): T {
   try { return run(db); } finally { db.close(); }
 }
 
+// Batch 109-3: every plugin is installed once, in the Home's one install table (`<Home>/plugin-runtime/plugin-runtime.db`), and runs in each
+// partition that enables it. A settings key therefore has one owner across the Home, whichever partition's Runtime installs or starts the
+// plugin. The per-project install tables and the Home Runtime for ordinary plugins these cases were first written over are gone, so "the
+// project and the Home" became two partitions over the one table.
 async function setup(t: TestContext) {
   const directory = await mkdtemp(join(tmpdir(), "molis-settings-admission-"));
   const projects = await withMolisWorkProjectCatalog({ homeDirectory: directory }, async catalog => [
@@ -71,123 +75,112 @@ async function setup(t: TestContext) {
   const admitted = new Set<PluginDefinition>();
   const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null, pluginFixtures: { installed: admitted } });
   t.after(async () => { try { await host.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
-
-  function scope(runtime: PluginRuntime, path: string) {
-    const archive = (definition: PluginDefinition) => {
-      admitted.add(definition);
-      usingDb(path, db => new SqlitePluginRuntimeReleaseArtifactRepository(db)
-        .save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}")));
-    };
-    return {
-      runtime, path, archive,
-      install(definition: PluginDefinition) {
-        archive(definition);
-        return runtime.install(installInput(definition)).install;
-      },
-    };
-  }
-
+  /** The Home's one install table, where every partition's installations and their archived releases are kept. */
+  const installs = join(directory, "plugin-runtime", "plugin-runtime.db");
+  const archive = (definition: PluginDefinition) => {
+    admitted.add(definition);
+    usingDb(installs, db => new SqlitePluginRuntimeReleaseArtifactRepository(db).save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}")));
+  };
   return {
-    async home() {
-      const platform = await host.homePlugins!.ready();
-      return scope(platform.runtime, join(directory, "plugin-runtime", "plugin-runtime.db"));
-    },
-    async project(index: number) {
+    installs, archive,
+    /** The Runtime of a partition's main-library group, over the Home's install table. */
+    async partition(index: number) {
       const project = projects[index]!;
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       await host.localPersonContext(reference);
-      return host.withProject(reference, async runtime => {
-        const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
+      return host.withProject(reference, async running => {
+        const platform = await runningProjectPlatform(running.store, running.project_id);
         assert.ok(platform);
-        return { ...scope(platform.runtime, project.database_path), db: runtime.store.db };
-      });
+        const runtime = platform.runtime;
+        return { runtime, library: project.database_path, archive,
+          install(definition: PluginDefinition) { archive(definition); return runtime.install(installInput(definition)).install; } };
+      }, { activatePlugins: true });
     },
   };
 }
 
-test("SPC-C01: settings are scoped to the project and Home, including the same installation id in both", { timeout: 60_000 }, async t => {
-  const world = await setup(t), a = await world.project(0), b = await world.project(1), home = await world.home();
+test("SPC-C01 109-3: a settings key has one owner across the Home's one install table, whichever partition installs it; the same installation in another partition is not its own rival", { timeout: 60_000 }, async t => {
+  const world = await setup(t), a = await world.partition(0), b = await world.partition(1);
   const first = definition("alpha", "sample.shared", { link: "sample.output" });
   const second = definition("beta", "sample.shared");
-  const homeOwner = definition("owner", "sample.shared", { scope: "home" });
-  const record = a.install(first), other = b.install(second);
-  assert.equal(other.state, "installed", "two distinct projects can declare the same key");
+  const record = a.install(first);
+  assert.equal(record.state, "installed");
+  assert.equal(b.install(first).install_id, record.install_id, "installed again from another partition, it is the same installation");
+  assert.throws(() => b.install(second), conflict("sample.shared"), "another plugin cannot take the key from another partition");
   assert.throws(() => a.install(second), conflict("sample.shared"));
-  assert.throws(() => home.install(first), conflict("sample.shared"), "same plugin and signature would compute the same install id");
-  assert.throws(() => home.install(homeOwner), conflict("sample.shared"));
-  assert.equal(home.runtime.list().some(row => row.install_id === record.install_id), false);
 
   await a.runtime.stop(record.install_id);
   assert.equal(a.runtime.get(record.install_id).state, "disabled");
-  assert.throws(() => a.install(second), conflict("sample.shared"), "disabled keeps the key");
+  assert.throws(() => b.install(second), conflict("sample.shared"), "disabled keeps the key");
   await a.runtime.uninstall(record.install_id, { retain_private_data: true });
-  assert.equal(a.runtime.get(record.install_id).retain_private_data, true);
-  assert.throws(() => home.install(homeOwner), conflict("sample.shared"), "the other project still holds the key");
-  await b.runtime.uninstall(other.install_id, { retain_private_data: true });
-  assert.equal(home.install(homeOwner).state, "installed", "uninstall frees settings while preserving private data");
-  assert.throws(() => a.install(second), conflict("sample.shared"), "Home now owns the key in both projects");
+  assert.equal(b.runtime.get(record.install_id).retain_private_data, true, "both partitions read the one installation's row");
+  assert.equal(b.install(second).state, "installed", "uninstall frees settings while preserving private data");
+  assert.throws(() => a.install(first), conflict("sample.shared"), "the new owner holds the key in every partition");
   assert.throws(() => b.install(definition("other-link", "sample.distinct", { link: "sample.output" })),
-    { code: "plugin.definition_conflict", message: /链接种类 sample\.output 已由/ }, "an artifact link keeps the prior Home-wide retained-data rule");
+    { code: "plugin.definition_conflict", message: /链接种类 sample\.output 已由/ }, "an artifact link keeps the Home-wide retained-data rule");
 });
 
-test("SPC-C01: enable rechecks installed settings and project-only reads skip unrelated project libraries", { timeout: 60_000 }, async t => {
-  const world = await setup(t), a = await world.project(0), b = await world.project(1), home = await world.home();
+test("SPC-C01 109-3: starting rechecks installed settings, and an unreadable partition library does not stop another partition's install", { timeout: 60_000 }, async t => {
+  const world = await setup(t), a = await world.partition(0), b = await world.partition(1);
   const first = definition("owner", "sample.enable"), earlier = definition("earlier", "sample.enable");
   const firstRecord = a.install(first);
   await a.runtime.stop(firstRecord.install_id);
-  a.archive(earlier);
-  const existing = usingDb(a.path, db => new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { hostIds: new Set() })
+  // An installation written straight into the Home's table, past every admission check, takes the key while the first is off.
+  world.archive(earlier);
+  const existing = usingDb(world.installs, db => new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { hostIds: new Set() })
     .install(installInput(earlier)).install);
   await assert.rejects(a.runtime.start(firstRecord.install_id), conflict("sample.enable"));
   assert.equal(a.runtime.get(firstRecord.install_id).state, "disabled");
 
   // A retained record can have a damaged release. Settings ignore it before trying to decode the archive.
-  usingDb(a.path, db => db.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = '{}' WHERE plugin_id = ?").run(earlier.manifest.plugin_id));
+  usingDb(world.installs, db => db.prepare("UPDATE plugin_runtime_release_artifacts SET artifact_json = '{}' WHERE plugin_id = ?").run(earlier.manifest.plugin_id));
   await a.runtime.uninstall(existing.install_id, { retain_private_data: true });
   assert.equal((await a.runtime.start(firstRecord.install_id)).install.state, "running");
 
-  const aside = b.path + ".unavailable";
-  await rename(b.path, aside);
+  // A partition's library holds no installation: one that cannot be opened is not read, and installs elsewhere go on.
+  const aside = b.library + ".unavailable";
+  await rename(b.library, aside);
   try {
     assert.equal(a.install(definition("local", "sample.local")).state, "installed");
-    assert.throws(() => home.install(definition("global", "sample.global", { scope: "home" })), { code: "plugin.definition_conflict" });
-  } finally { await rename(aside, b.path); }
+    assert.throws(() => a.install(definition("again", "sample.local")), conflict("sample.local"), "and the key is still checked across the Home");
+  } finally { await rename(aside, b.library); }
 });
 
 test("SPC-C01: a racing installation wins the new key during async upgrade preflight", { timeout: 60_000 }, async t => {
-  const world = await setup(t), project = await world.project(0), home = await world.home();
+  const world = await setup(t), project = await world.partition(0), rival = await world.partition(1);
   const first = definition("first", "sample.original"), entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
   const upgraded = definition("first", "sample.contested", { next: true, async preflight() { entered.resolve(); await resume.promise; } });
   const previous = project.install(first);
   await project.runtime.start(previous.install_id);
-  project.archive(upgraded);
-  // A start-time refusal could also restore the old row. Fail if the candidate reaches the actual write at all.
-  project.db.exec(`
-    CREATE TEMP TRIGGER reject_candidate_save BEFORE UPDATE ON plugin_runtime_installs
+  world.archive(upgraded);
+  // A start-time refusal could also restore the old row. Fail if the candidate reaches the actual write at all: the trigger is on the Home's
+  // one install table itself, so it holds for the Host's own connection to it as well.
+  usingDb(world.installs, db => db.exec(`
+    CREATE TRIGGER reject_candidate_save BEFORE UPDATE ON plugin_runtime_installs
     WHEN json_extract(NEW.record_json, '$.plugin_id') = 'com.example.admission.first'
       AND json_extract(NEW.record_json, '$.version') = '2.0.0'
     BEGIN
       SELECT RAISE(ABORT, 'candidate installation was written before settings admission');
     END
-  `);
+  `));
   const attempt = project.runtime.upgrade({ install_id: previous.install_id, definition: upgraded });
   const upgrading = assert.rejects(attempt, conflict("sample.contested"));
   try {
     await Promise.race([entered.promise, attempt.then(() => assert.fail("upgrade skipped preflight"))]);
     assert.equal(project.runtime.get(previous.install_id).version, "1.0.0");
-    assert.equal(home.install(definition("rival", "sample.contested", { scope: "home" })).state, "installed");
-  } finally { resume.resolve(); await upgrading; }
+    assert.equal(rival.install(definition("rival", "sample.contested")).state, "installed", "another partition's install takes the key first");
+  } finally { resume.resolve(); await upgrading; usingDb(world.installs, db => db.exec("DROP TRIGGER IF EXISTS reject_candidate_save")); }
   assert.equal(project.runtime.get(previous.install_id).version, "1.0.0");
   assert.equal(project.runtime.get(previous.install_id).state, "running");
 });
 
 for (const outcome of ["success", "failure", "cancel"] as const) {
-  test(`SPC-C01: an async candidate start holds the old key across scopes through ${outcome}`, { timeout: 60_000 }, async t => {
-    const world = await setup(t), project = await world.project(0), home = await world.home();
-    const [owner, rival, scope] = outcome === "success" ? [project, home, "project"] as const : [home, project, "home"] as const;
-    const original = definition("switch", "sample.old", { scope });
+  test(`SPC-C01: an async candidate start holds the old key across partitions through ${outcome}`, { timeout: 60_000 }, async t => {
+    const world = await setup(t), a = await world.partition(0), b = await world.partition(1);
+    const [owner, rival] = outcome === "success" ? [a, b] as const : [b, a] as const;
+    const original = definition("switch", "sample.old");
     const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-    const target = definition("switch", "sample.new", { next: true, scope, async start() {
+    const target = definition("switch", "sample.new", { next: true, async start() {
       entered.resolve();
       await resume.promise;
       if (outcome === "failure") throw new Error("candidate start failed");
@@ -199,7 +192,7 @@ for (const outcome of ["success", "failure", "cancel"] as const) {
     const before = owner.runtime.get(record.install_id);
     const candidate = owner.runtime.upgrade({ install_id: record.install_id, definition: target, assertCurrent: () => cancellation.signal.throwIfAborted() });
     const settled = outcome === "success" ? candidate : assert.rejects(candidate, outcome === "failure" ? { code: "plugin.executor_failed" } : { name: "AbortError" });
-    const claimant = definition("new-owner", "sample.old", { scope: scope === "home" ? "project" : "home" });
+    const claimant = definition("new-owner", "sample.old");
     try {
       await Promise.race([entered.promise, candidate.then(() => assert.fail("upgrade skipped candidate start"))]);
       assert.equal(owner.runtime.get(record.install_id).version, "2.0.0", "candidate is actually saved");
@@ -219,7 +212,7 @@ for (const outcome of ["success", "failure", "cancel"] as const) {
       assert.equal(after.version, "1.0.0");
       assert.equal(after.manifest_digest, before.manifest_digest);
       assert.throws(() => rival.install(claimant), conflict("sample.old"), "the restored record owns the old key");
-      assert.equal(rival.install(definition("candidate-key", "sample.new", { scope: scope === "home" ? "project" : "home" })).state, "installed");
+      assert.equal(rival.install(definition("candidate-key", "sample.new")).state, "installed");
     }
   });
 }

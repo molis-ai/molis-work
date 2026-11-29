@@ -3,6 +3,7 @@ import { handleKitSettingsHttp } from "./kit-settings-http.js";
 import { handlePluginConsentSettingsHttp } from "./plugin-consent-settings-http.js";
 import { handleTaskGrantsSettingsHttp } from "./task-grants-settings-http.js";
 import { ownerUnavailableCard, refusedOwner, sendOwnerUnavailablePage, withOwnerUnavailablePage } from "./web-owner-unavailable.js";
+import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
 import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
@@ -100,10 +101,26 @@ export async function handleMolisWorkWebRequest(
       return;
     }
     url.pathname = resolved.pathname;
-    await withOwnerUnavailablePage(context, resolved.options.project?.project_id ?? null,
-      () => dispatchWebRoutes(PROJECT_ROUTES, projectRequestContext(context, resolved.options)));
+    await withOwnerUnavailablePage(context, resolved.options.project?.project_id ?? null, async () => {
+      await refuseUnreadablePluginLedger(context);
+      await dispatchWebRoutes(PROJECT_ROUTES, projectRequestContext(context, resolved.options));
+    });
   };
   return handle();
+}
+
+/**
+ * Every project's installations are kept in the Home's one install table (batch 109): while that table cannot be opened, a project's page is
+ * the Home plugin ledger's recovery page (RAC-402, RAC-404), not a workbench that reads as nothing installed. Only the ledger's own refusal
+ * is passed on; the Home's other start failures are its own entries' to report.
+ */
+async function refuseUnreadablePluginLedger({ request, url, localHost }: WebRequestContext): Promise<void> {
+  if (request.method !== "GET" || url.pathname.startsWith("/api/")) return;
+  try {
+    await localHost.homePlugins?.ready();
+  } catch (error) {
+    if (isHomePluginStoreRefusal(error)) throw error;
+  }
 }
 
 function sendProjectNotFound(response: ServerResponse, gone: boolean): void {

@@ -129,17 +129,13 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       const install = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
       const installId = install.install.install_id;
 
-      await assert.rejects(
-        runtime.start(installId),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-          && error.code === "plugin.grant_denied",
-      );
+      // Install means grant (batch 109): the install holds every permission its Manifest declares, so no separate grant precedes its start.
+      assert.deepEqual([...runtime.get(installId).grants].sort(), githubIntegrationManifest.permissions.map(permission => permission.permission).sort());
       assert.throws(
         () => runtime.grant(installId, ["filesystem:all"]),
         (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
           && error.code === "plugin.grant_denied",
       );
-      runtime.grant(installId, ["network:github.com", "secret:github"]);
       await runtime.start(installId);
 
       const firstContribution = runtime.contribution(installId);

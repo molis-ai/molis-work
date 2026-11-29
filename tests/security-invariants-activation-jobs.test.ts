@@ -134,7 +134,8 @@ test("S-52 PG-038 a call under way when its project is deleted keeps no job ther
   const deleting = remove("p1");
   await new Promise<void>(resolve => { if (signal!.aborted) resolve(); else signal!.addEventListener("abort", () => resolve(), { once: true }); });
   go.resolve();
-  await assert.rejects(underway, { code: "actions.cancelled" });
+  // The probe runs in the project's partition (batch 109-3), so the call under way is given up with the project line's own closing reason.
+  await assert.rejects(underway, { code: "host.project_closing" });
   assert.equal(await deleting, true);
   assert.equal(probe.kept.length, 0, "the call had passed its check before the project went, and still kept nothing there");
   probe.behavior.beforeKeep = async () => {};

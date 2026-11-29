@@ -7,6 +7,8 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
 pub(crate) const IDS: [&str; 4] = ["downloads", "documents", "desktop", "custom"];
+/// Further folders of the person's own choosing (BLIND-07): `custom-<name>`, as many as they like.
+const CUSTOM_PREFIX: &str = "custom-";
 
 #[derive(Default)]
 pub(crate) struct ContextDirectoryState {
@@ -88,8 +90,20 @@ pub(crate) struct DirectoryRecord {
 
 type Records = BTreeMap<String, DirectoryRecord>;
 
+/// One of the fixed sources, or a further folder named `custom-` and up to 64 lowercase letters,
+/// digits and hyphens: the id only names a record, never a path.
+fn known_id(id: &str) -> bool {
+    IDS.contains(&id)
+        || id.strip_prefix(CUSTOM_PREFIX).is_some_and(|name| {
+            (1..=64).contains(&name.len())
+                && name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
 fn valid_id(id: &str) -> Result<(), String> {
-    if IDS.contains(&id) {
+    if known_id(id) {
         Ok(())
     } else {
         Err(tr(
@@ -115,14 +129,14 @@ fn unconnected(id: &str) -> DirectoryStatus {
     }
 }
 
+/// The main window on the Host's proved origin, on any of its pages (BLIND-07: no longer only
+/// `/onboarding`, so settings and other pages can connect folders too). Other windows, hosts, ports,
+/// schemes and credentialed addresses stay refused.
 fn trusted_location(label: &str, url: &Url) -> bool {
     label == "main"
-        && url.scheme() == "http"
-        && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-        && url.port_or_known_default() == Some(crate::host_port::port())
+        && crate::host_port::is_host_url(url)
         && url.username().is_empty()
         && url.password().is_none()
-        && url.path() == "/onboarding"
 }
 
 pub(crate) fn validate_caller(window: &WebviewWindow) -> Result<(), String> {
@@ -137,9 +151,9 @@ pub(crate) fn validate_caller(window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     } else {
         Err(tr(
-            "只有在主窗口的工作准备页面里才能授权文件夹。",
-            "Folders can only be authorized from the setup page in the main window.",
-            "フォルダーの許可はメインウィンドウのセットアップ画面からのみ行えます。",
+            "只有在 Molis Work 主窗口里才能授权文件夹。",
+            "Folders can only be authorized from the Molis Work main window.",
+            "フォルダーの許可は Molis Work のメインウィンドウからのみ行えます。",
         )
         .into())
     }
@@ -297,9 +311,15 @@ pub async fn context_directory_status(
 ) -> Result<Vec<DirectoryStatus>, String> {
     operation(app, window, |_, _, path| {
         let records = load_records(path)?;
+        let further = records
+            .keys()
+            .filter(|id| !IDS.contains(&id.as_str()) && known_id(id))
+            .map(String::as_str);
         Ok(IDS
             .iter()
-            .map(|id| status_for(id, records.get(*id)))
+            .copied()
+            .chain(further)
+            .map(|id| status_for(id, records.get(id)))
             .collect())
     })
     .await
@@ -595,32 +615,53 @@ pub async fn context_directory_stage(
 #[cfg(test)]
 mod tests {
     use super::*;
+    // S-14 / BLIND-07: any page of the main window on the proved origin; nothing else.
     #[test]
-    fn caller_is_only_the_main_local_onboarding_page() {
+    fn caller_is_only_the_main_window_on_the_proved_origin() {
+        let port = crate::host_port::port();
         for address in [
-            "http://127.0.0.1:4173/onboarding?desktop=1",
-            "http://localhost:4173/onboarding",
-            "http://[::1]:4173/onboarding?desktop=1",
-            "http://[::1]:4173/onboarding",
+            format!("http://127.0.0.1:{port}/onboarding?desktop=1"),
+            format!("http://127.0.0.1:{port}/onboarding/child"),
+            format!("http://127.0.0.1:{port}/settings/update"),
+            format!("http://127.0.0.1:{port}/projects/a"),
         ] {
-            assert!(trusted_location("main", &Url::parse(address).unwrap()));
-            assert!(!trusted_location("capsule", &Url::parse(address).unwrap()));
+            assert!(trusted_location("main", &Url::parse(&address).unwrap()), "{address}");
+            assert!(!trusted_location("capsule", &Url::parse(&address).unwrap()));
         }
         for address in [
-            "https://127.0.0.1:4173/onboarding",
-            "https://[::1]:4173/onboarding",
-            "http://127.0.0.1:4339/onboarding",
-            "http://[::1]:4339/onboarding",
-            "http://example.com:4173/onboarding",
-            "http://localhost:4173/onboarding/child",
-            "http://localhost:4173/projects/a",
-            "http://user@localhost:4173/onboarding",
+            format!("https://127.0.0.1:{port}/onboarding"),
+            format!("http://localhost:{port}/onboarding"),
+            format!("http://[::1]:{port}/onboarding"),
+            "http://127.0.0.1:4339/onboarding".to_string(),
+            format!("http://example.com:{port}/onboarding"),
+            format!("http://user@127.0.0.1:{port}/projects/a"),
+            format!("http://user:secret@127.0.0.1:{port}/onboarding"),
+            "tauri://localhost/index.html".to_string(),
         ] {
             assert!(
-                !trusted_location("main", &Url::parse(address).unwrap()),
+                !trusted_location("main", &Url::parse(&address).unwrap()),
                 "{address}"
             );
         }
+    }
+    // BLIND-07: more than one folder of the person's own; ids never carry a path.
+    #[test]
+    fn blind07_further_custom_folders_have_their_own_ids() {
+        for id in ["downloads", "custom", "custom-2", "custom-research-notes"] {
+            assert!(valid_id(id).is_ok(), "{id}");
+        }
+        for id in [
+            "custom-",
+            "custom-../etc",
+            "custom-/Users/me",
+            "custom-Upper",
+            "custom-a b",
+            "other",
+            "../../etc",
+        ] {
+            assert!(valid_id(id).is_err(), "{id}");
+        }
+        assert!(valid_id(&format!("custom-{}", "a".repeat(65))).is_err());
     }
     #[test]
     fn unconnected_status_has_no_path_and_cannot_access_a_directory() {

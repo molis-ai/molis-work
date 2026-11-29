@@ -647,6 +647,21 @@ struct ShelfHotkeyStatus {
 struct ShelfFoundFile {
     name: String,
     path: String,
+    /// The folder it is in, shown under the name so same-named files can be told apart (BLIND-07):
+    /// `~/…` under the person's home folder.
+    parent: String,
+}
+
+/// A found file's folder for display: `~` for the home folder itself, `~/…` beneath it, else as is.
+fn display_parent(file: &Path, home: &Path) -> String {
+    let Some(parent) = file.parent() else {
+        return String::new();
+    };
+    match parent.strip_prefix(home) {
+        Ok(relative) if relative.as_os_str().is_empty() => "~".into(),
+        Ok(relative) => format!("~/{}", relative.to_string_lossy()),
+        Err(_) => parent.to_string_lossy().into_owned(),
+    }
 }
 
 /// Spotlight, the same way the Finder does it: type two characters and the
@@ -705,6 +720,7 @@ fn shelf_find_files_blocking(query: String) -> Vec<ShelfFoundFile> {
         found.push(ShelfFoundFile {
             name,
             path: real.to_string_lossy().into_owned(),
+            parent: display_parent(&real, Path::new(&home)),
         });
         admitted.push(real);
         if found.len() >= 12 {
@@ -1450,6 +1466,17 @@ mod tests {
             builtin_language("zh").unwrap().tray_actions(true),
             ("打开 Molis Work", "退出 Molis Work")
         );
+    }
+
+    // BLIND-07: search results say which folder each file is in.
+    #[test]
+    fn blind07_found_files_show_their_folder() {
+        let home = std::path::Path::new("/Users/me");
+        let parent = |file: &str| super::display_parent(std::path::Path::new(file), home);
+        assert_eq!(parent("/Users/me/Documents/Reports/plan.md"), "~/Documents/Reports");
+        assert_eq!(parent("/Users/me/notes.md"), "~");
+        assert_eq!(parent("/Volumes/Work/plan.md"), "/Volumes/Work");
+        assert_eq!(parent("/Users/meadow/plan.md"), "/Users/meadow");
     }
 
     // BLIND-01: the tray's 「打开日志目录」 follows the interface language in all three.

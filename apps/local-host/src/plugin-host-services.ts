@@ -1,3 +1,6 @@
+import { projectFixtureEntries } from "./home-side.js";
+import type { PluginTrustLevel } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { givenService } from "./plugin-declared-services.js";
 import { realpathSync } from "node:fs";
 import { openSandboxPartitionLibrary } from "./plugin-sandbox-partition-library.js";
 import { partitionPluginScope } from "./partition-plugin-assembly.js";
@@ -169,7 +172,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,
       sandboxed: definition.execution === "sandbox", assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
-    const images = projectImageGenerationFor(options, definition, context, assertActive);
+    const images = projectImageGenerationFor(options, definition, context, assertActive, readRecord()?.publisher_trust);
     const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
@@ -492,13 +495,18 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
  * a signed package under the one the Host derives from its installation (S-91), only through connections already pinned to the address it names.
  * The grants are the installation's (install means grant), the identity and project the activation's; every model call still goes through agent-host.
  */
-function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
+function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void,
+  trust: PluginTrustLevel | undefined) {
   if (!options.home) return undefined;
   if (definition.execution === "sandbox") {
     const client = sandboxImageGenerationFor(options.home, definition, context, assertActive);
     return client ? { client, declaration: sandboxImageDeclaration(context.install_id) } : undefined;
   }
   const declaration = definition.manifest.image_generation;
+  // Only what the Host starts itself (its build, or a test Host's listed fixtures) names its namespace itself; an object run in process beside
+  // that list could name another plugin's and reach its connections, so it is refused to start with its own code, not given the service (RAC-313).
+  const listed = trust === undefined || trust === "host" || projectFixtureEntries(options.home.directory).some(entry => entry.definition.manifest.plugin_id === definition.manifest.plugin_id);
+  if (declaration !== undefined && !listed) givenService(definition, declaration, undefined, "图片生成");
   const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
   return client && declaration ? { client, declaration } : undefined;
 }

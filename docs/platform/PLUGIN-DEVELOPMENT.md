@@ -732,9 +732,9 @@ await caller.beforeEffect(); // 写业务记录之前
 
 路径是已声明顶层下的严格相对路径，可包含 Unicode；软硬链接、特殊节点和不安全子树均拒绝。create/copy 独占，replace 要已有文件；replaceFileAtomic 使用同目录独占临时文件，rename 前失败保留原字节并清本次临时文件。removeTree 先预检且不删除声明目录顶层。读写无额外32MiB限制，仍受运行环境字节上限约束。没有多文件事务、掉电持久或同 OS 用户并发替换父目录防护的承诺；同步成功后又抛错不会回滚此前合法写入。
 
-## Home 消费者的生图与项目清理
+## 生图与项目清理
 
-插件在自己的 Manifest 里声明 `image_generation`（PG-102，和 `databases.home`、`owner_files` 一样写在 Manifest、不写在宿主条目上；`storage:private`、`model:invoke` 和声明里的权限都要在 Manifest 的 permissions 里），得到 `services.imageGeneration`。服务只给宿主启动名单上的那个 definition 对象：声明了却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`；项目插件声明它被拒，双实例插件在项目里的那一半与 Home 那一半共用 Manifest、不拿服务；沙箱和升级预检没有这项服务。
+插件在自己的 Manifest 里声明 `image_generation`（PG-102，和 `databases.home`、`owner_files` 一样写在 Manifest、不写在宿主条目上；`storage:private`、`model:invoke` 和声明里的权限都要在 Manifest 的 permissions 里），得到 `services.imageGeneration`。Home 实例的服务只给宿主启动名单上的那个 definition 对象：声明了却不在名单上的定义（装在名单之外的）启动被拒，码 `plugin.declaration_invalid`。装在项目里的插件同样拿到这项服务（用户 2026-11-28 定，第 109 批），用的是本人在设置里配好的生图服务，连接与绑定在 Home、跟着本人；签名沙箱包不写 `image_generation`，在 `contract.json` 声明 `effects.imageGeneration`，宿主按安装派生命名空间与权限、安装即授权（S-60、S-91）。升级预检没有这项服务。
 
 插件不在 Manifest 里自报模型选择。设置声明里的 `settings_entries.model_configuration` 已随最后一个主人 Jelly（第 112-2 批）退役，Manifest 写了它会被拒。Home 包要自己的模型选择，在 `contract.json` 里声明 `effects.modelSettings`，由宿主派生存放位置和专用供应商，经 `services.model.configuration` 在人启用的模型里选（BL-491，S-60）。也可以把模型选择当作普通的个人设置，由插件自己的设置动作读写。
 

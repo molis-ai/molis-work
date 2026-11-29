@@ -14,17 +14,17 @@ export function givenService<Given>(definition: PluginDefinition, declared: unkn
 }
 
 const HOME_ONLY = [
-  ["owner_files", "Home 主人文件服务"], ["image_generation", "图片生成服务"], ["local_tools", "本机工具服务"],
+  ["owner_files", "Home 主人文件服务"], ["local_tools", "本机工具服务"],
 ] as const;
 
 /**
- * Files, image generation and local tools are a Home instance's or a per-partition instance's: any other project plugin that declares one
- * is refused.
+ * Files and local tools are a Home instance's or a per-partition instance's: any other project plugin that declares one is refused. Image
+ * generation is not on this list: every plugin in a project may declare it (user decision 2026-11-28, batch 109).
  */
 export function assertHomeOnlyDeclarations(projectEntries: readonly { definition: PluginDefinition }[]): void {
   for (const { definition } of projectEntries) {
     const id = definition.manifest.plugin_id;
-    // A per-partition instance is given its own files and image connections in its partition (batch 108, §4.2③); this
+    // A per-partition instance is given its own files in its partition (batch 108, §4.2③); this
     // machine's tools stay the Host's own code's alone, whatever scope it runs in.
     if (definition.manifest.databases?.partition) {
       if (definition.manifest.local_tools !== undefined && definition.execution === "sandbox") throw pluginErrors.declaration_invalid(`沙箱插件 ${id} 不能声明本机工具服务`);

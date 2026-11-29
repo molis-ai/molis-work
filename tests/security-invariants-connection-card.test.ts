@@ -13,7 +13,7 @@ import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host"
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
+import { mac, operate, operationsOf, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -289,14 +289,23 @@ function imagePackage() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], imageGeneration: ["read", "bind"], networkDomains: ["images.example.com"] };
+    // The package's own read of its image slot, through the broker and the Host's client of this project's instance (batch 109: no Home needed).
+    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false },
+      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"], additionalProperties: false },
+      effects: { imageGeneration: ["read"], networkDomains: ["images.example.com"] }, errors: [], examples: [{ input: {}, output: { available: false, has_key: false } }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
+    files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nObject.assign(operations, { 'images.state': async (_input, sdk) => {
+      const state = await sdk.imageGeneration.inspect({ slot_id: 'main', base_url: 'https://images.example.com/v1' });
+      return { available: state.available, has_key: state.has_key };
+    } });\n`;
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       effects: effectsFromContract(contract) }));
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds under the namespace the Host derives, and only while its installation holds image write", mac, async t => {
-  // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's.
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", mac, async t => {
+  // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
+  // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
   const client = h.host.actionClient(project.reference);
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: imagePackage() }) as { preview_id: string };
@@ -313,6 +322,11 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds
   const save = (page: string, slot_id = "main") => post(PATH, { operation: "save_key", target: { kind: "image", slot_id, base_url: "https://images.example.com/v1" }, api_key: IMAGE_KEY },
     { "x-molis-context-page": page });
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), slot)?.connection_id ?? null);
+  /** The package's own `images.state`: its code asks `sdk.imageGeneration.inspect` through the broker of the project instance, as the person. */
+  const state = async () => {
+    const caller = { ...installer(project.project_id), permissions: [SANDBOX_IMAGE_PERMISSIONS.read] };
+    return operate(client, caller, await operationsOf(client, caller), "images.state", {});
+  };
   // Install means grant: the derived image write is held from install. An installation narrowed without it (through the Runtime's own grant();
   // no person-facing switch exists) gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
@@ -322,6 +336,8 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
   await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, true);
+  // Nothing the person set up yet: the package sees no key and nothing to generate with.
+  assert.deepEqual(await state(), { available: false, has_key: false });
   // Closing its trusted page cancels the card and leaves the namespace unbound.
   const closed = await open();
   const closedResponse = await fetch(h.origin + prefix + "/api/host/plugin-pages/" + closed, { method: "DELETE",
@@ -335,9 +351,17 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds
   const id = bound();
   assert.ok(id, "bound under the namespace derived from the installation, not any name the package gave");
   assert.equal(withConnectorConnections(h.home, store => store.targetOrigin(id)), "https://images.example.com", "pinned to the origin the card showed");
+  assert.deepEqual(await state(), { available: true, has_key: true }, "the package's own read sees the key the person saved for it");
   const cover = await save(await open(), "cover");
   assert.equal(cover.status, 200, await cover.clone().text());
   assert.ok(bound("cover"));
+  // Uninstalled from the project without keeping its data, and installed nowhere else: its image slots go, the person's key stays (S-91).
+  const trust = `${prefix}/api/plugin-trust`;
+  const { plugins } = await h.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Record<string, unknown> }> }>(trust + "/overview");
+  const target = plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID)?.uninstall_target;
+  await h.web.post(`${trust}/installed/uninstall`, { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, ...(target ? { target } : {}) });
+  assert.deepEqual([bound(), bound("cover")], [null, null], "no slot of the uninstalled package is bound");
+  assert.equal(withConnectorConnections(h.home, store => store.targetOrigin(id)), "https://images.example.com", "the person's key is still there");
 });
 
 test("S-plugin-connection-card ASC-68 C3-9 asking for a card writes nothing, and a cancelled login leaves no binding", { timeout: 120_000 }, async t => {

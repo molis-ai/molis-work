@@ -51,7 +51,7 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ### 生图
 
-真实生图在 Manifest 里声明 `image_generation`，得到 `services.imageGeneration`（声明了却不在宿主启动名单上的定义启动被拒，`plugin.declaration_invalid`；按分区运行的实例声明后在自己的分区里拿到，连接跟着本人），任务调度和图片校验仍由插件拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）；Home 包的模型选择走 `effects.modelSettings`。不要把 Home 路径或凭据解析器交给插件。生成返回的 revision 必须用于后续写入复核；失效时成功和失败记录都不能写。删项目时平台先停掉插件经 `services.background` 在这个项目里受理的执行和保留的作业，再按原可信 project_data 清理，插件不被通知。调用范围、声明字段和路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-消费者的生图与项目清理)。
+真实生图在 Manifest 里声明 `image_generation`，得到 `services.imageGeneration`（声明了却不在宿主启动名单上的 Home 定义启动被拒，`plugin.declaration_invalid`；装在项目里的插件声明后在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务；签名包改在合同里声明 `effects.imageGeneration`），任务调度和图片校验仍由插件拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）；Home 包的模型选择走 `effects.modelSettings`。不要把 Home 路径或凭据解析器交给插件。生成返回的 revision 必须用于后续写入复核；失效时成功和失败记录都不能写。删项目时平台先停掉插件经 `services.background` 在这个项目里受理的执行和保留的作业，再按原可信 project_data 清理，插件不被通知。调用范围、声明字段和路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
 
 ### 本机命令行工具
 

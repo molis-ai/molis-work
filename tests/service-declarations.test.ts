@@ -71,10 +71,25 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", name);
 });
 
-test("RAC-314 a project plugin that declares image connections is refused, so none is left without the service it asked for", async t => {
-  const home = mkdtempSync(join(tmpdir(), "service-declarations-")), old = ownerFilesProbe("project-set", "project");
-  const project = ownerFilesProject(home, old);
-  t.after(async () => { await project.close(); rmSync(home, { recursive: true, force: true }); });
-  await assert.rejects(project.platform.start([{ definition: declaring(old.withoutFiles(), { image_generation: IMAGES }) }]), /项目插件.*不能声明/u);
-  assert.equal(old.contexts.length, 0);
+// User decision 2026-11-28 (batch 109): a plugin in a project may generate images, with the person's image connections in the Home. The old
+// refusal of a project plugin that declares `image_generation` is gone; what stays is that no connection the person did not set up is there.
+test("RAC-314 a project plugin that declares image connections starts with the service, and sees no connection the person has not set up", async t => {
+  const home = mkdtempSync(join(tmpdir(), "service-declarations-")), probe = ownerFilesProbe("projectimages", "project");
+  const project = ownerFilesProject(home, probe), homeless = ownerFilesProject(home, probe, { withoutHome: true });
+  t.after(async () => { try { await project.close(); await homeless.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
+  const declaration = { store_name: "projectimages", read_permission: probe.read, write_permission: probe.write, generate_permission: probe.write };
+  const definition = declaring(probe.withoutFiles(), { image_generation: declaration });
+  const report = await project.platform.start([{ definition }]);
+  assert.deepEqual(report.running, [probe.id], "the declaration does not stop it");
+  const images = probe.contexts.at(-1)!.services?.imageGeneration;
+  assert.ok(images, "the project instance is given image generation");
+  assert.deepEqual(images.connections(), [], "no account the person has not added");
+  const state = images.inspect({ slot_id: "cover", base_url: "https://images.example.test/v1" });
+  assert.equal(state.available, false, "nothing to generate with until the person sets up a service");
+  assert.equal(state.has_key, false);
+  // Without a Home there are no connections to use: the plugin starts, without the service.
+  const before = probe.contexts.length;
+  await homeless.platform.start([{ definition }]);
+  assert.equal(probe.contexts.length, before + 1);
+  assert.equal(probe.contexts.at(-1)!.services?.imageGeneration, undefined);
 });

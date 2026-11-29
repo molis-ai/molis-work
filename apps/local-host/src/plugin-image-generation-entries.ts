@@ -8,7 +8,8 @@ export function assertImageGenerationEntries(entries: readonly { definition: Plu
   for (const { definition } of entries) {
     const declaration = definition.manifest.image_generation;
     if (!declaration) continue;
-    if (!home || definition.execution === "sandbox") throw new Error("图片生成服务只供有 Home 的原生插件");
+    // A sandboxed package never writes `image_generation` (its declaration is derived, S-60), so only the Home's own entries reach here.
+    if (!home) throw new Error("图片生成服务需要 Home");
     const id = definition.manifest.plugin_id, name = declaration.store_name;
     if (!PLUGIN_LIBRARY_NAME.test(name) || home.stores.get(name)?.owner !== id) throw new Error(`图片连接命名空间 ${name} 不属于插件 ${id}`);
     if (taken.has(name)) throw new Error(`图片连接命名空间 ${name} 重复声明`);

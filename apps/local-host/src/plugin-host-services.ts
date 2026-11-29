@@ -52,6 +52,7 @@ import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
 import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
+import { sandboxImageDeclaration, sandboxImageGenerationFor } from "./sandbox-image-generation.js";
 import { partitionOwnerFilesFor, sandboxOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
 import { pluginConnectionsFor } from "./plugin-connections-service.js";
@@ -167,7 +168,8 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null, trust: readRecord()?.publisher_trust,
       sandboxed: definition.execution === "sandbox", assertActive, sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
-    const imageGeneration = partitionImageGenerationFor(options, definition, context, assertActive);
+    const images = projectImageGenerationFor(options, definition, context, assertActive);
+    const imageGeneration = images?.client;
     const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
       scheduler: scheduler?.client, agents: agents?.client, sync: combinePluginSyncLibraries(manifest, library?.sync, projectLibrary?.sync),
       database: library?.client, artifactRows: library?.artifactRows, ownerFiles: ownerFiles?.client, project_database: projectLibrary?.client, project_statements: definition.execution === "sandbox" ? projectLibrary?.statements : undefined, database_statements: partitionStatements?.statements, model: pluginModelFor(options.home, definition, context, assertActive),
@@ -190,13 +192,13 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       projects: pluginProjectsFor(definition, context, options.home?.directory, assertActive, options.projects) });
     const submit = installedComponentSubmit(definition, options.actions, readRecord);
     const record = submit && readRecord();
-    // The page's connection card keys this instance's image connections (ASC-70, §13.5), as a Home instance's page did before batch 108.
+    // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
-      ...(imageGeneration && manifest.image_generation ? { image_generation: manifest.image_generation } : {}),
+      ...(images ? { image_generation: images.declaration } : {}),
       release: record ? installedPageRelease(record) : undefined, componentForm: submit?.form,
-      image_generation: hosted.services?.imageGeneration ? manifest.image_generation : undefined,
       invoke: pluginPageActions(manifest, context, { client: options.actions.client, actions: hosted.services?.actions, caller: pluginCaller, provider: providerId, submit }),
-      assertCurrent: permission => { assertActive(); if (permission) context.requireGrant(permission); } }) : undefined;
+      // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
+      assertCurrent: permission => { assertActive(); if (permission) pageGrant(context, permission); } }) : undefined;
     if (options.home) {
       const currentRecord = readRecord();
       const standing = currentRecord?.publisher_trust === "pinned" ? publisherStanding(new HomeConsentLedger(options.home.directory)) : undefined;
@@ -381,7 +383,7 @@ interface SessionParts {
   readonly scheduler: import("@molis-ai/molis-work-contracts/platform/plugin").PluginScheduleClient | undefined;
   /** The Host's text model, when the Manifest declares `model:read` or `model:invoke` and the Host runs the plugin itself (`pluginModelFor`); only `model:invoke` sends requests. */
   readonly model: PluginModelClient | undefined;
-  /** A per-partition instance's image connections, when its Manifest declares `image_generation` (batch 108, §4.2③). */
+  /** The instance's image connections: its Manifest's `image_generation`, or a signed package's derived from `effects.imageGeneration` (`projectImageGenerationFor`). */
   readonly imageGeneration: import("@molis-ai/molis-work-contracts/platform/plugin").PluginImageGenerationClient | undefined;
   readonly materials: ReturnType<typeof pluginMaterialsFor>;
   /** Requests through the accounts the person bound to the Manifest's slots, only when it declares `connections:use` (`pluginConnectionsFor`). */
@@ -484,12 +486,26 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
 }
 
 /**
- * A per-partition instance of the Host's own code that declares `image_generation` binds and generates through the Home's image connections
- * under its declared namespace, as its Home instance did (the connections follow the person, §5.1); a sandboxed one has its own derived port.
+ * Image generation for a plugin in a project (user decision 2026-11-28, batch 109): any plugin there may use the person's image connections,
+ * which live in the Home and follow the person (§5.1). The Host's own code binds under the namespace its Manifest declares (`image_generation`);
+ * a signed package under the one the Host derives from its installation (S-91), only through connections already pinned to the address it names.
+ * The grants are the installation's (install means grant), the identity and project the activation's; every model call still goes through agent-host.
  */
-function partitionImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
-  if (!options.partitionScope || !definition.manifest.databases?.partition || definition.execution === "sandbox") return undefined;
-  return pluginImageGenerationFor(options.home, definition, context, definition.manifest.image_generation, assertActive);
+function projectImageGenerationFor(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void) {
+  if (!options.home) return undefined;
+  if (definition.execution === "sandbox") {
+    const client = sandboxImageGenerationFor(options.home, definition, context, assertActive);
+    return client ? { client, declaration: sandboxImageDeclaration(context.install_id) } : undefined;
+  }
+  const declaration = definition.manifest.image_generation;
+  const client = pluginImageGenerationFor(options.home, definition, context, declaration, assertActive);
+  return client && declaration ? { client, declaration } : undefined;
+}
+
+/** The page's check of a permission: a grant its installation does not hold is the page's authority gone (`actions.forbidden`), not a bad request. */
+function pageGrant(context: PluginStartContext, permission: string): void {
+  if (!context.grants.includes(permission)) throw new ActionError("actions.forbidden", "插件安装已变化或授权已撤销");
+  context.requireGrant(permission);
 }
 
 /** `services.personSettings` when the Manifest declares keys, and `services.due` for a per-partition instance (batch 108). */

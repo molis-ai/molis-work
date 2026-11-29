@@ -98,10 +98,13 @@ function installedUpgradeValidator(release: InstalledRelease, manifest: PluginMa
   };
 }
 
-/** Model selection and image connections belong to the person's Home (BL-491). */
+/**
+ * Model selection belongs to the person's Home (BL-491). Image generation does not: a package installed in a project uses the person's image
+ * connections like any plugin there (user decision 2026-11-28, batch 109), bound under the namespace the Host derives from its installation.
+ */
 function assertSandboxActivationScope(projectId: string | null | undefined, approved: SandboxEffects): void {
-  if (projectId && (approved.modelSettings?.length || approved.imageGeneration?.length))
-    throw pluginErrors.declaration_invalid('模型设置和图片生成只给装在 Home 里的插件，项目里的实例不提供');
+  if (projectId && approved.modelSettings?.length)
+    throw pluginErrors.declaration_invalid('模型设置只给装在 Home 里的插件，项目里的实例不提供');
 }
 
 /** `host.capability` serves the platform capabilities the person approved; the broker still checks each call against them. */

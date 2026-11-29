@@ -205,20 +205,42 @@ test("RAC-194 a Plugin's instructions reach the register through its own definit
   for (const id of ["choose.capability", "choose.component"]) assert.ok(keys.includes(`io.molis.work.plugin-builder/${id}`), `${id} is the platform's, in the Host list`);
 });
 
-test("BL-b47-prompt-register-newest-fallback a content package held in two projects switches editions on upgrade and disable", async t => {
+// One installation is shared by every partition it runs in (batch 109-3): an upgrade or uninstall, from whichever project, applies to every
+// partition's instance of it, so no project keeps offering the earlier version; a person's 停用 stays the partition's own.
+test("BL-b47-prompt-register-newest-fallback a content package held in two projects follows its one installation on upgrade, and 停用 stays per project", async t => {
+  const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
+  const publisher = newPublisher(), v1 = signedContentPackage(publisher);
+  const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
+  const row = async (project: typeof a) => (await project.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID);
+  await a.install(v1);
+  await b.install(v1);
+  assert.deepEqual(listed(), ["meeting-notes"]);
+  await b.install(signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ id: "new-only" }] }));
+  assert.deepEqual(listed(), ["new-only"], "the upgrade from B moved A's instance too: version 1's Skill is offered nowhere");
+  const upgraded = await row(a);
+  assert.deepEqual([upgraded?.version, upgraded?.state], ["2.0.0", "running"]);
+  await a.disable(CONTENT_PLUGIN_ID);
+  assert.deepEqual(listed(), ["new-only"], "A's 停用 is A's own: B still runs the installation");
+  await b.install(signedContentPackage(publisher, { version: "3.0.0", compatibleFrom: ["2.0.0"], skills: [{ id: "third-only" }] }));
+  assert.deepEqual(listed(), ["third-only"]);
+  const followed = await row(a);
+  assert.deepEqual([followed?.version, followed?.state], ["3.0.0", "disabled"], "A follows the upgrade and stays off as the person left it");
+  await b.disable(CONTENT_PLUGIN_ID);
+  assert.deepEqual(listed(), [], "a stopped content package offers no method");
+});
+
+test("BL-b47-prompt-register-newest-fallback uninstalling a content package from one project takes it off in every project that runs it", async t => {
   const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
   const publisher = newPublisher(), v1 = signedContentPackage(publisher);
   const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
   await a.install(v1);
   await b.install(v1);
-  await b.install(signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ id: "new-only" }] }));
-  assert.deepEqual(listed(), ["new-only"]);
-  await b.disable(CONTENT_PLUGIN_ID);
   assert.deepEqual(listed(), ["meeting-notes"]);
   await b.uninstall(CONTENT_PLUGIN_ID);
-  assert.deepEqual(listed(), ["meeting-notes"]);
-  await a.disable(CONTENT_PLUGIN_ID);
-  assert.deepEqual(listed(), [], "a stopped content package offers no method");
+  assert.equal((await a.overview()).some(item => item.plugin_id === CONTENT_PLUGIN_ID), false, "A no longer lists the Home's uninstalled installation");
+  assert.deepEqual(listed(), [], "and A's instance no longer offers its Skills");
+  await a.install(v1);
+  assert.deepEqual(listed(), ["meeting-notes"], "installed again from A, it is offered again");
 });
 
 test("a Plugin, Module or Horizontal model port takes registered instructions, not a raw prompt string", () => {

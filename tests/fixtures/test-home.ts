@@ -189,6 +189,7 @@ export async function createPackageProject(h: TestHome, name: string) {
       await h.web.post(base + "/install/confirm", { preview_id, consent: true, pin_label: "Prompt test" });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
+    overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,
     async uninstall(plugin_id: string) {
       const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");
       const target = plugins.find(row => row.plugin_id === plugin_id)?.uninstall_target;

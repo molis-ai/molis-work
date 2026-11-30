@@ -232,7 +232,7 @@
 | [88](reference/batches/88.md) | [团队记忆发布、管理与效果 → SRV-7](reference/batches/88.md#batch-88-item-1) |
 | [89](reference/batches/89.md) | [`89-A` · 情境 `W7` 与总纲收口（独立并行 3 PR，PR 1：按需懒加载保首屏预算、零 `goal` 硬编码、剔除已退役 `Files`/`Text stats`、三语）](reference/batches/89.md#batch-89-item-1) （**→ [`119-7`](reference/batches/119.md#batch-119-item-7)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`89-B` · 输入回执阶段 6 剩余场景收口（PR 2：覆盖创作台／`Schedule`／灵光／`Alchemist`／`system.shelf`／引导／`Images`，剔除 `112-2` 已砍掉的 `Jelly` AI 拆解）](reference/batches/89.md#batch-89-item-2) （**→ [`120-5`](reference/batches/120.md#batch-120-item-5)**，[决定 73](reference/decisions.md#decision-73)） |
-|  | [`89-C` · 全目录 Skill 评测结果与弱效分级治理（PR 3：录题并入 `67-2`；内置弱效附证据修准或关默认自动，用户自建绝不自动删停）](reference/batches/89.md#batch-89-item-3) |
+|  | [`89-C` · 全目录 Skill 评测结果与弱效分级治理（PR 3：录题并入 `67-2`，现为 `115-13`；内置弱效附证据修准或关默认自动，用户自建绝不自动删停）](reference/batches/89.md#batch-89-item-3) |
 | [90](reference/batches/90.md) | [`90-1` · 非服务端全路线（`01`～`114`）最终交付对账、精简真护栏与 Bucket C 防回流总核及 M1 前 Clean v1 `version: 1` 封板交接（真缺口禁带病签结）](reference/batches/90.md#batch-90-item-1) |
 | [91](reference/batches/91.md) | [`91-0a` · 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口](reference/batches/91.md#batch-91-item-0a)（已合入 [#2221](https://github.com/molis-ai/molis-work/pull/2221)，[决定 60](reference/decisions.md#decision-60)） |
 |  | [`91-0b` · 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 底座 + 组件板 93 节 + 设置页 30 页](reference/batches/91.md#batch-91-item-0b)（已合入 [#2222](https://github.com/molis-ai/molis-work/pull/2222) + [#2230](https://github.com/molis-ai/molis-work/pull/2230)，[决定 60](reference/decisions.md#decision-60)） |
@@ -300,7 +300,7 @@
 |  | [`113-6`（PR5）· 全栈业务流、聊天/首页/设置/模型大一统、12 类自有资产与工作台桌面松绑](reference/batches/113.md#batch-113-item-6)（前置 `113-3`、`113-4`，与 `113-5` 并行；根治 `?desktop=1`、单首页接 `S01` 统一刷新、运行期动态 Tab/图标目录与 20 插件适配、5 聊天/7+ 设置/模型/`EntityRef` 收口、12 类自有资产 `D-16` 秒存秒删 + 不干涉与解耦全栈清零，严守 `D-13` B 与 `D-40` B） |
 |  | [`113-7`（PR6）· 上游 Molis Prologue 全量松绑、去分类/去版本/长授权与唯一一次换包](reference/batches/113.md#batch-113-item-7)（前置 `113-2`，上游可提前并行；12 项 P0 去分类 + 去插件版本/Schema 锁 + `XC-P01..P28` 域内跨能力放行 + 持久长期授权与零 TTL，经用户确认具名提交后唯一换包） |
 |  | [`113-8`（PR7）· 全仓 Zero Dead Code 终极清零、升级引擎/签名死码退场、测试革命与 C-07 补强](reference/batches/113.md#batch-113-item-8)（前置 `113-3..7`；清 22 休眠升级文件/2,270 `@version`/旧 Studio 4.14MB 回放夹具/7 项新死文件/`C1..C11` 全部 1-of-20 私有钩子与非必需 `location.reload()`/签名与伪安全 `S-*.md`、482→45 黄金 E2E 与 `C-07`/新 `C-10`/`SLIM-20` 补强，解锁 `110-1`） |
-| [114](reference/batches/114.md) | [`114-1` · 底座：草稿归个人、小队子代理与角色、QA 浏览器](reference/batches/114.md#batch-114-item-1)（2026-11-29 新增创作台专项，合并 48、68、73-A、77、78、82、83-A 与 91B-1 创作台段；等 113、111、91、91B-1～3、104-1、62、63-2、64-2、70-7 全部合入后开工，8 步按序各一个 PR，[决定 71](reference/decisions.md#decision-71)） |
+| [114](reference/batches/114.md) | [`114-1` · 底座：草稿归个人、小队子代理与角色、QA 浏览器](reference/batches/114.md#batch-114-item-1)（2026-11-29 新增创作台专项，合并 48、68、73-A、77、78、82、83-A 与 91B-1 创作台段；等 113、111、91、91B-1～3、104-1、62、63-2、64-2（现 `121-3`）、70-7（现 `123-5`）全部合入后开工，62-1B 现为 `124-2`；9 步按序各一个 PR（第 9 步原 `86-B`，[决定 73](reference/decisions.md#decision-73) 加入），[决定 71](reference/decisions.md#decision-71)） |
 |  | [`114-2` · 新创作台界面与写新插件主链（含动效打磨）](reference/batches/114.md#batch-114-item-2) |
 |  | [`114-3` · 安装预演与评测集](reference/batches/114.md#batch-114-item-3) |
 |  | [`114-4` · 改已装插件、恢复与导出](reference/batches/114.md#batch-114-item-4) |

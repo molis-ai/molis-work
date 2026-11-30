@@ -972,6 +972,7 @@ export declare function objectSchema<const P extends Readonly<Record<string, unk
     type: "object";
     properties: P;
     required: R;
+    additionalProperties: false;
 };
 
 export declare function overviewColumns<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): Record<string, PluginSqlValue>;

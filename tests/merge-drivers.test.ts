@@ -50,31 +50,13 @@ test("a key given two different values is a conflict, and so is an array both si
   assert.equal(both, `{\n  "a": 2,\n  "list": [1, 2],\n  "b": { "c": 4 }\n}\n`, "the same change on both sides is no conflict; an inline object stays inline");
 });
 
-test("hand-laid tables keep their layout: error owners, version exceptions, versions.json carriers and the Goals golden record", () => {
+test("hand-laid tables keep their layout: error owners and the Goals golden record", () => {
   const owners = real("tooling/gates/error-owners.json");
   const oursOwners = owners.replace(`  "owners": {\n`, `  "owners": {\n    "zz_ours": {\n      "paths": ["apps/zz-ours/"],\n      "reason": "ours"\n    },\n`);
   const theirsOwners = owners.replace(`"paths": ["horizontal/appearance/"]`, `"paths": ["horizontal/appearance/", "apps/zz-theirs.ts"]`);
   const mergedOwners = ok(mergeJsonText(owners, oursOwners, theirsOwners, { identities: ARRAY_IDENTITIES["tooling/gates/error-owners.json"] }));
   assert.equal(mergedOwners, oursOwners.replace(`"paths": ["horizontal/appearance/"]`, `"paths": ["horizontal/appearance/", "apps/zz-theirs.ts"]`),
     "the new owner and the new path both land, every other byte as it was");
-
-  const exceptions = real("tooling/gates/version-exceptions.json");
-  const row = (file: string) => `  {\n    "file": "${file}",\n    "name": "version",\n    "values": { "1": 1 },\n    "reason": "test"\n  }`;
-  const append = (file: string) => exceptions.replace(/\n\]\n$/, `,\n${row(file)}\n]\n`);
-  const mergedExceptions = ok(mergeJsonText(exceptions, append("ours.ts"), append("theirs.ts"), { identities: ARRAY_IDENTITIES["tooling/gates/version-exceptions.json"] }));
-  assert.equal(mergedExceptions, exceptions.replace(/\n\]\n$/, `,\n${row("ours.ts")},\n${row("theirs.ts")}\n]\n`), "rows both sides appended are both kept, ours first");
-  const twice = mergeJsonText(exceptions, append("same.ts"), append("same.ts").replace(`"reason": "test"`, `"reason": "other"`),
-    { identities: ARRAY_IDENTITIES["tooling/gates/version-exceptions.json"] });
-  assert.ok("conflicts" in twice && twice.conflicts?.length, "one row (file and name) given two reasons is a conflict");
-
-  const versions = real("tooling/versions.json");
-  const parsed = JSON.parse(versions) as { versions: Record<string, number>; carriers: unknown[] };
-  const carrier = (key: string) => ({ file: `prompts/${key}.md`, key, pattern: "(^version: )\\d+()" });
-  const stringify = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
-  const oursVersions = { ...parsed, versions: { ...parsed.versions, "prompt.zz-ours": 1 }, carriers: [...parsed.carriers, carrier("prompt.zz-ours")] };
-  const theirsVersions = { ...parsed, versions: { ...parsed.versions, "prompt.zz-theirs": 1 }, carriers: [...parsed.carriers, carrier("prompt.zz-theirs")] };
-  const mergedVersions = ok(mergeJsonText(versions, stringify(oursVersions), stringify(theirsVersions), { identities: ARRAY_IDENTITIES["tooling/versions.json"] }));
-  assert.equal(mergedVersions, stringify({ ...parsed, versions: { ...oursVersions.versions, "prompt.zz-theirs": 1 }, carriers: [...oursVersions.carriers, carrier("prompt.zz-theirs")] }));
 
   const golden = real("tests/fixtures/goals-page-golden/golden.json");
   const record = JSON.parse(golden) as Record<string, { sha256: string; length: number }>;
@@ -92,14 +74,12 @@ test("new keys both sides add after the same key come out in name order", () => 
   assert.equal(merged, `{\n  "a": 1,\n  "b": 1,\n  "c": 1,\n  "d": 1,\n  "m": 1\n}\n`);
 });
 
-test("the regeneration steps: versions before the build, the build before the action snapshot", () => {
+test("the regeneration steps: only the API snapshot is regenerated", () => {
   const ids = (files: string[]) => stepsFor(files).map((step: { id: string }) => step.id);
   assert.deepEqual(ids(["tooling/gates/api/plugin-sdk/index.txt"]), ["api"], "the API snapshot reads the source and needs no build");
-  assert.deepEqual(ids(["tooling/gates/actions/actions.tsv", "tooling/versions.json"]), ["versions", "build", "actions"]);
-  assert.deepEqual(ids(["tooling/gates/actions/actions.tsv", "tooling/gates/api/contracts/platform/plugin.txt"]), ["build", "api", "actions"]);
   assert.deepEqual(ids(["apps/workbench/resources/locales/zh.json"]), []);
   const scripts = JSON.parse(real("package.json")).scripts as Record<string, string>;
-  for (const step of stepsFor(["tooling/versions.json", "tooling/gates/api/x.txt", "tooling/gates/actions/actions.tsv"])) {
+  for (const step of stepsFor(["tooling/gates/api/x.txt"])) {
     assert.equal(step.command[0], "pnpm");
     assert.ok(scripts[step.command[1]!], `package.json has the script ${step.command[1]}`);
   }
@@ -173,24 +153,24 @@ test("in a git repository: different keys merge cleanly, from a subdirectory too
 test("in a git repository: a snapshot takes the incoming side, is listed, and the regeneration command reads the list", () => {
   rmSync(listFile(), { force: true });
   const base = "# header\na\tb\n";
-  const merge = mergeCase("snapshot", "tooling/gates/actions/actions.tsv", base, `${base}ours\t1\n`, `${base}theirs\t1\n`);
+  const merge = mergeCase("snapshot", "tooling/gates/api/plugin-sdk/index.txt", base, `${base}ours\t1\n`, `${base}theirs\t1\n`);
   assert.equal(merge.status, 0, `the merge completes: ${merge.stderr}`);
-  assert.equal(read("tooling/gates/actions/actions.tsv"), `${base}theirs\t1\n`, "the incoming side, to be regenerated");
+  assert.equal(read("tooling/gates/api/plugin-sdk/index.txt"), `${base}theirs\t1\n`, "the incoming side, to be regenerated");
   assert.match(merge.stderr, /took the incoming side; it is stale until `pnpm merge:regenerate`/);
-  assert.equal(readFileSync(listFile(), "utf8"), "tooling/gates/actions/actions.tsv\n");
+  assert.equal(readFileSync(listFile(), "utf8"), "tooling/gates/api/plugin-sdk/index.txt\n");
   const dry = execFileSync(process.execPath, ["scripts/regenerate-after-merge.mjs", "--dry-run"], { cwd: repo, env, encoding: "utf8" });
-  assert.match(dry, /tooling\/gates\/actions\/actions\.tsv/);
-  assert.match(dry, /\$ pnpm build\n\$ pnpm actions:update\n/);
+  assert.match(dry, /tooling\/gates\/api\/plugin-sdk\/index\.txt/);
+  assert.match(dry, /\$ pnpm api:update\n/);
   assert.ok(existsSync(listFile()), "a dry run keeps the list");
 });
 
 test("in a git repository: a driver that fails ends as git's own merge, markers and both sides intact, nothing half written", () => {
   const base = `{\n  "a": 1,\n  "b": 2\n}\n`;
-  const crashed = mergeCase("crash", "tooling/versions.json", base, base.replace(`"a": 1`, `"a": 10`), base.replace(`"a": 1`, `"a": 20`), repo,
-    { MOLIS_MERGE_DRIVER_CRASH: "tooling/versions.json" });
+  const crashed = mergeCase("crash", "plugins/x/locales/en.json", base, base.replace(`"a": 1`, `"a": 10`), base.replace(`"a": 1`, `"a": 20`), repo,
+    { MOLIS_MERGE_DRIVER_CRASH: "plugins/x/locales/en.json" });
   assert.notEqual(crashed.status, 0);
   assert.match(crashed.stderr, /crash requested by the test; falling back to git's line merge/);
-  const text = read("tooling/versions.json");
+  const text = read("plugins/x/locales/en.json");
   assert.match(text, /<<<<<<< [^\n]*\n {2}"a": 10,\n=======\n {2}"a": 20,\n>>>>>>> /, "the usual markers around the two sides");
   assert.match(text, /\n {2}"b": 2\n\}\n$/, "the rest of the file as it was");
   finish(crashed);
@@ -227,8 +207,8 @@ test("in a git repository: a checkout without the driver script (an older branch
 
 test("in a git repository: values that disagree but whose lines merge cleanly end as a clean merge with a warning, as git would without the driver", () => {
   const base = `{\n  "list": [\n    1,\n    2,\n    3,\n    4,\n    5\n  ]\n}\n`;
-  const merge = mergeCase("array-lines", "tooling/versions.json", base, base.replace("    1,", "    10,"), base.replace("    5\n", "    50\n"));
+  const merge = mergeCase("array-lines", "plugins/x/locales/en.json", base, base.replace("    1,", "    10,"), base.replace("    5\n", "    50\n"));
   assert.equal(merge.status, 0, `no conflict without markers: ${merge.stderr}`);
   assert.match(merge.stderr, /merge cleanly although the values disagree/);
-  assert.equal(read("tooling/versions.json"), base.replace("    1,", "    10,").replace("    5\n", "    50\n"));
+  assert.equal(read("plugins/x/locales/en.json"), base.replace("    1,", "    10,").replace("    5\n", "    50\n"));
 });

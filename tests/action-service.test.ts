@@ -157,9 +157,7 @@ test("BCC-07 one directory isolates same capability and scene identities activat
   assert.deepEqual(consumed, ["a", "b", "b"]);
 });
 
-// The action snapshot's collector (scripts/gates/action-contract-host.mjs) leaves the plugin audience out of its scene reads, since a
-// plugin's own scene discovery needs a caller the Host issued (S-15). That drops no row only while visibility ignores the audience:
-// if a scene ever becomes visible by audience, this fails first, and the collector has to read that audience again.
+// A plugin's own scene discovery needs a caller the Host issued (S-15); scene visibility must not depend on the audience.
 test("S-15 a scene is visible by person, project and permissions, never by audience: the same caller in each audience sees the same scenes", () => {
   const service = new ActionService();
   const guarded: ActionSceneDefinition = { ...scene, scene_id: "feedback.guarded", permissions: ["notes:write"] };

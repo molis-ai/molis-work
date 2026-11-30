@@ -11,7 +11,7 @@
 | 9～11 · T-155 | T-175 的 RAC-1835～1837 在确认入口拒绝相撞的 ID 与不合条件的升级，先于固定发布者或保存包。宿主与 Runtime 各自判断点分嵌套的重复实现保留 BL-970。 |
 | 12～13 · T-057、T-071 | [T-057](decisions.md#policy-t057) 的错误出口仍实测为 400，目标为 500，归 BL-969。[T-071](decisions.md#policy-t071) 复测了本人连续两次操作及工作内拒绝。 |
 | 14 · T-078 | RAC-1615、1616 对删除及范围预览两个入口发送错误编码的项目 ID，均收到 400 和 host.request_path_invalid，删除记录仍为空。本片在宿主手册补上这两种答复。 |
-| 15～16 · T-154、T-157／158 | 助理到期提醒标题的两个截断点仍归 BL-971。Pages 导出文件名、图注、选区及光标上下文随 [#1563](https://github.com/molis-ai/molis-work/pull/1563) 合入；导入预览、引文和评论侧栏随 [#1608](https://github.com/molis-ai/molis-work/pull/1608) 合入。浏览器实际导出及预览边界所在文件分别通过 6/6、4/4。 |
+| 15～16 · T-154、T-157／158 | 助理到期提醒标题已改为一次 `cutHead` 共用，BL-971 于 2026-11-30 以提醒回归核实后删除（[墓碑](../../../docs/backlog-removed.md)）。Pages 导出文件名、图注、选区及光标上下文随 [#1563](https://github.com/molis-ai/molis-work/pull/1563) 合入；导入预览、引文和评论侧栏随 [#1608](https://github.com/molis-ai/molis-work/pull/1608) 合入。浏览器实际导出及预览边界所在文件分别通过 6/6、4/4。 |
 | 17～18 · T-167、T-184 | S-03 漏列的旧 Goals 地址重放拒绝归 BL-914。另存文件名在 [T-223](https://github.com/molis-ai/molis-work/commit/bb5f4ce566) 保住扩展名；RAC-2164 真实保存了 100 个 emoji 加 `.html`。 |
 | 19 · 旧名扫描 | 四份报告所列手册在旧 PR 后已有改动，须用原名和现行入口区分已消失的路径与仍指错的叙述，归 BL-1010。 |
 | 20～22 · T-183、T-192 | Host 情境请求上限、工作台选区和标题分别由 [#1462](https://github.com/molis-ai/molis-work/pull/1462)、[#1687](https://github.com/molis-ai/molis-work/pull/1687) 保留整字；相应用例文件 11/11、16/16。W4-11 在 [运行时迁移历史](../../../docs/system/RUNTIME-MIGRATION.md)已注明 #542 合入，以及后来改由 Manifest 声明库的时间。 |

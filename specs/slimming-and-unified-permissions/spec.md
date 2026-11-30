@@ -155,9 +155,8 @@ export type PermissionSubject =
   | { readonly kind: "human" } // 身份只来自宿主签发的调用上下文（C-05），不带会话 ID；团队成员主体随 SRV 批加入
   | { readonly kind: "plugin"; readonly pluginUuid: string }
   | { readonly kind: "assistant" }
-  | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parentRunId?: string }
-  | { readonly kind: "schedule"; readonly taskId?: string }
+  | { readonly kind: "scheduled_task"; readonly taskId?: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件
   | { readonly kind: "workflow"; readonly workflowId?: string }
   | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务
   | { readonly kind: "mcp_client"; readonly clientId: string } // 从外部接进来调 Molis 的客户端（BLIND-14 同域默认放行针对它）
@@ -177,7 +176,7 @@ export type GrantOrigin = "action_as_grant" | "explicit_grant";
 export interface PermissionGrantRecord {
   readonly grantId: string;
   readonly scope: PermissionScope;
-  readonly subjectKey: string; // 如 "plugin:<uuid>" | "coding" | "mcp:github" | "browser:https://..." | "desktop_app:com.apple.Notes"
+  readonly subjectKey: string; // 如 "plugin:<uuid>" | "assistant" | "mcp:github" | "browser:https://..." | "desktop_app:com.apple.Notes"
   readonly capability: string; // 如 "dir:read:<dir_id>" | "dir:write:<dir_id>" | "trust:workspace-auto" | "tool:git_push" | "operate:surface"（全表见合同设计稿第 2.3 节）
   readonly effect: "allow" | "deny";
   readonly origin: GrantOrigin;

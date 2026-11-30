@@ -8,12 +8,10 @@ export type CallPrincipal = {
 } | {
     readonly kind: "assistant";
 } | {
-    readonly kind: "coding";
-} | {
     readonly kind: "subagent";
     readonly parent_run_id: string;
 } | {
-    readonly kind: "schedule";
+    readonly kind: "scheduled_task";
     readonly task_id: string;
 } | {
     readonly kind: "workflow";
@@ -124,12 +122,10 @@ export type PermissionSubject = {
 } | {
     readonly kind: "assistant";
 } | {
-    readonly kind: "coding";
-} | {
     readonly kind: "subagent";
     readonly parentRunId?: string;
 } | {
-    readonly kind: "schedule";
+    readonly kind: "scheduled_task";
     readonly taskId?: string;
 } | {
     readonly kind: "workflow";

@@ -27,7 +27,7 @@ test("scope and subject keys hold no run, session or install number", () => {
   const plugin = mintPluginUuid();
   assert.equal(subjectKeyOf({ kind: "plugin", pluginUuid: plugin }), `plugin:${plugin}`);
   assert.equal(subjectKeyOf({ kind: "subagent", parentRunId: "run-1" }), "subagent");
-  assert.equal(subjectKeyOf({ kind: "schedule", taskId: "t1" }), "schedule:t1");
+  assert.equal(subjectKeyOf({ kind: "scheduled_task", taskId: "t1" }), "scheduled_task:t1");
   assert.equal(subjectKeyOf({ kind: "mcp", serverId: "github" }), "mcp:github");
   assert.equal(subjectKeyOf({ kind: "mcp_client", clientId: "c1" }), "mcp_client:c1");
   assert.equal(subjectKeyOf({ kind: "browser", origin: "https://example.com" }), "browser:https://example.com");
@@ -38,7 +38,7 @@ test("scope and subject keys hold no run, session or install number", () => {
 test("only a person's own call is direct, and each principal checks as its subject", () => {
   const plugin = mintPluginUuid();
   const principals: readonly CallPrincipal[] = [
-    { kind: "assistant" }, { kind: "coding" }, { kind: "subagent", parent_run_id: "r" }, { kind: "schedule", task_id: "t" },
+    { kind: "assistant" }, { kind: "subagent", parent_run_id: "r" }, { kind: "scheduled_task", task_id: "t" },
     { kind: "workflow", workflow_id: "w" }, { kind: "plugin", plugin_uuid: plugin }, { kind: "mcp_client", client_id: "c" }, { kind: "system" },
   ];
   assert.equal(isDirectHuman({ kind: "human", entry: "workbench" }), true);

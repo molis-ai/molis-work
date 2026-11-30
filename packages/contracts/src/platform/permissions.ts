@@ -22,7 +22,8 @@ export function permissionScopeKey(scope: PermissionScope): PermissionScopeKey {
 }
 
 /**
- * Who acts, as the permission service keys it. A plugin is its UUID (a reinstall keeps its grants); an outside MCP server Molis calls is `mcp`,
+ * Who acts, as the permission service keys it. A plugin is its UUID (a reinstall keeps its grants), and so is the AI work a plugin starts:
+ * no plugin is named here, so a coding plugin's runs check as that plugin. `scheduled_task` is the platform scheduler's timed work; an outside MCP server Molis calls is `mcp`,
  * a client that calls into Molis (such as an external coding tool) is `mcp_client`; `browser` and `desktop_app` name the site or application
  * being operated, not the AI operating it, so any AI in the same scope uses the grant. `system` is the runtime's own identity and holds no grant:
  * a check that falls back to it can only end in a prompt (C-11). A person's direct action comes only from the trusted call context (C-05).
@@ -31,9 +32,8 @@ export type PermissionSubject =
   | { readonly kind: "human" }
   | { readonly kind: "plugin"; readonly pluginUuid: PluginUuid }
   | { readonly kind: "assistant" }
-  | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parentRunId?: string }
-  | { readonly kind: "schedule"; readonly taskId?: string }
+  | { readonly kind: "scheduled_task"; readonly taskId?: string }
   | { readonly kind: "workflow"; readonly workflowId?: string }
   | { readonly kind: "mcp"; readonly serverId: string }
   | { readonly kind: "mcp_client"; readonly clientId: string }
@@ -48,9 +48,8 @@ const SUBJECT_KEYS: { readonly [K in PermissionSubject["kind"]]: (subject: Subje
   human: () => "human",
   plugin: (subject) => pluginSubjectKey(subject.pluginUuid),
   assistant: () => "assistant",
-  coding: () => "coding",
   subagent: () => "subagent",
-  schedule: (subject) => (subject.taskId === undefined ? "schedule" : `schedule:${subject.taskId}`),
+  scheduled_task: (subject) => (subject.taskId === undefined ? "scheduled_task" : `scheduled_task:${subject.taskId}`),
   workflow: (subject) => (subject.workflowId === undefined ? "workflow" : `workflow:${subject.workflowId}`),
   mcp: (subject) => `mcp:${subject.serverId}`,
   mcp_client: (subject) => `mcp_client:${subject.clientId}`,
@@ -59,7 +58,7 @@ const SUBJECT_KEYS: { readonly [K in PermissionSubject["kind"]]: (subject: Subje
   system: () => "system:unbound",
 };
 
-/** The subject's stored key: `plugin:<uuid>`, `assistant`, `coding`, `schedule:<task_id>`, `mcp:<server_id>`, `browser:<origin>` and so on. */
+/** The subject's stored key: `plugin:<uuid>`, `assistant`, `scheduled_task:<task_id>`, `mcp:<server_id>`, `browser:<origin>` and so on. */
 export function subjectKeyOf(subject: PermissionSubject): string {
   return (SUBJECT_KEYS[subject.kind] as (value: PermissionSubject) => string)(subject);
 }
@@ -218,9 +217,8 @@ export const capability = {
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
-  | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parent_run_id: string }
-  | { readonly kind: "schedule"; readonly task_id: string }
+  | { readonly kind: "scheduled_task"; readonly task_id: string }
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }
@@ -236,9 +234,8 @@ type PrincipalOf<K extends CallPrincipal["kind"]> = Extract<CallPrincipal, { rea
 const PRINCIPAL_SUBJECTS: { readonly [K in CallPrincipal["kind"]]: (principal: PrincipalOf<K>) => PermissionSubject } = {
   human: () => ({ kind: "human" }),
   assistant: () => ({ kind: "assistant" }),
-  coding: () => ({ kind: "coding" }),
   subagent: (principal) => ({ kind: "subagent", parentRunId: principal.parent_run_id }),
-  schedule: (principal) => ({ kind: "schedule", taskId: principal.task_id }),
+  scheduled_task: (principal) => ({ kind: "scheduled_task", taskId: principal.task_id }),
   workflow: (principal) => ({ kind: "workflow", workflowId: principal.workflow_id }),
   plugin: (principal) => ({ kind: "plugin", pluginUuid: principal.plugin_uuid }),
   mcp_client: (principal) => ({ kind: "mcp_client", clientId: principal.client_id }),

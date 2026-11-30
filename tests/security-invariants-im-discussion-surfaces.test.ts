@@ -104,11 +104,12 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
   const deckTitle = "Live PPT title for this discussion", privateBody = "PPT notes never sent to the discussion surface";
   const createdDeck = await json<{ presentation: { id: string; version: number } }>(await post(
     prefix + "/api/plugins/io.molis.work.ppt/ppt", { title: deckTitle }));
-  const { presentation: deck } = await json<{ presentation: { id: string; version: number } }>(await post(
-    prefix + "/api/plugins/io.molis.work.ppt/ppt/" + encodeURIComponent(createdDeck.presentation.id), { description: privateBody }));
-  const deckSubject = { kind: "presentation", id: deck.id };
+  const deckSubject = { kind: "presentation", id: createdDeck.presentation.id };
   const callLog = f.host.callLog!, recordCall = callLog.record;
   let deckReads = 0, withdraw = false;
+  // Owner-context reads of the same deck by background work (the search index refresh after a PPT command; BL-im-discussion-iui02-linux-flake).
+  const backgroundRead = deferred();
+  let backgroundReads = 0;
   // Where each counted read came from, so a failed count names the caller instead of only the number. The default ten frames end
   // inside the dispatcher, before the reader that made the call, so the stack is taken deeper.
   const readSources: string[] = [];
@@ -122,14 +123,23 @@ test("IUI-02 IUI-03 IUI-10 IUI-21 ordered discussion objects belong to the origi
     // Discussion's owner proof is read-only. Background work reads the same PPT object at any moment of this window with the
     // owner context, which is not read-only: the search index refresh after the PPT command, and project knowledge's catch-up
     // (a search) two seconds after a change. On a slow runner either lands between these requests, so they are not counted.
-    if (caller.project_id === project.project_id && caller.query_only && caller.read_only_effects && action.capability_id === "ppt.subject.read" && outcome.ok) {
-      deckReads++;
-      readSources.push(readSource());
-      if (withdraw) db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
+    if (caller.project_id === project.project_id && action.capability_id === "ppt.subject.read" && outcome.ok) {
+      if (caller.query_only && caller.read_only_effects) {
+        deckReads++;
+        readSources.push(readSource());
+        if (withdraw) db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.id);
+      } else { backgroundReads++; backgroundRead.resolve(); }
     }
     return recordCall.call(this, caller, action, outcome);
   };
   try {
+    // IUI-02: the race of merge queue run 43420074833 (2 !== 1 on the send), made certain. A PPT command inside this window has the
+    // search index read the same deck with the owner context; that read lands before the discussion reads, and is not one of them.
+    const { presentation: deck } = await json<{ presentation: { id: string; version: number } }>(await post(
+      prefix + "/api/plugins/io.molis.work.ppt/ppt/" + encodeURIComponent(createdDeck.presentation.id), { description: privateBody }));
+    await backgroundRead.promise;
+    assert.ok(backgroundReads >= 1);
+    assert.equal(deckReads, 0, "a background owner read of the deck is not a discussion read: " + readSources.join(" || "));
     const posted = await send({ client_id: randomUUID(), body: "", subjects: [deckSubject] });
     assert.equal(deckReads, 1, "the send transaction proved the original object once: " + readSources.join(" || "));
     const quoted = await send({ client_id: randomUUID(), body: "PPT quote", quote_id: posted.message.id });

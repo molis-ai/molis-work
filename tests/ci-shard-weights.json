@@ -1375,7 +1375,6 @@
  "tests/plugin-stop-timeout.test.ts": 20,
  "tests/plugin-stopped-services.test.ts": 8,
  "tests/plugin-storage-dependency.test.ts": 8,
- "tests/plugin-styles-gate.test.ts": 80,
  "tests/plugin-styles.test.ts": 39,
  "tests/plugin-sync-authority-lifetime.test.ts": 8,
  "tests/plugin-sync-foundation.test.ts": 8,

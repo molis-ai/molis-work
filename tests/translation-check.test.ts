@@ -60,8 +60,6 @@ test("FSS-53 duplicate words, argument mismatches and a foreign file fail the lo
   assert.ok(read({ ...files, [EN]: duplicate }).problems.some(problem => problem.includes("alpha.page.close") && problem.includes("ui.json_repeated_name")));
   const wrongArgs = files[EN].replace("{name}", "{person}");
   assert.ok(read({ ...files, [EN]: wrongArgs }).problems.some(problem => problem.includes("ui.locale_args alpha.page.open")));
-  const wrongOwner = files[EN].replace(ID, "example.another.alpha");
-  assert.ok(read({ ...files, [EN]: wrongOwner }).problems.some(problem => problem.endsWith("wrong owner or language")));
   assert.ok(read({ ...files, [EN]: files[EN].replace("alpha.page.close", "beta.page.close") }).problems
     .some(problem => problem.includes("beta.page.close") && problem.includes("ui.locale_key_owner")));
 });

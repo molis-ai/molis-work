@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ActionDefinition, ActionExecutionContext, ActionExecutionPolicy } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionExecutionPolicy } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ArtifactsModule, ProcessItemsModule } from '@molis-ai/molis-work-module-artifacts';
@@ -62,9 +63,9 @@ async function fixture(t: TestContext) {
   const unexpose = exposeInstalledPlugin(actions, releaseFixture, (_, operation, input, context) => call(operation, input as string, context),
     undefined, { install_id: installed.install_id, installation_generation: installed.installation_generation });
   t.after(unexpose.dispose);
-  const invoke = (operation: string, input = 'value') => service.invoke({ actor_id: 'owner', project_id: 'p', audience: 'user', permissions: [] },
+  const invoke = (operation: string, input = 'value', caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', permissions: [] }) => service.invoke(caller,
     { capability_id: exposedActionId(releaseFixture, operation), version: 1, provider_id: 'plugin:' + contract.pluginId }, input);
-  return { register, invoke, service, entered, release, finished, wait: () => { waiting = true; }, counts: () => ({ calls, effects }) };
+  return { register, invoke, pluginId: contract.pluginId, service, entered, release, finished, wait: () => { waiting = true; }, counts: () => ({ calls, effects }) };
 }
 
 test('a running installation rejects newly metered, write-only and disabled query dependencies without dispatch', mac, async t => {
@@ -134,4 +135,30 @@ test('invalid output after a real commit stays unknown, retires the dead process
   assert.deepEqual(f.counts(), { calls: 1, effects: 1 });
   assert.equal(await f.invoke('run', 'fresh'), 'fresh', 'a new explicit call starts a usable process');
   assert.deepEqual(f.counts(), { calls: 2, effects: 2 });
+});
+
+/** This test process's sandbox processes for one plugin (the worker is started with the plugin's id as its last argument). */
+const sandboxProcesses = (pluginId: string) => {
+  try { return execFileSync('pgrep', ['-P', String(process.pid), '-f', pluginId], { encoding: 'utf8' }).split('\n').filter(Boolean); }
+  catch { return []; }
+};
+
+test('S-47 QEA-138 a late write whose refusal retires its process stays unknown, and the next call opens a new process instead of the dead one', mac, async t => {
+  const f = await fixture(t); f.wait();
+  // The caller's authority ends once the dependency has answered: the runner's last check of the late write then retires the process
+  // with that write's own uncertain refusal (not a code the Host reads as a gone process), with no load or timing involved.
+  let ended = false;
+  void f.finished.promise.then(() => { ended = true; });
+  const caller: ActionCallContext = { actor_id: 'owner', project_id: 'p', audience: 'user', permissions: [],
+    assert_authority_current: () => { if (ended) throw new Error('the caller authority ended after the dependency answered'); } };
+  const before = sandboxProcesses(f.pluginId);
+  assert.ok(before.length, 'the installation runs its sandbox process');
+  const late = assert.rejects(f.invoke('run', 'late', caller), { code: 'actions.outcome_unknown' });
+  await f.entered.promise;
+  f.register({ timeout_ms: 1000, cost: 'none' }, { provider: 'replacement' });
+  f.release.resolve();
+  await late;
+  assert.deepEqual(f.counts(), { calls: 1, effects: 0 }, 'the late write is refused with an unknown outcome before its dependency takes effect');
+  assert.equal(await f.invoke('local'), 'empty', 'a read after the refusal runs instead of inheriting it, and finds nothing the late write stored');
+  assert.ok(sandboxProcesses(f.pluginId).some(pid => !before.includes(pid)), 'that read ran in a newly opened process');
 });

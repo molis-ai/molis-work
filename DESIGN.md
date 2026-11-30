@@ -188,7 +188,7 @@ components:
 # Design System: Molis Work Soft Workbench
 
 > **决定 70（2026-11-28）口径切换声明**：视觉规范与评审一律以 [`AGENTS.md`](AGENTS.md)、[决定 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：设计体系与样式令牌转向开发期软指引（`D-33` 移除运行期审美硬拒，`plugin-styles:check` 降级按需工具），全员插件统一按需懒加载 `srcdoc` iframe（`A2`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`），`palette.ts` 色相角色去插件名化（`C11`），项目首页收敛为单一声明式布局（`D6-03`）、聊天收敛为统一底座（`D6-04`），并严格保留首次启动向导与桌面端二进制全屏更新确认页本体（`D-40` B）。
+> 核心收口：设计体系与样式令牌转向开发期软指引（`D-33` 移除运行期审美硬拒，插件样式预算门禁已退役），全员插件统一按需懒加载 `srcdoc` iframe（`A2`），组件板 `/__ui/catalog` 仅限开发态并从生产构建剥离（`BLIND-27`），`palette.ts` 色相角色去插件名化（`C11`），项目首页收敛为单一声明式布局（`D6-03`）、聊天收敛为统一底座（`D6-04`），并严格保留首次启动向导与桌面端二进制全屏更新确认页本体（`D-40` B）。
 > 本文中涉及旧 `plugin-builder` 审美硬检、独立 `packages/im-ui` 与常驻生产组件板的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
 
 ## Overview

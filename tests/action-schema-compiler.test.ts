@@ -213,4 +213,12 @@ test("oneOf branches told apart by which fields are present stay apart, and only
   ] } } };
   assert.throws(() => assertActionInput(either, { item: { ref: "r", subject: "s" } }), { code: "actions.input_invalid" }, "a reference or a subject, not both");
   assert.deepEqual(assertActionInput(either, { item: { ref: "r", extra: true } }), { item: { ref: "r" } });
+  // Branches that only narrow fields the object itself declares (the Session-clear preview: at least one count above zero) share them.
+  const counts: ActionSchema = { type: "object", required: ["memory_count", "candidate_count"],
+    properties: { memory_count: { type: "integer", minimum: 0 }, candidate_count: { type: "integer", minimum: 0 } },
+    anyOf: [{ properties: { memory_count: { type: "integer", minimum: 1 } } }, { properties: { candidate_count: { type: "integer", minimum: 1 } } }] };
+  assert.equal(compileActionSchema(counts)({ memory_count: 1, candidate_count: 0 }), true);
+  assert.equal(compileActionSchema(counts)({ memory_count: 2, candidate_count: 3 }), true);
+  assert.equal(compileActionSchema(counts)({ memory_count: 0, candidate_count: 0 }), false, "none above zero still fails");
+  assert.deepEqual(assertActionInput(counts, { memory_count: 0, candidate_count: 1, extra: true }), { memory_count: 0, candidate_count: 1 });
 });

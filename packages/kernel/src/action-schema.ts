@@ -64,8 +64,8 @@ function declaredShapes(schema: Record<string, unknown>, value: Record<string, u
   const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf as unknown[] : [], anyOf = Array.isArray(schema.anyOf) ? schema.anyOf as unknown[] : [];
   const branches = [
     ...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []),
-    ...exclusiveBranches(anyOf).filter(branch => satisfies(branch, value, $schema)),
-    ...exclusiveBranches(oneOf).filter(branch => satisfies(branch, value, $schema)),
+    ...exclusiveBranches(anyOf, shapes.keys()).filter(branch => satisfies(branch, value, $schema)),
+    ...exclusiveBranches(oneOf, shapes.keys()).filter(branch => satisfies(branch, value, $schema)),
   ];
   for (const branch of branches) {
     if (!isRecord(branch)) return null;
@@ -80,14 +80,16 @@ function declaredShapes(schema: Record<string, unknown>, value: Record<string, u
 /**
  * Objects are open (W1-b), so `oneOf` or `anyOf` branches told apart only by which fields are present would overlap: a half-pinned material
  * would pass as a plain one, a state could borrow another state's fields. Each object branch therefore also requires the fields only a
- * sibling declares to be absent: the same split as before, while a field no branch declares stays free.
+ * sibling declares to be absent: the same split as before, while a field no branch declares stays free. A field the enclosing object
+ * declares itself is shared, not a sibling's: branches that only narrow it (`anyOf` "at least one of the counts is above zero") still overlap.
  */
-function exclusiveBranches(branches: readonly unknown[]): unknown[] {
+function exclusiveBranches(branches: readonly unknown[], shared: Iterable<string> = []): unknown[] {
+  const common = new Set(shared);
   const keys = branches.map(branch => isRecord(branch) && isRecord(branch.properties) ? Object.keys(branch.properties) : null);
   return branches.map((branch, index) => {
     const own = keys[index];
     if (!own || !isRecord(branch)) return branch;
-    const others = [...new Set(keys.flatMap((names, at) => at === index || !names ? [] : names.filter(name => !own.includes(name))))];
+    const others = [...new Set(keys.flatMap((names, at) => at === index || !names ? [] : names.filter(name => !own.includes(name) && !common.has(name))))];
     return others.length ? { allOf: [branch, { not: { anyOf: others.map(name => ({ required: [name] })) } }] } : branch;
   });
 }
@@ -98,10 +100,11 @@ function withExclusiveBranches(schema: unknown, key?: string): unknown {
   if (Array.isArray(schema)) return schema.map(item => withExclusiveBranches(item));
   if (!isRecord(schema)) return schema;
   const out = Object.fromEntries(Object.entries(schema).map(([name, item]) => [name, key === "properties" ? withExclusiveBranches(item) : withExclusiveBranches(item, name)]));
+  const shared = isRecord(out.properties) ? Object.keys(out.properties) : [];
   return {
     ...out,
-    ...(Array.isArray(out.oneOf) ? { oneOf: exclusiveBranches(out.oneOf) } : {}),
-    ...(Array.isArray(out.anyOf) ? { anyOf: exclusiveBranches(out.anyOf) } : {}),
+    ...(Array.isArray(out.oneOf) ? { oneOf: exclusiveBranches(out.oneOf, shared) } : {}),
+    ...(Array.isArray(out.anyOf) ? { anyOf: exclusiveBranches(out.anyOf, shared) } : {}),
   };
 }
 

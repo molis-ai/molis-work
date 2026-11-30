@@ -4,7 +4,7 @@ import { inputSchemaFor } from "./action-input.js";
 import { objectSchema } from "./object-schema.js";
 /** Closed on purpose (S-kit-catalog, C-02): one undeclared field voids the reporter's whole answer. */
 const object: typeof objectSchema = (properties, required) => ({ ...objectSchema(properties, required), additionalProperties: false }) as never;
-const NESTED = new Set(["items", "prefixItems", "additionalItems", "oneOf", "anyOf", "allOf", "not"]);
+const NESTED: readonly string[] = ["items", "prefixItems", "additionalItems", "oneOf", "anyOf", "allOf", "not"];
 /**
  * The same closure all the way down, the schemas taken from other contracts included (a Skill's catalog entry, an action reference, a
  * scene choice): those are open like every other object since W1-b, and one of them left open would carry a body or a credential.
@@ -14,7 +14,7 @@ function closedThroughout(schema: unknown): ActionSchema {
   if (!schema || typeof schema !== "object") return schema as never;
   const closed: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(schema)) closed[key] = key === "properties" && value && typeof value === "object"
-    ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, closedThroughout(child)])) : NESTED.has(key) ? closedThroughout(value) : value;
+    ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, closedThroughout(child)])) : NESTED.includes(key) ? closedThroughout(value) : value;
   if (closed.properties && closed.additionalProperties === undefined) closed.additionalProperties = false;
   return closed as ActionSchema;
 }

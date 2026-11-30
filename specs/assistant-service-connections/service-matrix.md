@@ -96,7 +96,7 @@
 | --- | --- | --- | --- |
 | <a id="g-01"></a>G-01 | Feed 网页查询仍固定走 SEL 的 AnySearch，不跟设置里的默认网页搜索（旧炼金术已随 `44B` 删除，第 `82` 批重写研究场景直接走平台默认搜索） | Host 接线：Feed 尚未接入宿主默认网页搜索端口 | 在 `62-1B` 让 Feed 网页查询直接经宿主端口消费 `connectors.web_search.query@1` 的默认来源（无需改造第三方 SEL 包） |
 | <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `packages/contracts/src/services/connector-host.ts` 的 `CONNECTOR_REQUEST_SERVICES`、`plugins/native/feed/src/manifest.ts`、`apps/local-host/src/connector-source-pull.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
-| <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2) 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
+| <a id="g-03"></a>G-03 | 沙箱集成包不能声明 `document_import`、`web_search`（BL-694） | SDK：沙箱集成第一版只收 `source`；文档读取还在宿主的提供方里 | 在 [`69-2`](../post-anticorruption-roadmap/reference/batches/69.md#batch-69-item-2)（现 [`119-5`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5)，决定 73） 随 `W5-11` 文档读取操作化，为沙箱集成包补齐 `document_import` 与 `web_search` 的平台操作和拒绝测试 |
 | <a id="g-04"></a>G-04 | 撞 id 的集成没写出被哪个插件占用（BL-692 余项） | 平台：启动登记只记恢复错误，不记占用方 | 登记冲突时把占用方的插件 id 与标题写进恢复错误，插件页显示 |
 | <a id="g-05"></a>G-05 | 外部集成一轮拉取的用量与超时没实测（BL-693） | Home 已从 `home-plugins.ts`、`home-installed-plugins.ts` 接入沙箱来源。限额仍由 `DEFAULT_SANDBOX_LIMITS` 与一次 200 条约束 | 用真实来源实测，再按结果决定是否调整 `SandboxCallControl.limits` |
 | <a id="g-06"></a>G-06 | 逐服务真实账号验收（ASC-50）：连接、断线、撤权、恢复 | 外部资格：API OAuth 要产品在各服务注册应用；只有 MCP 登录与贴密钥在新 Home 里可走 | 按上表逐行走真实账号；缺产品应用的服务只挡它自己那一行 |

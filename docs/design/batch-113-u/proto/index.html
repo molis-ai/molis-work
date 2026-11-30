@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第 113 批 U 线定样 · Molis Work 原型</title>
+  <!-- 从仓库根起服务：python3 -m http.server 4463 --bind 127.0.0.1 ，再开 /.impeccable/qa/review/batch-113-u/proto/ -->
+  <link rel="stylesheet" href="../../kit/kit.css">
+  <link rel="stylesheet" href="../../kit/settings.css">
+  <link rel="stylesheet" href="proto.css">
+  <script src="../../kit/kit.js"></script>
+</head>
+<body class="up-body">
+  <div id="icons" hidden></div>
+  <header class="up-proto" role="region" aria-label="原型控制（不是产品界面）">
+    <b>113 · U 线定样</b>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="哪一块" id="block"></span>
+    <span class="up-proto-states" id="views"></span>
+    <span class="up-proto-states" id="states"></span>
+    <span class="up-grow"></span>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="宽度" id="width">
+      <button type="button" class="mw-toggle" value="1440">1440</button>
+      <button type="button" class="mw-toggle" value="1024">1024</button>
+      <button type="button" class="mw-toggle" value="390">390</button>
+    </span>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="主题" id="theme">
+      <button type="button" class="mw-toggle" value="light">浅色</button>
+      <button type="button" class="mw-toggle" value="dark">深色</button>
+    </span>
+    <span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="语言" id="lang">
+      <button type="button" class="mw-toggle" value="zh">中文</button>
+      <button type="button" class="mw-toggle" value="en">English</button>
+      <button type="button" class="mw-toggle" value="ja">日本語</button>
+    </span>
+  </header>
+  <main class="up-doc">
+    <h2 id="doc-title"></h2>
+    <p class="lead" id="doc-lead"></p>
+    <div class="up-fit" id="fit"><div class="up-win" id="win"></div></div>
+    <div class="up-notes" id="notes"></div>
+  </main>
+  <script>
+    document.getElementById("icons").innerHTML = window.mwKitSprite;
+  </script>
+  <script src="app.js"></script>
+</body>
+</html>

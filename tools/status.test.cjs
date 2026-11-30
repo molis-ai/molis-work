@@ -155,7 +155,10 @@ test('RAR-03 live-board snapshot releases batch 70 without marking it done or re
   const D = apply(snapshot);
   const batch70 = D.batches.find(b => b.id === '70');
   assert.ok(['open', 'doing'].includes(D.state['70']), `expected batch 70 to be released (open or doing), got ${D.state['70']}`);
-  assert.ok(batch70.ready.length > 0);
+  const nodes = Object.fromEntries(batch70.nodes.map(n => [n.id, n]));
+  // 70-1 的该项前置写的是 111；70-10 只等 44B、41-2（已在做）
+  assert.deepEqual(nodes['70a'].hard, ['111.1', '111.2', '111.3']);
+  assert.ok(!nodes['70f'].hard.some(h => h.startsWith('111.')));
   assert.ok(batch70.ready.length < batch70.items.length);
   assert.equal(batch70.merged, 0);
 });
@@ -200,7 +203,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
   assert.deepEqual(nodes['91.0a'].hard, []);
   assert.deepEqual(nodes['91.0b'].hard, ['91.0a']);
-  assert.deepEqual(nodes['91.0c'].hard, ['91.0b', ...Array.from({ length: 7 }, (_, i) => `36A.${i + 1}`)]);
+  assert.deepEqual(nodes['91.0c'].hard, ['91.0b', ...Array.from({ length: 7 }, (_, i) => `36A.${i + 1}`), ...U66]);
   assert.deepEqual(nodes['91.1'].hard, ['91.0a']);
   assert.deepEqual(nodes['91.2'].hard, ['31.1', '101.1', '101.2', '91.0c', '37.2', ...U66]);
   assert.deepEqual(nodes['91.3'].hard, ['91.1', '91.2', '36A.1', '36A.2', '36A.3', '37.2', ...U66]);
@@ -254,7 +257,11 @@ test('batch 91 shows all eight deliveries and releases only 91-0c before the str
     assert.deepEqual(node.items.map(index => batch91.items[index].id), [node.id.split('.')[1]]);
   }
   assert.equal(batch91.merged, 4);
-  assert.equal(batch91.ready.map(item => item.id).join(), '0c');
+  // 用户 11-25 定：111 → 91-0c → 91A，111 合入前一项都不放
+  assert.equal(batch91.ready.map(item => item.id).join(), '');
+  for (const b of snapshot.batches.filter(x => ['106', '107', '108', '109', '110', '111', '112', '113', '44B', '44C'].includes(x.id))) for (const item of b.items) statuses[`${b.id}-${item.id}`] = '已合入';
+  const after111 = apply(snapshot, statuses).batches.find(b => b.id === '91');
+  assert.equal(after111.ready.map(item => item.id).join(), '0c');
   assert.equal(D.state['91B'], 'wait');
   assert.equal(D.state['104'], 'wait');
 });
@@ -374,7 +381,7 @@ test('batch 114 (decision 71) is a serial chain and the studio batches it absorb
     assert.equal(nodes[id].moved, 1, `${id} moved`);
     assert.deepEqual(nodes[id].hard, [], `${id} has no prerequisites left`);
   }
-  for (const [id, need] of [['115.13', '114.2'], ['126.3', '114.4'], ['73.3', '114.4'], ['121.4', '114.8'], ['120.5', '114.7'], ['89.3', '114.7']]) {
+  for (const [id, need] of [['115.13', '114.2'], ['126.3', '114.4'], ['73.3', '114.4'], ['121.4', '114.8'], ['120.5', '114.7'], ['89.3', '114.8']]) {
     assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
   }
 });
@@ -447,4 +454,23 @@ test('finished and no-action batches sink to the bottom of each graph column, so
   }
   const col114 = cols.flat().find(c => c.includes('114'));
   assert.ok(col114.indexOf('114') < col114.findIndex(fin) || col114.findIndex(fin) < 0, '114 sits above the green cards in its column');
+});
+
+test('dependency review 11-30: module lines wait for 63 only where their items do, M1 waits for every stage-2 batch, and REL-5 sits with the release batches', () => {
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  for (let n = 115; n <= 126; n++) {
+    assert.ok(!nodes[`${n}.1`].hard.concat(nodes[`${n}.1`].partial).some(h => h.startsWith('63.')), `${n}-1 does not wait for 63`);
+  }
+  for (const [id, need] of [['115.15', '63.2'], ['118.7', '63.2'], ['126.3', '63.2'], ['115.13', '63.2'], ['121.4', '63.2'], ['117.5', '63.1'], ['122.3', '63.1']]) {
+    assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
+  }
+  // 57（M1）只靠硬前置走到的点里没有阶段 3 的 62、63
+  const seen = new Set(); const stack = [...nodes['57'].hard];
+  while (stack.length) { const x = stack.pop(); if (seen.has(x)) continue; seen.add(x); stack.push(...nodes[x].hard); }
+  assert.ok(![...seen].some(x => /^6[23]\./.test(x)), 'M1 does not wait for 62/63');
+  for (const k of ['104.2', '105.2', '91.4', '91B.4', '127.5']) assert.ok(nodes['57'].hard.includes(k), `57 waits for ${k}`);
+  assert.ok(nodes['62.0'].hard.includes('104.2'), '62 waits for 104');
+  assert.deepEqual(nodes['89.3'].hard.slice(0, 3), ['115.13', '114.8', '63.2']);
+  assert.equal(byId['REL-5'].stage, 'S');
 });

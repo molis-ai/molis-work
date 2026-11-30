@@ -4361,5 +4361,72 @@
     "occupy": false,
     "status": "定",
     "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "127-1": {
+    "title": "`127-1` · 合同与新包（PR 1）",
+    "main": "C1",
+    "also": [
+      "C2",
+      "C3"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 74）"
+  },
+  "127-2": {
+    "title": "`127-2` · 英文化、补登记与去重（PR 2）",
+    "main": "C2",
+    "also": [
+      "C1",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 74）"
+  },
+  "127-3": {
+    "title": "`127-3` · 角色、技能与场景能力收口（PR 3）",
+    "main": "C2",
+    "also": [
+      "C3",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 74）"
+  },
+  "127-4": {
+    "title": "`127-4` · 界面文案侧（PR 4）",
+    "main": "D",
+    "also": [
+      "A",
+      "E",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 74）"
+  },
+  "127-5": {
+    "title": "`127-5` · 开发文档英文化与对账（PR 5）",
+    "main": "无",
+    "also": [
+      "A",
+      "B",
+      "C1",
+      "C2",
+      "C3",
+      "D",
+      "E",
+      "F"
+    ],
+    "kind": "文档治理",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 74）"
   }
 }

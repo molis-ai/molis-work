@@ -314,9 +314,9 @@ export interface GoalsQueryApi {
   listProjectIds(): string[];
   listActivePolicyBindings(projectId: string, goalId?: string): GoalPolicyBindingRecord[];
   listPolicyHistory(projectId: string): GoalPolicyHistoryRecord[];
-  listWorkEventGoalLinks(projectId: string): GoalWorkEventLinkRecord[];
-  listDependencies(projectId: string, goalId: string): GoalDependencyFact[];
-  activeReplacement(projectId: string, goalId: string): GoalReplacementFact | null;
+  listWorkEventGoalLinks(): GoalWorkEventLinkRecord[];
+  listDependencies(goalId: string): GoalDependencyFact[];
+  activeReplacement(goalId: string): GoalReplacementFact | null;
   /** Global ID collision check only; does not expose another Board's Goal contents. */
   hasGoalIdentity(goalId: string): boolean;
   getRelation(projectId: string, relationId: string): GoalRelationRecord | null;

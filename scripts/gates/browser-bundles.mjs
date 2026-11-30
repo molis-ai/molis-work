@@ -6,6 +6,7 @@ import { browserName, unwrapBrowserNode as unwrap } from "./browser-graph.mjs";
 
 const BUNDLE_STEP = /(?:^|[\s&;|/])esbuild\s+(\S+\.ts)\b[^&;|]*?--outfile=(\S+\.js)(?=[\s&;|]|$)/g;
 const ANY_ESBUILD_CLI = /(?:^|[\s&;|/])esbuild(?=\s|$)/g;
+const CLIENT_MODULE_STEP = /(?:^|[\s&;|/])client-module\.mjs\s+(\S+\.js)\s+(\S+\.js)(?=[\s&;|]|$)/g;
 const DANGEROUS_ESBUILD_CLI = /--(?:outdir|inject|alias|abs-working-dir|tsconfig)(?:[:=\s]|$)/;
 const BUILD_SCRIPT_PATH = /(?:^|[\s&;|"'])(?:\.\/)?((?:[^\s"'&;|]*\/)?tooling\/build-[^"'\s&;|]+\.mjs)(?=[\s"'&;|]|$)/g;
 const ESBUILD_BUILD_FNS = new Set(["build", "buildSync", "context"]);
@@ -686,10 +687,37 @@ export function bundleEntry(graph, node, scriptCache = new Map()) {
   const [url, encoding] = node.arguments.map(unwrap);
   if (!ts.isStringLiteralLike(encoding) || encoding.text !== "utf8" || !ts.isNewExpression(url) || url.expression.getText() !== "URL"
     || url.arguments?.length !== 2 || !ts.isStringLiteralLike(url.arguments[0]) || url.arguments[1].getText() !== "import.meta.url") return null;
-  const file = node.getSourceFile().fileName;
+  return builtBundleEntry(graph, node.getSourceFile().fileName, url.arguments[0].text, scriptCache);
+}
+
+/**
+ * 109-2: the default import of `./<name>.js` that the package build writes with `scripts/client-module.mjs <bundle> <module>`
+ * from a bundle the build makes. The module only carries the bundle's text, so it resolves to the same entry as reading the
+ * bundle would. Any other import (named, a module no client-module step writes, or one from an unrecognized bundle) is null.
+ */
+export function bundleModuleEntry(graph, binding, scriptCache = new Map()) {
+  const statement = binding?.node;
+  if (!statement || !ts.isImportDeclaration(statement) || binding.imported !== "default" || binding.module) return null;
+  const specifier = statement.moduleSpecifier.text;
+  if (!specifier.startsWith("./") && !specifier.startsWith("../")) return null;
+  const file = statement.getSourceFile().fileName;
   for (const { dir, json } of graph.packages.values()) {
     if (!file.startsWith(dir + "/src/")) continue;
-    const bundle = path.posix.normalize(path.posix.join(path.posix.dirname(dir + "/dist/" + file.slice(dir.length + 5)), url.arguments[0].text));
+    const written = path.posix.normalize(path.posix.join(path.posix.dirname(dir + "/dist/" + file.slice(dir.length + 5)), specifier));
+    const sources = [...String(json.scripts?.build ?? "").matchAll(CLIENT_MODULE_STEP)]
+      .filter(([, , output]) => path.posix.normalize(path.posix.join(dir, output)) === written)
+      .map(([, input]) => path.posix.normalize(path.posix.join(dir, input)));
+    if (sources.length !== 1) return null;
+    const relative = path.posix.relative(path.posix.dirname(written), sources[0]);
+    return builtBundleEntry(graph, file, relative.startsWith(".") ? relative : "./" + relative, scriptCache);
+  }
+  return null;
+}
+
+function builtBundleEntry(graph, file, specifier, scriptCache) {
+  for (const { dir, json } of graph.packages.values()) {
+    if (!file.startsWith(dir + "/src/")) continue;
+    const bundle = path.posix.normalize(path.posix.join(path.posix.dirname(dir + "/dist/" + file.slice(dir.length + 5)), specifier));
     const buildCommand = String(json.scripts?.build ?? "");
     const matches = new Set();
     let ambiguous = false;

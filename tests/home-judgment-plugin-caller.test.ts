@@ -63,7 +63,7 @@ async function fixture(t: import("node:test").TestContext) {
     let work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, directory: PluginActionDirectory | undefined;
     const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: permissions.map(permission => ({ permission, required: true, reason: "Run the Home dock's judgment" })),
+      permissions: permissions.map(permission => ({ permission, reason: "Run the Home dock's judgment" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command] },
       async start(value) { directory = value.services!.actions!.dependencies; return { kind: "app", actions: [{ ...command, handle: (caller) => { last = caller; return work(directory!); } }] }; } };
     const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);

@@ -47,7 +47,7 @@ export function insertGoalSystemEvent(
     actor_kind: actorKind,
     received_at: at,
     journal_seq: cursor,
-    config_version: facts.config.getConfig(goal.project_id, goal.goal_id)?.current_version ?? null,
+    config_version: facts.config.getConfig(goal.goal_id)?.current_version ?? null,
   };
   facts.workEvents.insertWorkEvent(stored);
   return {

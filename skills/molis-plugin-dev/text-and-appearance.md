@@ -114,7 +114,7 @@
 - 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。用 npm 或 pnpm 发布项目时，把 `locales` 放进 `package.json` 的 `files`。[打包与分发](authoring.md#打包与签名)
 - 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有这两个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
-- 所有有状态插件均统一使用独立分区库（`databases.partition`，第 113 批起废除 `databases.home` / `databases.project` 双轨）；分区清理说明等界面文案均直接引用本插件词表键，默认语言须提供对应无参单行短句（≤200 字）。
+- 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
 - `plugin_id` 的最后一段就是键的第一段（上例是 `greeting`），所以它要以小写字母或数字开头、只含小写字母、数字和连字符，不是 `common`（[elements.md](elements.md#身份)）。也别用 `workbench`：平台自己的词用这个名字，开发路径会报 `ui.text_owner_conflict`。
 
 **2. 每种语言一个文件。** `locales/en.json`：
@@ -271,7 +271,7 @@ Skill、方法和提示词的长正文每种语言一个文件，缺译文时用
   "name": "Greeting",
   "kind": "integration",
   "entrypoints": [{ "deployment": "local", "entrypoint": "./index.mjs" }],
-  "permissions": [{ "permission": "ui:register", "required": true, "reason": "Show the greeting page" }],
+  "permissions": [{ "permission": "ui:register", "reason": "Show the greeting page" }],
   "capabilities": { "provides": [] },
   "artifacts": { "produces": [] },
   "ui": {

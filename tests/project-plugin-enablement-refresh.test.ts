@@ -9,8 +9,6 @@ import { ensureProjectPlugins, runningProjectPlatform } from "@molis-ai/molis-wo
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
 import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
@@ -157,14 +155,15 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
   const installId = f.installId(SCHEDULE_PLUGIN_ID);
   const stop = f.platform.runtime.stop.bind(f.platform.runtime);
   const failedStops: string[] = [];
+  // Fail the partition instance's stop from both the revoke's queued stop and the refresh's explicitly awaited stop. A stop in a partition is
+  // kept by the running instance, not written to a table (batch 109-3), so the failure is the stop's own.
+  let failing = true;
   t.mock.method(f.platform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
-    try { return await stop(...args); }
-    catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
+    try {
+      if (failing && args[0] === installId) throw new Error("test Schedule disabled write");
+      return await stop(...args);
+    } catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
   });
-  // Fail the actual persistence from both the revoke's queued stop and the refresh's explicitly awaited stop.
-  f.db.exec(`CREATE TEMP TRIGGER fail_schedule_disable BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'test Schedule disabled write'); END`);
   await f.setMember("schedule", false);
   const saved = await f.membership(), events = f.events();
   assert.equal(saved.plugins.includes("schedule"), false);
@@ -175,7 +174,7 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
     assert.equal(f.platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
     assert.equal(f.platform.runtime.get(installId).state, "running", "the disabled record was refused");
     assert.equal((await f.page()).status, 200, "other project content remains available during failure");
-  } finally { f.db.exec("DROP TRIGGER fail_schedule_disable"); }
+  } finally { failing = false; }
 
   assert.equal((await f.page()).status, 200);
   assert.equal(f.platform.runtime.get(installId).state, "disabled");
@@ -262,42 +261,6 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
   });
 }
 
-test("SPC-C08 a permission withdrawn while enablement is in flight stays withdrawn on recovery", async t => {
-  const entered = deferred(), release = deferred();
-  let waitAndFail = false;
-  let lastGrants: readonly string[] = [];
-  beforeStart(t, coding, async context => {
-    lastGrants = context.grants;
-    if (!waitAndFail) return;
-    entered.resolve();
-    await release.promise;
-    throw new Error("test Coding start failure");
-  });
-  const f = await projectRefreshFixture(t, "Withdraw while enabling");
-  await f.setMember("coding", true);
-  assert.deepEqual(await f.refresh(), []);
-  const installId = f.installId(CODING_PLUGIN_ID);
-  assert.ok(lastGrants.includes("model:invoke"));
-  await f.setMember("coding", false);
-  assert.deepEqual(await f.refresh(), []);
-
-  waitAndFail = true;
-  await f.setMember("coding", true);
-  const attempt = f.refresh();
-  await Promise.race([entered.promise, attempt.then(() => assert.fail("the real start never reached its hook"))]);
-  const withdrawn = f.platform.runtime.regrant(installId, "model:invoke", false);
-  release.resolve();
-  const [unfinished, receipt] = await Promise.all([attempt, withdrawn]);
-  assert.equal(unfinished?.some(change => change.plugin_id === CODING_PLUGIN_ID && change.desired_enabled), true);
-  assert.equal(receipt.install.grants.includes("model:invoke"), false);
-
-  waitAndFail = false;
-  assert.equal((await f.page()).status, 200);
-  assert.equal(f.platform.runtime.get(installId).state, "running");
-  assert.equal(lastGrants.includes("model:invoke"), false);
-  assert.equal(f.platform.runtime.get(installId).grants.includes("model:invoke"), false);
-});
-
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
   replaceFactory(t, schedule, definition => ({
     ...definition,
@@ -314,4 +277,22 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
   assert.equal(f.platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.status, "blocked");
   assert.equal((await f.page()).status, 200);
   assert.equal(f.platform.runtime.list().some(install => install.plugin_id === SCHEDULE_PLUGIN_ID), false);
+});
+
+// Batch 109-3: the Home keeps one install table for every partition, and taking Git out of a project leaves its row and its derived
+// directories (UPP-03). What a round may run in is an installation this project runs now, never a row another project, or the past, left.
+test("Git taken out of a project is no longer among the installations it runs, so its derived directories are no place to run there", async t => {
+  const { home, host, project, request } = await serveHomeRuntime(t);
+  const one = await project("Git here"), two = await project("Git elsewhere");
+  const change = (target: { project_id: string }, verb: "addProjectPlugin" | "removeProjectPlugin") => host.ensureWebCatalog(home, openMolisWorkProjectCatalog)
+    .withCatalog({ homeDirectory: home }, catalog => { catalog[verb]({ project_id: target.project_id, plugin_id: "git", actor_id: "test" }); });
+  const runsGit = (target: { project_id: string }) => host.projectPluginInstalls(target.project_id).some(record => record.plugin_id === GIT_PLUGIN_ID);
+  await change(one, "addProjectPlugin");
+  for (const target of [one, two]) assert.equal((await request(`/projects/${target.project_id}/`)).status, 200);
+  if (runsGit(two)) { await change(two, "removeProjectPlugin"); assert.equal((await request(`/projects/${two.project_id}/`)).status, 200); }
+  assert.equal(runsGit(one), true, "the project that runs Git lists its installation");
+  assert.equal(runsGit(two), false, "the Home's one install table lists Git, but this project does not run it");
+  await change(one, "removeProjectPlugin");
+  assert.equal((await request(`/projects/${one.project_id}/`)).status, 200);
+  assert.equal(runsGit(one), false, "taken out, Git's installation is no longer one this project runs");
 });

@@ -14,7 +14,7 @@ export function createJellyPlugin(): PluginDefinition {
     manifest: jellyManifest,
     partitionSync: syncBindings,
     async start(context) {
-      for (const permission of jellyManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+      for (const permission of jellyManifest.permissions) context.requireGrant(permission.permission);
       const database = context.services?.database;
       if (!database) throw new ActionError("actions.unredeemed", "宿主未提供 Jelly 库");
       const readOnly = () => {

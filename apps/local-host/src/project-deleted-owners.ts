@@ -24,7 +24,6 @@ import type { ProjectDeletedOwner } from "./project-deleted-hooks.js";
 import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { pluginBuilderProjectOwner } from "./plugin-builder/project-data.js";
-import { clearProjectRows } from "./plugin-project-rows.js";
 import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-words.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
@@ -32,7 +31,6 @@ import { forgetProjectOriginalFiles } from "./material-original-files.js";
 import { forgetProjectAttachments } from "./material-attachments.js";
 import { forgetProjectConnectionBindings } from "./connector-plugin-requests.js";
 import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
 import { forgetTaskGrantSubjects } from "./task-grant-subjects.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
@@ -85,9 +83,8 @@ function searchOwnerWithoutService(home: string): ProjectDeletedOwner {
 
 /**
  * The owners of a project's data in the Home that are plain files, as the packages that keep them declare it. A built-in plugin's
- * library says which of its rows belong to a project (`databases.home.project_rows` in its Manifest) and the platform deletes those
- * rows itself, with the files of its own (`owner_files`) the rows name, running no code of the plugin's (PG-024). A partition's own
- * library (`databases.partition`) lives in the project's directory and goes with it. These come from the catalog without the Host naming the plugin. The modules that are no plugin,
+ * own library (`databases.partition`) lives in the project's directory and goes with it, running no code of the plugin's. These come
+ * from the catalog without the Host naming the plugin. The modules that are no plugin,
  * Functions, Characters and the 成果库's originals, export a declaration of what they keep (`ProjectDataDeclaration`), and the Host
  * names them here. They run in the order the declarations
  * ask (`order`, then catalog order), which is the order the confirmation dialog lists them in.
@@ -109,11 +106,6 @@ async function removeIfEmpty(directory: string): Promise<boolean> {
 function declaredProjectOwners(home: string): ProjectDeletedOwner[] {
   const declared: DeclaredOwner[] = [
     ...shippedParts().flatMap((entry): DeclaredOwner[] => {
-      const library = entry.manifest.databases?.home, pluginId = entry.manifest.plugin_id;
-      if (library?.project_rows) {
-        return [{ id: entry.project_plugin_id, ...projectDataLabel(library.project_rows.label, entry.manifest, registeredBuiltinText(entry.manifest)), order: library.project_rows.order,
-          clear: (projectId: string) => clearProjectRows(home, library, pluginId, projectId, entry.manifest.owner_files) }];
-      }
       const partition = entry.manifest.databases?.partition;
       if (!partition) return [];
       // A partition's own library (U2): its file and journals, so the confirmation lists the plugin and nothing of it outlives the project.
@@ -193,7 +185,6 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     { id: "conversation-attachments", label: null, clear: projectId => forgetProjectAttachments(home, projectId) },
     // Which account a plugin uses for each of its records in the project (`per_record` slots); the accounts are the person's and stay.
     { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); forgetOrphanedInstallationBindings(home); } },
-    { id: "plugin-project-reach", label: null, clear: projectId => { new HomeConsentLedger(home).revokeProjectReach({ project_id: projectId }, new Date().toISOString()); } },
     // What the person let the project's background tasks read (task grant subjects of this project, in the Home's action grants).
     { id: "task-grants", label: null, clear: async projectId => { await forgetTaskGrantSubjects(home, subject => subject.project_id === projectId, "project_deleted"); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },

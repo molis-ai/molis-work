@@ -26,8 +26,8 @@ export const lingguangManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-lingguang-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
-    ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, required: false, reason: "读写交接内容" })),
-    { permission: "storage:private", required: true, reason: "本机灵光库" },
+    ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
+    { permission: "storage:private", reason: "本机灵光库" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),

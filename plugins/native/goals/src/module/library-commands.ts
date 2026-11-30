@@ -25,11 +25,11 @@ export class MolisWorkCommands {
       );
       if (replay) return { ...replay, replayed: true };
 
-      const exists = this.context.repository.boardExists(input.project_id);
+      const exists = this.context.repository.boardExists();
       if (exists) throw goalErrors["goals.board.exists"](`目标资料库已存在: ${input.project_id}`);
 
       const at = this.context.now().toISOString();
-      this.context.repository.createBoard(input.project_id, at);
+      this.context.repository.createBoard(at);
       let cursor = this.context.repository.appendEvent({
         eventId: randomUUID(),
         projectId: input.project_id,
@@ -81,7 +81,7 @@ export class MolisWorkCommands {
         throw goalErrors["goals.goal.already_satisfied"]("已完成的 Goal 不能成为当前进行中的 Goal");
       }
       const now = this.context.now().toISOString();
-      this.context.repository.setActiveGoal(projectId, input.goal_id, now);
+      this.context.repository.setActiveGoal(input.goal_id, now);
       const cursor = this.context.repository.appendEvent({
         eventId: randomUUID(),
         projectId,

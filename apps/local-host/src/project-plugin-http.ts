@@ -69,7 +69,8 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
     abort.signal.throwIfAborted();
     const caller = await ports.routeCaller?.();
     abort.signal.throwIfAborted();
-    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, caller, webEntryMessage(request));
+    if (caller) routed = projectRouteControl(plain, ports.projectId, ports.actions.client, async () => { current(); }, caller, webEntryMessage(request),
+      pageAuthority ? { plugin_id: pageAuthority.plugin_id } : undefined);
     return await dispatchRuntimePluginRoute(platform, pluginId, pluginRoute![2]!, request, response, url, ports.actorId, {
       async afterDispatch() { await platform.wiring.drain(); },
     }, { execution: routed?.control ?? plain, stop });

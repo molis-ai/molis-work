@@ -21,7 +21,6 @@
       "permissions": [
         {
           "permission": "storage:private",
-          "required": true,
           "reason": "保存这个插件自己的数据"
         }
       ],

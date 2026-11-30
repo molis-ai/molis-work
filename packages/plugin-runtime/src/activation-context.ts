@@ -3,8 +3,7 @@ import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginRunt
 import { endPluginActivation, outsidePluginAction, requirePluginPermission } from "./action-scope.js";
 
 /** Every activation owns a fresh grant snapshot and revocation cell, including Home activations. */
-export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string,
-  permissionBound?: (permission: string) => (() => void) | undefined, hostStartedAt?: string) {
+export function createActivationContext(record: PluginInstanceRecord, definition: PluginDefinition, providerId: string, hostStartedAt?: string) {
   let active = true;
   const grants = Object.freeze([...record.grants]);
   const context: PluginStartContext = Object.freeze({
@@ -21,15 +20,13 @@ export function createActivationContext(record: PluginInstanceRecord, definition
       if (!active || !grants.includes(permission)) {
         throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
       }
-      requirePluginPermission(context, permission, () => permissionBound?.(permission));
+      requirePluginPermission(context, permission, () => undefined);
     },
   });
   return { context, definition, capturePermission(permission: string) {
     if (!active || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
-    const bound = permissionBound?.(permission);
     return () => {
       if (!active || !grants.includes(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
-      bound?.();
     };
   }, revoke() { active = false; endPluginActivation(context); }, revoked() { return !active; } };
 }

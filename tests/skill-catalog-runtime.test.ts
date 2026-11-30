@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult, type SkillDraft, type SkillResourceContent, type SkillSceneChoice, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { HomeConsentLedger, homeAgentDefinitions, hostTextProblems, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { installedPackageHost } from "./fixtures/signed-package-host.js";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
@@ -20,7 +21,7 @@ test("SKC-05 SKC-06 SKC-08 SKC-09: installed Skills use scoped settings, frozen 
     const publisher = newPublisher();
     const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] };
     const list = async () => ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
-    const read = async (entry: SkillCatalogEntry, caller: typeof person = person) => (await h.client.invoke(caller, ref(skillCatalogActions.readBodies), { refs: [entry.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
+    const read = async (entry: SkillCatalogEntry, caller: ActionCallContext = person) => (await h.client.invoke(caller, ref(skillCatalogActions.readBodies), { refs: [entry.ref] }) as { results: SkillBodyReadResult[] }).results[0]!;
     // A round's read: the Host writes the round's frozen named list on its own calls to `system.skills` only (`skill_round`, §2.3).
     const roundRead = (named: SkillRef[], entry: SkillCatalogEntry) => read(entry, { ...person, skill_round: { consumer: "assistant", named } });
     const set = (entry: SkillCatalogEntry, state: "off" | "auto" | "manual") => h.client.invoke(person, ref(skillCatalogActions.setState), {
@@ -96,7 +97,8 @@ test("SKC-05 SKC-06 SKC-09: Home Skills have independent project settings and re
     assert.equal(projectSkill.state, "manual");
     assert.equal((await list("home"))[0]!.state, "auto");
     assert.equal(homeAgentDefinitions(h.home).skills.setting(projectCaller.project_id!, review.ref.install_id, "review"), undefined);
-    await h.host.homePlugins!.packageAction(CONTENT_PLUGIN_ID, "uninstall", { keepData: true });
+    // A personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at a project's door.
+    await h.control("uninstall", { plugin_id: CONTENT_PLUGIN_ID, keep_data: true });
     assert.deepEqual(await list("home"), []);
     assert.deepEqual(await list("project"), []);
     assert.equal(homeAgentDefinitions(h.home).skills.scopes(homeSkill.ref.install_id).length, 0, "keep data never preserves enablement");
@@ -375,17 +377,21 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   });
   assert.equal(adoptAfterUninstall.body.code, "skills.authored_invalid");
 
-  // 5. Home-scoped signed third-party sandbox package appears across Home and all projects, and disappears immediately on publisher revocation.
+  // 5. A signed sandbox package with code is installed into partitions only (batch 109-3); only a personal Skill pack (Skills, no code) is a
+  // member of every partition (user decision 2026-11-28). Installed into both projects, its scene is each project's, not the Home's, and
+  // disappears everywhere at once on publisher revocation.
   const publisherHome = newPublisher();
-  const homeRadarBundle = signedPackage(publisherHome, undefined, { pluginId: "com.example.home-radar", name: "Home Radar", memoryScene: "radar", scope: "home" });
+  const homeRadarBundle = signedPackage(publisherHome, undefined, { pluginId: "com.example.home-radar", name: "Home Radar", memoryScene: "radar" });
   await installBundle(projectA.project_id, homeRadarBundle, "Home Radar Publisher");
-  for (const scopeProject of [null, projectA.project_id, projectB.project_id]) {
+  await installBundle(projectB.project_id, homeRadarBundle, "Home Radar Publisher");
+  for (const scopeProject of [projectA.project_id, projectB.project_id]) {
     const listed = await skillScenes(scopeProject);
-    assert.ok(listed.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "home"), `radar visible in ${scopeProject ?? "home"}`);
-    assert.ok((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "home"));
+    assert.ok(listed.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "project"), `radar visible in ${scopeProject}`);
+    assert.ok((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar" && row.name === "Home Radar" && row.scope === "project"));
   }
+  assert.equal((await skillScenes(null)).some(row => row.scene === "radar"), false, "a partition's scene is not the Home's");
   const homeDraftRadar = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "home", target: { kind: "new" },
+    scope: "project", target: { kind: "new" },
     fields: { name: "雷达研判", description: "需要雷达研判时用。", applies_to: "radar", body: "# 雷达研判\n\n按信号分级。" },
   });
   assert.equal(homeDraftRadar.status, 200);
@@ -402,7 +408,7 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
     assert.equal((await kitScenes(scopeProject)).scenes?.some(row => row.scene === "radar"), false);
   }
   const draftAfterRevoke = await post<SkillDraft>(`/projects/${projectA.project_id}/api/skills/drafts/create`, {
-    scope: "home", target: { kind: "new" },
+    scope: "project", target: { kind: "new" },
     fields: { name: "撤权后绑定", description: "撤权后不应通过。", applies_to: "radar", body: "# 撤权后\n\n步骤。" },
   });
   const adoptAfterRevoke = await post<{ code: string; details?: { field?: string } }>(`/projects/${projectA.project_id}/api/plugin-trust/skills/drafts/adopt`, {
@@ -412,4 +418,19 @@ test("BL-skill-settings-installed-plugin-scenes: real signed third-party sandbox
   assert.equal(adoptAfterRevoke.body.details?.field, "applies_to");
   // Reading active scenes across built-in and third-party plugins must not produce spurious ui.text_missing problems.
   assert.deepEqual(hostTextProblems().slice(problemsBefore).filter(item => item.code === "ui.text_missing"), []);
+});
+
+test("decision-67 a partition lists and reads no Skill of a built-in plugin it has not enabled, though that plugin's installation is the Home's", { timeout: 90_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  // Todo is enabled in one project and not the other; its installation, and so its declared methods, belong to the Home (batch 107).
+  const enabled = await f.project("Todo here", ["todo"]), other = await f.project("No todo");
+  const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
+    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_id);
+  const offered = await list(enabled);
+  assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"], "the partition that enabled Todo lists its methods");
+  assert.deepEqual(await list(other), [], "a partition that has not enabled Todo lists none of its methods");
+  // Reading a body by the exact reference the other partition was given is refused too: the body is not offered there.
+  const read = await f.host.actionClient(other.reference).invoke(personIn(SKILLS_PERMISSIONS, other.project_id), skillCatalogActions.readBodies,
+    { refs: [offered[0]!.ref] }) as { results: SkillBodyReadResult[] };
+  assert.equal(read.results[0]!.ok, false);
 });

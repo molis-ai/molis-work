@@ -213,7 +213,11 @@ export class ProjectStatementProcess {
     });
     child.on("exit", (code, signal) => {
       if (this.child !== child) return;
-      this.kill(pluginProjectDatabaseErrors.process_failed(`项目库的语句进程意外退出（${signal ?? code}）`));
+      const failed = () => { if (this.child === child) this.kill(pluginProjectDatabaseErrors.process_failed(`项目库的语句进程意外退出（${signal ?? code}）`)); };
+      // A child that ends a call itself (its deadline, its memory) says why just before it exits (project-statement-worker.ts `end`), and
+      // a Host that was busy meanwhile can see the exit before that message: the call waits for the channel to close, by which time any
+      // message the child sent has been read, and only a child that said nothing failed.
+      if (this.waiting) child.once("close", failed); else failed();
     });
     child.on("error", error => {
       if (this.child !== child) return;

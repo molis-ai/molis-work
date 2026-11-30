@@ -6,6 +6,8 @@ T-382 路径更新：本文历史记录中的 `artifact-native-plugin-http.ts` �
 
 状态：已归档（迁移完成；全部 20 个内置插件已 100% 运行在 Plugin Runtime 之上，构建期例外与混合插件均已清零）。以下正文保留 2026-10 至 2026-11 的历史调研、决策与切片过程。
 
+授权规则后来又改过：2026-11-28 用户定「安装即授权」，权限不再分必需与可选、Manifest 不写 `required`，项目设置与个人空间里的逐项开关一并删除（现行规则见 [发布策略](../releases/POLICY.md) 第 7.8 节）。下文凡说「必需 / 可选权限」「开关」的，都是当时的规则。
+
 任务来源：`docs/prompts/repository-anti-corruption.md` §4.6「装配统一」；路线图 W1-15、W3-06、W4-01、W4-02、W4-04、W5-01、W5-02、W6-01、W6-02（`specs/archive/repository-anti-corruption/roadmap-2026-10-07.md`）；扩展点清单见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md)，第三方插件见 [THIRD-PARTY-PLUGINS.md](THIRD-PARTY-PLUGINS.md)。
 
 ## 白话说明

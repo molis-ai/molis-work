@@ -48,16 +48,16 @@ test("Goal input receipts retain opaque locators and snapshots, refuse a Goal of
       snapshot_digest: "sha256:existing-snapshot", state: "confirmed", reason: "User chose this source",
       created_by: "user-a", created_at: "2026-09-05T00:00:00Z" };
     inputs.register(record);
-    assert.deepEqual(inputs.list("project-a"), [record]);
+    assert.deepEqual(inputs.list(), [record]);
     assert.throws(() => inputs.register({ ...record, binding_id: "wrong-project", project_id: "project-b", goal_id: "goal-of-project-b" }), /不属于这个 Project/);
-    assert.deepEqual(inputs.list("project-a"), [record]);
+    assert.deepEqual(inputs.list(), [record]);
     assert.throws(() => db.transaction(() => {
       insertGoal(db, "goal-new");
       inputs.register({ ...record, binding_id: "rolled-back", goal_id: "goal-new" });
       throw new Error("later action failed");
     }).immediate(), /later action failed/);
     assert.equal(db.prepare("SELECT goal_id FROM goals WHERE goal_id = 'goal-new'").get(), undefined);
-    assert.deepEqual(inputs.list("project-a"), [record]);
+    assert.deepEqual(inputs.list(), [record]);
   } finally { db.close(); }
 });
 
@@ -84,7 +84,7 @@ test("Feed input provenance is recorded once and survives reopen independently o
     inputs.register(feedReceipt);
     const access = { actor_id: "reader", scope: { kind: "personal" as const, id: "project-a" } };
     // One library is one partition (batch 109-1): another Project's receipts are never in this library to be listed.
-    assert.deepEqual(inputs.list("project-a"), [feedReceipt]);
+    assert.deepEqual(inputs.list(), [feedReceipt]);
     assert.deepEqual(db.prepare("SELECT source_ref, source_edge_key FROM input_bindings").get(), {
       source_ref: "", source_edge_key: "goal.input:binding-feed",
     });
@@ -96,15 +96,15 @@ test("Feed input provenance is recorded once and survives reopen independently o
     ledger.commands.put(access, { key: "feed.goal:item-a", type: "feed.goal", source: edge.target,
       target: { ...edge.source, id: "goal-other" }, cause: "feed.link_goal" });
     ledger.commands.remove(access, "feed.goal:item-a", "feed.item_deleted");
-    assert.deepEqual(inputs.list("project-a"), [feedReceipt]);
+    assert.deepEqual(inputs.list(), [feedReceipt]);
     db.close();
     db = bound(openTestSqlite(path));
     ledger = createContextLedger(db, { authorize: () => true });
     inputs = new GoalInputBindings(db, ledger);
-    assert.deepEqual(inputs.list("project-a"), [feedReceipt]);
+    assert.deepEqual(inputs.list(), [feedReceipt]);
     assert.equal(ledger.query.history(access, "goal.input:binding-feed").length, 1);
     ledger.commands.remove(access, "goal.input:binding-feed", "test.missing_source");
-    assert.throws(() => inputs.list("project-a"), { code: "goals.goal.input_source_missing" });
+    assert.throws(() => inputs.list(), { code: "goals.goal.input_source_missing" });
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });
@@ -128,19 +128,19 @@ test("Source registration rolls back ledger writes and receipt changes on failur
     const inputs = new GoalInputBindings(db, failingLedger);
     assert.throws(() => inputs.register(feedReceipt), /source write failed/);
     assert.deepEqual(ledger.query.list(access), []);
-    assert.deepEqual(inputs.list("project-a"), []);
+    assert.deepEqual(inputs.list(), []);
     fail = false;
     inputs.register(feedReceipt);
     fail = true;
     assert.throws(() => inputs.register({ ...feedReceipt, binding_id: "failed-new" }), /source write failed/);
     assert.deepEqual(ledger.query.history(access, "goal.input:failed-new"), []);
-    assert.deepEqual(inputs.list("project-a"), [feedReceipt]);
+    assert.deepEqual(inputs.list(), [feedReceipt]);
     fail = false;
     inputs.register({ ...feedReceipt, binding_id: "new" });
-    assert.equal(inputs.list("project-a").length, 2);
+    assert.equal(inputs.list().length, 2);
     assert.throws(() => inputs.register({ ...feedReceipt, source_ref: "feed-item:replacement" }), /UNIQUE constraint/);
     assert.equal(ledger.query.get(access, "goal.input:binding-feed")?.target.id, "item-a");
     assert.equal(ledger.query.history(access, "goal.input:binding-feed").length, 1);
-    assert.equal(inputs.list("project-a")[0]?.source_ref, "feed-item:item-a");
+    assert.equal(inputs.list()[0]?.source_ref, "feed-item:item-a");
   } finally { db.close(); }
 });

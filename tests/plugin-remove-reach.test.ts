@@ -1,7 +1,7 @@
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 // BL-088 (PMR-15, user 2026-10-01): removing a personal plugin from a project turns it off there. With Pages removed, the project's
 // search no longer finds Pages documents, and its actions are out of reach for the person, the assistant and MCP alike; added back,
-// all of it returns, with the documents as they were. The refusals themselves are S-72's (security-invariants-hidden-personal-plugin).
+// all of it returns, with the documents as they were. The refusals themselves are S-72's.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";

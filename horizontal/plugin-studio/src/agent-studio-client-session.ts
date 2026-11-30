@@ -35,7 +35,6 @@ export const STUDIO_CLIENT_SESSION = String.raw` let viewSignal,opening=0,initia
   if(el.dataset.asRedraw){run(()=>act('redraw',{candidateId:el.dataset.asRedraw}));return;}
   if(el.dataset.asChoose){run(()=>act('choose',{candidateId:el.dataset.asChoose}));return;}
   if(el.dataset.asPart){run(()=>act('part',{kind:el.dataset.asPart}));return;}
-  if(el.dataset.asScope){run(()=>act('scope',{scope:el.dataset.asScope}));return;}
   if(el.hasAttribute('data-as-plugin-settings')){host.openSettings('/settings/plugins');return;}
   if(el.dataset.asDownload){run(async()=>{const bundle=await api('/builds/'+current.id+'/download?version='+el.dataset.asDownload);await host.download(new Blob([JSON.stringify(bundle)],{type:'application/json'}),current.design.contract.pluginId+'-v'+el.dataset.asDownload+'.json');});return;}
   if(el.dataset.asAction){run(()=>act(el.dataset.asAction));return;}

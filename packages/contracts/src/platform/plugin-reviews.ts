@@ -1,0 +1,175 @@
+/**
+ * Person-reviewed operations a plugin starts (batch 109-2, `specs/unified-partition-plugins/git-plugin-contract-design.md` §2(b)). A plugin
+ * declares each kind it starts in its Manifest (`reviews.kinds`) together with the permission `review:<kind>`; the platform knows no kind by
+ * name. It keeps the review queue, the person's decision, the card, and the execution fence; the plugin owns what the operation does, which
+ * runs only inside `execute` after a recorded approval and only through the services handed to it there.
+ *
+ * Trusted identity comes from the call: the platform reads the calling plugin and installation from the running invocation, never from the
+ * request. A sandboxed package is refused the service (`sandbox.service_not_given`).
+ */
+import type { ActionReference } from "./actions.js";
+import type { OwnedTextRef } from "./ui-text.js";
+import type { PluginVcsSourceRun, PluginVcsWriteClient } from "./plugin-vcs.js";
+
+/** The Manifest permission for one declared kind: this prefix followed by the kind, e.g. `review:git-index`. */
+export const PLUGIN_REVIEW_PERMISSION_PREFIX = "review:";
+
+/** The two card shapes the platform draws. Every declared kind is shown as one of them. */
+export const PLUGIN_REVIEW_DOCUMENT_SHAPES = ["file-changes", "operation"] as const;
+export type PluginReviewDocumentShape = (typeof PLUGIN_REVIEW_DOCUMENT_SHAPES)[number];
+
+/** One kind in Manifest `reviews.kinds`; `kind` is lowercase words joined by hyphens, unique in the Manifest. */
+export interface PluginReviewKindDeclaration {
+  readonly kind: string;
+  readonly document: PluginReviewDocumentShape;
+  /** The card's title: a key in the plugin's own language files. */
+  readonly title_text: { readonly key: string };
+  /** Whether an approved execution writes into a project directory: the platform then tells other writers the folder is busy while it runs. */
+  readonly writes_workspace: boolean;
+  /**
+   * The plugin's own query that answers what happened when an execution's outcome is uncertain; the platform offers it on the recovery view,
+   * calls it as the person with `PluginReviewReconcileInput` and reads `PluginReviewReconcileAnswer` back.
+   */
+  readonly reconcile_action?: ActionReference;
+}
+
+/** What the platform hands a kind's `reconcile_action`: the review whose outcome is uncertain, nothing the plugin did not record itself. */
+export interface PluginReviewReconcileInput {
+  readonly review_id: string;
+  readonly operation_id: string;
+  readonly workspace_id: string;
+}
+
+/**
+ * What a `reconcile_action` answers about the place the operation was to change, as it is now. `revision` names this reading, so the person's
+ * "it did not happen" is refused when the place moved since; the answer is evidence for the person, never proof by itself.
+ */
+export interface PluginReviewReconcileAnswer {
+  readonly revision: string;
+  /** The place still reads as the review saw it before the operation. */
+  readonly matches_before: boolean;
+  /** The place already reads as the approved operation would leave it. */
+  readonly matches_after: boolean;
+}
+
+/** Manifest `reviews`. */
+export interface PluginReviewsDeclaration {
+  readonly kinds: readonly PluginReviewKindDeclaration[];
+}
+
+/**
+ * A labelled value on a card, the label in the plugin's words. `value` is data shown as it is (a path, a branch, a commit message the person
+ * wrote); `value_text` is the plugin's own words with their arguments (a count, yes or no), drawn in the viewer's language.
+ */
+export type PluginReviewField =
+  | { readonly label_text: OwnedTextRef; readonly value: string; readonly value_text?: never }
+  | { readonly label_text: OwnedTextRef; readonly value_text: OwnedTextRef; readonly value?: never };
+
+/** A card listing files as they are and as they would be. */
+export interface PluginFileChangesReviewDocument {
+  readonly shape: "file-changes";
+  readonly action_text: OwnedTextRef;
+  readonly boundary_text?: OwnedTextRef;
+  readonly before_label_text?: OwnedTextRef;
+  readonly after_label_text?: OwnedTextRef;
+  readonly fields?: readonly PluginReviewField[];
+  readonly files: ReadonlyArray<{
+    readonly path: string;
+    readonly before_text: string | null;
+    readonly after_text: string | null;
+    readonly before_mode: "100644" | "100755" | null;
+    readonly after_mode: "100644" | "100755" | null;
+  }>;
+}
+
+/** A card describing one operation by its fields. */
+export interface PluginOperationReviewDocument {
+  readonly shape: "operation";
+  readonly action_text: OwnedTextRef;
+  readonly boundary_text?: OwnedTextRef;
+  readonly fields: readonly PluginReviewField[];
+}
+
+export type PluginReviewDocument = PluginFileChangesReviewDocument | PluginOperationReviewDocument;
+
+export interface PluginReviewRequest {
+  /** A declared kind of this plugin's own Manifest. */
+  readonly kind: string;
+  /** The plugin's own id for this operation, stable across retries; the same id never runs twice. */
+  readonly operation_id: string;
+  /** The project directory the operation is about (directory library id). */
+  readonly workspace_id: string;
+  readonly document: PluginReviewDocument;
+  /** The plugin's fingerprint of what it proposed, checked again by its own `check` before execution. */
+  readonly proposal_fingerprint: string;
+  /** Other directories the operation needs left alone while it runs; shown to other writers as busy. */
+  readonly quiet_directories?: readonly string[];
+  /**
+   * A finished agent run whose frozen place is the operation's source. The platform resolves it and checks, when the review is asked, when
+   * the person approves and before execution, that the run's session belongs to the calling installation, that the run and the session's
+   * latest run have ended, and that no child still runs or awaits reconciling. The plugin never names that place's directory.
+   */
+  readonly source_run?: PluginVcsSourceRun;
+}
+
+/**
+ * What `check` and `execute` are given: the writing executor bound to this one execution of the review (reads and writes bind to it, not to
+ * any action call). While the review is still being asked, inside the plugin's own command, `check` is given no executor: reads there bind to
+ * that call (`services.vcs`), and nothing is written before a person approves.
+ */
+export interface PluginReviewExecution {
+  readonly vcs?: PluginVcsWriteClient;
+}
+
+export interface PluginReviewHandlers<Result> {
+  /**
+   * Runs when the review is asked, when the person approves and again right before execution; throws when what was proposed no longer
+   * holds. After the approval it is part of the execution and gets the same execution-bound executor `execute` gets.
+   */
+  check(execution: PluginReviewExecution): Promise<void> | void;
+  /** Runs once, after the recorded approval and the platform's own checks. */
+  execute(execution: PluginReviewExecution): Promise<Result>;
+}
+
+/** The review's identity; the person decides later, in the platform's queue. */
+export interface PluginReviewTicket {
+  readonly review_id: string;
+}
+
+/**
+ * The platform's notice that a plugin's approved operation is changing a folder (design §2(b) B4), shown to a person whose own writer (a work
+ * terminal, a Characters run) starts in it: the platform's sentence, its `{plugin}` filled from the owner plugin's own `name_text` when shown.
+ */
+export interface PluginFolderBusyNotice {
+  readonly text: OwnedTextRef;
+  readonly plugin_text: OwnedTextRef;
+}
+
+/** Where one of this installation's reviews stands, as the platform's queue records it. */
+export type PluginReviewOutcome = "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
+
+/** One review this installation asked for, read back from the platform's queue (`PluginReviewsClient.list`). */
+export interface PluginReviewRecord {
+  readonly review_id: string;
+  readonly kind: string;
+  readonly operation_id: string;
+  readonly workspace_id: string;
+  readonly document: PluginReviewDocument;
+  readonly outcome: PluginReviewOutcome;
+  readonly requested_at: string;
+  readonly decided_by: string | null;
+  readonly decided_at: string | null;
+  readonly failure_reason?: string;
+  /** Set when a person settled an uncertain outcome, with the evidence they gave (after the kind's reconcile action answered). */
+  readonly reconciliation?: { readonly actor_id: string; readonly at: string; readonly reason: string };
+}
+
+/** `services.reviews`: present when the Manifest declares `reviews.kinds`, for a plugin the Host runs itself. */
+export interface PluginReviewsClient {
+  prepare<Result>(request: PluginReviewRequest, handlers: PluginReviewHandlers<Result>): Promise<PluginReviewTicket>;
+  /**
+   * This installation's own reviews in the project the call runs in, newest first: only those the platform recorded for this very plugin and
+   * installation (from the running call, never from input), of kinds its own Manifest declares, narrowed by `kind` and `workspace_id`.
+   */
+  list(input?: { readonly kind?: string; readonly workspace_id?: string }): Promise<readonly PluginReviewRecord[]>;
+}

@@ -21,14 +21,14 @@ const readPage = async (origin: string, cookie?: string, path = "/") => {
 };
 
 test("WAS-01 WAS-02 real workbench pages exclude Host credentials and require both cookie and CSRF proof", { timeout: 30_000 }, async t => {
-  // Since batch 109-1 the build ships no Home plugin, so a Host fixture stands for the standalone Home page until it goes in 109-3.
-  const standalone = homeProbe("sessionpage"), f = await serveHomeRuntime(t, { pluginFixtures: { home: [standalone.definition] } });
+  // The standalone Home plugin page went with the Home runtime in batch 109-3; a plugin's content shows inside the project's workbench page.
+  const f = await serveHomeRuntime(t);
   const a = await readPage(f.origin), b = await readPage(f.origin);
   assert.equal((await f.request("/api/browser/assistant", { method: "POST", body: { enabled: false } })).status, 200);
   assert.ok(a.cookie); assert.match(a.cookies[0]!, /HttpOnly; SameSite=Strict/);
   assert.notEqual(a.proof, f.token); assert.notEqual(a.proof, b.proof);
   const project = await f.project("Session HTML coverage");
-  for (const path of ["/", "/settings/appearance", "/settings/models", `/projects/${project.project_id}/`, `/projects/${project.project_id}/settings`, `/plugins/${standalone.id}`]) {
+  for (const path of ["/", "/settings/appearance", "/settings/models", `/projects/${project.project_id}/`, `/projects/${project.project_id}/settings`]) {
     const page = await readPage(f.origin, a.cookie, path);
     assert.ok(!page.html.includes(f.token), path + " must not contain the Host control token");
     assert.doesNotMatch(page.html, /<meta[^>]+name=["']molis-work-control-token["']/);
@@ -135,7 +135,8 @@ test("WAS-04 WAS-05 all real socket entries require the paired cookie and close 
 });
 
 test("WAS-02 WAS-05 WAS-07 revocation fences a real Runtime action held before its storage effect", { timeout: 30_000 }, async t => {
-  const probe = homeProbe("sessionprobe"), entered = deferred(), release = deferred(), finished = deferred();
+  // The probe runs in a project's partition (batch 109-3) and its route is asked under that project's path.
+  const probe = homeProbe("sessionprobe", undefined, "project"), entered = deferred(), release = deferred(), finished = deferred();
   let refusal: unknown;
   t.after(() => release.resolve());
   probe.behavior.ask = async context => {
@@ -145,11 +146,11 @@ test("WAS-02 WAS-05 WAS-07 revocation fences a real Runtime action held before i
     finally { finished.resolve(); }
     return "unexpected commit";
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }), space = await f.project("Session revocation");
+  await grantHomeProbe(f.host, space, probe);
   const page = await readPage(f.origin), headers = { origin: f.origin, cookie: page.cookie, [HEADER]: page.proof,
     "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID() };
-  const pending = fetch(f.origin + "/api/plugins/" + probe.id + "/ask", { method: "POST", headers, body: "{}" })
+  const pending = fetch(`${f.origin}/projects/${space.project_id}/api/plugins/${probe.id}/ask`, { method: "POST", headers, body: "{}" })
     .then(response => response.text()).catch(() => "transport closed on revocation");
   await entered.promise;
   assert.equal((await fetch(f.origin + "/api/web-session", { method: "DELETE", headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() } })).status, 200);

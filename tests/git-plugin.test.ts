@@ -14,7 +14,7 @@ import {
   parseGitResult,
   projectGit,
 } from "@molis-ai/molis-work-plugin-git";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { withPageText } from "./fixtures/page-text.js";
 
 const NUL = String.fromCharCode(0);
@@ -148,7 +148,7 @@ test("BL-379 any person-approved workspace operation makes Git's pages read agai
   // Coding's worktree and integration reviews settle only to Coding (S-54); the Host's broadcast reaches Git all the same.
   assert.ok(gitManifest.events?.subscribes.some(item => item.event_type_id === HOST_WORKSPACE_CHANGED_EVENT && item.type_version === 1 && item.from_plugin_ids === undefined),
     "Git subscribes to the Host's broadcast by type and version only");
-  assert.ok(gitManifest.permissions.some(item => item.permission === "workspace:read" && item.required), "and declares the permission it is broadcast under");
+  assert.ok(gitManifest.permissions.some(item => item.permission === "workspace:read"), "and declares the permission it is broadcast under");
   let invalidated = 0;
   const published: unknown[] = [];
   const context: PluginStartContext = { install_id: "git-changed", provider_id: "git-changed", plugin_id: gitManifest.plugin_id, version: gitManifest.version,

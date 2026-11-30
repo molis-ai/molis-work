@@ -9,7 +9,6 @@ import { parsePluginPackage, signPluginPackage, verifyPluginPackageSignature } f
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { validatePluginComponentNodes, validatePluginComponentPlans, validatePluginPresentation } from '@molis-ai/molis-work-design-system';
 import type { AgentBuilderPorts, AgentBuild, AgentRelease, AgentPublicationControl } from './agent-surface.js';
-import { assertHomePackageAllowed } from '../home-package-admission.js';
 import { readKeptSandboxPackage } from '../sandbox-package.js';
 import { releaseVersion } from '../installed-release.js';
 import { buildSources, readPluginPrompts } from '../installed-plugin-prompts.js';
@@ -94,7 +93,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
       const { prompts, problems } = readPluginPrompts(await buildSources(build.directory!, build.directory! + '.settled', design.contract.operations.length));
       control.assertCurrent();
       if (problems.length) throw studioProblem("plugin-builder.request.publication-model-fix", '发布前请先修好调用模型的写法：' + problems[0], problems[0]);
-      const scope = build.runtimeScope ?? 'project';
+      const scope = 'project' as const;
       const originalFiles = {
         'plugin.mjs': code, 'manifest.json': JSON.stringify(manifest), 'contract.json': JSON.stringify(design.contract),
         'interface.json': JSON.stringify(builderReleaseInterface(design, build.nodes)),
@@ -105,13 +104,12 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
         const distributed = sandboxPluginManifest({ pluginId: design.contract.pluginId, name: design.title, icon: design.icon, connections: design.connections, version: releaseVersion(version),
           textDeclarations: studioManifestWords(design),
           publisher: { publisher_id: 'molis-studio', signature: identity }, presentation: design.presentation !== undefined,
-          effects: manifest.effects, contract: design.contract, upgradesFrom: compatible, ...(scope === 'home' ? { runtime: { scope: 'home' } } : {}) });
+          effects: manifest.effects, contract: design.contract, upgradesFrom: compatible });
         const wire = roles.entries.length ? { ...distributed, agent: roles.entries } : distributed;
         const files = Object.entries({ ...originalFiles, ...studioLocaleFiles(design.localePacks), ...roles.files, 'manifest.json': JSON.stringify(wire) }).map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString('base64') }));
         return parsePluginPackage({ payload: { schema_version: /* @version format.plugin.package */ 1, manifest: wire, files }, signature: null, publisher_key: null });
       };
-      const admitted = readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
-      if (scope === 'home') assertHomePackageAllowed(admitted.manifest);
+      readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
       const signer = await studioPublisherIdentity(home, control); control.assertCurrent();
       const ownerControl = control;
       control = { ...ownerControl, assertCurrent: signer.assertCurrent,
@@ -119,8 +117,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
         commit(artifact) { signer.assertCurrent(); return ownerControl.commit(artifact); } };
       const compatible = control.versions().filter(item => item.distribution?.runtime_scope === scope && item.distribution.publisher_key_id === signer.publisher_identity).map(item => releaseVersion(item.version));
       const bundle = signPluginPackage(candidate(signer.publisher_identity, compatible), signer);
-      const checked = readKeptSandboxPackage(verifyPluginPackageSignature(bundle).bundle.payload);
-      if (scope === 'home') assertHomePackageAllowed(checked.manifest);
+      readKeptSandboxPackage(verifyPluginPackageSignature(bundle).bundle.payload);
       const directory = versionDirectory(root, build.id, version);
       await control.beforeEffect(); const parent = releaseParent(root, build.id, control);
       // Directory ownership is fixed above; recovery never follows arbitrary paths from a request or a package.
@@ -133,8 +130,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
           await control.beforeEffect(); await writeFile(join(temporary, name), contents, { mode: 0o400, flag: 'wx' }); control.assertCurrent();
         }
         const kept: unknown = JSON.parse(await readFile(join(temporary, SIGNED), 'utf8')); control.assertCurrent();
-        const verified = readKeptSandboxPackage(verifyPluginPackageSignature(kept).bundle.payload);
-        if (scope === 'home') assertHomePackageAllowed(verified.manifest);
+        readKeptSandboxPackage(verifyPluginPackageSignature(kept).bundle.payload);
         await control.beforeEffect();
         if (control.versions().some(item => item.version === version) || existsSync(directory)) throw new Error('发布版本已被占用');
         control.assertCurrent(); renameSync(temporary, directory); committed = true;

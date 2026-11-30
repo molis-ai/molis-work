@@ -41,7 +41,10 @@ test("必选输入从 Manifest 推出伴随插件：有人发布这类过程项�
 
 test("输入全是可选的插件不拉人：单独开着也是能解释的状态", () => {
   assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.companions("diff"), []);
-  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.companions("coding"), []);
+  // Coding's inputs are all optional too, so they bring nobody; Git comes along only because its Manifest declares it `enable_with`
+  // (batch 109-2 V9: enabling Coding enables Git by default, and Git can still be removed on its own, V10).
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.companions("coding"), ["git"]);
+  assert.deepEqual(requiredCompanions("coding"), [], "no required input of Coding brings a companion");
 });
 
 test("Feed 仍然带上 Inbox：手写的伴随关系没有被推导覆盖掉", () => {

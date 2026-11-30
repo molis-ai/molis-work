@@ -66,7 +66,7 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       const plain = await create(caller, `plain-${name}`);
       const { goal } = await client.invoke(person, goalsActions.create, intent(`target-${name}`)) as { goal: { goal_id: string } };
       await client.invoke(caller, goalsActions.inputsConfirm, confirm(goal.goal_id));
-      const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list(PROJECT).find(receipt => receipt.goal_id === goal.goal_id)?.state);
+      const state = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(receipt => receipt.goal_id === goal.goal_id)?.state);
       outcomes.push([name, named, other, plain, state]);
     }
     assert.deepEqual(outcomes, [

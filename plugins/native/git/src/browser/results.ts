@@ -21,6 +21,17 @@ export function outcomeLabel(_L: Translate, outcome: string): string {
   }
 }
 
+/** How a staging review ended, each sentence by its own key (the same keys `indexResultKey` keeps with the result). */
+function summaryText(outcome: string, action: "stage" | "unstage", reconciled: boolean): string {
+  switch (outcome) {
+    case "succeeded": return action === "stage" ? uiText.text("git.result.summary.staged") : uiText.text("git.result.summary.unstaged");
+    case "denied": return uiText.text("git.result.summary.denied");
+    case "cancelled": return uiText.text("git.result.summary.cancelled");
+    case "expired": return uiText.text("git.result.summary.expired");
+    default: return reconciled ? uiText.text("git.result.summary.reconciled") : uiText.text("git.result.summary.failed");
+  }
+}
+
 const chosen = (page: GitPage): ResultRow | undefined => page.resultRows.find((item) => item.result.review.review_id === page.resultChoice.value);
 
 /** Shows the chosen result: what it did, to which files, who decided it and whether it is kept in the project. */
@@ -28,7 +39,7 @@ export function renderResult(page: GitPage): void {
   const { when, q, resultSave, resultStatus } = page;
   const row = chosen(page), item = row?.saved?.result || row?.result;
   resultSave.disabled = page.resultSaving || !row || Boolean(row.saved || row.unavailable);
-  q("[data-git-result-summary]").textContent = (item?.summary || "");
+  q("[data-git-result-summary]").textContent = item ? summaryText(item.outcome, item.review.action === "unstage" ? "unstage" : "stage", Boolean(item.review.reconciliation)) : "";
   q("[data-git-result-paths]").textContent = item?.review.paths.join(uiText.text("git.list.joiner")) || "";
   const reconciliation = item?.review.reconciliation;
   q("[data-git-result-provenance]").textContent = item

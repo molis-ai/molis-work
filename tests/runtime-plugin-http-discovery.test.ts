@@ -25,7 +25,6 @@ import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 
@@ -101,9 +100,10 @@ test("RAC-34 Lingguang HTTP disconnect cancels model preview and saves no partia
   } finally { release.resolve(); abort.abort(); }
 });
 
-for (const scope of ["home", "project"] as const) for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const) {
-  test(`S-03 W5-01-STREAM-04 ${scope} streaming ${invalidation} ends the response and refuses late business writes`, { timeout: 60_000 }, async t => {
-    const probe = streamProbe(scope), entered = deferred(), release = deferred(), finished = deferred(), cancelled = deferred();
+// A plugin runs only in a partition (batch 109-3): the Home variant went with the Home runtime.
+for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const) {
+  test(`S-03 W5-01-STREAM-04 project streaming ${invalidation} ends the response and refuses late business writes`, { timeout: 60_000 }, async t => {
+    const probe = streamProbe("project"), entered = deferred(), release = deferred(), finished = deferred(), cancelled = deferred();
     let refusal: unknown;
     probe.behavior.action = async (caller, context) => {
       caller.signal!.addEventListener("abort", cancelled.resolve, { once: true });
@@ -115,16 +115,14 @@ for (const scope of ["home", "project"] as const) for (const invalidation of ["d
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
     const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, version: "1.1.0",
       upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } };
-    const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition], installed: new Set([upgraded]) } });
-    const current = scope === "project" ? await project("Cancel a streamed action") : undefined;
-    const path = `${current ? `/projects/${current.project_id}` : ""}/api/plugins/${probe.id}/run`;
+    const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
+    const current = await project("Cancel a streamed action");
+    const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
     const abort = new AbortController();
     try {
       const response = await request(path, { method: "POST", body: {}, signal: abort.signal });
       await entered.promise;
-      const platform = current
-        ? await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id))
-        : await host.homePlugins!.ready();
+      const platform = await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id));
       assert.ok(platform);
       const text = response.text();
       const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
@@ -316,42 +314,39 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   }
 });
 
-for (const scope of ["home", "project"] as const) {
-  test(`S-18 RAC-52 RAC-54 ${scope} revokes accepted work before awaiting stop and refuses a route without its installation grant`, { timeout: 30_000 }, async t => {
-    const probe = backgroundProbe(`background-stop-${scope}`, scope), entered = deferred(), release = deferred();
-    // The business permission is optional here so the real grant API can leave the plugin running without it.
-    probe.definition.manifest.permissions.find(item => item.permission === `background-stop-${scope}:write`)!.required = false;
-    probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
-    const f = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition] } });
-    const project = scope === "project" ? await f.project("Stop a background action") : undefined;
-    // First activate project fixtures, then grant through the lifecycle API while stopped.
-    if (project) await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
-    const platform = project ? await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id)) : await f.host.homePlugins!.ready();
-    assert.ok(platform);
-    const installId = platform.supervisor.state(probe.id)!.install_id!;
-    await platform.runtime.stop(installId);
-    platform.runtime.grant(installId, probe.permissions); await platform.supervisor.restart(probe.id);
-    const path = `${project ? `/projects/${project.project_id}` : ""}/api/plugins/${probe.id}/background`;
-    const heldStop = deferred(), stopEntered = deferred();
-    probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
-    try {
-      assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
-      const rejected = assert.rejects(probe.handles[0]!.result);
-      const stop = platform.runtime.stop(installId); await stopEntered.promise;
-      assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
-      await assert.rejects(probe.controls[0]!.beforeEffect());
-      heldStop.resolve(); await stop;
-      platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
-      await platform.supervisor.restart(probe.id);
-      release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
-      assert.equal(probe.stored("result.held"), null); assert.equal(probe.stored("failure.held"), null);
-      const before = probe.requests.length;
-      const denied = await f.request(path, { method: "POST", body: { id: "denied", permissions: probe.permissions } });
-      assert.equal(denied.status, 403); assert.equal(probe.requests.length, before, "route grant is checked before plugin code");
-      assert.equal(probe.handles.length, 1);
-    } finally { release.resolve(); heldStop.resolve(); }
-  });
-}
+// A plugin runs only in a partition (batch 109-3): the Home variant went with the Home runtime.
+test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and refuses a route without its installation grant", { timeout: 30_000 }, async t => {
+  const probe = backgroundProbe("background-stop-project", "project"), entered = deferred(), release = deferred();
+  probe.behavior.work = async () => { entered.resolve(); await release.promise; throw new Error("late provider failure"); };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const project = await f.project("Stop a background action");
+  // First activate project fixtures, then grant through the lifecycle API while stopped.
+  await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
+  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  assert.ok(platform);
+  const installId = platform.supervisor.state(probe.id)!.install_id!;
+  await platform.runtime.stop(installId);
+  platform.runtime.grant(installId, probe.permissions); await platform.supervisor.restart(probe.id);
+  const path = `/projects/${project.project_id}/api/plugins/${probe.id}/background`;
+  const heldStop = deferred(), stopEntered = deferred();
+  probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
+  try {
+    assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
+    const rejected = assert.rejects(probe.handles[0]!.result);
+    const stop = platform.runtime.stop(installId); await stopEntered.promise;
+    assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
+    await assert.rejects(probe.controls[0]!.beforeEffect());
+    heldStop.resolve(); await stop;
+    platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
+    await platform.supervisor.restart(probe.id);
+    release.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(probe.stored("result.held"), null); assert.equal(probe.stored("failure.held"), null);
+    const before = probe.requests.length;
+    const denied = await f.request(path, { method: "POST", body: { id: "denied", permissions: probe.permissions } });
+    assert.equal(denied.status, 403); assert.equal(probe.requests.length, before, "route grant is checked before plugin code");
+    assert.equal(probe.handles.length, 1);
+  } finally { release.resolve(); heldStop.resolve(); }
+});
 
 test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running instance's; a stopped one shows the unavailable shell, never the catalog's", { timeout: 60_000 }, async t => {
   const { host, project, request } = await serveHomeRuntime(t);
@@ -590,157 +585,11 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });
 });
 
-// PG094-STAGE-01: a genuinely declared Home stage still reports stopped or missing runtime content.
-// Since batch 108 no shipped personal plugin draws a Home stage on a project page; the Home placeholder is drawn for a dual-instance plugin
-// whose stage view is in its Home half, so the probe here is one.
-test("S-47 RAC-79 W5-06-STAGE-01 Home stage placeholders use the request locale, escape owner messages and distinguish a running instance without a view", { timeout: 60_000 }, async t => {
-  const probe = dualPlugin("homestagelanguage");
-  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: {
-    home: [{ definition: probe.home, dual_instance: true }], project: [probe.project],
-  } });
-  const one = await project("Home stage language"), platform = await host.homePlugins!.ready();
-  const install = host.homePlugins!.installation(probe.id);
-  assert.ok(install);
-  const surface = probe.id.replaceAll(".", "\\.");
-  const page = async (locale: string) => {
-    const response = await request(`/projects/${one.project_id}`, { headers: { cookie: `molis_work_locale=${locale}` } });
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    const stage = html.match(new RegExp(`<section\\b[^>]*data-work-surface="${surface}"[^>]*data-home-plugin-unavailable[^>]*>[\\s\\S]*?<\\/section>`, "u"))?.[0];
-    return stage ?? (drawnStages(html, probe.id, "homestagelanguage") === 1 ? "drawn" : assert.fail("the Home stage is present"));
-  };
-  await platform.runtime.stop(install.install_id);
-  for (const [locale, heading, reason, link] of [
-    ["zh", "暂不可用", "插件已停用", "查看插件状态"],
-    ["en", "is unavailable", "The plugin is disabled", "View plugin status"],
-  ]) {
-    const html = await page(locale);
-    assert.match(html, /data-home-plugin-unavailable/u);
-    for (const text of [heading, reason, link]) assert.ok(html.includes(text), `${locale}: ${text}`);
-  }
-  assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
-  const original = platform.runtime.contribution.bind(platform.runtime);
-  const fault = t.mock.method(platform.runtime, "contribution", id => id === install.install_id ? null : original(id));
-  try {
-    for (const [locale, reason] of [["zh", "插件页面未注册"], ["en", "The plugin page is not registered"]]) {
-      const html = await page(locale);
-      assert.ok(html.includes(reason));
-      assert.doesNotMatch(html, /插件已停用|The plugin is disabled/u);
-    }
-    const state = platform.supervisor.state.bind(platform.supervisor);
-    const message = '<img src=x onerror="throw new Error(1)">';
-    const ownerError = t.mock.method(platform.supervisor, "state", id => {
-      const current = state(id);
-      return id === probe.id && current ? { ...current, message } : current;
-    });
-    try {
-      const html = await page("en");
-      assert.ok(html.includes("&lt;img src=x onerror=&quot;throw new Error(1)&quot;&gt;"));
-      assert.doesNotMatch(html, /<img\b/u, "owner failure text cannot become markup in the Host placeholder");
-    } finally { ownerError.mock.restore(); }
-  } finally { fault.mock.restore(); }
-  assert.equal(await page("en"), "drawn", "running again, the stage itself is drawn");
-});
-
-// T-127: whether a dual-instance plugin is in the build no longer decides which half draws its stage; this fixture is outside the
-// build with its view in its Home half, and the Home's placeholder is now drawn on the project page (`dualStageOwner`).
-test("PG094-STAGE-01 RAC-1740 RAC-1743 a dual-instance plugin whose stage view is in its Home half keeps its running stage and the Home's unavailable placeholder", { timeout: 60_000 }, async t => {
-  const probe = dualPlugin("externalhomestage");
-  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: {
-    home: [{ definition: probe.home, dual_instance: true }], project: [probe.project],
-  } });
-  const one = await project("External Home stage"), platform = await host.homePlugins!.ready();
-  const install = host.homePlugins!.installation(probe.id)!;
-  assert.equal(install.state, "running");
-  const page = async () => { const response = await request(`/projects/${one.project_id}`); assert.equal(response.status, 200); return response.text(); };
-  const running = await page();
-  // This existing fixture supplies a raw stage fragment, not one of the catalog's deferred opaque documents.
-  assert.equal(drawnStages(running, probe.id, "externalhomestage"), 1);
-  const unavailable = async () => {
-    const html = await page();
-    const stage = html.match(new RegExp(`<section\\b[^>]*data-work-surface="${probe.id.replaceAll(".", "\\.")}"[^>]*data-home-plugin-unavailable[^>]*>[\\s\\S]*?<\\/section>`, "u"))?.[0];
-    assert.ok(stage, "the non-catalog Home fixture owns its unavailable stage");
-    assert.equal(drawnStages(html, probe.id, "externalhomestage"), 0);
-    return stage;
-  };
-  await platform.runtime.stop(install.install_id);
-  assert.ok((await unavailable()).includes("插件已停用"));
-  assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
-  const original = platform.runtime.contribution.bind(platform.runtime);
-  const missing = t.mock.method(platform.runtime, "contribution", id => id === install.install_id ? null : original(id));
-  try { assert.ok((await unavailable()).includes("插件页面未注册")); } finally { missing.mock.restore(); }
-  assert.equal(drawnStages(await page(), probe.id, "externalhomestage"), 1);
-});
-
 /** How many times the fixture's own stage fragment is drawn. Batch 15: its root carries the owner's mount (`data-plugin-owner` …), so the
  * composition can find it; the fragment's text is still exactly the plugin's. */
 function drawnStages(page: string, pluginId: string, name: string): number {
   return [...page.matchAll(new RegExp(`<section\\b[^>]*\\bdata-plugin-owner="${pluginId.replaceAll(".", "\\.")}"[^>]*\\bdata-plugin-slot="workbench\\.main"[^>]*>${name}</section>`, "gu"))].length;
 }
-
-/** T-127: what a project page draws for one dual-instance plugin's stage: how many times its view, and each scope's placeholders. */
-function dualStage(page: string, probe: ReturnType<typeof dualPlugin>, name: string) {
-  const placeholders = (scope: "home" | "project") => [...page.matchAll(new RegExp(`<section\\b[^>]*data-work-surface="${probe.id.replaceAll(".", "\\.")}"[^>]*data-${scope}-plugin-unavailable[^>]*>[\\s\\S]*?<\\/section>`, "gu"))].map(match => match[0]);
-  return { views: drawnStages(page, probe.id, name), home: placeholders("home"), project: placeholders("project") };
-}
-
-async function dualStagePage(t: TestContext, name: string, viewIn: "home" | "project") {
-  const probe = dualPlugin(name, false, viewIn);
-  const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [{ definition: probe.home, dual_instance: true }], project: [probe.project] } });
-  const one = await project(`Dual stage ${name}`);
-  // The project's Runtime starts with its first page.
-  assert.equal((await request(`/projects/${one.project_id}`)).status, 200);
-  const home = await host.homePlugins!.ready(), projectPlatform = await host.withProject(one.reference, runtime => runningProjectPlatform(runtime.store, one.project_id));
-  assert.ok(projectPlatform);
-  assert.equal(host.homePlugins!.installation(probe.id)?.state, "running");
-  assert.equal(projectPlatform.supervisor.state(probe.id)?.status, "running");
-  const stage = async () => { const response = await request(`/projects/${one.project_id}`); assert.equal(response.status, 200); return dualStage(await response.text(), probe, name); };
-  return { probe, stage, stopHome: () => home.runtime.stop(host.homePlugins!.installation(probe.id)!.install_id),
-    stopProject: () => projectPlatform.runtime.stop(projectPlatform.supervisor.state(probe.id)!.install_id!),
-    restartHome: async () => assert.equal((await home.supervisor.restart(probe.id)).status, "running"),
-    restartProject: async () => assert.equal((await projectPlatform.supervisor.restart(probe.id)).status, "running") };
-}
-
-test("RAC-1741 a dual-instance plugin whose stage view is in its project half is drawn once, by its project half, with no placeholder", { timeout: 60_000 }, async t => {
-  const { stage } = await dualStagePage(t, "projectstage", "project");
-  assert.deepEqual(await stage(), { views: 1, home: [], project: [] });
-});
-
-test("RAC-1742 its project half stopped and its Home half running: one project placeholder, and a plain stop offers no restart", { timeout: 60_000 }, async t => {
-  const { stage, stopProject, restartProject } = await dualStagePage(t, "projectstopped", "project");
-  await stopProject();
-  const stopped = await stage();
-  assert.equal(stopped.views, 0);
-  assert.deepEqual(stopped.home, [], "a running Home half without the view does not answer for the stage");
-  assert.equal(stopped.project.length, 1);
-  assert.ok(stopped.project[0]!.includes("插件没有在运行"), stopped.project[0]);
-  // The placeholder's offer is the project's restartOffer, unchanged: only a failed, crashed or quarantined instance offers one.
-  assert.doesNotMatch(stopped.project[0]!, /data-project-plugin-restart=/u);
-  await restartProject();
-  assert.deepEqual(await stage(), { views: 1, home: [], project: [] });
-});
-
-test("RAC-1744 both halves stopped: one project placeholder; the project half back without the view hands the stage to the Home's placeholder", { timeout: 60_000 }, async t => {
-  const { stage, stopHome, stopProject, restartProject, restartHome } = await dualStagePage(t, "bothstopped", "home");
-  await stopHome(); await stopProject();
-  const stopped = await stage();
-  assert.equal(stopped.views, 0);
-  assert.deepEqual(stopped.home, []);
-  assert.equal(stopped.project.length, 1);
-  assert.ok(stopped.project[0]!.includes("插件没有在运行"), stopped.project[0]);
-  await restartProject();
-  const handed = await stage();
-  assert.equal(handed.views, 0);
-  assert.deepEqual(handed.project, [], "a running project half without the view proves the view is the Home half's");
-  assert.equal(handed.home.length, 1);
-  assert.ok(handed.home[0]!.includes("插件已停用"), handed.home[0]);
-  await restartHome();
-  assert.deepEqual(await stage(), { views: 1, home: [], project: [] });
-});
-
-// RAC-1745 (a dual-instance plugin in the build drawn by the half that offers its view) left with batch 109-1: the build ships no
-// dual-instance plugin any more (Feed and Work Brief run per partition). The rule is the one RAC-1740 and RAC-1741 prove above on
-// plugins outside the build, and it goes with the Home runtime in 109-3.
 
 // PG094-STAGE-01: a Home instance without a declared stage adds no Host placeholder; the opaque frame boundary remains enforced.
 test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stopped stage placeholder and restart; forged unavailable markers stay isolated", { timeout: 90_000 }, async t => {

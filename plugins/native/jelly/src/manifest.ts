@@ -12,8 +12,8 @@ export const jellyManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-jelly-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
-    { permission: "storage:private", required: true, reason: "本机日程、分类和随手记" },
-    ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, required: false, reason: "按每项能力的授权读写个人日程和随手记" })),
+    { permission: "storage:private", reason: "本机日程、分类和随手记" },
+    ...JELLY_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按每项能力的授权读写个人日程和随手记" })),
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
   actions: localizeManifestActions(JELLY_ACTIONS, ACTION_TEXT),

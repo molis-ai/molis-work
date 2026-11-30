@@ -26,7 +26,7 @@ const binding = (over: Partial<ActionSceneBinding> = {}): ActionSceneBinding => 
 
 test("RAC-518: Inbox declares the table and the permission it stores with, and nothing else of Functions' store", () => {
   assert.equal(inboxManifest.databases?.project, INBOX_PROJECT_DATABASE);
-  assert.deepEqual(inboxManifest.permissions.filter(permission => permission.permission === "storage:private").map(permission => permission.required), [true]);
+  assert.equal(inboxManifest.permissions.filter(permission => permission.permission === "storage:private").length, 1);
   const tables = new DatabaseSync(":memory:");
   tables.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY, created_at TEXT NOT NULL);");
   tables.exec(INBOX_PROJECT_DATABASE.schema);

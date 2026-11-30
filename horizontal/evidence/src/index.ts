@@ -59,18 +59,16 @@ export class EvidenceLedger {
     });
   }
 
-  /** Every hold of one holder, e.g. before it is deleted with its object. */
-  releaseHolder(holder: EvidenceHolder): string[] {
-    checkHolder(holder);
-    return this.releaseWhere("partition_id = ? AND owner_install = ? AND holder_key = ?", [holder.partition_id, holder.owner_install, holder.holder_key]);
+  /**
+   * The platform's own clean-up when an installation goes without keeping its data, or a partition is deleted: drops those holds and deletes
+   * each body they referred to that nobody holds any more, in one write transaction (as `releaseAndCollect`), so no body is left behind on disk.
+   */
+  forgetAndCollect(content: Pick<EvidenceContentStore, "collect">, scope: { readonly install_id: string; readonly partition_id?: string } | { readonly partition_id: string }): { deleted: string[]; kept: string[] } {
+    return this.write(() => {
+      const refs = this.dropHolds("install_id" in scope ? installScope(scope.install_id, scope.partition_id) : ["partition_id = ?", [scope.partition_id]]);
+      return content.collect({ candidates: refs, isReferenced: ref => this.isHeld(ref) });
+    });
   }
-
-  /** Every hold of an installation, in one partition or everywhere (it was uninstalled), or of a partition (it was deleted); returns the bodies they referred to. */
-  releaseInstall(installId: string, partitionId?: string): string[] {
-    return partitionId === undefined ? this.releaseWhere("owner_install = ?", [installId])
-      : this.releaseWhere("owner_install = ? AND partition_id = ?", [installId, partitionId]);
-  }
-  releasePartition(partitionId: string): string[] { return this.releaseWhere("partition_id = ?", [partitionId]); }
 
   /** The holds of one body, for diagnostics and tests; a plugin is never given another's holds. */
   holdsOf(ref: string): EvidenceHoldRecord[] {
@@ -116,12 +114,11 @@ export class EvidenceLedger {
 
   close(): void { this.db.close(); }
 
-  private releaseWhere(where: string, parameters: readonly string[]): string[] {
-    return this.write(() => {
-      const refs = this.db.prepare(`SELECT DISTINCT content_ref FROM evidence_holds WHERE ${where}`).all(...parameters).map(row => String(row.content_ref));
-      this.db.prepare(`DELETE FROM evidence_holds WHERE ${where}`).run(...parameters);
-      return refs;
-    });
+  /** Drops the holds `where` names, inside the caller's write; returns the bodies they referred to. */
+  private dropHolds([where, parameters]: HoldScope): string[] {
+    const refs = this.db.prepare(`SELECT DISTINCT content_ref FROM evidence_holds WHERE ${where}`).all(...parameters).map(row => String(row.content_ref));
+    this.db.prepare(`DELETE FROM evidence_holds WHERE ${where}`).run(...parameters);
+    return refs;
   }
 
   private write<T>(run: () => T): T {
@@ -136,6 +133,10 @@ export class EvidenceLedger {
     }
   }
 }
+
+type HoldScope = readonly [where: string, parameters: readonly string[]];
+const installScope = (installId: string, partitionId?: string): HoldScope => partitionId === undefined ? ["owner_install = ?", [installId]]
+  : ["owner_install = ? AND partition_id = ?", [installId, partitionId]];
 
 function checkHolder(holder: EvidenceHolder): void {
   if (!holder.partition_id || !holder.owner_install || typeof holder.holder_key !== "string" || holder.holder_key.length < 1 || holder.holder_key.length > 200) {

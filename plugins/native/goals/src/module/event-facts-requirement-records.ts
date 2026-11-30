@@ -23,13 +23,13 @@ export class GoalEventRequirementRecords {
   }
 
   /** The Goal a requirement id is hung on in this project, or null; a requirement id names one requirement of one Goal. */
-  linkedGoal(_projectId: string, requirementId: string): string | null {
+  linkedGoal(requirementId: string): string | null {
     const row = this.db.prepare("SELECT goal_id FROM goal_requirement_links WHERE requirement_id = ?").get(requirementId) as Row | undefined;
     return row ? rowText(row.goal_id) : null;
   }
 
-  listLinks(projectId: string, goalId: string): GoalRequirementLink[] {
-    const bindings = this.listBindings(projectId, goalId);
+  listLinks(goalId: string): GoalRequirementLink[] {
+    const bindings = this.listBindings(goalId);
     return (this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_requirement_links WHERE goal_id = ? ORDER BY created_at, rowid
     `).all(goalId) as Row[]).map((row) => {
@@ -63,14 +63,14 @@ export class GoalEventRequirementRecords {
     );
   }
 
-  bindingExists(_projectId: string, goalId: string, typeId: string, requirementId: string): boolean {
+  bindingExists(goalId: string, typeId: string, requirementId: string): boolean {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM goal_event_requirement_bindings
       WHERE goal_id = ? AND type_id = ? AND requirement_id = ?
     `).get(goalId, typeId, requirementId));
   }
 
-  listBindings(_projectId: string, goalId: string): GoalEventRequirementBinding[] {
+  listBindings(goalId: string): GoalEventRequirementBinding[] {
     return (this.db.prepare(`
       SELECT type_id, requirement_id FROM goal_event_requirement_bindings
       WHERE goal_id = ? ORDER BY type_id, requirement_id

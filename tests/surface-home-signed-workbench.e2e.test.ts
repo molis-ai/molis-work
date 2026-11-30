@@ -1,8 +1,8 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
 import test from "node:test";
-import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { molisWorkHostProjectReference, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
@@ -22,7 +22,8 @@ test("SCS-11: an ordinary signed plugin opens its original form and exact origin
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Homepage dialog" });
   const writes = () => host.withProject(reference, runtime => {
-    const installed = new SqlitePluginRuntimeRepository(runtime.store.db).list().find(entry => entry.plugin_id === PACKAGE_PLUGIN_ID);
+    // The project's installations are kept in the Home's one install table (batch 109); the project's own reader reads them.
+    const installed = pluginInstallRecords(runtime.store.db).list().find(entry => entry.plugin_id === PACKAGE_PLUGIN_ID);
     assert.ok(installed);
     const storage = new SqlitePluginPrivateStorage(runtime.store.db);
     return storage.snapshotInstallationData(installed.install_id);

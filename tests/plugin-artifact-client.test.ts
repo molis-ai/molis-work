@@ -30,8 +30,8 @@ function artifactAuthor(name: string, schemaVersion = 1) {
     publisher: { publisher_id: "fixture", signature: "artifact-author" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
-      { permission: "artifact:write", required: false, reason: "Publish notes" },
-      { permission: "artifact:read", required: false, reason: "Read notes" },
+      { permission: "artifact:write", reason: "Publish notes" },
+      { permission: "artifact:read", reason: "Read notes" },
     ],
     capabilities: { provides: [], consumes: [] },
     actions: [preview.definition],

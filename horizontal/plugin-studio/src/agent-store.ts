@@ -5,7 +5,7 @@ const deletionErrors=defineErrorCodes('plugin_builder',{draft_deletion_unavailab
 import type { PluginPrivateStorage } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { AgentBuild, AgentRelease } from './agent-model.js';
 import {nextBuilderRevision,parseBuilderState,type BuilderSavedState} from './agent-state.js';
-import { assertPublicationReady, buildScope, releaseScope } from './agent-publication.js';
+import { assertPublicationReady } from './agent-publication.js';
 const KEY = 'plugin-builder:agent-built:v1';
 export class AgentBuilderStore {
   constructor(private readonly storage: PluginPrivateStorage) { if (!storage.compareAndSet) throw new Error('Builder requires atomic compareAndSet storage'); }
@@ -32,9 +32,8 @@ export class AgentBuilderStore {
     const { raw, state } = this.read(), build = state.builds.find(item => item.id === release.buildId);
     if (!build || build.revision !== revision) throw new Error('发布候选已改变，请重新检查');
     assertPublicationReady(build);
-    if (build.design!.contract.pluginId !== release.pluginId || buildScope(build) !== releaseScope(release)
-      || release.version !== Math.max(0, ...state.releases.filter(item => item.buildId === build.id).map(item => item.version)) + 1
-      || state.releases.some(item => item.buildId === build.id && releaseScope(item) !== buildScope(build))) throw new Error('发布版本已存在或范围不一致');
+    if (build.design!.contract.pluginId !== release.pluginId
+      || release.version !== Math.max(0, ...state.releases.filter(item => item.buildId === build.id).map(item => item.version)) + 1) throw new Error('发布版本已存在或范围不一致');
     state.releases.push(structuredClone(release)); this.write(raw, state);
   }
   referencesDirectory(directory: string): boolean { return this.read().state.releases.some(item => item.directory === directory); }

@@ -20,6 +20,15 @@ export function refreshAfterScheduledAction(caller: ActionCallContext, action: A
   else refresh();
 }
 
+function stillCurrent(check: () => void): boolean {
+  try {
+    check();
+  } catch {
+    return false;
+  }
+  return true;
+}
+
 /** The platform supplies identity and the action gateway; plugins only declare what may be woken. */
 export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginStartContext, ports: PluginSchedulerPorts, assertActive: () => void) {
   const installation = ports.record(), generation = installation?.installation_generation;
@@ -74,7 +83,10 @@ export function pluginSchedulerOwner(manifest: PluginManifest, context: PluginSt
           ...(status ? { status } : {}) };
       } finally {
         pendingRefresh.delete(check);
-        try { pending.refresh?.(); } catch { /* A failed refresh hint does not change the wakeup receipt. */ }
+        // A wakeup cancelled or revoked after its write tells no page (BL-schedule-view-refresh-followups): product behaviour, not a security floor.
+        if (pending.refresh && stillCurrent(check)) {
+          try { pending.refresh(); } catch { /* A failed refresh hint does not change the wakeup receipt. */ }
+        }
       }
     },
   };

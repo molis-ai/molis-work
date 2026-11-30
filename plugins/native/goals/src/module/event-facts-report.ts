@@ -47,7 +47,7 @@ export class GoalEventReporting {
       if (replay) return { ...replay, replayed: true };
 
       const goal = requireWritableGoal(this.context, input.project_id, input.goal_id);
-      if (!this.state.isEventStateOwner(goal.project_id, goal.goal_id)) {
+      if (!this.state.isEventStateOwner(goal.goal_id)) {
         throw goalErrors["goals.event_state.not_owner"]("这个 Goal 还没有事件状态归属。请先保存意图或登记事件配置，不要把旧完成入口和新状态效果混用");
       }
       if (!Array.isArray(input.events) || input.events.length === 0) {
@@ -87,7 +87,7 @@ export class GoalEventReporting {
           actor_kind: actorKind,
           received_at: at,
           journal_seq: cursor,
-          config_version: this.records.config.getConfig(goal.project_id, goal.goal_id)?.current_version ?? null,
+          config_version: this.records.config.getConfig(goal.goal_id)?.current_version ?? null,
         };
         this.records.workEvents.insertWorkEvent(event);
         stored.push(mapReportEvent(this.records, event));
@@ -95,7 +95,7 @@ export class GoalEventReporting {
       if (progress) {
         this.state.writeProgress(goal, input.actor_id, actorKind, {
           summary: progress.summary,
-          based_on_cursor: this.records.workEvents.maxGoalCursor(goal.project_id, goal.goal_id),
+          based_on_cursor: this.records.workEvents.maxGoalCursor(goal.goal_id),
           next_step: progress.next_step,
           next_actor: progress.next_actor,
         });

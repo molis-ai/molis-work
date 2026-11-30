@@ -60,7 +60,7 @@ export function projectReferenceKinds(views: readonly ActionView[], shown: Reado
   const plugins = new Map<string, { pluginId: string; installation: string; views: ActionView[] }>();
   for (const view of views) {
     const pluginId = view.provider.plugin_id ?? view.provider.provider_id, builtin = builtinOf(view);
-    if (!view.availability.available || (shown && !shown.has(builtin?.project_plugin_id ?? pluginId) && (builtin || view.action.scope === "home"))) continue;
+    if (!view.availability.available || (builtin && shown && !shown.has(builtin.project_plugin_id))) continue;
     // One installation is one plugin: another installation that names a built-in plugin's id is not that plugin.
     const key = builtin ? `builtin:${pluginId}` : `installed:${view.provider.plugin_install_id ?? pluginId}`;
     if (!plugins.has(key)) plugins.set(key, { pluginId, installation: key, views: [] });

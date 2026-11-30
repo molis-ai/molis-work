@@ -139,7 +139,6 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
   const platformPart = await change("DELETE", project.project_id, "shelf");
   assert.equal(platformPart.status, 400, "shelf");
   assert.equal((await platformPart.json()).code, "catalog.plugin_not_found", "shelf");
-  assert.ok(!("hidden" in catalog.projectPluginMembership(project.project_id)));
   assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), false);
   assert.equal((await change("POST", project.project_id, "goals")).status, 200);
   assert.equal(catalog.listProjectPlugins(project.project_id).includes("goals"), true);
@@ -166,10 +165,8 @@ test("Removing a project plugin leaves companions, removing a dependency takes d
   const characters = await change("DELETE", project.project_id, "characters");
   assert.equal(characters.status, 400);
   assert.equal((await characters.json()).code, "catalog.plugin_not_found");
-  assert.ok(!("hidden" in catalog.projectPluginMembership(project.project_id)));
   assert.match(await (await fetch(`${origin}/projects/${project.project_id}/`)).text(), /data-settings-section="characters"/, "the section is still there after the refusal");
   assert.deepEqual(catalog.listProjectPlugins(other.project_id), ["schedule"]);
-  assert.ok(!("hidden" in catalog.projectPluginMembership(other.project_id)));
   const db = openTestSqlite(join(homeDirectory, "projects/catalog.db"), { readonly: true });
   try {
     assert.equal(db.prepare("SELECT count(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.plugin_removed' AND payload_json LIKE '%todo%'").get(project.project_id).n, 1);

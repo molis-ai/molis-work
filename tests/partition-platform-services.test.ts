@@ -7,18 +7,19 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import test, { type TestContext } from "node:test";
+import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_KEPT_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_EVENT_WINDOW_DAYS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, PartitionPlatformServices, partitionOverviewLibraries, partitionPluginScope,
 } from "@molis-ai/molis-work-app-local-host";
 import { DUE_ENTRY_LIMIT, DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { EVIDENCE_COLLECT_PERMISSION, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
+import { openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
 import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, homeSqlitePath, openOverviewIndex, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createEvidenceContentStore, createLazyFileSecretStore, homeSqlitePath, openOverviewIndex, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { openTestHome } from "./fixtures/test-home.js";
 import {
   checkOverviewRow, overviewColumns, overviewEventWindowEnd, overviewRows, parsePluginManifest, partitionDeclarationProblems, type PartitionDeclarationFields,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -131,17 +132,16 @@ test("the evidence ledger: a body held in any partition is kept; only the platfo
     assert.equal(ledger.hold(feedA, [ref(1), ref(2), ref(1)]), 2, "holding one twice is one hold");
     assert.equal(ledger.hold(feedB, [ref(2)]), 1);
     assert.throws(() => ledger.hold(feedA, ["../../etc/passwd"]), { code: "actions.input_invalid" });
-    const deleted: string[] = [];
     const content = { collect: ({ candidates, isReferenced }: { candidates: Iterable<string>; isReferenced(r: string): boolean }) => {
-      const kept: string[] = [];
+      const deleted: string[] = [], kept: string[] = [];
       for (const candidate of candidates) (isReferenced(candidate) ? kept : deleted).push(candidate);
-      return { deleted: [...deleted], kept };
+      return { deleted, kept };
     } };
     assert.throws(() => ledger.collect({ permissions: ["storage:private"] }, content, [ref(3)]), { code: "actions.forbidden" }, "a caller without evidence:collect cannot collect");
-    assert.deepEqual(ledger.releasePartition("project-a"), [ref(1), ref(2)]);
-    assert.deepEqual(ledger.collect({ permissions: [EVIDENCE_COLLECT_PERMISSION] }, content, [ref(1), ref(2)]), { deleted: [ref(1)], kept: [ref(2)] },
-      "the body project B still holds is kept");
-    assert.deepEqual(ledger.releaseInstall("feed-install", "project-b"), [ref(2)]);
+    // The platform's own clean-up (a partition deleted, an installation gone without its data) drops the holds and collects in one write.
+    assert.deepEqual(ledger.forgetAndCollect(content, { partition_id: "project-a" }), { deleted: [ref(1)], kept: [ref(2)] }, "the body project B still holds is kept");
+    assert.equal(ledger.isHeld(ref(1)), false);
+    assert.deepEqual(ledger.forgetAndCollect(content, { install_id: "feed-install", partition_id: "project-b" }), { deleted: [ref(2)], kept: [] });
     assert.equal(ledger.isHeld(ref(2)), false);
   } finally { ledger.close(); }
 }));
@@ -165,6 +165,24 @@ test("a partition's deletion takes its due entries and evidence holds; an uninst
     assert.equal(held.isHeld(ref(1)), false, "A's holds went with A");
     assert.equal(held.isHeld(ref(2)), true, "an uninstall that keeps the data keeps its holds");
   } finally { after.close(); held.close(); }
+}));
+
+test("a partition's deletion and an uninstall without its data delete the evidence bodies nobody holds any more, and keep one still held elsewhere", async () => withHome(home => {
+  const bodies = runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
+  const [gone, shared, uninstalled] = ["只在 A 里", "A 和 B 都有", "只在 C 里"].map(text => bodies.write(text).contentRef);
+  const ledger = openEvidenceLedger(home);
+  try {
+    ledger.hold({ partition_id: "project-a", owner_install: A.install_id, holder_key: "k" }, [gone!, shared!]);
+    ledger.hold({ partition_id: "project-b", owner_install: "other-install", holder_key: "k" }, [shared!]);
+    ledger.hold({ partition_id: "project-c", owner_install: A.install_id, holder_key: "k" }, [uninstalled!]);
+  } finally { ledger.close(); }
+  forgetPartitionPlatformRecords(home, "project-a");
+  assert.equal(bodies.has(gone!), false, "the body only the deleted partition held is deleted from disk");
+  assert.equal(bodies.has(shared!), true, "a body another partition still holds stays");
+  forgetInstallationPlatformRecords(home, A.install_id, "project-c", { dataGoes: true, installedElsewhere: false });
+  assert.equal(bodies.has(uninstalled!), false, "an uninstall that does not keep its data deletes its bodies nobody else holds");
+  forgetInstallationPlatformRecords(home, "other-install", "project-b", { dataGoes: false, installedElsewhere: false });
+  assert.equal(bodies.has(shared!), true, "an uninstall that keeps its data keeps its bodies");
 }));
 
 test("UPP-34 one overview row check: what the SDK refuses to write is what the platform leaves out when it reads", () => {
@@ -444,8 +462,7 @@ test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk
   try {
     ledger.hold({ partition_id: "project-a", owner_install: A.install_id, holder_key: "doc:1" }, [bodyA, bodyB]);
     ledger.hold({ partition_id: "project-b", owner_install: A.install_id, holder_key: "doc:2" }, [bodyB]);
-    const freed = ledger.releasePartition("project-a");
-    const result = ledger.collect({ permissions: [EVIDENCE_COLLECT_PERMISSION] }, contentStore, freed);
+    const result = ledger.forgetAndCollect(contentStore, { partition_id: "project-a" });
     assert.deepEqual(result, { deleted: [bodyA], kept: [bodyB] });
     assert.equal(contentStore.has(bodyA), false, "unreferenced blob removed from disk");
     assert.equal(contentStore.has(bodyB), true, "blob still held in project-b kept on disk");
@@ -464,8 +481,8 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
     publisher: { publisher_id: "pub-1", signature: "sig-1" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
-      { permission: "todo:read", required: true, reason: "read todos" },
-      { permission: "todo:write", required: true, reason: "write todos" },
+      { permission: "todo:read", reason: "read todos" },
+      { permission: "todo:write", reason: "write todos" },
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
@@ -484,7 +501,6 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.equal(parsed.overview_projection?.rolling_window, true);
   assert.throws(() => assertContributionMatchesManifest(parsed, { kind: "app" }), { code: "plugin.contribution_unredeemed" });
   assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { kind: "app", onDue: async () => ({}) }));
-  assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { kind: "app" }, { partial: true, outside_project: true }));
   assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), /rolling_window/u);
   assert.deepEqual(parsed.overview_projection?.title_text, { key: "sample-todo.overview.title" });
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "待办" } } })), "literal TextRef accepted consistently");
@@ -581,3 +597,120 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     assert.deepEqual(failures, [], "post-close closed-DB settle does not trigger failed callback");
   }
 }));
+
+// S-98 through a real Host: a plugin's partition instance is given `services.evidence` (batch 109: holds are recorded per partition and
+// installation). Since batch 109-3 a plugin runs once per partition, so the probe below is one project instance; these proofs moved here
+// from the retired dual-instance services test, without its Home half.
+const EVIDENCE_PROBE = "com.example.evidenceprobe";
+type EvidenceUse = (services: PluginHostServices, caller: ActionExecutionContext) => unknown;
+type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
+
+function evidenceProbe() {
+  const action = (name: string, operation: "command" | "query" = "command", permissions: readonly string[] = ["evidence:collect"]): ActionDefinition => ({
+    capability_id: `evidenceprobe.${name}`, version: 1, operation,
+    action: { title: name, description: "Evidence probe", kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"],
+      permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } });
+  // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
+  const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
+  const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+    publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };
+  let services: PluginHostServices | undefined, next: EvidenceUse | undefined;
+  const definition: PluginDefinition = { manifest, async start(context) {
+    services = context.services;
+    const handle = async (caller: ActionExecutionContext): Promise<EvidenceOutcome> => {
+      const use = next; next = undefined;
+      try { return { outcome: "ok", value: await use!(services!, caller) ?? null }; }
+      catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+    };
+    return { kind: "app", actions: Object.values(actions).map(item => ({ ...item, handle })) };
+  } };
+  return { actions, definition, use(run: EvidenceUse) { next = run; } };
+}
+
+async function openEvidenceProbe(t: TestContext) {
+  const probe = evidenceProbe();
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await home.createProject("Evidence");
+  const context = await home.host.localPersonContext(project.reference), client = home.host.actionClient(project.reference);
+  const run = async (inside: keyof typeof probe.actions, use: EvidenceUse) => { probe.use(use); return await client.invoke(context, probe.actions[inside], {}) as EvidenceOutcome; };
+  const bodies = runWithMolisWorkHome(home.home, () => createEvidenceContentStore());
+  return { run, bodies };
+}
+
+test("S-98: a partition instance is given services.evidence, and a body another holder keeps stays", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const shared = bodies.write("shared body").contentRef, mine = bodies.write("only mine").contentRef, foreign = "research:not-a-body-of-this-store";
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-a", [shared, mine])), { outcome: "ok", value: { held: 2 } });
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-b", [shared])), { outcome: "ok", value: { held: 1 } });
+  // Only the store's own body references are taken: a research package's material is its library's, not a body here.
+  assert.equal((await run("command", services => services.evidence!.release("source-a", [mine, foreign]))).outcome, "actions.input_invalid");
+  assert.ok(bodies.has(mine), "a refused request gives nothing back");
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-a", [shared, mine, shared])),
+    { outcome: "ok", value: { holds_released: 2, bodies_deleted: 1, bodies_kept: 1 } });
+  assert.deepEqual([bodies.has(shared), bodies.has(mine)], [true, false], "the body another holder keeps stays, the one nothing holds goes");
+  // Reclaiming gives back only the named holds of one holder; then nothing holds the shared body and it goes.
+  assert.deepEqual(await run("command", services => services.evidence!.reclaim("source-b", [shared])), { outcome: "ok", value: { holds_released: 1, bodies_deleted: 1, bodies_kept: 0 } });
+  assert.equal(bodies.has(shared), false);
+  // The request is closed: a holder key of 1 to 200 characters and a bounded list of references.
+  assert.equal((await run("command", services => services.evidence!.release("", []))).outcome, "actions.input_invalid");
+  assert.equal((await run("command", services => services.evidence!.hold("x".repeat(201), []))).outcome, "actions.input_invalid");
+  assert.equal((await run("command", services => services.evidence!.release("source-a", Array.from({ length: 5_001 }, (_, index) => `x${index}`)))).outcome, "actions.input_invalid");
+});
+
+test("S-98: a services.evidence handle kept past its call is refused outside every action and deletes nothing", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("kept body").contentRef;
+  let kept: PluginHostServices["evidence"];
+  await run("command", services => { kept = services.evidence; return null; });
+  await assert.rejects(kept!.release("source-a", [body]), { code: "actions.forbidden" });
+  await assert.rejects(kept!.reclaim("source-a", [body]), { code: "actions.forbidden" });
+  assert.ok(bodies.has(body), "a call outside every action deleted nothing");
+});
+
+test("S-98: a read-only call can neither hold nor give back, an action that does not declare evidence:collect cannot give back, and neither deletes anything", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("held body").contentRef, loose = bodies.write("loose body").contentRef;
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-held", [body])), { outcome: "ok", value: { held: 1 } });
+  for (const inside of ["query", "undeclared"] as const) {
+    for (const [name, use] of [
+      ["hold", (services: PluginHostServices) => services.evidence!.hold("source-new", [loose])],
+      ["release", (services: PluginHostServices) => services.evidence!.release("source-held", [body, loose])],
+      ["reclaim", (services: PluginHostServices) => services.evidence!.reclaim("source-held", [body])],
+    ] as const) {
+      // The declaration is asked of the calls that delete; a hold deletes nothing, so only a read-only call is refused it.
+      if (inside === "undeclared" && name === "hold") continue;
+      const answer = await run(inside, use);
+      assert.equal(answer.outcome, "actions.forbidden", `${inside} ${name}: ${JSON.stringify(answer)}`);
+      assert.match(answer.message!, inside === "query" ? /只读调用/ : /evidence:collect/, `${inside} ${name}`);
+    }
+  }
+  assert.deepEqual([bodies.has(body), bodies.has(loose)], [true, true], "the refused calls deleted nothing");
+  // Nothing was recorded or given back: the held body is still held, and the refused hold left the loose body unheld.
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-held", [body, loose])),
+    { outcome: "ok", value: { holds_released: 1, bodies_deleted: 2, bodies_kept: 0 } });
+});
+
+test("S-98: a hold or a release still running after its action ended waits for the action's beforeEffect and records nothing", { timeout: 60_000 }, async t => {
+  const { run, bodies } = await openEvidenceProbe(t);
+  const body = bodies.write("late body").contentRef, held = bodies.write("held body").contentRef;
+  assert.deepEqual(await run("command", services => services.evidence!.hold("source-held", [held])), { outcome: "ok", value: { held: 1 } });
+  // The work starts inside the action and reaches the ledger only after the action answered: its call is over, so its beforeEffect refuses.
+  let release!: () => void;
+  const ended = new Promise<void>(resolve => { release = resolve; });
+  let lateHold!: Promise<unknown>, lateRelease!: Promise<unknown>;
+  assert.deepEqual(await run("command", services => {
+    lateHold = (async () => { await ended; return services.evidence!.hold("source-late", [body]); })();
+    lateRelease = (async () => { await ended; return services.evidence!.release("source-held", [held]); })();
+    lateHold.catch(() => undefined); lateRelease.catch(() => undefined);
+    return null;
+  }), { outcome: "ok", value: null });
+  release();
+  await assert.rejects(lateHold, (error: Error & { code?: string }) => typeof error.code === "string", "a hold after its call ended is refused");
+  await assert.rejects(lateRelease, (error: Error & { code?: string }) => typeof error.code === "string", "a release after its call ended is refused");
+  assert.ok(bodies.has(held), "the refused release deleted nothing");
+  // Nothing was recorded for the late hold: giving its holder's holds back finds none, and the body nobody holds goes.
+  assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
+    { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
+});

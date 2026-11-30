@@ -1,4 +1,3 @@
-import { installedRepairStage } from "./installed-stage-section.js";
 import type { PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { directoryWordResolver, drawRegisteredText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
@@ -45,10 +44,11 @@ function hostedPart(manifest: { readonly plugin_id: string; readonly publisher: 
   return HOSTED_SURFACES.some(surface => surface.manifest.plugin_id === manifest.plugin_id && surface.manifest.publisher.signature === manifest.publisher.signature);
 }
 
-function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions"> {
+function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {
   const companions = BUILTIN_PLUGIN_REGISTRY.companions(builtin.project_plugin_id);
+  const requires = BUILTIN_PLUGIN_REGISTRY.requires?.(builtin.project_plugin_id) ?? companions;
   return { ...(builtin.manifest.runtime?.scope === "home" ? { home: true as const } : {}),
-    ...(companions.length ? { companions } : {}) };
+    ...(companions.length ? { companions, requires } : {}) };
 }
 
 /**
@@ -60,23 +60,16 @@ export function builtinMarketDirectory(): PluginDirectoryEntry[] {
     chosen: true, ...builtinMarks(entry), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
-/** Home installations keep their stage address and health. Membership decides where each is offered. */
+/**
+ * The Home Runtime's plugins: the platform's own surfaces (plugin studio, shelf); a Home that did not start has none. A built-in keeps
+ * the marks its registration gives; anything else the Home runs is marked `home`.
+ */
 export async function homePluginDirectory(host?: HomePluginHost): Promise<PluginDirectoryEntry[]> {
   if (!host) return [];
   try {
-    const running = runningPluginDirectory((await host.ready()).supervisor)
-      .map(entry => entry.chosen || host.providesDualInstance(entry.plugin_id) ? entry : { ...entry, home: true as const });
-    const present = new Set(running.map(entry => entry.plugin_id));
-    let installed: ReturnType<HomePluginHost["registered"]> = [];
-    try { installed = host.registered(); } catch { /* A library that cannot be read now has no stalled package to add; the running ones stay. */ }
-    const stalled = installed.filter(({ manifest }) => !present.has(manifest.plugin_id) && host.packageError(manifest.plugin_id) !== undefined)
-      .map(({ key, manifest }): PluginDirectoryEntry => ({ id: key, plugin_id: manifest.plugin_id,
-        chosen: false, home: true, ...projectDirectoryWords(manifest) }));
-    const repairs = host.damagedPackages().flatMap(damaged => {
-      const repair = installedRepairStage(damaged, "home", "");
-      return repair ? [repair.directory] : [];
-    });
-    return mergePluginDirectories(running, repairs, stalled);
+    // Every signed package and fixture runs in a partition (batch 109-3): the Home lists only the surfaces its own platform runs.
+    return runningPluginDirectory((await host.ready()).supervisor)
+      .map(entry => entry.chosen ? entry : { ...entry, home: true as const });
   }
   catch (error) { hostLog.warn("plugins", "home_directory_unavailable", error); return []; }
 }
@@ -86,7 +79,7 @@ export async function pagePluginDirectory(host: HomePluginHost | undefined): Pro
   return mergePluginDirectories(await homePluginDirectory(host), builtinMarketDirectory());
 }
 
-/** Several Runtimes' entries as one directory: a plugin that runs in more than one (a dual-instance one) is listed once, by its first. */
+/** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */
 export function mergePluginDirectories(...parts: readonly PluginDirectory[]): PluginDirectoryEntry[] {
   const seen = new Set<string>();
   return parts.flat().filter(entry => !seen.has(entry.id) && (seen.add(entry.id), true));

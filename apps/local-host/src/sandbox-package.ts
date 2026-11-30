@@ -8,7 +8,7 @@ import { effectsFromContract, parseSandboxUi, sandboxIntegrationManifest, sandbo
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { pluginErrors, SANDBOX_PACKAGE_FILES, type PluginManifest, type SandboxAgentBody, type SandboxPackageManifest, type PluginPackagePayload, type SandboxPackagePrompt } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { isSandboxSourceOperation, SANDBOX_INTEGRATION_SOURCE_SLOT, SANDBOX_INTEGRATION_CONTRACT, SANDBOX_INTEGRATION_OPERATIONS, type SandboxEffects, type SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
+import { SANDBOX_INTEGRATION_CONTRACT, SANDBOX_INTEGRATION_OPERATIONS, type SandboxEffects, type SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { CONNECTOR_REQUEST_SERVICES } from '@molis-ai/molis-work-contracts/services/connector-host';
 import { parseContentPackage, type ContentPackage, parsePluginManifest, parsePluginPackageManifest, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PLUGIN_ICON_NAMES } from '@molis-ai/molis-work-plugin-sdk/ui';
@@ -16,7 +16,7 @@ import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
 import { sandboxUiTextRefs, usesPluginFieldWords, validatePluginComponentNodes, validatePluginComponentPlans, validatePluginPresentation,
   type PluginComponentNode, type PluginComponentPlan, type PluginPresentation } from '@molis-ai/molis-work-design-system';
 import { packagedMethodBodies, readSandboxAgentBodies, sandboxAgentBodyPaths } from './sandbox-agent-bodies.js';
-import { assertPluginHomeSchema, assertPluginUpgradeSteps, assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginUpgradeSteps, assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { UI_FILE_LIMITS } from '@molis-ai/molis-work-contracts/platform/ui';
 
 
@@ -55,6 +55,17 @@ function refuseManifestShape(permissions: PluginManifest['permissions'], detail:
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Version control (`vcs`, `vcs:run`) is only the Host's own build's (S-git-plugin-command-scope ①): a signed package, whoever signed it,
+ * is refused at the install preview with its own sentence, before anything of the install is written.
+ */
+export function refuseVcsDeclaration(manifest: unknown): void {
+  const permissions = plain(manifest) && Array.isArray(manifest.permissions) ? manifest.permissions : [];
+  if ((plain(manifest) && manifest.vcs !== undefined) || permissions.some(item => plain(item) && item.permission === 'vcs:run')) {
+    throw pluginErrors.declaration_invalid('签名包不能声明版本控制执行服务（vcs），它只给宿主自己构建的插件。');
+  }
+}
+
 function jsonFile(files: ReadonlyMap<string, Uint8Array>, name: string): unknown {
   const bytes = files.get(name) ?? refuse('缺少 ' + name);
   if (bytes.length > MAX_FILE_BYTES) refuse(name + ' 太大');
@@ -88,7 +99,7 @@ function localeManifestWithContractReasons(manifest: PluginLocaleManifest, contr
   const declared = new Set((manifest.permissions ?? []).map(row => row.permission));
   const extra = Object.entries(contract.permission_reasons ?? {})
     .filter(([permission]) => !declared.has(permission))
-    .map(([permission, reason_text]) => ({ permission, reason: permission, required: false, reason_text }));
+    .map(([permission, reason_text]) => ({ permission, reason: permission, reason_text }));
   return extra.length > 0 ? { ...manifest, permissions: [...(manifest.permissions ?? []), ...extra] } : manifest;
 }
 
@@ -308,10 +319,10 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
   const named = manifest.ui.views?.[0]?.icon;
   const icon = PLUGIN_ICON_NAMES.find(name => name === named);
   const expected = sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
-    presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines, runtime: manifest.runtime,
+    presentation: presentation !== undefined, upgradeCompatibility: manifest.upgrade_compatibility, stateMachines: manifest.state_machines,
     ...(manifest.memory_scene === undefined ? {} : { memoryScene: manifest.memory_scene }),
     effects: permissions, contract,
-    homeDatabase: manifest.databases?.home, projectDatabase: manifest.databases?.project, connections: manifest.connections, ownerFiles: manifest.owner_files?.entries,
+    partitionDatabase: manifest.databases?.partition, projectDatabase: manifest.databases?.project, connections: manifest.connections, ownerFiles: manifest.owner_files?.entries, dependencies: manifest.dependencies,
     ...(icon ? { icon } : {}), textDeclarations: manifest, stageTitleText: manifest.ui.views?.[0]?.title_text });
   const { agent: wireAgent, methods: wireMethods, ...fixed } = manifest;
   const { agent: projectedAgent, methods: projectedMethods, ...expectedFixed } = expected;
@@ -320,9 +331,7 @@ export function readSandboxPackage(payload: PluginPackagePayload): SandboxPackag
     refuseManifestShape(fixed.permissions, '清单不是沙箱插件的形状：入口、权限、路由、界面声明要与包的其他文件一致，不能自带别的');
   }
   validated('清单', () => parsePluginManifest(expected));
-  if (contract.home_source) assertSignedSource(expected, contract);
   validated('升级段', () => assertPluginUpgradeSteps(expected));
-  if (expected.databases?.home) validated('Home 库', () => assertPluginHomeSchema(expected.databases!.home!.schema));
   return { manifest: expected, localePacks, agentBodies, contract, parts, nodes, ...(presentation ? { presentation } : {}), ...(ui ? { ui } : {}), acceptance, prompts, entrypoint, permissions };
 }
 
@@ -356,6 +365,7 @@ export const isContentPackage = (pkg: KeptPackage): pkg is ContentKeptPackage =>
  */
 export function readKeptPackage(payload: PluginPackagePayload): KeptPackage {
   assertSafeManifestPatterns(payload.manifest);
+  refuseVcsDeclaration(payload.manifest);
   if (payload.manifest?.kind !== 'content') return readKeptSandboxPackage(payload);
   const { manifest, skills, blueprint, locale_files } = parseContentPackage(payload);
   const localePacks = pluginLocaleReader(manifest, path => locale_files?.[path] ?? null);
@@ -396,7 +406,7 @@ export function readSandboxIntegrationPackage(payload: PluginPackagePayload): Sa
   const expected = sandboxIntegrationManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, contract, textDeclarations: manifest,
     upgradesFrom: manifest.upgrade_compatibility?.compatible_from_versions, stateMachines: manifest.state_machines, connection_services: services, integrations, source_presentations: manifest.source_presentations });
   if (!isDeepStrictEqual(JSON.parse(JSON.stringify(manifest)), JSON.parse(JSON.stringify(expected)))) {
-    refuseManifestShape(manifest.permissions, '清单不是沙箱集成的形状：入口、权限要是平台的，运行范围是 Home，不能有路由或界面');
+    refuseManifestShape(manifest.permissions, '清单不是沙箱集成的形状：入口、权限要是平台的，不写运行范围，不能有路由或界面');
   }
 
   if (contract.pages.length || contract.entities.length) refuse('集成包的合同没有页面和实体');
@@ -418,16 +428,7 @@ function assertSignedSource(manifest: PluginManifest, contract: SandboxPluginCon
     if (platform && service.origins) refuse('服务 ' + service.service_id + ' 在平台的请求表里，它的来源只由平台定，包里不能写 origins');
     if (!platform && !service.origins) refuse('服务 ' + service.service_id + ' 不在平台的请求表里，要写它的 origins');
   }
-  const operations = manifest.kind === 'integration' ? contract.operations : contract.operations.filter(op => isSandboxSourceOperation(op.id));
-  if (manifest.kind === 'app') {
-    const references = [
-      ...contract.pages.flatMap(page => page.regions.flatMap(region => region.operationIds)),
-      ...(contract.read_groups ?? []).flatMap(group => group.operations),
-      ...contract.operations.flatMap(op => op.effects.background ?? []),
-    ];
-    if (references.some(isSandboxSourceOperation)) refuse('个人来源的专用操作只能由 Home 的来源调用');
-    if (contract.operations.some(op => !isSandboxSourceOperation(op.id) && op.effects.connections?.includes(SANDBOX_INTEGRATION_SOURCE_SLOT))) refuse('个人来源的账号只在来源拉取时可用');
-  }
+  const operations = contract.operations;
   const ids = Object.entries(SANDBOX_INTEGRATION_OPERATIONS);
   for (const operation of operations) {
     if (operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.external !== undefined) refuse('集成包的操作不能声明平台协议或外发标记');

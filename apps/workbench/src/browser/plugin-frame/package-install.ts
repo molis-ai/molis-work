@@ -2,11 +2,9 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   PACKAGE_INSTALL_HEIGHTS,
-  packageInstallChoices,
   packageInstallHeight,
   packageInstallHtml,
   packageInstallKeys,
-  packageInstallSummary,
   type PackageInstallSheet,
   type PackageInstallView,
 } from "../../package-install-card.js";
@@ -17,15 +15,15 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 /**
  * 原处的安装单 (specs/plugin-builder-upgrade/spec.md §7.0, S-package-install-sheet): a page keeps an empty element and hands the shell a
  * signed package; the shell draws the install sheet outside the page's frame on that place (the framed-area registry of 18 P3) and asks
- * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page; the person's switches
- * and the keys they type stay here; and installing is the person's own deliberate press in the sheet, made as the person through the
+ * the Host what the package is. What the sheet shows comes from the Host's verified answer, never from the page; the keys the person
+ * types stay here; and installing is the person's own deliberate press in the sheet, made as the person through the
  * Host's page route. The page hears which plugin and version is installed now, that the person put it off, or a refusal's code.
  */
 
 /** The one thing the page hears when a sheet cannot be drawn, whatever the reason. */
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
-type Confirmed = { plugin_id: string; version: string; open_surface?: string; permission_changes_failed?: string[]; retained_cleanup_incomplete?: boolean };
+type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean };
 type TypedKey = { name: string; header: string; value: string };
 interface Entry extends PackageInstallView {
   id: number;
@@ -155,11 +153,6 @@ export function pagePackageInstall(
       const sheet = await ask<PackageInstallSheet>({ operation: "preview", bundle: entry.bundle });
       if (!live(entry)) return;
       entry.sheet = sheet;
-      entry.on = new Set(
-        packageInstallChoices(sheet)
-          .filter((row) => row.on)
-          .map((row) => row.permission),
-      );
       entry.stage = sheet.publisher.trusted ? "review" : "untrusted";
       if (!sheet.publisher.trusted) entry.code = "host.package_install.publisher_untrusted";
     } catch (error) {
@@ -169,7 +162,7 @@ export function pagePackageInstall(
     entry.busy = false;
     draw(entry, true);
   };
-  /** The person's confirmation: the switches as they stand, the keys just typed, one request. */
+  /** The person's confirmation: one agreement for every permission the sheet lists, the keys just typed, one request. */
   const install = async (entry: Entry, secrets: TypedKey[]) => {
     const discard = entry.stage === "discard";
     if (entry.sheet?.kept_data_incompatible && !discard) {
@@ -191,14 +184,12 @@ export function pagePackageInstall(
         operation: "confirm",
         preview_id: sheet.preview_id,
         ...(discard ? { discard_kept_data: true } : {}),
-        ...(packageInstallChoices(sheet).length ? { optional: [...entry.on] } : {}),
         ...(secrets.length ? { secrets } : {}),
       });
       if (!live(entry)) return;
       entry.stage = "done";
       entry.surface = done.open_surface;
       entry.openable = typeof done.open_surface === "string";
-      entry.unmoved = done.permission_changes_failed?.length ?? 0;
       entry.cleanupIncomplete = done.retained_cleanup_incomplete;
       answer(entry, { status: "installed", plugin_id: String(done.plugin_id), version: String(done.version) });
     } catch (error) {
@@ -265,42 +256,13 @@ export function pagePackageInstall(
       if (entry.stage === "done" && entry.surface) open(entry.surface);
     },
   };
-  /** One optional permission, on or off: the tile and the foot's line follow in place, so the switch keeps its own motion. */
-  const toggle = (entry: Entry, permission: string, pressed: HTMLElement) => {
-    if (
-      entry.stage !== "review" ||
-      !entry.sheet ||
-      !packageInstallChoices(entry.sheet).some((row) => row.permission === permission)
-    )
-      return;
-    const on = !entry.on.has(permission),
-      chosen = new Set(entry.on);
-    if (on) chosen.add(permission);
-    else chosen.delete(permission);
-    entry.on = chosen;
-    const surface = entry.area.surface,
-      tile = surface.querySelector<HTMLElement>(`[data-framed-control="${CSS.escape("tile:" + permission)}"]`),
-      input = tile?.querySelector("input");
-    if (entry.note || !tile || !input) {
-      entry.note = "";
-      draw(entry);
-      return;
-    }
-    tile.dataset.on = String(on);
-    // A press on the switch itself is the browser's own toggle; a press elsewhere on the tile moves it here.
-    if (pressed !== input) input.checked = on;
-    const sum = surface.querySelector("[data-install-sum]");
-    if (sum) sum.textContent = packageInstallSummary(translate, entry);
-  };
   /** A press on one of the sheet's controls: the checks of §3.3 (18 P3), then at most one step. */
   const press = (entry: Entry, event: MouseEvent) => {
     const control = (event.target as Element).closest<HTMLElement>("[data-framed-control]");
     if (!control || !entry.area.surface.contains(control)) return;
     const name = control.dataset.framedControl!,
-      own = name.startsWith("switch:"),
       refusal = entry.area.gate(event, control);
-    // The switch's own toggle stands only when the press acts; anything else leaves it as it was.
-    if (!own || refusal || entry.busy || !live(entry)) event.preventDefault();
+    event.preventDefault();
     if (refusal?.reason === "silent" || entry.busy || !live(entry)) return;
     if (refusal) {
       entry.note =
@@ -314,8 +276,7 @@ export function pagePackageInstall(
       draw(entry);
       return;
     }
-    if (own || name.startsWith("tile:")) toggle(entry, name.slice(name.indexOf(":") + 1), control);
-    else if (Object.hasOwn(steps, name)) steps[name]!(entry);
+    if (Object.hasOwn(steps, name)) steps[name]!(entry);
   };
 
   const start = (message: Extract<PackageInstallUp, { type: "package-install-open" }>) => {
@@ -359,7 +320,6 @@ export function pagePackageInstall(
           area,
           stage: "loading",
           sheet: null,
-          on: new Set(),
           step: 0,
           note: "",
           busy: true,

@@ -27,16 +27,16 @@ const WS = { workspace_id: "ws-1", name: "项目" };
 
 test("Git permission-only changes and renames remain visible in fixed comparisons", () => {
   const content = { workspace: WS, path: ["new.sh"], before_exists: true, after_exists: true, before: "echo hello\n", after: "echo hello\n",
-    source: { kind: "comparison", comparison_id: "fixed" }, git: { before_mode: "100644", after_mode: "100755", previous_path: ["old.sh"] } };
+    source: { kind: "comparison", comparison_id: "fixed" }, file_meta: { before_mode: "100644", after_mode: "100755", previous_path: ["old.sh"] } };
   const input = { content, source_plugin_id: "io.molis.work.git", content_version: 2 };
   const view = compareChangeSet(input);
   assert.equal(view.identical, false); assert.equal(view.before?.path, "old.sh"); assert.equal(view.after?.path, "new.sh");
   assert.deepEqual(view.metadata_changes, ["重命名：old.sh → new.sh", "文件权限：新增执行权限（100644 → 100755）", "正文未改变"]);
   assert.ok(view.rows.every(row => row.kind === "equal"));
-  const textOnly = { ...content }; delete (textOnly as { git?: unknown }).git;
+  const textOnly = { ...content }; delete (textOnly as { file_meta?: unknown }).file_meta;
   assert.equal(compareChangeSet({ ...input, content: textOnly }).identical, true, "a producer that gives only the text gets no invented mode facts");
-  for (const git of [{ ...content.git, before_mode: null }, { ...content.git, after_mode: "120000" }, { ...content.git, previous_path: ["..", "escape"] }]) {
-    assert.equal(compareChangeSet({ ...input, content: { ...content, git } }).phase, "unavailable");
+  for (const file_meta of [{ ...content.file_meta, before_mode: null }, { ...content.file_meta, after_mode: "120000" }, { ...content.file_meta, previous_path: ["..", "escape"] }]) {
+    assert.equal(compareChangeSet({ ...input, content: { ...content, file_meta } }).phase, "unavailable");
   }
 });
 

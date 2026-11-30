@@ -15,8 +15,6 @@ export function pluginEntryIdentity() {
   const images = new WeakMap<PluginDefinition, PluginImageGenerationDeclaration>();
   const locales = new WeakMap<PluginDefinition, (definition: PluginDefinition) => PluginTextReader | null>();
   const projectData = new WeakMap<PluginDefinition, PluginProjectCleanup>();
-  const dual = new WeakSet<PluginDefinition>();
-  const dualIds = new Set<string>();
   return {
     /** The library its Manifest declares, for a definition object the Host's start list holds; none for any other. */
     databaseFor: (definition: PluginDefinition): HomePluginDatabaseDeclaration | undefined => listed.has(definitionOrigin(definition)) ? definition.manifest.databases?.home : undefined,
@@ -24,15 +22,11 @@ export function pluginEntryIdentity() {
     imageGenerationFor: (definition: PluginDefinition) => images.get(definitionOrigin(definition)),
     localePacks: (definition: PluginDefinition) => locales.get(definitionOrigin(definition))?.(definition) ?? null,
     projectDataFor: (definition: PluginDefinition) => projectData.get(definitionOrigin(definition)),
-    /** Whether the Host's start list said this definition is one half of a dual-instance plugin; nothing the plugin declares does. */
-    dualInstance: (definition: PluginDefinition) => dual.has(definitionOrigin(definition)),
-    dualInstanceId: (pluginId: string) => dualIds.has(pluginId),
     /** The files its Manifest declares, for a definition object the Host's start list holds. */
     remember(entries: readonly (PluginOwnerFilesEntry & {
       project_data?: PluginProjectCleanup; localePacks?: (definition: PluginDefinition) => PluginTextReader | null })[]) {
       for (const entry of entries) {
         if (entry.localePacks) locales.set(entry.definition, entry.localePacks);
-        if (entry.dual_instance) { dual.add(entry.definition); dualIds.add(entry.definition.manifest.plugin_id); }
         listed.add(entry.definition);
         const owned = entry.definition.manifest.owner_files;
         if (owned) ownerFiles.set(entry.definition, Object.freeze({

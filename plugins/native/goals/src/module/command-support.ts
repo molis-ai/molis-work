@@ -23,7 +23,7 @@ export class GoalsCommandContext {
   }
 
   requireGoalsLibrary(projectId: string): void {
-    if (!this.repository.boardExists(projectId)) {
+    if (!this.repository.boardExists()) {
       throw goalErrors["goals.board.not_found"](`这个项目还没有初始化目标资料库: ${projectId}`);
     }
   }

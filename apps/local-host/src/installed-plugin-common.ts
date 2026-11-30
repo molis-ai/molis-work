@@ -7,7 +7,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { sameInstalledRelease } from './installed-release.js';
-import { pluginErrors, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { isPackageReadFailure } from './installed-recovery-errors.js';
 import { holdsFailedDatabaseUpgrade } from '@molis-ai/molis-work-plugin-runtime';
@@ -25,6 +25,14 @@ type Definition = ReturnType<ReturnType<typeof installedDefinitions>['definition
 
 /** A row a signed package's installation wrote: what a project's installed plugins (and the Home's) run, beside the built-in ones on the same platform. */
 export const isInstalledPackage = (record: Pick<PluginInstanceRecord, 'publisher_trust' | 'execution'>): boolean => record.publisher_trust === 'pinned' && record.execution === 'sandbox';
+
+/**
+ * A personal Skill pack (user decision 2026-11-28, 「个人技能保留，自动带进每个项目」): a content package — Skills only, no code — that declares the
+ * Home scope. It is installed once in the Home's install table and the platform makes it a member of every partition, later projects
+ * included. A package with code that declares the Home scope is still refused (`plugin.home_scope_unavailable`).
+ */
+export const isPersonalSkillPack = (manifest: Pick<PluginManifest, 'kind' | 'runtime'> | undefined): boolean =>
+  manifest?.kind === 'content' && manifest.runtime?.scope === 'home';
 
 /** The host's own rows of the Runtime (`ours`), never an uninstalled one; `retryUninstall` also finds the one tombstone of the plugin whose clean-up did not finish (BL-915). */
 export function installedRecords(list: () => PluginInstanceRecord[], ours: (record: PluginInstanceRecord) => boolean) {
@@ -108,7 +116,7 @@ const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' ||
 /**
  * Brings each installation back when the host opens. One that cannot start keeps its reason with its installation and starts nothing
  * else less. `admit` is the host's own check of a release before it starts; `blocked` is a reason it may not start yet, its prompts
- * registered switched off; `heldBack` starts one registered but not enabled (a dual-instance half whose Home half is not running).
+ * registered switched off.
  */
 export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };
 
@@ -124,13 +132,21 @@ export function installedPackageRecovery(ctx: {
   recoveryErrors: RecoveryErrors;
   registerPrompts(release: InstalledRelease, state: 'enabled' | 'disabled'): void;
   platform: InstalledPluginPlatform;
+  /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)). */
+  platformOf?(pluginId: string, installId: string, manifest: import("@molis-ai/molis-work-contracts/platform/plugin").PluginManifest | undefined): Promise<InstalledPluginPlatform>;
+  /** The platform it runs on now, never opening one. */
+  platformNow?(pluginId: string): InstalledPluginPlatform;
   definition(release: InstalledRelease, approved: SandboxEffects): Definition;
   expose(release: InstalledRelease): Promise<void>;
   /** What the person is told when an installation has no approval to start under. */
   unapproved: string;
   admit?(release: InstalledRelease): void;
   blocked?(record: PluginInstanceRecord): Error | undefined;
-  heldBack?(record: PluginInstanceRecord, release: InstalledRelease): boolean;
+  /**
+   * Whether the person switched this installation off where it is restored (「停用」 in a partition, kept in `partition_plugins`, user decision
+   * 2026-11-28). The instance's own running state is in memory and starts empty after a restart; such an installation is restored off.
+   */
+  heldOffHere?(record: PluginInstanceRecord): boolean;
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
     assertCurrent?.();
@@ -147,27 +163,42 @@ export function installedPackageRecovery(ctx: {
     if (!approved) throw pluginErrors.grant_denied(ctx.unapproved);
     ctx.admit?.(release);
     const blocked = ctx.blocked?.(record);
-    const heldBack = ctx.heldBack?.(record, release) === true;
-    ctx.registerPrompts(release, blocked || heldOff(record) || heldBack || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
+    const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
+    ctx.registerPrompts(release, blocked || heldOff(record) || switchedOffHere || holdsFailedDatabaseUpgrade(record) ? 'disabled' : 'enabled');
     if (blocked) throw blocked;
     const trust = release.packaged ? { trust: release.packaged.trust } : {};
-    if (heldOff(record) || heldBack) {
+    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged?.manifest) : ctx.platform;
+    if (heldOff(record) || switchedOffHere) {
       const restored = ctx.definition(release, approved);
-      ctx.platform.runtime.register(restored);
-      await ctx.platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });
+      platform.runtime.register(restored);
+      await platform.start([{ definition: restored, grants: record.grants, enabled: false, ...trust }], { assertCurrent });
+      // This instance records the person's switch-off as theirs did (the Runtime keeps a never-started installation's stop as disabled), in
+      // its own memory: the Home's install row stays as it is, and the installation runs on in the partitions that did not switch it off.
+      if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
+        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+      });
       return;
     }
     // A packaged release starts under the pin it was installed with, read back from its verified package, as its install did (S-75).
-    const report = await ctx.platform.start([{ definition: ctx.definition(release, approved), grants: record.grants, ...trust }], { assertCurrent });
+    const definition = ctx.definition(release, approved);
+    const report = await platform.start([{ definition, grants: record.grants, ...trust }], { assertCurrent });
     assertCurrent?.();
-    if (report.running.includes(record.plugin_id)) await ctx.expose(release);
+    // An instance this partition's platform stopped and revoked (it followed the installation's change in another partition) starts again on
+    // the release now installed, its code registered as an enable registers it, as an install starts one the Supervisor still remembers revoked.
+    const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
+    if (revoked) platform.runtime.register(definition);
+    const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
+    assertCurrent?.();
+    if (running) await ctx.expose(release);
     else {
       ctx.registerPrompts(release, 'disabled');
-      throw new ActionError('actions.plugin_unavailable', ctx.platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+      throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
     }
   }
 
   return {
+    /** Brings one installation back here: one installed from another partition and now enabled in this one (batch 109-3). */
+    restoreOne: (record: PluginInstanceRecord, assertCurrent?: () => void) => restore(record, assertCurrent),
     async open() {
       for (const record of ctx.records()) {
         try { await restore(record); }
@@ -176,7 +207,7 @@ export function installedPackageRecovery(ctx: {
     },
     damaged(record: PluginInstanceRecord) {
       if (!isPackageReadFailure(ctx.recoveryErrors.code(record.plugin_id))) return;
-      if (ctx.platform.supervisor.state(record.plugin_id)?.status === 'running') return;
+      if ((ctx.platformNow?.(record.plugin_id) ?? ctx.platform).supervisor.state(record.plugin_id)?.status === 'running') return;
       return { record, manifest: ctx.packages.installedManifest(record) };
     },
     async repair({ plugin_id, expected_installation, bundle }: InstalledPackageRepair, assertAuthority: () => void) {

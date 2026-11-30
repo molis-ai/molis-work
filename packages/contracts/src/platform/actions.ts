@@ -188,18 +188,17 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
-   * The projects whose records of a Home-level plugin the person may read and change through this call (PG-014): set by the Host, fresh on
-   * every call, only on an action that declares `project_reach` for an installation holding `projects:reach`, and only for the person.
-   * It is not where the call is made (`project_id`). The plugin's handler never sees one a caller carried in; absent means "only the
-   * project the call is made in". Never business input.
-   */
-  readonly readable_project_ids?: readonly string[];
-  /**
    * The plugin whose installation made this call, as the Host issued its caller (S-15): set on every call of the plugin audience a plugin's own
    * handler answers, fresh on each call, and never one a caller carried in. A plugin's handler never sees the issued caller itself
    * (`host_plugin`), so this is how a handler of one plugin's Home half knows the call came from that plugin's project instance. Never business input.
    */
   readonly calling_plugin_id?: string;
+  /**
+   * The installation that made this call, beside `calling_plugin_id` and under the same rule (S-15): set by the Host on every call of the plugin
+   * audience, fresh on each call, never one a caller carried in. Lets a plugin, and the platform for it, keep each installation's records apart
+   * (batch 109-2, as S-50 records `install_id`). Never business input.
+   */
+  readonly calling_install_id?: string;
   /**
    * The object a call speaks for, when the Host itself acts for it (contract-design §10.3): set only where the Host issues a delegated
    * Assistant work its own authority, naming that work, and never one a caller carried in (a plugin's, an MCP client's and a workflow's
@@ -349,13 +348,6 @@ export interface ActionMetadata {
   readonly composer_source?: ComposerSourceDeclaration;
   /** Common owner protocol for reading a discussion and committing its fixed reply destination. */
   readonly thread_source?: { readonly role: "context" | "reply"; readonly subject_kind: string };
-  /**
-   * The Host gives this action, of a Home-level plugin, the projects the person may reach through it (`ActionCallContext.readable_project_ids`,
-   * PG-014): the plugin keeps the records of every project in one Home library and reads the list instead of judging the caller itself.
-   * Only a Home-scope action may declare it, and the Manifest must declare the `projects:reach` permission as well; the list is given only
-   * while the installation holds that grant, and only to the person (audience `user`).
-   */
-  readonly project_reach?: "person";
   /**
    * The part this action plays in a relation placement keeps for the person (PG-032): it lists what an object is attached to, attaches,
    * releases, lists what can be attached to, or makes a target and attaches to it. Placement finds the relation's actions by this, never by
@@ -668,12 +660,12 @@ export interface ActionRegistryPort {
   registerProvider(registration: ActionProviderRegistration): () => void;
 }
 
-/** A Manifest declares every permission its actions use; these stay optional because the Host grants them per call. */
+/** A Manifest declares every permission its actions use; installing the plugin grants them with the rest (install means grant). */
 export function actionPermissionDeclarations(definitions: readonly ActionDefinition[], reason: string,
-  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; required: boolean; reason: string; reason_text?: TextRef }[] {
+  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; reason: string; reason_text?: TextRef }[] {
   const known = new Set(declared.map(item => item.permission));
   return [...new Set(definitions.flatMap(definition => definition.action.permissions))].filter(permission => !known.has(permission))
-    .map(permission => ({ permission, required: false, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
+    .map(permission => ({ permission, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
 }
 
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }

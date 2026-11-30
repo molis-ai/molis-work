@@ -31,11 +31,6 @@ export interface Shipped {
   /** A project does not start with it (it is neither personal nor on by default): the person adds it when making the project. */
   readonly joins?: true;
   /**
-   * A dual-instance plugin: by default the Home half holds what the person writes and is the one the walk follows (its
-   * `home`-scope actions); each project's own half is a second installation that the Home half's uninstall does not touch.
-   */
-  readonly dual?: true;
-  /**
    * A project plugin that is not personal: taking it out of the project stops the project's installation (`disabled`) and adding it
    * back runs it again, where a personal plugin's installation keeps running whoever may reach it (apps/local-host/src/project-plugin-enablement.ts).
    */
@@ -68,7 +63,7 @@ export const titlesOf = (items: ReadonlyArray<{ title: string }>) => items.map(i
 type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>;
 /** The product's Host over the product's web server, as tests/fixtures/test-home.ts makes it, here opened again on the same Home. */
 export async function serve(home: string, host: Partial<HostOptions> = {}) {
-  const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const local: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home), ...host });
   const withCatalog = local.configurePersonalPlanning(home, local.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
@@ -98,7 +93,7 @@ export function declared(pluginId: string): string[] {
 }
 
 /** Where the plugin is, for one Host: its routes in the project, the person's directory, and its installation. */
-export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope" | "dual">) {
+export function viewOf(served: Served, project: TestProject, plugin: Pick<Shipped, "key" | "plugin_id" | "scope">) {
   const routes = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${plugin.plugin_id}`;
   const platform = async () => plugin.scope === "home" ? await served.host.homePlugins!.ready()
     : await served.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
@@ -112,13 +107,16 @@ export function viewOf(served: Served, project: TestProject, plugin: Pick<Shippe
     call,
     platform: async () => { const running = await own(); assert.ok(running, `${plugin.key}: the ${plugin.scope} platform runs`); return running; },
     /** The plugin's actions the person may call in the project now: those of the half the walk follows, or of the scope asked for. */
-    async callable(scope: "home" | "project" | undefined = plugin.dual ? "home" : undefined) {
+    async callable(scope?: "home" | "project") {
       const views = await served.host.actionClient(project.reference).discover(await served.host.localPersonContext(project.reference));
       return views.filter(view => view.provider.plugin_id === plugin.plugin_id && view.availability.available && (scope === undefined || view.action.scope === scope))
         .map(view => `${view.capability_id}@${view.version}`).sort();
     },
     async installation() {
-      const record = (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
+      // The running state is the instance's in the partition (batch 109-3, its main-library group instance or its own); while none runs
+      // there (taken out of the project), the installation is what the Home's one install table records.
+      const record = (await own())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id)
+        ?? (await platform())?.runtime.list().find(item => item.plugin_id === plugin.plugin_id);
       return record ? { install_id: record.install_id, state: record.state, version: record.version, trust: record.publisher_trust, grants: [...record.grants] } : null;
     },
   };
@@ -157,21 +155,24 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     assert.deepEqual(await at.callable(), callable);
     assert.deepEqual(await at.installation(), first, `${plugin.key}: the same installation, running`);
 
-    // A permission it requires taken back: it does not start, and nothing of it is called; given back, it runs with its data.
+    // A permission it needs taken back: it does not start, and nothing of it is called; given back, it runs with its data. Install means
+    // grant (batch 109): nothing checks the grants before the start any more, so only the Runtime's own grant() narrows them, and the
+    // plugin's start is refused where it reaches the service it lacks; a failed start is the system's stop (`crashed`), recovered later.
     const running = await at.platform();
     await running.runtime.stop(first.install_id);
     running.runtime.grant(first.install_id, first.grants.filter(permission => permission !== revoked));
     await assert.rejects(running.runtime.start(first.install_id), { code: "plugin.grant_denied" });
     assert.equal(await answer(plugin.titles(served.web, at.routes, at.call)), plugin.revoked_answer ?? "503 actions.plugin_unavailable", `${plugin.key}: revoked`);
     assert.deepEqual(await at.callable(), []);
-    assert.equal((await at.installation())?.state, "disabled");
+    assert.equal((await at.installation())?.state, "crashed");
     running.runtime.grant(first.install_id, first.grants);
-    await running.runtime.start(first.install_id);
+    await running.runtime.recover(first.install_id);
     assert.deepEqual(await plugin.titles(served.web, at.routes, at.call), kept, `${plugin.key}: the permission given back`);
 
     // Upgrade: the Home last ran an older build of the plugin. The next start moves the same installation onto this build.
     await served.shut();
-    const db = new DatabaseSync(plugin.scope === "home" || partitioned(plugin.plugin_id) ? homeSqlitePath(home, "plugin-runtime") : project.database_path);
+    // One install table, the Home's (batch 109-3): no project library keeps installations.
+    const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
     try {
       const records = new SqlitePluginRuntimeRepository(db), stored = records.get(first.install_id);
       assert.ok(stored);
@@ -200,7 +201,6 @@ export async function walk(plugin: Shipped, host: Partial<HostOptions> = {}) {
     // The directory asks the project's platform for the plugin it expects; that also starts the platform a fresh start has not opened yet.
     assert.deepEqual(await at.callable(), []);
     assert.equal((await at.installation())?.state, "uninstalled", `${plugin.key}: still uninstalled after a restart`);
-    if (plugin.dual) assert.ok((await at.callable("project")).length > 0, `${plugin.key}: the project's own half is another installation, still there`);
   } catch (error) {
     walkFailure = { error };
     throw error;

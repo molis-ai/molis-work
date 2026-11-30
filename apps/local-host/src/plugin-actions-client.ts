@@ -16,6 +16,20 @@ import { matchingActions, type HostActionClient } from "./local-host-types.js";
  * The controls this Host made for a route it dispatched inside a project, each with that project's action client and whether its request
  * has ended; a plugin cannot make one, so it cannot name a project.
  */
+/**
+ * The plugin whose own open page sent the request a call acts for, by the act the route's entry made (`user_action.message_ref`, one per
+ * request, carried into every call the route makes), while that route runs. Host-only, never read from input or written anywhere.
+ */
+const pageCommands = new Map<string, string>();
+
+/**
+ * The plugin whose own page sent this call's request, if one did. A page refreshes itself after a write of its own (BL-131), so the Host's
+ * refresh after a command (batch 109) leaves that plugin's pages out: it would only read the page that asked a second time.
+ */
+export function commandFromPluginPage(caller: Pick<ActionCallContext, "user_action">): string | undefined {
+  return caller.user_action ? pageCommands.get(caller.user_action.message_ref) : undefined;
+}
+
 const routedControls = new WeakMap<PluginExecutionControl, { readonly client: ActionClient; readonly caller?: ActionCallContext; ended: boolean; original_file?: HostOfferedOriginalFile; original_input?: Omit<HostOfferedOriginalInput, "action">; named_skills?: readonly SkillRef[]; original_action?: ActionReference }>();
 const ended = () => new ActionError("actions.cancelled", "这次请求已经结束，不能再在这个项目里调用");
 
@@ -53,12 +67,14 @@ export function offerRoutedNamedSkills(control: PluginExecutionControl, refs: re
  * one message per request, given here and nowhere else; what the caller or the route's body says about it is not read.
  */
 export function projectRouteControl(control: Omit<PluginExecutionControl, "project_id">, projectId: string | null, client: ActionClient,
-  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage): { control: PluginExecutionControl; end(): void } {
+  current: () => Promise<void>, caller: ActionCallContext | undefined, message: EntryMessage, page?: { readonly plugin_id: string }): { control: PluginExecutionControl; end(): void } {
   // The page's entry is the person (`actor_kind: "user"`, as the Host's own `/api` exits say) and the act it names is the one message
   // this request carries: a retry with the same one-time key reports the same act, and only the whole-confirmation control flags the
   // whole being confirmed. Plugins' bodies, queries and own callers never decide this.
   const state = { client, caller: caller && { ...caller, actor_kind: "user" as const, user_action: entryUserAction("web", projectId ?? "home", message) },
     ended: false };
+  const asked = page && state.caller?.user_action?.message_ref;
+  if (asked) pageCommands.set(asked, page.plugin_id);
   const routed: PluginExecutionControl = Object.freeze({ ...control, ...(projectId ? { project_id: projectId } : {}),
     beforeEffect: async () => {
       if (state.ended) throw ended();
@@ -76,7 +92,11 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
       return Object.assign(async () => { await authority(); await current(); authority.assertCurrent(); }, { assertCurrent: authority.assertCurrent });
     } : undefined });
   routedControls.set(routed, state);
-  return { control: routed, end: () => { state.ended = true; } };
+  const end = () => {
+    state.ended = true;
+    if (asked) pageCommands.delete(asked);
+  };
+  return { control: routed, end };
 }
 
 /**

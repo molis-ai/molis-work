@@ -27,11 +27,11 @@ export class FeedModule implements FeedApi {
     this.query = {
       list: (projectId, page) => records.list(projectId, page),
       materials: (projectId, itemId, offset, limit) => records.materials(projectId, itemId, offset, limit),
-      hasPackage: (projectId, sourceId, externalId, hash) => records.hasPackage(projectId, sourceId, externalId, hash),
-      facets: projectId => records.facets(projectId),
+      hasPackage: (sourceId, externalId, hash) => records.hasPackage(sourceId, externalId, hash),
+      facets: () => records.facets(),
       get: (projectId, itemId, materials) => records.get(projectId, itemId, materials),
-      exists: (projectId: string, itemId: string) => records.exists(projectId, itemId),
-      countBySource: (projectId: string, sourceId: string) => records.countBySource(projectId, sourceId),
+      exists: (itemId: string) => records.exists(itemId),
+      countBySource: (sourceId: string) => records.countBySource(sourceId),
       findByLinkedGoal: (projectId: string, goalId: string, itemId?: string) =>
         records.findByLinkedGoal(projectId, goalId, itemId),
     };

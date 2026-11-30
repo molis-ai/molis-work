@@ -43,8 +43,12 @@ export interface SandboxEffects {
   resources?: string[];
   /** The plugin's own tables in the project's library, which its Manifest declares (`databases.project`). */
   projectDatabase?: Array<'read' | 'write'>;
-  /** The plugin's own library in the Home, which its Manifest declares (`databases.home`); only a package the Home Runtime runs has one (`sdk.homeDatabase`, PG-017 BL-490). */
-  homeDatabase?: Array<'read' | 'write'>;
+  /**
+   * The plugin's own library in each partition it is enabled in, which its Manifest declares (`databases.partition`, batch 109-3): the
+   * personal space's or a project's, the one the call runs in (`sdk.database`, S-partition-isolation). A package declares this or
+   * `projectDatabase`, not both.
+   */
+  database?: Array<'read' | 'write'>;
   /** Whether the project ids the plugin already holds still exist; also needs its optional Manifest projects:exist grant. */
   projects?: Array<'exist'>;
   /** Slots of the Manifest's `connections.slots` the operation sends requests through (`sdk.connections`); the plugin's package also declares `connections:use`. */
@@ -109,7 +113,7 @@ interface SandboxOperationFields {
   effects: SandboxEffects;
   /** Whether the operation sends content outside the Home. Separate from the effects it has permission to use. */
   external?: true;
-  /** Place an otherwise instance-neutral operation in the project half of a dual-instance application. */
+  /** Offer an otherwise instance-neutral operation only from an instance that runs in a project, never from a Home-scoped one. */
   project_instance?: true;
   /** Local event name announced on this installation's Workbench stage after its component command succeeds. */
   ui_event?: string;
@@ -266,13 +270,7 @@ export interface SandboxPluginContract {
   scenes?: { id: string; title: string; description: string; trigger: string; instructions: string; subject_kind: string; options: { key: string; description: string }[] }[];
   presentation?: PresentationDeclaration;
   settings_entries?: SandboxSettingsDeclaration;
-  /** A dual-instance application's personal source is redeemed only by its Home installation. */
   artifact_types?: readonly { artifact_type_id: string; schema_version: number; title: string; preview_operation: string; searchable_fields?: readonly string[] }[];
-  home_source?: {
-    readonly integrations: readonly import('./plugin-integrations.js').PluginIntegrationDeclaration[];
-    readonly connection_services: readonly import('./plugin-integrations.js').PluginConnectionServiceDeclaration[];
-    readonly source_presentations?: readonly string[];
-  };
   entities: Array<{ id: string; schema: SandboxSchema; description?: string }>;
   /** Present, possibly empty, on every design made since SMP-11; absent on a contract frozen before it. */
   state_machines?: SandboxStateMachine[];
@@ -490,10 +488,11 @@ export interface SandboxSdk {
     transaction(statements: SandboxSqlWrite[]): Promise<Array<{ changes: number }>>;
   };
   /**
-   * The plugin's own library in the Home (`databases.home`), for a package the Home Runtime runs: the same statements, limits and process as
-   * `projectDatabase`, over a file that is wholly the plugin's. Declare `effects.homeDatabase: ['read']` or `['read', 'write']`; a query cannot write.
+   * The plugin's own library in the partition the call runs in (`databases.partition`): the same statements, limits and process as
+   * `projectDatabase`, over a file that is wholly the plugin's, the same library a built-in plugin with `databases.partition` gets as
+   * `services.database`. Another partition's library is never reached. Declare `effects.database: ['read']` or `['read', 'write']`; a query cannot write.
    */
-  homeDatabase: {
+  database: {
     get(sql: string, parameters?: SandboxSqlValue[]): Promise<SandboxSqlRow | null>;
     all(sql: string, parameters?: SandboxSqlValue[]): Promise<SandboxSqlRow[]>;
     transaction(statements: SandboxSqlStatement[]): Promise<Array<{ changes: number }>>;
@@ -596,7 +595,7 @@ export type SandboxSdkMethod = 'storage.get' | 'storage.set' | 'storage.delete' 
   | 'projects.exist'
   | 'scenes.run' | 'artifacts.get' | 'artifacts.put' | 'capability.call' | 'events.publish' | 'network.request' | 'resource.read'
   | 'projectDatabase.get' | 'projectDatabase.all' | 'projectDatabase.transaction' | 'connections.request' | 'connections.describe' | 'connections.release'
-  | 'homeDatabase.get' | 'homeDatabase.all' | 'homeDatabase.transaction'
+  | 'database.get' | 'database.all' | 'database.transaction'
   | 'materials.imageTextAvailable' | 'materials.readDocuments' | 'materials.extract' | 'materials.readSource' | 'materials.readLocalPage'
   | 'materials.claimOriginal' | 'materials.readOriginalRange' | 'materials.releaseOriginal' | 'materials.attach' | 'materials.readAttachment' | 'materials.readAttachmentPart'
   | 'ownerFiles.stat' | 'ownerFiles.list' | 'ownerFiles.read' | 'ownerFiles.write'
@@ -639,9 +638,6 @@ const SOURCE: Record<string, SandboxSchema> = {
   source_id: text(128, 1), config_json: text(SANDBOX_INTEGRATION_LIMITS.configLength), has_connection: { type: 'boolean' },
 };
 const object = (properties: Record<string, SandboxSchema>, required: string[]): SandboxSchema => ({ type: 'object', properties, required, additionalProperties: false });
-export function isSandboxSourceOperation(id: string): boolean {
-  return Object.values<string>(SANDBOX_INTEGRATION_OPERATIONS).includes(id);
-}
 
 const ITEM = object({
   externalId: text(256, 1), title: text(512), summary: text(4096), body: text(65_536), url: { type: 'string', format: 'uri', maxLength: 4096 },

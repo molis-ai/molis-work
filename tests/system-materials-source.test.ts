@@ -18,7 +18,7 @@ function consumerManifest(port = "before"): PluginManifest {
   return {
     schema_version: 1, host_api_version: 1, plugin_id: DIFF, version: "1.0.0", name: "Reader", kind: "app",
     publisher: { publisher_id: "fixture", signature: "fixture-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", required: true, reason: "Read the snapshot" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [{ permission: "artifact:read", reason: "Read the snapshot" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ports: { inputs: [{ port: "before", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION,
       default_source: { plugin_id: MATERIALS_PROVIDER_ID, port } }], outputs: [] },

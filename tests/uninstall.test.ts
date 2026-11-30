@@ -213,11 +213,11 @@ test("purge needs a second exact home and user-project-count confirmation", asyn
     for (const file of [discussionDatabase, `${discussionDatabase}-wal`, `${discussionDatabase}-shm`]) await writeFile(file, "discussion-store\n");
     // C-05 (anti-corruption code audit 2026-10-15): everything else docs/system/HOME-DATA.md registers in the Home goes too —
     // the Host's own libraries, Agent run records and their key, encrypted credentials, the side browser, Plugin Studio work,
-    // caches, folder bookmarks, Git review details and the person's settings in config/. Only the original lock skeleton remains.
+    // caches, folder bookmarks and the person's settings in config/. Only the original lock skeleton remains.
     const registered = ["assistant/assistant.db", "placement/placement.db", "agent-definitions/agent-definitions.db", "characters/characters.sqlite",
       "agent-runtime/storage.key", "agent-runtime/records/run/one.json", "security/secrets.json", "security/evidence/blobs/one", "browser/sites.json",
       "browser/profile/Cookies", "plugin-builder/project/design/one.json", "cache/research-library/one/HEAD", "directory-access/bookmarks.json",
-      "git-operation-details.json", "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/plugin-publisher.json", "config/project-arrival.json", "config/ui-locale.json",
+      "runtime-integration-attempts/plan-one.json", "config/onboarding.json", "config/plugin-publisher.json", "config/project-arrival.json", "config/ui-locale.json",
       "config/desktop.json", "run/presence.json", "run/expired-seen.json",
       "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json",
       // SSC-23: the files the person left in the default output directories when projects were deleted.

@@ -125,7 +125,7 @@ for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
 }'
 ```
 
-在只读拷贝中，分别对各分区主库与 `plugin-runtime/plugin-runtime.db` 执行：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.version'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的版本、摘要一致，`state` 和监督器报告没有启动失败。
+在只读拷贝中，对 Home 唯一的安装表 `plugin-runtime/plugin-runtime.db` 执行（第 109-3 批起各分区的库里没有安装表，每个分区读的都是这一张）：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.version'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的版本、摘要一致，`state` 和监督器报告没有启动失败。
 
 ## 5. 发布后
 

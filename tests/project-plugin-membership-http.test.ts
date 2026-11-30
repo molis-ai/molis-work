@@ -202,9 +202,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
   const f = await serveHomeRuntime(t), project = await f.project("Runtime refresh receipts");
   const page = () => f.request(`/projects/${project.project_id}/`);
   assert.equal((await page()).status, 200);
-  const { platform, db } = await f.host.withProject(project.reference, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, project.project_id), db: runtime.store.db,
-  }));
+  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
   assert.ok(platform);
   const installId = platform.supervisor.state(SCHEDULE_PLUGIN_ID)?.install_id;
   assert.ok(installId);
@@ -218,16 +216,19 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
     assert.equal(answer.details.committed, true);
     return answer.details;
   };
+  // The instance's stop is refused while `refuseStop` holds. Since batch 109-3 a stop is the partition instance's own (the Home's one install
+  // table records installs, not stops), so the failure is put on the instance's Runtime rather than on a project library's install table.
   const stop = platform.runtime.stop.bind(platform.runtime);
   const failedStops: string[] = [];
+  let refuseStop = false;
   t.mock.method(platform.runtime, "stop", async (...args: Parameters<typeof stop>) => {
-    try { return await stop(...args); }
-    catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
+    try {
+      if (refuseStop && args[0] === installId) throw new Error("fixture Schedule stop failed");
+      return await stop(...args);
+    } catch (error) { if (args[0] === installId) failedStops.push(String(error)); throw error; }
   });
   const initial = await fromIndex(f, project.project_id);
-  db.exec(`CREATE TEMP TRIGGER refuse_schedule_stop BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'fixture Schedule stop failed'); END`);
+  refuseStop = true;
   let disabled: VersionedProjectPluginMembership;
   try {
     const details = await receipt(await switchSchedule("DELETE", initial.revision));
@@ -240,7 +241,7 @@ test("SPC-C08 HTTP reports both failed runtime switches after commit and reopeni
     for (const error of failedStops) assert.match(error, /fixture Schedule stop failed/u);
     assert.equal(platform.runtime.get(installId).state, "running");
     assert.equal(platform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID), false);
-  } finally { db.exec("DROP TRIGGER refuse_schedule_stop"); }
+  } finally { refuseStop = false; }
   assert.equal(membershipEvents(f.home, project.project_id).length, 1);
   assert.equal((await page()).status, 200);
   assert.equal(platform.runtime.get(installId).state, "disabled");

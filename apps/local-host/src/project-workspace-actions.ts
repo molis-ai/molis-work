@@ -110,9 +110,32 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     availability: () => catalogOwner() || readOnly ? { available: true } : catalogUnavailable };
 }
 
+/**
+ * What follows a partition's members changing, wherever the write was made (the membership actions, a signed package installed with its
+ * `enable_with` companions): a member taken out ends its work terminals there, and each member that moved tells the partition assembly.
+ * Answers which kinds moved: built-in plugins, which the open project's plugin platform re-reads, and signed packages (members that are no
+ * built-in plugin), which only its installed plugins re-read.
+ */
+export function partitionMembersMoved(home: string, projectId: string, before: readonly string[], after: readonly string[]): { builtins: boolean; packages: boolean } {
+  const previous = new Set(before), current = new Set(after);
+  let builtins = false, packages = false;
+  for (const key of new Set([...previous, ...current])) {
+    const enabled = current.has(key);
+    if (previous.has(key) === enabled) continue;
+    const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
+    if (entry) builtins = true; else packages = true;
+    const pluginId = entry?.manifest.plugin_id ?? key;
+    if (!enabled) disposeWorkTerminalsForHomePluginInProject(home, pluginId, projectId);
+    partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
+  }
+  return { builtins, packages };
+}
+
 /** The Catalog owns membership even when the project's runtime has never been opened. */
 export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatalogOwner,
-  refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>): ActionProviderRegistration {
+  refreshOpenProjectPlugins: (projectId: string) => Promise<ProjectPluginRefreshResult | null>,
+  /** The open project's signed packages re-read its members: one taken out stops there and its actions, methods and roles go with it. */
+  refreshOpenInstalledPlugins: (projectId: string) => Promise<void>): ActionProviderRegistration {
   /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
   const writeMembership = async <Saved extends VersionedProjectPluginMembership>(caller: ActionExecutionContext,
     write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
@@ -126,16 +149,10 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
         return { before, saved: write(catalog, projectId) };
       }, caller.beforeEffect));
       const home = catalogOwner()?.home;
-      if (home) {
-        const previous = new Set(before.plugins), current = new Set(saved.plugins);
-        for (const key of new Set([...previous, ...current])) {
-          const enabled = current.has(key);
-          if (previous.has(key) === enabled) continue;
-          const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
-          const pluginId = entry?.manifest.plugin_id ?? key;
-          if (!enabled) disposeWorkTerminalsForHomePluginInProject(home, pluginId, projectId);
-          partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
-        }
+      const moved = home ? partitionMembersMoved(home, projectId, before.plugins, saved.plugins) : { packages: false };
+      if (moved.packages) {
+        try { await refreshOpenInstalledPlugins(projectId); }
+        catch (error) { hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }); }
       }
       const changed = changedProjectPluginEnablement(before, saved);
       if (changed.size === 0) return saved;

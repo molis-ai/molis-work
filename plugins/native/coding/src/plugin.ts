@@ -44,7 +44,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     instructions: CODING_INSTRUCTIONS,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
       for (const permission of codingManifest.permissions) {
-        if (permission.required) context.requireGrant(permission.permission);
+        context.requireGrant(permission.permission);
       }
       // The session tables are Coding's own, in the project's library: the platform lends them as `services.project_database`
       // (made when the library opened, `databases.project`). Without it nothing here can keep a session, so the plugin does not start.

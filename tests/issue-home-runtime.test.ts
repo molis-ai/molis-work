@@ -15,16 +15,14 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from 
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
-import { homeProbe, partitionInstallation } from "./fixtures/home-runtime.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 // Since batch 108 Issues runs in each partition it is added to (specs/unified-partition-plugins §4.2): its records are that partition's.
-// The Home's own plugin runtime stays until 109-3; no shipped plugin has a Home half since 109-1, so its lifecycle is checked here on a
-// fixture Home plugin.
-const probe = homeProbe("retryprobe");
-const HOME_PLUGIN_ID = probe.id;
-const homeUser: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...probe.permissions] };
+// Since 109-3 the Home's own plugin runtime runs only the platform's parts (Shelf), and a Host takes no Home fixture: its lifecycle is checked
+// on that runtime itself.
+const homeUser: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [] };
 const user = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: projectId, audience: "user", permissions: ["issues:read", "issues:write"] });
 const space = (home: string, projectId: string) => ({ project_id: projectId, reference: molisWorkHostProjectReference({ databasePath: join(home, `${projectId}.sqlite`), projectId }) });
 const input = { title: "跨入口记录", type: "bug", description: "  点击后没有反馈\n再次点击才出现。\n" };
@@ -38,47 +36,47 @@ function attachedPng() {
   return {name:"screen.png",data_url:"data:image/png;base64,"+Buffer.concat([png.subarray(0,-12),chunk,png.subarray(-12)]).toString("base64")};
 }
 
+// Batch 109-3: no Home runtime runs an ordinary plugin, and a Host takes no Home fixture any more; the Home plugin runtime runs the
+// platform's own parts (Shelf), which have no lifecycle routes (S-34), so no Home plugin answers `/retry` over HTTP. What stays the
+// Home's: its plugin runtime opens the one install table, and a failure to open it is kept, never repaired by an ordinary request, and
+// recovered only by an explicit retry, which concurrent callers share. The ordinary request here is the Home plugin list, which waits for it.
 test("ISSUE-01 failed Home initialization preserves its database and only explicit concurrent retries recover it", async () => {
   const home = await mkdtemp(join(tmpdir(), "issue-start-retry-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const directory = join(home, "plugin-runtime"), path = join(directory, "plugin-runtime.db");
-  await mkdir(directory);
+  await rm(directory, { recursive: true, force: true }); await mkdir(directory);
   const broken = new DatabaseSync(path); broken.exec("PRAGMA user_version=9"); broken.close();
   const original = await readFile(path);
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [probe.definition] } }), token = resolveWebControlToken({ homeDirectory: home });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), token = resolveWebControlToken({ homeDirectory: home });
   const server = createDesktopWebCore({ ptyClientFilePath: () => "" })({ homeDirectory: home, localHost: host, controlToken: token });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  const retry = (authorized = true) => fetch(`${origin}/api/plugins/${HOME_PLUGIN_ID}/retry`, { method: "POST",
-    headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
-      ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: "{}" });
+  const ordinary = () => fetch(`${origin}/api/settings/plugin-permissions/list`, { method: "POST",
+    headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
   try {
-    // A Home route of a Home plugin answers the failure; it neither starts nor retries anything.
-    const enable = () => fetch(`${origin}/api/plugins/${HOME_PLUGIN_ID}/enable`, { method: "POST",
-      headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": token }, body: "{}" });
-    const refused = await enable();
-    assert.equal(refused.status, 503); await refused.text();
+    // An ordinary request answers the failure; it neither starts nor retries anything, and the rejected database is left as it was.
+    const refused = await ordinary();
+    assert.equal(refused.status, 503, await refused.clone().text()); await refused.text();
     assert.deepEqual(await readFile(path), original);
-    assert.equal((await retry(false)).status, 403);
-    assert.equal((await fetch(`${origin}/api/plugins/${HOME_PLUGIN_ID}/retry`)).status, 405);
     const failedRetry = host.homePlugins!.retry();
     assert.equal(host.homePlugins!.retry(), failedRetry, "concurrent retries share a failed attempt too");
     await assert.rejects(failedRetry, { code: "storage.store_too_new" });
     // Repair only the isolated fixture; the rejected original remains intact beside it.
     await rename(path, join(directory, "rejected.db"));
     await assert.rejects(host.homePlugins!.ready(), { code: "storage.store_too_new" });
-    const again = await enable();
+    const again = await ordinary();
     assert.equal(again.status, 503, "ordinary requests do not silently restart"); await again.text();
-    const retries = await Promise.all(Array.from({ length: 4 }, () => retry()));
-    for (const response of retries) { assert.equal(response.status, 200, await response.clone().text()); await response.text(); }
-    // Four concurrent retries install each Home plugin once.
+    const retries = [host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry(), host.homePlugins!.retry()];
+    assert.equal(new Set(retries).size, 1, "concurrent explicit retries share one attempt");
+    await Promise.all(retries);
+    const recovered = await ordinary();
+    assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
+    // One retry installs each Home plugin once.
     const installed = host.homePlugins!.installations().map(record => record.plugin_id);
-    assert.deepEqual(installed.filter(id => id === HOME_PLUGIN_ID), [HOME_PLUGIN_ID]);
     assert.ok(!installed.includes(ISSUES_PLUGIN_ID), "Issues is no Home plugin");
     assert.equal(new Set(installed).size, installed.length, "no Home plugin is installed twice");
-    const capabilities = await host.homeActionClient().discover(homeUser);
-    assert.ok(capabilities.some(view => view.capability_id === probe.state.capability_id), "the retried Home plugin offers its actions again");
+    await host.homeActionClient().discover(homeUser);
     assert.deepEqual(await readFile(join(directory, "rejected.db")), original);
     await host.close();
     await assert.rejects(host.homePlugins!.retry(), { code: "actions.plugin_unavailable" });
@@ -173,7 +171,7 @@ test("ISSUE-02 ISSUE-04 revoked installation cannot commit a queued write or kee
     // BL-403: the Host routes requests to the running activation only. Held directly, the stopped activation's route is refused by
     // the Runtime with 403 before its handler runs, so nothing calls the refused client (no log line), and the list below shows the
     // write did not land.
-    const answer = await within(oldRoute!.handle({ method: "POST", pathname: "/create", actor_id: LOCAL_PERSON_ACTOR_ID, params: {}, query: {}, body: input }));
+    const answer = await within(Promise.resolve(oldRoute!.handle({ method: "POST", pathname: "/create", actor_id: LOCAL_PERSON_ACTOR_ID, params: {}, query: {}, body: input })));
     assert.notEqual(answer, PENDING);
     const { value } = answer as { value: { status: number; body: { code: string } } };
     assert.equal(value.status, 403);

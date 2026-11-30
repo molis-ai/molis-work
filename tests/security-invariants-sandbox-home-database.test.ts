@@ -155,23 +155,24 @@ const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffect
   output: { type: "object", additionalProperties: false, properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
   examples: [{ input: "[]", outputIncludes: {} }] });
 
-test("S-91 RAC-246 a real sandbox reaches its Home library through the broker only when its operation declared it and the person approved it", { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {
+test("S-91 RAC-246 a real sandbox reaches its own library (sdk.database) through the broker only when its operation declared it and the person approved it", { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {
   const home = newHome(t);
   const { opened } = await library(t, home);
   const bundlePath = join(home, "sandboxed.mjs");
   writeFileSync(bundlePath, `const attempt=async work=>{try{return {value:JSON.stringify(await work())}}catch(error){return {refused:String(error.code)}}};
     export const operations={
-      write:(input,sdk)=>attempt(()=>sdk.homeDatabase.transaction(JSON.parse(input))),
-      all:(input,sdk)=>attempt(()=>sdk.homeDatabase.all(...JSON.parse(input))),
-      undeclared:(input,sdk)=>attempt(()=>sdk.homeDatabase.all('SELECT text FROM sbxhome_notes')),
-      project:(input,sdk)=>attempt(()=>sdk.projectDatabase.all('SELECT text FROM sbxhome_notes')),
+      write:(input,sdk)=>attempt(()=>sdk.database.transaction(JSON.parse(input))),
+      all:(input,sdk)=>attempt(()=>sdk.database.all(...JSON.parse(input))),
+      undeclared:(input,sdk)=>attempt(()=>sdk.database.all('SELECT text FROM sbxhome_notes')),
     };`);
   const contract: SandboxPluginContract = { version: 1, pluginId: PLUGIN_ID, revision: "one", entities: [], pages: [], acceptance: [], operations: [
-    sandboxed("write", "command", { homeDatabase: ["write"] }), sandboxed("all", "query", { homeDatabase: ["read"] }), sandboxed("undeclared", "query", {}),
-    sandboxed("project", "query", { projectDatabase: ["read"] })] };
-  const start = (grants: SandboxEffects) => createSandboxRunner({ bundlePath, contract, grants, services: { homeDatabase: sandboxDatabase(opened.statements) },
+    sandboxed("write", "command", { database: ["write"] }), sandboxed("all", "query", { database: ["read"] }), sandboxed("undeclared", "query", {})] };
+  const start = (grants: SandboxEffects) => createSandboxRunner({ bundlePath, contract, grants, services: { database: sandboxDatabase(opened.statements) },
     identity: { projectId: "p", installationId: "i", pluginId: PLUGIN_ID, namespace: "installed" } });
-  const runner = await start({ homeDatabase: ["read", "write"] }), readOnly = await start({ homeDatabase: ["read"] }), nothing = await start({});
+  // A package keeps its tables in one place: a contract that also declares the partition's main database is refused before anything starts.
+  await assert.rejects(createSandboxRunner({ bundlePath, grants: {}, services: {}, identity: { projectId: "p", installationId: "i", pluginId: PLUGIN_ID, namespace: "installed" },
+    contract: { ...contract, operations: [...contract.operations, sandboxed("project", "query", { projectDatabase: ["read"] })] } }), { code: "sandbox.invalid_contract" });
+  const runner = await start({ database: ["read", "write"] }), readOnly = await start({ database: ["read"] }), nothing = await start({});
   const call = async (operation: string, input: unknown, on = runner) => await on.call(operation, JSON.stringify(input)) as { value?: string; refused?: string };
   const insert = (text: string) => ({ sql: "INSERT INTO sbxhome_notes (text) VALUES (?)", parameters: [text] });
   try {
@@ -182,7 +183,6 @@ test("S-91 RAC-246 a real sandbox reaches its Home library through the broker on
     assert.deepEqual(await call("undeclared", []), { refused: "sandbox.not_authorized" });
     assert.deepEqual(await call("write", [insert("读授权")], readOnly), { refused: "sandbox.not_authorized" });
     assert.deepEqual(await call("all", ["SELECT text FROM sbxhome_notes", []], nothing), { refused: "sandbox.not_authorized" });
-    assert.deepEqual(await call("project", []), { refused: "sandbox.not_authorized" }, "the library in the Home is not the project's: that effect names a service this package was not given");
     assert.deepEqual(rows(home), ["沙箱写的"], "a refused write wrote nothing");
     // What crosses is bounded before the Host sees it.
     assert.deepEqual(await call("all", ["SELECT ?", [true]]), { refused: "sandbox.invalid_request" });

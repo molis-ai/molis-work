@@ -321,12 +321,12 @@ export interface UnifiedPermissionService {
 | 编号 | 定调 | 主落点 ＋ 协同批次 | 完整交付条款 |
 | :---: | :---: | :--- | :--- |
 | **D-01** | A | **`113-6`** + `45-1`, `57`, `83`, `REL-5` | 保留助理/场景包引导；直接新建项目默认带常用预设卡片（推荐 Docs+Todo+Schedule，可自定义或选空白；预设清单是数据而不是写死在平台代码里的插件名，取代被删除的 `default_enabled` 钩子）；卸载重装同 `plugin_uuid` 插件自动继承既有永久权限（零重弹确认）。同步修正 `83` 与 `REL-5` 中「空白分区默认仅开 Schedule」的旧表述。 |
-| **D-02** | **A（大一统修订）** | **`113-5`** + `73-A`, `82-B` | **彻底取消来源信任分级与一切运行期/安装期签名仪式**——所有插件统一一步安装/启用（行为即授权落账 `UnifiedPermissionService`，仅展示层可选 `official` 标签；声明了 `local_access` 的插件在这一步顺带问一次，见 §3.4）；场景包补装合并为一张确认单；技能包默认装完即开＋整包开关（双实例已由 `109-3` 退役）。 |
+| **D-02** | **A（大一统修订）** | **`113-5`** + `114-5`（原 `73-A`）, `114-7`（原 `82-B`） | **彻底取消来源信任分级与一切运行期/安装期签名仪式**——所有插件统一一步安装/启用（行为即授权落账 `UnifiedPermissionService`，仅展示层可选 `official` 标签；声明了 `local_access` 的插件在这一步顺带问一次，见 §3.4）；场景包补装合并为一张确认单；技能包默认装完即开＋整包开关（双实例已由 `109-3` 退役）。 |
 | **D-03** | **彻底拆除（深化）** | **`113-5`** | 彻底删除 `sameJson` 逐字节比对、`manifest.version`、`schema_version`、`host_api_version`、运行时 `output_schema` 校验、938 处 `additionalProperties: false` 与动作 `@1` 版本后缀，全部清单与信封采用宽容 Postel 读取。 |
 | **D-04** | **彻底推翻重构（UUID + 可选迁移工具）** | **`113-5`** (Work) + **`113-7`** (Prologue) + **`113-8`** | **取消插件版本号体系、SemVer/升降级/回滚状态机与原 Prologue 原子升级规划！** 6 套身份坍缩为唯一 `plugin_uuid`；重装同 UUID 保留独立库与全部永久授权（卸载与清数据卸载均绝不清权）；升级视作安装新 UUID 插件，仅当新插件声明 `supersedes: <旧 uuid>` 时提供轻量可选数据迁移工具包（受控只读旧分库 + 可选一键继承旧权限），旧库留作备份；整删 8 个插件升级文件 + 22 个休眠 Home/SQLite 升级连续性文件 + 2,270 处 `/* @version */`。 |
 | **D-05** | A | **`113-5`** + **`113-3`** | `memory_scene` 热注册免重启软件；停用去红框改即时生效＋撤销条；批量勾选权限点一次应用；插件崩溃不把用户提示词改成 `disabled`（普通插件已全面归并唯一 `PartitionPluginHost`）。 |
-| **D-06** | **A（彻底重塑为特化 Coding Agent）** | **`113-1`** (Skill/Prompt) + **`113-5`** + **`113-8`** + `48-1`, `68`, `82`, `83` | **彻底拆除 129 文件 14,496L + 4.14MB 刚性 JSON-DSL 审讯机（`STUDIO-01..STUDIO-24`）**，重塑 Plugin Studio 为三支柱（§5.5）：① 复用 Prologue 循环直接编写标准 `PluginDefinition` TS/HTML/CSS 的特化 Coding Agent（自然根治 `BL-245`）；② 透明可编辑的 **Advanced Settings** 注入 Builder Prompt（纯软指引、绝不硬拒）；③ 临时分库 + `ExtensionHost` + 实时 `srcdoc` 预览的 **Isolated Test Sandbox**（一键安装按钮始终可用、去整型发布版本号与本机自签）。 |
-| **D-07** | A | **`113-1`** (`AGENTS.md`/Skill) + **`113-5`** + `48-5`, `BL-state-machine-migration` | 状态机改按需自愿申报；运行期仅硬拦越权非法状态转移，清单次要展示微差降级告警绝不导致插件启动崩溃。 |
+| **D-06** | **A（彻底重塑为特化 Coding Agent）** | **`113-1`** (Skill/Prompt) + **`113-5`** + **`113-8`** + `114`（原 `48-1`、`68`、`82`、`83-A`） | **彻底拆除 129 文件 14,496L + 4.14MB 刚性 JSON-DSL 审讯机（`STUDIO-01..STUDIO-24`）**，重塑 Plugin Studio 为三支柱（§5.5）：① 复用 Prologue 循环直接编写标准 `PluginDefinition` TS/HTML/CSS 的特化 Coding Agent（自然根治 `BL-245`）；② 透明可编辑的 **Advanced Settings** 注入 Builder Prompt（纯软指引、绝不硬拒）；③ 临时分库 + `ExtensionHost` + 实时 `srcdoc` 预览的 **Isolated Test Sandbox**（一键安装按钮始终可用、去整型发布版本号与本机自签）。 |
+| **D-07** | A | **`113-1`** (`AGENTS.md`/Skill) + **`113-5`** + `114-3`（原 `48-5`）, `BL-state-machine-migration` | 状态机改按需自愿申报；运行期仅硬拦越权非法状态转移，清单次要展示微差降级告警绝不导致插件启动崩溃。 |
 | **D-08** | 彻底推翻 | **`113-1`** + **`113-5`** + **`113-8`** | 彻底拆除 60s 累计 CPU `SIGKILL`、3s SQL 强杀、单次取消杀进程组、禁 `IF NOT EXISTS`/日期函数与 macOS-only `packages/plugin-sandbox` Seatbelt；落地 §5.2 六阶段重设计（统一单扩展进程 `ExtensionHost` + 统一懒加载 `srcdoc` + 零签名/无版本），质量约束全面前移。 |
 | **D-09** | **A（UUID 同名 AI 判断）** | **`113-5`** + **`113-6`** (`AST-21`/`PA-05`) | 全链路以唯一 `plugin_uuid` 路由并**允许插件与动作同名**：`CapabilityRegistry` 按 `(plugin_uuid, capability_id, project_id)` 建键；清零 `provider_ambiguous`/`subject_ambiguous` 与 14 处 `found !== "one"` 硬失败；`find-capabilities` 取消 8 条截断完整返回 `{ plugin_uuid, name, official, summary, capabilities }` 交 AI 判断；多文档保存 UI 弹轻量选单；所有插件产出/设置/工作流站统一按 `plugin_uuid` 隔离防撞车；连接器冲突单插件隔离绝不拖垮宿主。 |
 | **D-10** | A（目录两层模型） | **`113-1`** + **`113-3`** | 落实 §2.1 本机目录极简两层模型：OS 授权即永久可读（自动刷 bookmark、默认读 `AGENTS.md`、支持目录默认项目绑定）；项目内每目录独立「只读 / 可读写」开关（拆唯一输出、4 槽、`SourceKind`/`bound_by`、`inode` 静默撤权）；支持只读挂他项目输出、原目录还在时改指向、只读目录开只读终端、软链展示真实路径；同一个目录可被多个项目同时关联（含共用输出目录），不做独占限制。 |
@@ -500,7 +500,7 @@ export interface UnifiedPermissionService {
 3. **支柱三：Isolated Test Sandbox（隔离测试沙箱 ＋ 实时 `srcdoc` 交互预览 ＋ 用户始终可安装）**：
    - 复用 A1 `ExtensionHost` + A2 `srcdoc` iframe（零第二套运行时！），为每个构建分配独立临时分区目录 `<tmp>/studio-sandbox/<build_uuid>/`（临时分库 `libraries/<plugin_uuid>.db` + 临时 `owner_files/` + 内存临时权限放行集，绝不污染真实项目与真实 Home）。
    - 提供 4 个极简沙箱工具供 Coding Agent 自主迭代闭环：`sandbox_build`（毫秒级 `esbuild`，零 Seatbelt）、`sandbox_test`（真实临时 `ExtensionHost` 加载启停与跑单测，返回完整 stdout/stderr/栈跟踪）、`sandbox_invoke` / `sandbox_reset`（发真实 action/HTTP 路由验证 SQLite 读写、模拟平台发起统一 `refresh` 动作、校验分页游标与精准 `invalidate` 推送及清库重测）、`sandbox_preview`（刷新右侧真实可交互 `srcdoc` iframe 实时预览窗，直接验证卡片刷新与深链跳转）。
-   - 用户亲自在右侧实时体验后，点击**始终可用的一键「安装到当前项目 / 安装到 Home」**（同 `plugin_uuid` 原地覆盖保留原分库与永久权限；任何 L2 警告只清晰展示、绝不阻断用户安装决定）。
+   - 用户亲自在右侧实时体验后，点击**始终可用的一键「安装到当前项目 / 安装到 Home」**（同 `plugin_uuid` 原地覆盖保留原分库与永久权限；任何 L2 警告只清晰展示、绝不阻断用户安装决定）。**2026-11-29 [决定 71](../post-anticorruption-roadmap/reference/decisions.md#decision-71) 修正**：同 `plugin_uuid` 原地覆盖只适用于同一份草稿反复试装；从已装插件点「修改」起一个新插件（新 `plugin_uuid`、新库，迁移在沙箱用旧数据副本跑过才装，安装时问一次是否停用旧插件）；草稿与插件归个人，安装时选装进哪个项目或个人空间，细节见 [114](../post-anticorruption-roadmap/reference/batches/114.md)。
 
 ### 5.6 终检补盲清单（`BLIND-01` ～ `BLIND-28`，19 P0 + 8 P1，`BLIND-09` 已撤回）
 
@@ -722,10 +722,30 @@ export interface InvalidateTarget {
    - 没有任何库再需要跨文件原子提交，§3.1 的「全员 `WAL + NORMAL`」不留例外；`packages/storage` 的跨库事务原语退役。
    - 重试靠 UUID 幂等（同一个 UUID 写两次只算一次）；主人那边的对象被删后，引用凭当时的信息照常显示，并标明原对象已不在。
 
-   细则由合同台在 `113-3A` 设计稿里给出，按线落到 `113-4`（存储原语、六插件迁库）、`113-5`（Manifest 契约）、`113-6`（成果库与插件适配）。本批落本机形态：引用、按 UUID 取产物的接口、同步协议以 `plugin_uuid` ＋ 资产 UUID 为键；发布上传与他人下载的服务端流程归后续同步与服务端批次，本批保证形态不挡路。
+   细则由合同台在 `113-3A` 设计稿里给出，按线落到 `113-4`（存储原语、六插件迁库）、`113-5`（Manifest 契约）、`113-6`（成果库与插件适配）。本批落本机形态：引用、按 UUID 取产物的接口、同步协议以 `plugin_uuid` ＋ 资产 UUID 为键；并把产物的上传下载接到同步服务端**现有**的按摘要产物仓（服务端不改），否则同一个人的第二台设备会打不开固定版本。项目成员之间的权限与清理规则归后续同步与服务端批次。产物存放处在 Home 级，按 UUID 读取时核对调用方能不能读产物所在的分区（守 `C-11`）；主人停用或卸载期间，成果库已有的条目照常列出，不因主人读不到而清掉。
 2. **验收证据不分档。** `D-35` 取「档位整个去掉」：删 `acceptance_checks` 的 `tier`/`kind` 约束、「证据层级只能由平台判定」这条规则和对应的不变量；界面如实显示是谁报的、跑了什么命令、结果是什么。
 3. **提示词。** 面向用户的提示词全开放改写；不面向用户的内部提示词（现 `override_policy: "protected"`）不在设置里展示，也不接受改写、重置、导入或同步覆盖。
 4. **创作台空窗可接受。** 创作台在波 2 就删旧 DSL 与回放棘轮（`pnpm studio:replay` 随同一 PR 退役，不留到 `113-8`）；新创作台写出的插件要到波 3 单扩展进程合入后才能安装试跑，期间 main 上「能写、能打包、装不上」。
+
+**用户裁决（同日第二批，弹窗答复）**
+
+5. **真凭据文件补进「AI 读不到」名单。** `id_ecdsa`、`id_dsa`、`.netrc`、`.git-credentials` 与 `~/.ssh`、真 `.env` 同等对待（守 `C-03`），落在上游 `113-7`。
+6. **重复调用、连续失败不自动中止。** 保留检测，但只做两件事：把「已经重复了几次、连续失败了几次」如实放进模型当轮的上下文，由它自己判断要不要换做法；同时给界面发一条提醒，用户可以一键停下。平台不替它判失败、不强停。
+7. **断线自动重试，有次数上限。** 模型流中途断开时自动重试，默认最多 2 次，可配置；用完如实报错，不无限重试。
+8. **上游 CI 改动整包同意**（`113-7` 的门禁那一组，单独一个 PR）。
+9. **繁琐型门禁整堆拆除。** 版本标记对总表、各类「只许变小」的数字锁（函数与文件长度、调用次数预算、样式条数、页面资源与首屏字节）、点名具体插件的边界规则、动作格式快照、手写建表计数、文档链接格式检查，全部退出门禁；页面资源与首屏字节改成想查时手动跑的工具。类型检查、构建、测试、安全不变量、密钥扫描、依赖成环检查与 macOS 安全作业保留。§6.2 第 1 条照此执行。
+10. **沾安全的四道检查分别处理。** 官方集成插件「签名与版本字段在不在」的检查随 `113-2` 拆（它不验签）；官方集成插件标识的固定前缀检查，随身份换成 `plugin_uuid` 那次改动拆；命令行与 MCP 管理入口写法的扫描先留，T 线确认已有行为测试在断言「越权会被拒」之后，随 goals 拉平的提交删；安装包文件齐全的自查保留。
+11. **删门禁连带删它的自测，被自动安全检查拦下时不绕过。** 由门禁线在自己的会话里用弹窗向用户说明要删哪道门禁、连带删哪几条自测，用户本人放行后再做；其他会话不代做。
+
+12. **对象移到别的项目时，已固定的版本跟着走。** 在项目 A 固定过的各版随对象一起到项目 B，B 的成果库列出它们、序号接着编；A 的成果库不再列出，A 里引用过它们的地方显示「已移到 B」，照样能打开。
+
+13. **不可逆的界面操作，批准并记住后在该站点长期有效**（2026-11-29 弹窗）。AI 在某个网站或应用上点一个标为不可逆的按钮，用户批准并勾了「记住」之后，它在同一处的同类不可逆操作不再问；保持现状，不改成只在本次任务内有效，也不改成每次都问。没勾「记住」时照旧每次问。上传仍只被点名上传的批准覆盖。
+14. **抓网页、网页搜索、语音转写算读，不弹审批**（2026-11-29 弹窗）。内网与云元数据地址照旧拦（`C-04`），关掉联网开关后照旧不出网。
+15. **为「创作台专项」留位的五条前瞻要求**（2026-11-29）：Agent 主循环能挂由角色定义的子代理、Advanced Settings 的形状给角色留位置、沙箱预览有无头浏览器打得开的地址且同一草稿的构建、测试、预览并发不互踩、草稿归个人不归项目、删旧 DSL 时保留 7 个动效。细则与统筹的对照说明见 [113.md「K 线前瞻要求」](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-studio-forward)；本批只留位置，不做专项功能。
+
+**统筹按「零迁移、能简化就简化」定的口径（非用户原话，2026-11-29）**：上游 `molis-prologue` 的本机存储统一为单一 SQLite 时不做旧 JSON 布局的导入，旧文件原样留在盘上、不读不删；记忆与效应分类的旧词汇也不做读回映射，只保留两样安全默认（认不得的效应种类按对外发送算、认不得的规则结论按拒绝算）。依据：上游没有「旧存储格式必须读得回来」的规则或对外承诺，唯一消费者是处于开发前阶段的 Work。
+
+**统筹按「拿不准就留」定的口径（非用户原话）**：测试类型检查错误数、页面事件登记检查、公开 API 快照与合并重生、视觉审计工作流、CI 分片数、98 条视觉与组件板 E2E 这六项，`113-2` 不动，到 `113-8` 再定；§6.2 第 1 条里与此不一致的写法以这里为准。
 
 **不需要裁决、按硬底线定的口径**
 
@@ -756,7 +776,7 @@ export interface InvalidateTarget {
 
 ### 6.2 门禁、CI、伪安全文档与测试瘦身计划（`113-2` / `113-7` / `113-8`）
 
-1. **前置门禁与 CI 解绑（`113-2`，经用户确认精确 diff 后执行）**：
+1. **前置门禁与 CI 解绑（`113-2`；用户 2026-11-29 已按 §5.9 第 9 ～ 11 条确认范围，六项暂留见同节）**：
    - 删除 54+ 个纯内耗 `scripts/gates/*.mjs`（含 `browser-bundles`/`programs`/`fetch`/`graph`、`call-budget`、`giant-units`、`packed-statements`、`error-owners`、`version-declarations`、`initial-versions`、`content-versions`、`schema-patches`、`plugin-styles`、`plugin-name-exceptions`、`action-contract-snapshot`、`dom-events`、`doc-citations`/`backlog-refs` 等；注：`dual-instance.mjs` 由 `109-3` 提前退役）、`tooling/versions.json` + 3 个版本生成校验脚本，以及 135 份 `tooling/gates/*`（~2.35MB，含合并驱动）；清理 107KB `check-package-boundaries.mjs` 中过期的历史迁移扫描。
    - `scripts/check-health-gates.mjs` 重写为 **<30s 的极简 6 项真护栏**（密钥防泄、`native-checks`、`table-owners`、精简 `check-package-boundaries` + `project-sqlite-driver`、`test-import-splits`、精简 `translations`/`vendored-provenance`/`generate-plugin-registry --check` 与标准 Biome）；`doc-links`/`page-assets`/`first-screen`/`studio:replay` 降为按需工具。
    - 删除 `.github/workflows/visual-audit.yml`（**明确保留 `roadmap-board-sync.yml`、`release-macos.yml`、`ci.yml`、`full-suite.yml`**）；`ci.yml` PR 阻塞并发从 24 压至 7–9 Runner；删除 93 门禁自测 + 98 视觉/组件板 E2E。

@@ -76,8 +76,6 @@ export interface AgentBuildSnapshot {
   /** The designer's own authoring answer for this design; a revision hands it back so the model edits its own format. */
   designSource?: string;
   checks?: Record<string, BuildCheckResult>;
-  /** Absence denotes the project's check context; Home checks are explicit. */
-  checksScope?: 'home';
   browserResult?: { passed: boolean; cases: Array<{ id: string; passed: boolean; detail: string }>; at: string; blocked?: string };
   visualResult?: { structural: boolean; status: 'reviewed' | 'unavailable' | 'failed'; issues: string[]; at: string; revision: string; elapsedMs: number };
   /** A paused visual revision resumes without starting code generation. */
@@ -89,8 +87,6 @@ export interface AgentBuild extends AgentBuildSnapshot {
   messages: Array<{ role: 'user' | 'assistant'; text: string }>;
   candidates: AgentProposal[]; chosen?: string; questions: string[]; clarificationAnswered: boolean;
   active: { token: string; stage: 'design' | 'detail' | 'revise' | 'build' | 'visual' | 'check'; contractRevision?: string } | null;
-  /** The project's draft by default; the first publication fixes this choice. */
-  runtimeScope?: 'home';
   /** Existing source needs the target's gates again; resume must not invoke a model. */
   scopeCheckPending?: true;
   /** The designer's last host-normalized notes (dropped unknown settings), shown so nothing disappears silently. */
@@ -119,7 +115,7 @@ export interface AgentRelease {
   /** Its declared prompts, registered with the Home when it is installed. */
   prompts: PluginPrompt[];
   /** Public distribution identity only. The release owner derives the signed file's location. */
-  distribution?: { runtime_scope: 'project' | 'home'; publisher_key_id: string };
+  distribution?: { runtime_scope: 'project'; publisher_key_id: string };
 }
 
 export type AgentPublicationArtifact = Pick<AgentRelease, 'directory' | 'bundlePath' | 'packagePath' | 'prompts' | 'distribution'>;

@@ -23,7 +23,13 @@ export function validateSyncSections(manifest: PluginManifest, value: SyncSectio
         allowed(table.parent.table,[table.parent.key]);
         partitioned(table.parent.table,table.parent.projectColumn);
       }
-      else partitioned(table.name,table.projectColumn);
+      else {
+        partitioned(table.name,table.projectColumn);
+        // A table that has the partition column while its declaration leaves it out would be bound as the whole library's one partition
+        // and read whole (batch 109-1 tail ④): the declaration covers the column it has, or the table does not have one.
+        const column=table.projectColumn??'project_id';
+        if(tables.get(table.name)?.has(column)&&!table.columns.includes(column))denied();
+      }
     }
     for(const values of [section.journalTypes,section.receiptOperations,section.sequenceFields])if(!Array.isArray(values)||values.some(v=>typeof v!=='string'||!v||v.length>200))denied();
     // A plugin may only select its declared journal vocabulary, not another owner's history.

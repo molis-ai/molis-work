@@ -286,12 +286,15 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
   assert.deepEqual([named(current, sample.hide.label).state, named(current, sample.hide.label).settings_revision], ["manual", edited.settings_revision]);
 });
 
+/** One publisher for the sample pack: the Home's one install table holds one installation of a plugin id, shared by the projects that enable it (batch 109-3). */
+const samplePublisher = newPublisher();
+
 async function adoptionSample(fixture: TestHome, project: TestProject) {
   const folder = join(fixture.home, `workspace-${project.project_id}`);
   await mkdir(folder);
   await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: "*" }, dependencies: { "@linear/sdk": "*" } }));
   await attachAutomationWorkspace(fixture, project, folder);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
+  const bundle = signedContentPackage(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const plugin = base(project) + "/api/plugin-trust/install";
   const preview = await fixture.web.post<{ preview_id: string }>(plugin + "/preview", { bundle });
   await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });

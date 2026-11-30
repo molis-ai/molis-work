@@ -22,29 +22,35 @@ Manifest 写完不等于底栏插件切换里有入口：内置插件还要在�
 
 ### 统一分区与 Home 范围插件
 
-**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition`（按插件唯一 UUID 建独立分区 SQLite 文件，开启 `WAL + synchronous=NORMAL` + 懒打开长连接），彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
+**所有有状态插件统一走独立分区库与单扩展进程（决定 70）**：第 109 批起构建内已无普通 Home 级插件与双实例插件，全部有状态插件（含最后 6 个原留主库的内置插件、创作台与外部插件）一律在 Manifest 声明 `databases.partition`（写法与现役 `databases.project` 相同：`store_name`、`version`、`schema`、`read_permission`、`write_permission`；没有 `databases.home`；按插件唯一 UUID 建独立分区 SQLite 文件，开启 `WAL + synchronous=NORMAL` + 懒打开长连接），彻底淘汰 `databases.project`、内置并回 `molis-work.db` 特例、发布者签名账本、`HOST_BUILD_TRUST` 信任档位与双宿主分裂。
+
+个人数据（跨项目一致、没有项目也能用）放在个人空间这个分区（`personal`）里，和项目里的数据同一种写法：插件在每个启用它的分区各跑一个实例，实例只拿到自己分区的库与文件（[partitions.md](partitions.md)、S-partition-isolation）。插件不写 `runtime: { scope: "home" }`，也没有 Home 库、Home 实例或「双实例」：这些已随第 109-3 批删除；Home 范围只留给平台自己的用途（集成包的来源登记、本人的个人技能包）。随宿主发布的内置插件只写 `registration` 的 `project_runtime`，由每分区装配按登记启动。实际例子是 `plugins/native/issues`。删项目时平台删掉这个分区的整份库，插件不写清除代码，也没有 `project_rows`（确认框那一行写 `databases.partition.deletion.label`）。
 
 若确有需要跨分区读取个人总览或随人设置，使用 `overview_projection` 与 `person_settings`（见 [partitions.md](partitions.md)）；Home 级服务能力（如平台自带入口 `modules/shelf`）与插件统一通过唯一 UUID 识别提供方，**零 `install_id` 签名哈希、零随机 `installation_generation`、零签名/信任分级拒装**。业务写入必须经 `transaction(caller.beforeEffect, tx => …)`，回调同步；平台运行期仅守住真正的表隔离安全底线（只许访问本插件声明的表，拒绝 `ATTACH`、`LOAD_EXTENSION`、跨库越界写），不再以 60 秒累计 CPU SIGKILL、3 秒 SQL 强杀、120 Opcode 硬顶或版本号/`upgrades` 升级链惩罚用户（决定 70）。取消、停用或用户手动撤权（`C-09`）后句柄立即拒写；卸载与重装同一插件 UUID 绝不清理 `UnifiedPermissionService` 中已授予的长期权限。
 
-（旧的 `databases.project`、`plugin_project_databases` 表、`dual_instance` 签名双实例与发布者信任检查在第 113 批统一收口退役，新插件禁止再按旧双轨或签名信任分级编写。）
+### 沙箱包的独立库
+
+沙箱包要每个分区一份自己的库，和内置插件拿到的是同一个文件（`<分区根>/libraries/<库名>.db`）：在操作合同的 effects 里写 `database: ['read']` 或 `['read', 'write']`（查询只能读），打包时用 `pack-sandbox --partition-database '{"version":1,"schema":"CREATE TABLE …"}'`，SDK 的 `sandboxPluginManifest({ partitionDatabase })` 写出 `databases.partition`（库名与读写权限由平台定，权限是 `storage:private`）。代码里经 `sdk.database.get(sql, parameters)`、`all(sql, parameters)`、`transaction([{ sql, parameters }])` 读写；分区由宿主给，读不到别的分区的库。沙箱包没有 Home 库（旧的 `homeDatabase`、`--home-database` 已删）。
+
+（`dual_instance` 双实例已随第 109-3 批删除；旧的 `databases.project`、`plugin_project_databases` 表与发布者信任检查在第 113 批统一收口退役，新插件禁止再按旧双轨或签名信任分级编写。）
 
 原生插件自己的文件只有一套服务：`services.ownerFiles`，声明在 Manifest 的 `owner_files`（下面一节）。旧的启动条目 `files` / `services.files` 已删（PG-102/104）；单文件字节上限、文件名规则由插件自己守，Images 在它的 provider 里限 20MB。
 
-Home 或项目里宿主自己运行的插件要调模型：Manifest 声明 `model:invoke`，用 `context.services.model.complete(instructed(自己的指令, 数据))`，不再写宿主里的绑定文件。只要模型列表和能不能用、不发请求的（比如让人选模型），声明只读的 `model:read`：它只开 `choices()` 与 `availability()`，`complete()` 仍只认 `model:invoke`。只在自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调（其余位置 `plugin.model_*` 拒绝，动作返回之后是 `actions.expired`）；指令在 `PluginDefinition.instructions` 里声明（没有目录条目时），`owner_id` 是自己的插件 id；写入之前仍要自己 `await caller.beforeEffect()`。沙箱插件没有它。细则见 `docs/platform/PROLOGUE-AI.md` 第 4 节。
+宿主自己运行的插件要调模型：Manifest 声明 `model:invoke`，用 `context.services.model.complete(instructed(自己的指令, 数据))`，不再写宿主里的绑定文件。只要模型列表和能不能用、不发请求的（比如让人选模型），声明只读的 `model:read`：它只开 `choices()` 与 `availability()`，`complete()` 仍只认 `model:invoke`。只在自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调（其余位置 `plugin.model_*` 拒绝，动作返回之后是 `actions.expired`）；指令在 `PluginDefinition.instructions` 里声明（没有目录条目时），`owner_id` 是自己的插件 id；写入之前仍要自己 `await caller.beforeEffect()`。沙箱插件没有它。细则见 `docs/platform/PROLOGUE-AI.md` 第 4 节。
 
 模型原图用 `images: [{ bytes, label? }]`，不传路径或 URL；可选模型从只读 `choices()` 获取。结果保留实际推理 `execution` 与同步 `validateResult()`：先等待本次 `beforeEffect()`，再调用结果自己的 `validateResult()`，紧接同步提交。平台也替你核同一项（PG-047）：拿到结果之后，这次调用每次经平台服务写入（库事务、私有存储、文件、成果、事件）、每次嵌套调用与每次 `beforeEffect()` 结束时都再核一次，结果失效（换了模型或连接、取消、撤权）就带原错误码拒绝，忘了调也提交不了。可记账失败同样检查，不补造未知用量或复用已结束动作的结果。原图限额、失败回执与完整写法见上述手册。
 
-下面的目录、资源、英文和公开包登记仍适用；第 3 步只给实际导入者登记依赖（Home 的可信工厂来自 Workbench 目录，不必给 Local Host 增加插件专属 import），第 6、7 步的项目监督器名单由 Home 声明和实际启动测试代替。第 8 步使用通用 Home 页面与运行实例 contribution；不再添加插件专属 Host 渲染函数。
+### 主人文件树
 
-### Home 主人文件树
+### 主人文件树
 
-在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`，其中 entries 固定顶层文件或目录，根须已登记归该插件或平台部件所有；条目不能叫库文件（`<库名>.db*`）或分区目录 `projects`，别的插件的库不行。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
+在 Manifest 里声明 `owner_files: { store_name, entries, read_permission, write_permission }`（宿主条目上不再写），其中 entries 固定顶层文件或目录；文件夹在实例所在分区的 `<分区根>/plugin-files/<安装>/<store_name>/`，路径只由平台求，删分区随之删除，别的分区的文件夹拿不到（S-partition-isolation）。条目不能叫库文件（`<库名>.db*`）。`services.ownerFiles` 提供 `stat/read/list` 与 `await write(writer => …)`；写回调同步完成，动作之内每个原语重查原动作和原调用者的权限，不能保存 writer 或跨 await 使用；动作之外（`start`、`start` 里设的定时器、路由）凭当前授权决定，手动撤权、停用、卸载后拒绝，别的实例的动作里和场景里一律拒绝。Writer 支持 mkdir、独占 create/copy、存在文件 replace、原子替换、树删除与固定访问模式（只读 0o400/0o500、读写 0o600/0o700，不留组和其他人的位），接受 Unicode 相对路径但拒绝链接、硬链接和特殊节点。声明目录顶层不能删除。
 
 没有启动钩子：初始文件由插件在自己的 `start` 里用 `await services.ownerFiles.write(…)` 写（写 grant 有效才写）。写回调同步完成，失败不回滚已写入的字节。原子替换在 rename 前失败保留原文件，树删除先预检；没有多文件事务或抵御同 OS 用户并发替换父目录的承诺。平台置物架也使用此服务，Home 实例在自己的 `start` 里放一次首次示例（见[置物架的 Home 实例](../../modules/shelf/src/surface/home-plugin.ts)）；Images 用它存生成的图片（`images:files:write`），在自己的 `start` 里回收没人引用的图片。详情见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-主人的私有文件树)。
 
-### Home 生图
+### 生图
 
-真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制），任务调度和图片校验归插件自己拥有。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#home-消费者的生图与项目清理)。
+真实生图统一通过 `services.imageGeneration` 获取（官方内置、创作台与外部插件一视同仁，无宿主白名单特权限制）：在 Manifest 里声明 `image_generation`，装在项目里的插件在那个项目里拿到，连接跟着本人，用本人在设置里配好的生图服务；沙箱包在合同里声明 `effects.imageGeneration`。任务调度和图片校验归插件自己拥有。Manifest 不再能自报模型选择（`settings_entries.model_configuration` 已退役）；沙箱包（装在项目里的也一样）的模型选择走 `effects.modelSettings`。不要把 Home 路径或凭据解析器交给插件（守住 `C-02`）。删项目时平台停掉该分区内未完成的后台生图任务。调用范围、声明字段与路由字节响应见 [开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md#生图与项目清理)。
 
 ### 本机命令行工具
 
@@ -55,7 +61,7 @@ Home 或项目里宿主自己运行的插件要调模型：Manifest 声明 `mode
 1. **对象工作终端（平台统一能力，PEQ-17，所有插件同等可用）**：插件的某类业务对象需要「按对象开、列、关工作终端并生成推进提示」时，不自己写终端动作与路由，在 Manifest 声明 `work_terminals`（指明 `subject_kind` 与提示组装规则），平台经 `system.work-terminal` 与 `/api/work-terminals/<plugin_id>/<subject_kind>/<subject_id>` 提供开、列、关与提示组装，并在每次 `await`、手动撤权（`C-09`）、插件停用/卸载/移除与对象删除时自动结束存活终端进程。
 2. **直接启动终端服务（`services.terminal`）**：插件要在这台电脑上起一个交互终端（例如在工作目录里跑终端 Agent），在 Manifest 里声明 `terminal:run` 权限（S-103）。得到 `services.terminal`，由宿主经 `UnifiedPermissionService` 统一授控。`open({ key, title?, program, subject?, directory })`：`program` 是平台认识的编程 Agent `{ runtime: "codex" }`（还有 `claude-code`、`opencode`、`pi-agent`、`grok-build`，命令与续接参数由平台定），或 `{ command, args? }`：`command` 是绝对路径（常和 `services.localTools.find()` 一起用）或命令名（平台在自己的 PATH 上找，找不到答 `actions.unavailable`），不经 shell（`C-06`），`args` 至多 32 项；`subject` 是这个终端属于的对象标识，终端里的 `MOLIS_WORK_FOCUS_ID` 就是它；`directory` 是 `{ root: "workspace", workspace_id?, path? }`（本次调用所在项目已关联的工作目录，另要 `workspace:read`）或 `{ root: "owner_files", path? }`（本插件声明的主人文件目录），`path` 是根下用 `/` 分隔的相对路径；程序和解析后的目录首尾都不能有空白（终端宿主会 trim 它们）。只能在本插件自己的、受众为 `user`、声明了 `terminal:run` 的 command 里调；身份、项目与人都取自这次调用。回 `{ panelId, started }`：平台按插件 UUID、项目、人与 `key` 记下这个终端，同一 `key` 在跑就附着同一个进程（`started: false`），停了就按记下的程序重起，换了程序答 `actions.conflict`（先 `close`）。`list({ subject? })` 在查询里也能调，列出本人在这里的终端和是否在跑；`close({ key })` 结束并忘掉它，别人的 key 答 `actions.missing`。页面用页面终端（`molisPageTerminal`）附着、写入、改大小、结束。停用、手动撤权、卸载或分区实例停止时，这次激活起的进程全部结束。对象工作终端优先走上面的平台 `work_terminals` 声明。
 
-插件自己存了项目 id（例如副本的出处）、要知道那个项目还在不在，在 Manifest 里声明 `projects:exist` 权限（没问到就当「不知道」，不要当「已删除」），得到 `services.projects.exist(ids)`：只回你传进来的 id 的 `{id: boolean}`，不列项目、不返回名字（S-96，BL-680）。
+插件自己存了项目 id（例如副本的出处）、要知道那个项目还在不在，在 Manifest 里声明 `projects:exist` 权限（没问到就当「不知道」，不要当「已删除」），得到 `services.projects.exist(ids)`：只回你传进来的 id 的 `{id: boolean}`，不列项目、不返回名字（S-96，BL-680）；每个分区的实例都有。沙箱操作声明 `effects.projects: ["exist"]`，由已校验合同派生这一项 Manifest 权限（安装即授权），仍走同一个客户端。
 
 ### 问题卡、操作卡与下一步行
 
@@ -81,7 +87,7 @@ Agent 会话等平台审批时，任务行用 `held_reviews: { session_id, ids }
 
 等待模型或外部服务时，动作声明 `scheduling: "concurrent"`，路由声明 POST 与 `stream: "ndjson"`，仍用 `bindPluginActionRoute`。动作通过 `caller.on_progress?.({ stage, progress, text_delta? })` 发进度，Host 将它编码为 NDJSON 的 `progress` 行，最后写唯一 `result` 或 `error` 行。不要让插件写末行，也不要复制或展开 `request.execution` 来补进度；SDK 用动作客户端第四个传输参数传 `on_progress`，保留可信控制对象的身份。直接路由可用 `request.emit`，它只在声明 stream 时存在。
 
-现役过渡期进度单行上限为 65,536 字节、10,000 行、总计 1,048,576 字节，未声明 `max_body_bytes` 时项目路由默认 256,000、Home 路由 12 MiB（最高 45,000,000 字节）；第 `113-4`/`113-5` 批起全面收口为无累计字节/行数强杀的背压 NDJSON/SSE、原生二进制流式上传与 `BlobHandle` 旁路，把业务载荷与速率限额归还插件自控（仅守 Bucket C 与物理底线）。断连、停用或撤权后结束等待；插件必须在外部等待后、写入前调用 `beforeEffect()`，并用原取消信号清理自己启动的外部工作。
+现役进度单行上限为 65,536 字节、10,000 行、总计 1,048,576 字节，超限取消；未声明 `max_body_bytes` 时插件路由一律 12 MiB（每个项目里的实例都一样），只给确需上传的路由声明更大的上限，最大 96 MiB（100,663,296 字节）；第 `113-4`/`113-5` 批起全面收口为无累计字节/行数强杀的背压 NDJSON/SSE、原生二进制流式上传与 `BlobHandle` 旁路，把业务载荷与速率限额归还插件自控（仅守 Bucket C 与物理底线）。断连、停用或撤权后结束等待；插件必须在外部等待后、写入前调用 `beforeEffect()`，并用原取消信号清理自己启动的外部工作。
 
 ### 必改（插件切换里能看见、点得动）
 
@@ -286,7 +292,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 
 ### 跨分区读取与统一分区（`project_reach` 已退役）
 
-第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，原 `project_reach` 同意账本随第 109–113 批退役；跨分区总览摘要统一走 `overview_projection` + `overview.read@1` 与 `UnifiedPermissionService` 裁决（个人空间默认不跨空间；在个人空间「空间配置」勾选的空间长期双向可用、不再按次询问）。
+本人要在自己的页面里看到各个分区的内容（Todo 的“所有项目”），插件不再读别的分区：第 109 批起内置插件统一按分区装配、不再区分 Home 跨项目特例，旧的 `project_reach`、`projects:reach` 与 `caller.readable_project_ids` 已随第 109-3 批删除。每个分区的实例把要汇总的行写进自己库里的总览表（`overview_projection`），本人和经本人授权的个人助理经平台的 `overview.read@1` 读汇总，不唤醒任何插件（[partitions.md](partitions.md)「总览表」，S-partition-isolation）；裁决统一走 `UnifiedPermissionService`（个人空间默认不跨空间；在个人空间「空间配置」勾选的空间长期双向可用、不再按次询问）。
 
 插件调自己的动作（`services.actions.invoke`）沿用外层调用的受众（S-73）：Agent 的调用经过插件的代码不会变成本人的；`start` 和定时器里没有外层调用，自调用按 `plugin` 受众，目标动作的 `audiences` 不放行 `plugin` 的就被拒。
 

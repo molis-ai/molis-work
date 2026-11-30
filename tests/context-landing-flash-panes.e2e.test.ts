@@ -38,7 +38,8 @@ test("PANE-FLASH-01, PANE-FLASH-02, MENU-FLASH-01 (W3-A3c, S-30): hovering ã€Œæ
   await paneView.evaluate(`(() => {
     const pane = window; pane.flashAsked = 0; pane.flashLines = 0;
     pane.document.addEventListener('molis:surface-landing-flash', () => { pane.flashAsked += 1; }, true);
-    pane.document.addEventListener('molis:surface-landing', (event) => { pane.lastLanding = event.detail; }, true);
+    pane.landings = [];
+    pane.document.addEventListener('molis:surface-landing', (event) => { pane.lastLanding = event.detail; pane.landings.push({ at: Math.round(performance.now()), position: event.detail?.position, anchor: event.detail?.targets?.[0]?.anchor, version: event.detail?.version, focus: document.hasFocus() }); }, true);
     new pane.MutationObserver((records) => { for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('pages-landing-flash')) pane.flashLines += 1; })
       .observe(pane.document.body, { childList: true, subtree: true });
   })()`);
@@ -57,7 +58,18 @@ test("PANE-FLASH-01, PANE-FLASH-02, MENU-FLASH-01 (W3-A3c, S-30): hovering ã€Œæ
     const range = doc.createRange(); range.setStart(text, 3); range.collapse(true);
     const selection = doc.getSelection(); selection.removeAllRanges(); selection.addRange(range);
   })()`, undefined, "person");
-  await paneView.waitFor(`(() => { const pane = window; return pane.lastLanding?.position === 'cursor' && pane.lastLanding?.targets?.[0]?.anchor === 4; })()`, 10_000);
+  // On a failure only, say what the landing was (each report: where, at which anchor, for which version, with or without focus) and where
+  // focus and the selection sat when the wait gave up: this wait failed once in about fifteen shard runs and once on CI, and the scene
+  // of either was not kept.
+  try {
+    await paneView.waitFor(`(() => { const pane = window; return pane.lastLanding?.position === 'cursor' && pane.lastLanding?.targets?.[0]?.anchor === 4; })()`, 10_000);
+  } catch (error) {
+    const scene = await paneView.evaluate<string>(`(() => { const sel = getSelection(), editor = document.querySelector('[data-pages-editor] .ProseMirror');
+      return JSON.stringify({ now: Math.round(performance.now()), landings: window.landings, docFocus: document.hasFocus(), active: document.activeElement?.className, inEditor: editor?.contains(document.activeElement),
+        anchor: sel?.anchorNode?.textContent?.slice(0, 20), offset: sel?.anchorOffset, ctx: document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context')?.slice(0, 300) }); })()`).catch(String);
+    const top = await evaluate<string>(`JSON.stringify({ focus: document.hasFocus(), active: document.activeElement?.outerHTML.slice(0, 200) })`).catch(String);
+    throw new Error(`the landing never reached the cursor in the split pane: pane ${scene}, top ${top}`, { cause: error });
+  }
 
   // A passage in hand from the right panel's file preview.
   await evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', target: { subject: { kind: 'pages_document', id: ${JSON.stringify(right.id)} } } } }))`);

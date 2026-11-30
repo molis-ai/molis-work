@@ -33,7 +33,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     let context: PluginStartContext, borrowed: PluginInstallationClient | undefined;
     const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: declare ? [{ permission: "plugins:read", required: false, reason: "Read installations in this project" }] : [],
+      permissions: declare ? [{ permission: "plugins:read", reason: "Read installations in this project" }] : [],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
       async start(value) { context = value; return { kind: "app", actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
     };

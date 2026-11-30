@@ -55,22 +55,22 @@ export class FeedRecords {
       itemId, Math.min(200, Math.max(1, limit)), Math.max(0, offset)) as Row[]).map(row => mapFeedMaterial(row, projectId));
   }
 
-  hasPackage(_projectId: string, sourceId: string, externalId: string, hash: string): boolean {
+  hasPackage(sourceId: string, externalId: string, hash: string): boolean {
     return Boolean(this.db.get(`SELECT 1 FROM feed_materials WHERE item_id IN
       (SELECT item_id FROM feed_items WHERE source_id = ? AND external_id = ?)
       AND json_extract(provenance_json, '$.manifest_sha256') = ? LIMIT 1`, sourceId, externalId, hash));
   }
 
-  facets(_projectId: string): { source_id: string; label: string; count: number }[] {
+  facets(): { source_id: string; label: string; count: number }[] {
     return this.db.all<{ source_id: string; label: string; count: number }>(`SELECT COALESCE(source_id, '') AS source_id,
       COALESCE(NULLIF(source_label, ''), source_kind) AS label, COUNT(*) AS count FROM feed_items GROUP BY source_id, label ORDER BY source_id, label`);
   }
 
-  exists(_projectId: string, itemId: string): boolean {
+  exists(itemId: string): boolean {
     return Boolean(this.db.get("SELECT 1 FROM feed_items WHERE item_id = ?", itemId));
   }
 
-  countBySource(_projectId: string, sourceId: string): number {
+  countBySource(sourceId: string): number {
     return Number((this.db.get(`
       SELECT COUNT(*) AS count FROM feed_items WHERE source_id = ?
     `, sourceId) as { count?: number } | undefined)?.count ?? 0);

@@ -7,7 +7,7 @@ import { PLUGIN_ICON_NAMES, type PresentationFormValues } from "@molis-ai/molis-
 import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { currentReadCheckGeneration, currentTurn, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
 import { currentHomeStageHalves } from "./home-plugin-http.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -69,11 +69,11 @@ function homeMembership(ports: DirectoryPorts) {
   const membership = ports.readCatalog(catalog => {
     if (resolve(catalog.getProject(project_id).database_path) !== storage_key || catalog.recycle.isRecycled(project_id))
       throw new ActionError("actions.scope_mismatch", "原项目已关闭或变化");
-    const { plugins: shown, revision } = catalog.projectPluginMembershipWithRevision(project_id);
-    const reach = availableProjectPluginIds(shown);
+    const { plugins, revision } = catalog.projectPluginMembershipWithRevision(project_id);
+    const reach = availableProjectPluginIds(plugins);
     const removed = new Set(PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => !reach.has(entry.project_plugin_id)
       && catalog.wasProjectPluginRemoved(project_id, entry.project_plugin_id)).map(entry => entry.project_plugin_id));
-    return { shown: new Set(shown), removed, revision };
+    return { shown: new Set(plugins), removed, revision };
   });
   if (!membership) throw new ActionError("actions.unavailable", "项目目录尚未打开");
   return membership;
@@ -115,10 +115,18 @@ function projectPackageRoute(record: PluginInstanceRecord, manifest: PluginManif
   return { kind: "package", ...stage, shell: installedStageSurface(release) };
 }
 
-function homePackageRoute(home: HomePluginHost | undefined, id: string, manifest: PluginManifest): Route | undefined {
-  if (!home?.packageStage(id)) return undefined;
-  const stage = projectHomeStageLocation(manifest);
-  return stage ? { kind: "package", ...stage, shell: id } : undefined;
+/** The generation of a card drawn from the build's Manifest for a built-in plugin that never ran in this partition: no installation stands behind it. */
+export const UNSTARTED_GENERATION = "unstarted";
+
+/**
+ * A built-in plugin added to a partition and taken out before the partition ever ran it has no row in the Home's install table to keep (WBR-23,
+ * user 2026-11-29): its 「加回」 card is drawn from the build's own Manifest, switched off, as the row it would have had.
+ */
+function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
+  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_id, version: manifest.version,
+    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest),
+    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", publisher_trust: "host", state: "disabled", recovery_count: 0,
+    last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
@@ -127,9 +135,17 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   const membership = homeMembership(ports);
   const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id);
   const halves = currentHomeStageHalves(home);
+  // The Home's one install table lists every installation (batch 109), but since 109-3 the Home runs only its own surfaces: a package
+  // installed for projects is this partition's entry alone, never a second Home card over it (a partition's 「停用」 keeps its enable).
+  const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_id));
+  const installedHere = installedPluginEntries(store.db);
   const entries = [
-    ...installedPluginEntries(store.db).map(item => ({ ...item, scope: "project" as const })),
-    ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled").map(record =>
+    ...installedHere.map(item => ({ ...item, scope: "project" as const })),
+    // Taken out before it ever ran here: no row to keep, so its card comes from the build's Manifest (the catalog read only when one was taken out).
+    ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && membership.removed.has(entry.project_plugin_id)
+      && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_id)) : [])
+      .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
+    ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled" && homeOwn.has(record.plugin_id)).map(record =>
       ({ record, manifest: home?.manifest(record.plugin_id), scope: "home" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
@@ -137,13 +153,19 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature
       && record.publisher_trust === "host");
     const fromHome = halves?.entries.find(item => item.manifest.plugin_id === id && item.manifest.publisher.signature === record.publisher_signature);
-    const stage = builtin ?? fromHome;
-    const key = stage?.project_plugin_id ?? id;
     const sandbox = record.execution === "sandbox" && record.publisher_trust !== "host";
+    // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
+    // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
+    const fixture = !builtin && !fromHome && !sandbox && scope === "project" && record.publisher_trust !== "host" && project
+      ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
+    const stage = builtin ?? fromHome ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
+    const key = stage?.project_plugin_id ?? id;
     if (!stage && !sandbox) return [];
-    const wanted = membership.shown.has(key) || (!builtin && home?.providesDualInstance(id) === true);
-    const removed = !!builtin?.project_runtime && scope === "project" && !wanted && membership.removed.has(key) && record.state === "disabled";
-    if ((builtin || scope === "home") && !wanted && !removed || !builtin && !fromHome && !sandbox) return [];
+    const wanted = membership.shown.has(key);
+    // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
+    // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
+    const removed = !!builtin?.project_runtime && scope === "project" && !wanted && membership.removed.has(key) && record.state !== "running";
+    if (builtin && !wanted && !removed || !builtin && !fromHome && !fixture && !sandbox) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
     const platform = scope === "home" ? home?.surfacePlatform() : sandbox ? installed?.platform : project && projectPluginPlatform(project, id);
@@ -152,22 +174,22 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? { platform: null }, stage, halves).owner : undefined;
     const route = active && exact ? sandbox
       ? scope === "project" ? projectPackageRoute(record, exact, installed)
-        : homePackageRoute(home, id, exact)
+        : undefined
       : owner?.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
       : undefined;
     const { forms, signedForms } = formsFor(ports, record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
       : record.state !== "disabled" || record.publisher_trust !== "pinned" ? undefined
-        : scope === "home" && !!exact && home?.hasPackage(id) ? { kind: "home_plugin_settings" as const }
-          : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
+        : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
     const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && scope === "project" && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
     const directory = { id: route?.shell ?? key, plugin_id: id, name: exact?.name ?? stage?.manifest.name ?? id,
       chosen: builtin !== undefined, ui: { views: exact?.ui.views ?? [] } };
-    return [{ record, installation, route, directory, presentation: exact?.presentation, slots, forms, signedForms, enable, unavailable }];
+    return [{ record: removed ? { ...record, state: "disabled" as const } : record, installation, route, directory, presentation: exact?.presentation, slots,
+      forms, signedForms, enable, unavailable }];
   });
   const ordered = projectHomeRailOrder(rows.map(row => row.directory));
   return rows.map(({ record, installation, route, directory: entry, presentation, slots, forms, signedForms, enable, unavailable }) => ({

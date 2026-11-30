@@ -2,7 +2,7 @@ type SQLInputValue = null | number | bigint | string | NodeJS.ArrayBufferView;
 type SQLOutputValue = null | number | bigint | string | Uint8Array<ArrayBuffer>;
 import type {SyncReplicaAdapter,SyncContentCodec,PrivateValueReplicationOwner} from './sync-transport.js';
 /** Verifies an already issued package and its files as data, without granting installation or execution. */
-export type PluginDistributionVerifier = (release: {pluginId:string;version:number;runtimeScope:'project'|'home';publisherKeyId:string}, signedPackage:unknown, files:ReadonlyMap<string,Uint8Array>)=>void;
+export type PluginDistributionVerifier = (release: {pluginId:string;version:number;runtimeScope:'project';publisherKeyId:string}, signedPackage:unknown, files:ReadonlyMap<string,Uint8Array>)=>void;
 /** Pure validation only: discovering content owners must not open an execution runtime. */
 export interface ProjectSyncServices {
   validateSavedHistory(json:string):{sessionId:string};

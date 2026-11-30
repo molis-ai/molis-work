@@ -21,7 +21,7 @@ import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactR
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertPortableConfig, homeStoreRegistry } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { recordInstallation } from "./fixtures/plugin-installations.js";
+import { installDatabaseFor, recordInstallation } from "./fixtures/plugin-installations.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
 // PG-094 S12 (specs/archive/repository-anti-corruption/slices/goals-s10-s11-runtime-switch.md §6): the person's Inbox is the unassigned entries and
@@ -145,7 +145,7 @@ test("RAC-808 the Runtime Inbox follows the Manifests of the running installatio
   const stranger = inbox.entry("goal_decision", "goal-1", unarchived.plugin_id);
   const swapped = manifestOf("io.molis.work.swapped", { subjects: ["goal_decision"] });
   inbox.install(swapped);
-  new SqlitePluginRuntimeReleaseArtifactRepository(inbox.store.db).save(createPluginRuntimeReleaseArtifact(
+  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(inbox.store.db)).save(createPluginRuntimeReleaseArtifact(
     { ...swapped, name: "Another build", attention: { subjects: [declaredSubject("goal_decision")], waiting: ["goal_decision"] } } as PluginManifest, "export default {};"));
   const swappedRow = inbox.entry("goal_decision", "goal-1", swapped.plugin_id);
   assert.deepEqual(await inbox.listed(), idsOf([unassigned]));

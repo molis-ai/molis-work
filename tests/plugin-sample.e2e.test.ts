@@ -1,7 +1,6 @@
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -74,15 +73,16 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: project, encoding: "utf8" });
-    // SDK-1: the author has installed only contracts + SDK, including the sandbox Manifest owner.
+    // SDK-1: the author has installed only contracts + SDK, including the sandbox Manifest owner. A signed package runs in the partition it
+    // is installed in and writes no `runtime` (batch 109-3).
     const sandbox = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { effectsFromContract, sandboxPluginManifest, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
       const effects=effectsFromContract({operations:[{effects:{storage:["read"]}},{effects:{storage:["write","read"]}}]});
-      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"com.example.sandbox",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects,runtime:{scope:"home"}}));
-      console.log(JSON.stringify({effects,entry:manifest.entrypoints[0].entrypoint,scope:manifest.runtime.scope,requires:manifest.requires.map(x=>[x.capability_id,x.version])}));
+      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"com.example.sandbox",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects}));
+      console.log(JSON.stringify({effects,entry:manifest.entrypoints[0].entrypoint,runtime:"runtime" in manifest,requires:manifest.requires.map(x=>[x.capability_id,x.version])}));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(sandbox.status, 0, sandbox.stderr);
-    assert.deepEqual(JSON.parse(sandbox.stdout), { effects: { storage: ["read", "write"] }, entry: "./plugin.mjs", scope: "home", requires: [["ui.plugin-presentation", 1]] });
+    assert.deepEqual(JSON.parse(sandbox.stdout), { effects: { storage: ["read", "write"] }, entry: "./plugin.mjs", runtime: false, requires: [["ui.plugin-presentation", 1]] });
     // B27SRC-03: /highlight loads from the same offline install (a CR ends a line comment); /rich-text needs the optional peers it names.
     const subpaths = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
@@ -436,10 +436,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
     const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
     const installId = installed.install.install_id;
-    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied");
+    // Installing is the one consent: it grants every permission the Manifest declares (user decision 2026-11-28), and nothing runs before start.
+    assert.deepEqual([...installed.install.grants].sort(), definition.manifest.permissions.map(permission => permission.permission).sort());
     assert.equal(artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, 0);
     assert.deepEqual(ui.list(), []);
-    runtime.grant(installId, definition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(installId);
     const caller: ActionCallContext = { actor_id: "developer", project_id: DEMO_PROJECT_ID, audience: "user",
       permissions: definition.manifest.permissions.map(permission => permission.permission) };

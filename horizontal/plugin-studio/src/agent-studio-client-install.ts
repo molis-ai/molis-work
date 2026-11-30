@@ -2,9 +2,9 @@
 export const STUDIO_CLIENT_INSTALL = String.raw` const installStage=$('[data-as-install-stage]'),installNote=$('[data-as-install-note]'),installPlace=$('[data-as-install-place]');
  let sheet=null,installShown='';
  function installed(b){const latest=versions[0];if(!b?.design||!latest?.distribution)return null;
-  return (state.installations||[]).find(i=>i.pluginId===b.design.contract.pluginId&&i.scope===latest.distribution.runtime_scope&&versions.some(v=>v.distribution?.publisher_key_id===i.publisher))||null;}
+  return (state.installations||[]).find(i=>i.pluginId===b.design.contract.pluginId&&i.scope==='project'&&versions.some(v=>v.distribution?.publisher_key_id===i.publisher))||null;}
  const sheetKey=b=>{const latest=versions[0];return b&&latest?.distribution?b.id+':'+latest.version:'';};
- const installWord=(latest,inst)=>inst&&inst.version<latest.version?globalThis.t.text("plugin-builder.agent-studio.upgrade-v-version",{version:latest.version}):globalThis.t.text(latest.distribution.runtime_scope==='home'?"plugin-builder.agent-studio.install-personal-space":"plugin-builder.agent-studio.install-project");
+ const installWord=(latest,inst)=>inst&&inst.version<latest.version?globalThis.t.text("plugin-builder.agent-studio.upgrade-v-version",{version:latest.version}):globalThis.t.text("plugin-builder.agent-studio.install-project");
  const stateChip=inst=>'<span class="as-chip ok" data-mw-state="ready">'+globalThis.t.text("plugin-builder.agent-studio.installed-v-version",{version:inst.version})+'</span>'+(inst.state==='running'?'':' <span class="as-chip bad" data-mw-state="'+({disabled:"disabled",quarantined:"quarantined",crashed:"failed",failed:"failed",installed:"ready"}[inst.state]||"unavailable")+'">'+esc(inst.state)+'</span>');
  const openLink=(b,inst)=>inst.surface&&inst.state==='running'?'<a class="as-button as-primary" href="'+esc(host.plugin(inst.pluginId))+'" data-as-open-plugin="'+esc(inst.surface)+'">'+globalThis.t.text("plugin-builder.agent-studio.open-plugin")+'</a>':'';
  const shareHtml=latest=>'<p class="as-small as-muted">'+globalThis.t.text("plugin-builder.agent-studio.import-signed-package-into-another-space-existing-installation")+' '+globalThis.t.text("plugin-builder.agent-studio.publisher-fingerprint")+' <code>'+esc(latest.distribution.publisher_key_id)+'</code></p>';

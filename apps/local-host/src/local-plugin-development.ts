@@ -3,7 +3,9 @@ import { join, resolve } from "node:path";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SqlitePluginRuntimeRepository, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
+import { partitionInstanceInstallRecords } from "./plugin-platform.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { PLUGIN_DEVELOPMENT_ACTOR_ID, refuseUnusableDevelopmentLanguage, runPluginDevelopment } from "./plugin-development.js";
@@ -105,11 +107,15 @@ export async function developInPrivateHost(host: MolisWorkLocalHost, reference: 
     // The development project has no catalog to give it a root row, so it is made here; any plugin initializes its own tables when started.
     writeProjectRoot(runtime.store.db, runtime.project_id, new Date().toISOString());
     const privateStorage = new SqlitePluginPrivateStorage(runtime.store.db);
+    // The run's installation is kept where the project's are (the state's Home install table, or the store beside a Home-less library);
+    // that it runs is this run's alone, as an instance's is, so the durable row says installed while the run's own reads say running.
+    const installs = installDatabaseOf(runtime.store.db);
+    const repository = installs ? partitionInstanceInstallRecords(installs) : pluginInstallRecords(runtime.store.db);
     return runPluginDevelopment(request, { project_id: runtime.project_id, actor_id: PLUGIN_DEVELOPMENT_ACTOR_ID,
       projectLibrary: typeof runtime.store.db.name === "string" ? { db: runtime.store.db, path: runtime.store.db.name } : null,
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: runtime.project_id },
       artifacts: runtime.artifacts, processItems: runtime.processItems, ui: new UiHost(),
-      repository: new SqlitePluginRuntimeRepository(runtime.store.db), bindInstallation: view => bindProjectArtifacts(runtime.store.db, view),
+      repository, bindInstallation: view => bindProjectArtifacts(runtime.store.db, view),
       privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
       deleteInstallationData: id => privateStorage.deleteInstallationData(id) });
   });

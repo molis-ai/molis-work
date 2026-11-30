@@ -17,3 +17,12 @@
 - Coding 下一阶段 E 期里的 Vim 与快捷键、状态栏、导入配置及原未排期 ACP 方向。VS Code 扩展、Tab 补全与行内编辑已确定本阶段不做，不列为本期交付。
 - 跨工具研究里的 O02（业务核对样例：用真实获授权业务数据做最小报价/核对样例，由界面与两个 AI 连续处理四次，含规则变更与业务数据导出；采用信号为能停用旧副本或界面/MCP/安装维护总负担下降，停止条件为需频繁救火、比表格更难查错、升级丢状态或业务数据带不走）、O03（分析、编码、回看共用一份研发说明：一个实际小功能跑三轮分析→编码→回看并含一次人改与陈旧 AI 写入冲突；采用信号为一份共享说明替掉人工回传正文副本，停止条件为本地 Markdown/Notion 同样顺手或仍逐轮复制正文）：先按上述对照任务试，成立再排（[归档研究](../../../docs/product-operations/archive/research-2026-10-18/2026-10-18-跨工具多轮机会研究.md)）。O01、O04 已作为 D1、D2 排进体验债。
 - 可分享产出的公开页（产品建议 I2 的后一半）：导出成文件已排（[需求清单 4](requirements.md#section-3-4)），公开页要先有发布面。
+
+<a id="batch-109-shared-workspace-code"></a>
+
+## 第 109 批留下的 Git、Diff、Coding 共用代码
+
+第 109 批把 Git 的写入、索引与集成搬进了 `plugins/native/git`，但 Git、Diff 与 Coding 三个插件共用的展示与解析代码仍在平台包里：差异视图与统一 diff 解析（`packages/plugin-sdk/src/diff-view.ts`、`unified-diff.ts`、`browser.ts`、`ui/coding-basics.ts`）、设计系统里的差异样式与 `coding-*` 样式特性（`packages/design-system/src/styles/diff-view.ts`、`primitives/coding-basics.ts`）、工作台的 `apps/workbench/src/styles/coding-companions.ts`，以及合同里变更集的两个类型标识 `diff.changeset`、`coding.changeset`（`packages/contracts/src/modules/workspace-artifacts.ts`）。共 8 个文件、26 处点名插件，登记在 `tooling/gates/plugin-name-exceptions.json`（`kind: deferred`），计数只许变小。
+
+交第 113 批：按决定 70「平台不硬编码具体插件」，把这些代码搬回用它的插件，或改成不点名插件的平台原语（差异视图本身是通用能力，样式特性与类型标识按插件声明）；搬时跑 `pnpm visual:compare`，例外随搬随删。由统筹会话 2026-11-29 定，不在第 109 批做。
+

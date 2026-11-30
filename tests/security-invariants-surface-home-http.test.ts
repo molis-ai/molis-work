@@ -5,12 +5,13 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
+import { probePlugin } from "./fixtures/probe-plugin.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const route = "/api/host/surface-home";
@@ -47,7 +48,7 @@ function memberEvents(f: Fixture) {
 }
 
 async function inboxRecords(f: Fixture) {
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = () => { const found = records.list().find(item => item.plugin_id === INBOX); assert.ok(found); return found; };
   return { records, record };
 }
@@ -65,7 +66,7 @@ async function removedInbox(f: Fixture) {
 }
 
 async function fixture(t: TestContext) {
-  const dual = dualPlugin("surface-dual", true);
+  const dual = probePlugin("surface-dual", true);
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
@@ -76,17 +77,18 @@ async function fixture(t: TestContext) {
     note: { key: "surface-dual.note" }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
   let wait: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
-  const projectHalf = dual.half("project", () => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
+  const projectHalf = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
     return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
   })] }));
-  const homeHalf: PluginDefinition = { ...dual.home, start(context) { starts++; return dual.home.start(context); } };
-  const crashing = dualPlugin("surface-crashing");
+  const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
+  const crashing = probePlugin("surface-crashing");
   const crashed: PluginDefinition = { manifest: { ...crashing.manifest, actions: [], ports: undefined, events: undefined, routes: [],
     artifacts: { produces: [], consumes: [] } }, start() { throw new Error("Fixture plugin crashed on its actual startup"); } };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [{ definition: homeHalf, dual_instance: true }, crashed], project: [projectHalf] },
+  // Both run in each partition (batch 109-3): the crashing one fails its real startup there.
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [counted, crashed] },
     completeText: async () => { modelCalls++; throw new Error("Homepage must not invoke the model"); } });
   const project = await f.project("Homepage"), prefix = "/projects/" + project.project_id;
   const post = (path: string, body: unknown = {}, headers?: Record<string, string>) => f.request(prefix + path, { method: "POST", body, headers });
@@ -97,7 +99,7 @@ async function fixture(t: TestContext) {
     holdOverview() { return wait = { entered: deferred(), release: deferred() }; } };
 }
 
-test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the two real halves supply one card", { timeout: 60_000 }, async t => {
+test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold project, a plugin or a model; the plugin's partition instance supplies one card", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   assert.equal((await f.request(f.prefix + route, { method: "POST", body: {}, authorized: false })).status, 403);
   const before = f.counts();
@@ -122,9 +124,9 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   const card = findCard(result, f.dual.id)?.plugin_card;
   assert.ok(card?.open);
   assert.deepEqual(card.summary, { owner: f.dual.id, key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: f.project.project_id }] });
-  assert.equal(card.open.installation.scope, "home");
+  assert.equal(card.open.installation.scope, "project");
   assert.equal(card.start?.[0]?.installation.scope, "project");
-  assert.equal(f.counts().reads, 1, "a card with both halves reads its actual project overview once");
+  assert.equal(f.counts().reads, 1, "a card reads its actual project overview once");
   assert.equal(f.counts().modelCalls, 0);
 
   const open = await json<{ kind: string; producer: string; selection: unknown; shell_key: string }>(await f.click(f.dual.id, card.open));
@@ -135,7 +137,7 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   assert.ok(page.page_id);
   await json(await f.post("/api/host/plugin-pages", { plugin_id: f.dual.id, mount, producer: open.producer + "-changed" }), 409);
   await json(await f.post(route, {}, { "x-molis-plugin-page": page.page_id }), 403);
-  await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "project" } }), 409);
+  await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "home" } }), 409);
   await json(await f.click(f.dual.id, { ...card.start![0], input: { call: "arbitrary" } }), 409);
   assert.equal(await f.host.withProject(f.project.reference, runtime => {
     const rows = new SqlitePluginPrivateStorage(runtime.store.db);
@@ -143,14 +145,14 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   }), 0, "opening and rejected clicks leave plugin data alone");
   f.dual.inside(async caller => { await caller.beforeEffect(); f.dual.services.project!.storage!.set("clicks", "one"); });
   const invoked = await json<{ kind: string; result: unknown }>(await f.click(f.dual.id, card.start![0]));
-  assert.deepEqual(invoked, { kind: "invoked", result: { half: "project", project_id: f.project.project_id } });
+  assert.deepEqual(invoked, { kind: "invoked", result: { project_id: f.project.project_id } });
   assert.equal(f.dual.services.project!.storage!.get("clicks"), "one");
 });
 
 test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner cannot return after grant withdrawal", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
   await f.warm();
-  const records = await f.host.withProject(f.project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = records.list().find(item => item.plugin_id === f.dual.id);
   assert.ok(record?.grants.includes(f.dual.read));
   const wait = f.holdOverview(), pending = f.post(route);
@@ -167,13 +169,16 @@ test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner
 
 test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed startup remain different", { timeout: 60_000 }, async t => {
   const f = await fixture(t);
-  await setMember(f, f.crashing.id, true);
+  // The crashing fixture is no catalog plugin: a Host fixture runs in each partition and is enabled where it runs (batch 109-3,
+  // `partitionPluginMembers`), so only the catalog's Inbox is added here.
   await setMember(f, "inbox", true);
   await f.warm();
   const read = await f.read();
   assert.equal(findCard(read, "io.molis.work.inbox")?.state, "ok");
   assert.equal(findCard(read, "io.molis.work.todo"), undefined, "Todo runs only where it is added (batch 108), and this project has not");
-  assert.notEqual(f.host.homePlugins?.installation(f.crashing.id)?.state, "running");
+  const crashedState = await f.host.withProject(f.project.reference, async runtime =>
+    (await runningPluginPlatform(runtime.store, f.project.project_id, f.crashing.id))?.runtime.list().find(record => record.plugin_id === f.crashing.id)?.state);
+  assert.ok(crashedState && crashedState !== "running", `the crashing plugin is installed and not running: ${crashedState}`);
   assert.equal(findCard(read, f.crashing.id)?.state, "unreadable");
   assert.equal(findCard(read, f.crashing.id)?.plugin_card?.enable, undefined);
 
@@ -212,7 +217,7 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
   const start = findCard(await f.read(), f.dual.id)?.plugin_card?.start?.[0];
   assert.ok(start?.kind === "invoke");
   const { records, storage } = await f.host.withProject(f.project.reference, runtime => ({
-    records: new SqlitePluginRuntimeRepository(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
   }));
   const original = records.get(start.installation.install_id);
   assert.ok(original?.grants.includes(f.dual.read));

@@ -1,4 +1,3 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
@@ -7,9 +6,9 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { createArtifactReferenceRenderer } from "@molis-ai/molis-work-app-workbench";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { armResponse, openAuditBrowser, releaseResponse, typeField, until, waitHeld, type AuditBrowser } from "./fixtures/workbench-audit-browser.js";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 test("W2-18-SETTINGS-LATE-01: a delayed failed settings load cannot replace another category or its unsaved input", { timeout: 120_000 }, async t => {
   const browser = await openAuditBrowser(t); if (!browser) return;
@@ -115,15 +114,15 @@ test("W2-18-MARKET-REFRESH-01: reopening the market after a switcher membership 
   assert.equal(await browser.evaluate(membership), initially ? "available" : "added");
 });
 
-async function installFileSource(browser: AuditBrowser, key: string, openId: string, read: () => string) {
+async function installFileSource(browser: AuditBrowser, admitted: Set<PluginDefinition>, key: string, openId: string, read: () => string) {
   assert.ok(browser.localHost);
   const kinds = [{ kind: key + "-file", title: key.toUpperCase() + " files", surface: "pages" }];
   const entries = defineFileEntriesAction("audit." + key + ".files.entries", 1, kinds, key + " files", ["audit:read"]);
   const content = defineFileContentAction("audit." + key + ".files.content", 1, kinds, key + " files", ["audit:read"]);
   const title = key.toUpperCase() + " document", subject = { kind: key + "-file", id: "same-id" };
-  const definition = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.audit." + key, version: "1.0.0", name: title,
+  const definition = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.audit." + key, version: "1.0.0", name: title,
     kind: "app", publisher: { publisher_id: "audit", signature: "audit-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "audit:read", required: false, reason: "Read fixture files" }], actions: [entries, content],
+    permissions: [{ permission: "audit:read", reason: "Read fixture files" }], actions: [entries, content],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject, revision: "1", title, folder: [], media_type: "text/plain", size: null, updated_at: null, open: { surface: "pages", id: openId } }]) },
@@ -131,8 +130,8 @@ async function installFileSource(browser: AuditBrowser, key: string, openId: str
     ] }; },
   });
   const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
-  const repository = await browser.localHost.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: browser.localHost.actionRegistry(reference), project_id: reference.project_id } });
+  admitted.add(definition);
+  const runtime = await projectPluginRuntime(browser.localHost, reference);
   const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["audit:read"] }).install.install_id;
   await runtime.start(installed);
   const sources = (await (await fetch(browser.origin + "/projects/" + browser.projectId + "/api/side/files/sources")).json()).sources as Array<{ id: string; kinds: Array<{ kind: string }> }>;
@@ -154,10 +153,12 @@ async function openFile(browser: AuditBrowser, target: { source: string; subject
 
 for (const first of ["success", "error"] as const) {
   test(`W2-18-FILE-PREVIEW-01: same-id files from real Runtime sources retain B's content, title and open target after A's delayed ${first}; handed previews and returning invalidate reads`, { timeout: 120_000 }, async t => {
-    const browser = await openAuditBrowser(t); if (!browser) return;
+    // The file sources are installed by hand into the project's Runtime, which runs them only as objects it was told of (S-75 ⑥).
+    const admitted = new Set<PluginDefinition>();
+    const browser = await openAuditBrowser(t, false, { installed: admitted }); if (!browser) return;
     const docA = await createPage(browser, "A backing document"), docB = await createPage(browser, "B backing document");
-    const a = await installFileSource(browser, "a", docA, () => { if (first === "error") throw new ActionError("audit.read_refused", "A fixture read refused"); return "A owner content"; });
-    const b = await installFileSource(browser, "b", docB, () => "B owner content");
+    const a = await installFileSource(browser, admitted, "a", docA, () => { if (first === "error") throw new ActionError("audit.read_refused", "A fixture read refused"); return "A owner content"; });
+    const b = await installFileSource(browser, admitted, "b", docB, () => "B owner content");
     try {
       await armResponse(browser, "file-A", "/api/side/files/content?source=" + encodeURIComponent(a.source));
       await openFile(browser, a); await waitHeld(browser, "file-A");

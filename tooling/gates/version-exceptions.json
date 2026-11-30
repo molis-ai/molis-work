@@ -138,12 +138,6 @@
     "reason": "生成插件工作区的初始包版本，属于被生成的插件，不是平台的版本。"
   },
   {
-    "file": "apps/local-host/src/plugin-builder/studio-ports.ts",
-    "name": "version",
-    "values": { "0.0.0": 1 },
-    "reason": "尚未发布的生成插件在创作台里预检时用的占位版本，发布时才有真实版本。"
-  },
-  {
     "file": "apps/local-host/src/plugin-builder/studio-preview.ts",
     "name": "version",
     "values": { "0.0.0": 1 },

@@ -6,7 +6,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorPluginSlotActions, createPluginConnectionsPort, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorPluginSlotActions, createPluginConnectionsPort, molisWorkHostProjectReference, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person } from "./fixtures/home-runtime.js";
@@ -33,11 +34,15 @@ async function transport(t: TestContext, directory: string) {
 
 test("S-57 S-69 RAC-654 RAC-657 a visible old tenant account reconnects through its existing form, keeps its binding and sends only to its confirmed site", { timeout: 120_000 }, async t => {
   const probe = connectionsProbe("tenantbrowser", { service: "jira" });
-  const browser = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, {}, { home: [probe.definition] });
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), and its installation slot is bound and
+  // listed there: the connections page opened in that project.
+  const browser = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined, {}, { project: [probe.definition] });
   if (!browser) return;
-  const { localHost, homeDirectory: home, origin, command, sessionId, evaluate, waitFor, click, navigate } = browser;
+  const { localHost, homeDirectory: home, origin, command, sessionId, evaluate, waitFor, click, navigate, web } = browser;
   assert.ok(localHost);
-  const { install } = await grantConnections(localHost, probe), network = await transport(t, home);
+  const created = await createProject(web, "旧站点重连");
+  const space = { project_id: created.project_id, reference: molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id }) };
+  const { install } = await grantConnections(localHost, space, probe), network = await transport(t, home);
   const port = createPluginConnectionsPort(home, network.options);
   // A new key is checked with its site before it goes in (§13.6 ④d): a stand-in site accepts it, and nothing leaves the machine.
   const realFetch = globalThis.fetch, checked: string[] = [];
@@ -50,13 +55,13 @@ test("S-57 S-69 RAC-654 RAC-657 a visible old tenant account reconnects through 
   const saved = withConnectorConnections(home, store => ({ old: store.createToken({ serviceId: "jira", displayName: "旧站点账号", token: `acme.atlassian.net|person@example.com|${originalSecret}` }),
     spare: store.createToken({ serviceId: "jira", displayName: "另一个旧账号", token: `acme.atlassian.net|person@example.com|${originalSecret}` }) }));
   const slot = { plugin_id: probe.id, install_id: install.install_id, slot_id: "github", service_id: "jira" };
-  await localHost.homeActionClient().invoke(person(["connectors:management:write"]), connectorPluginSlotActions.bind, { ...slot, connection_id: saved.old.connection_id });
+  await localHost.actionClient(space.reference).invoke(person(["connectors:management:write"], space.project_id), connectorPluginSlotActions.bind, { ...slot, connection_id: saved.old.connection_id });
   const bound = () => withConnectorConnections(home, store => store.binding(pluginSlotScope(install.install_id), probe.id, "github"));
   const request = (url: string) => port.request(slot, { url: new URL(url), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {}, current: () => {} });
   await assert.rejects(request("https://acme.atlassian.net/rest/api/3/myself"), error => code("connector.plugin_requests.connection_unavailable")(error) && /服务连接.*重新连接/.test((error as Error).message));
   assert.equal(network.seen.length, 0);
   assert.deepEqual(await port.describe(slot), { bound: true, display_name: "旧站点账号", state: "reauth_required" });
-  await navigate(() => command("Page.navigate", { url: origin + "/settings/connectors" }, sessionId));
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/connectors?project=" + space.project_id }, sessionId));
   await waitFor("document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && document.querySelector('[data-plugin-slot-account] + [data-mw-select-trigger]')");
   const select = "[data-plugin-slot-account]", row = "[data-plugin-slot]";
   assert.equal(await evaluate(`document.querySelector('${select}').value`), saved.old.connection_id);

@@ -60,9 +60,9 @@ function manifestFor(input: {
     publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
-      { permission: "ui:register", required: true, reason: "注册视图" },
-      ...(hasOutputs ? [{ permission: "artifact:write", required: true, reason: "发布端口值" }] : []),
-      ...(hasInputs ? [{ permission: "artifact:read", required: true, reason: "读取输入" }] : []),
+      { permission: "ui:register", reason: "注册视图" },
+      ...(hasOutputs ? [{ permission: "artifact:write", reason: "发布端口值" }] : []),
+      ...(hasInputs ? [{ permission: "artifact:read", reason: "读取输入" }] : []),
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },

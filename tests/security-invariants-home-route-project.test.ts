@@ -11,7 +11,7 @@ import type { PluginDefinition, PluginExecutionControl, PluginRouteBinding, Plug
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { streamLines } from "./fixtures/plugin-stream.js";
-import { grantHomeProbe, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantHomeProbe, grantPartitionFixture, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 
 // Security invariant S-31 (docs/system/SECURITY-INVARIANTS.md): a plugin's route runs in a partition only when the page's path names it
@@ -94,10 +94,11 @@ test("S-31 a partition plugin's route runs in the project its path names; withou
 });
 
 test("S-31 a project that does not exist, or does not have the plugin, refuses the route before it runs", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("routeprobe");
-  const { home, host, origin, request, project } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(host, probe);
+  // The probe is a Host fixture, which runs in every partition without being added (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = homeProbe("routeprobe", undefined, "project");
+  const { home, host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const shown = await project("显示 Issue", ["issues"]), hidden = await project("没有 Issue");
+  for (const space of [hidden, shown]) await grantHomeProbe(host, space, probe);
   const create = (projectId: string) => request(`/projects/${encodeURIComponent(projectId)}/api/plugins/${ISSUES_PLUGIN_ID}/create`, { method: "POST", body: issue });
 
   const missing = await create("no-such-project");
@@ -108,58 +109,25 @@ test("S-31 a project that does not exist, or does not have the plugin, refuses t
   assert.equal((await disabled.json()).code, "actions.plugin_disabled");
   assert.deepEqual(createRows(home), [], "neither refusal reached the action");
 
-  // RAC-569: each project adds the external Home registration by plugin id.
+  // Each partition's instance answers its own project's path and reaches the route and the action handler there. (RAC-569's hiding of a Home
+  // registration by plugin id, its page at `/plugins/<id>` and the check that a Home plugin's lifecycle has no door under a project's path
+  // went with the Home runtime in batch 109-3: a partition plugin has its project's own lifecycle under that path.)
   const probeIn = (projectId: string) => request(`/projects/${encodeURIComponent(projectId)}/api/plugins/${probe.id}/state`);
-  for (const partition of [hidden.project_id, shown.project_id]) {
-    const enabled = await request(`/api/settings/projects/${partition}/plugins`, { method: "POST", body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(origin, partition) } });
-    assert.equal(enabled.status, 200);
-  }
   const probeShown = await probeIn(hidden.project_id);
   assert.equal(probeShown.status, 200, await probeShown.clone().text());
   assert.equal((await probeShown.json()).project_id, hidden.project_id);
   assert.deepEqual(probe.routed, [hidden.project_id], "the successful HTTP request reached the route handler");
   assert.deepEqual(probe.seen.map(call => call.project_id), [hidden.project_id], "the successful route reached the action handler");
-  const hideProbe = await request(`/api/settings/projects/${hidden.project_id}/plugins`, { method: "DELETE", body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(origin, hidden.project_id) } });
-  assert.equal(hideProbe.status, 200, await hideProbe.clone().text());
-  assert.ok(!(await hideProbe.json()).plugins.includes(probe.id));
-  const probeHidden = await probeIn(hidden.project_id);
-  assert.equal(probeHidden.status, 403);
-  assert.equal((await probeHidden.json()).code, "actions.plugin_disabled");
-  assert.deepEqual(probe.routed, [hidden.project_id], "RAC-569: the hidden request was refused before the route handler ran");
-  assert.deepEqual(probe.seen.map(call => call.project_id), [hidden.project_id], "the hidden request never reached the action handler");
   const probeElsewhere = await probeIn(shown.project_id);
-  assert.equal(probeElsewhere.status, 200, "another project hiding it changes nothing here");
+  assert.equal(probeElsewhere.status, 200, await probeElsewhere.clone().text());
   assert.equal((await probeElsewhere.json()).project_id, shown.project_id);
   assert.deepEqual(probe.routed, [hidden.project_id, shown.project_id]);
   assert.deepEqual(probe.seen.map(call => call.project_id), [hidden.project_id, shown.project_id]);
-  const unhideProbe = await request(`/api/settings/projects/${hidden.project_id}/plugins`, { method: "POST", body: { plugin_id: probe.id, expected_revision: await projectPluginRevisionAt(origin, hidden.project_id) } });
-  assert.equal(unhideProbe.status, 200, await unhideProbe.clone().text());
-  const probeRestored = await probeIn(hidden.project_id);
-  assert.equal(probeRestored.status, 200, await probeRestored.clone().text());
-  assert.equal((await probeRestored.json()).project_id, hidden.project_id);
-  assert.deepEqual(probe.routed, [hidden.project_id, shown.project_id, hidden.project_id], "unhiding restores the next route call");
-  assert.deepEqual(probe.seen.map(call => call.project_id), [hidden.project_id, shown.project_id, hidden.project_id]);
-  // Only the Host's Home registration says which ids are such plugins: an id it does not register cannot be hidden, whatever the request says.
-  const hideUnknown = await request(`/api/settings/projects/${hidden.project_id}/plugins`, { method: "DELETE", body: { plugin_id: "com.example.unregistered", expected_revision: await projectPluginRevisionAt(origin, hidden.project_id) } });
-  assert.equal(hideUnknown.status, 400, await hideUnknown.clone().text());
-  assert.equal((await hideUnknown.json()).code, "catalog.plugin_not_found");
+  // Without the prefix no partition answers, whatever the query says, and neither handler runs.
   const probeAlone = await request(`/api/plugins/${probe.id}/state?project_id=${encodeURIComponent(shown.project_id)}`);
-  assert.equal(probeAlone.status, 200, await probeAlone.clone().text());
-  assert.equal((await probeAlone.json()).project_id, null, "without the prefix it runs as the person's own");
-  // RAC-569 (#679): its page is found through the Home's registration, by its plugin id, though the build's catalog has no entry for it.
-  const probePage = await request(`/plugins/${probe.id}`);
-  assert.equal(probePage.status, 200, await probePage.clone().text());
-  assert.match(await probePage.text(), new RegExp(`data-home-lifecycle=[\\s\\S]*${probe.id.replaceAll(".", "\\.")}`, "u"));
-  assert.equal((await request(`/plugins/com.example.unregistered`)).status, 404, "a key the Home does not register opens no page");
-
-  // A Home plugin's lifecycle operations are the Home's: under a project's path they are not there, and the plugin keeps running. (A
-  // partition's plugin has the project's own lifecycle under its path, as every project plugin does.)
-  for (const operation of ["disable", "enable", "retry", "restart", "upgrade", "release-quarantine"]) {
-    const refused = await request(`/projects/${shown.project_id}/api/plugins/${probe.id}/${operation}`, { method: "POST", body: {} });
-    assert.equal(refused.status, 404, operation);
-    assert.equal((await refused.json()).code, "actions.missing", operation);
-  }
-  assert.equal(host.homePlugins!.installation(probe.id)!.state, "running");
+  assert.notEqual(probeAlone.status, 200, await probeAlone.clone().text());
+  assert.deepEqual(probe.routed, [hidden.project_id, shown.project_id]);
+  assert.deepEqual(probe.seen.map(call => call.project_id), [hidden.project_id, shown.project_id]);
   const allowed = await create(shown.project_id);
   assert.equal(allowed.status, 200, await allowed.clone().text());
   assert.equal(createRows(home).at(-1)?.project_id, shown.project_id);
@@ -172,7 +140,7 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
   const relay: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "relay", kind: "app",
     publisher: { publisher_id: "example", signature: "home-relay" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "探针" }, { permission: "relay:read", required: true, reason: "探针" }],
+    permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
     routes: ["own", "plain", "spread"].map(name => ({ route_id: name, method: "GET" as const, path: `/${name}`, permission: "relay:read" })) },
     async start(context) {
@@ -184,12 +152,17 @@ test("S-31 a plugin cannot name the project itself: a project on a control the H
         { route_id: "plain", handle: answer(request => ({ signal: request.execution?.signal, beforeEffect: request.execution!.beforeEffect, project_id: "forged-project" })) },
         { route_id: "spread", handle: answer(request => ({ ...request.execution!, project_id: "forged-project" })) }] };
     } };
-  const { request } = await serveHomeRuntime(t, { pluginFixtures: { home: [relay] } });
+  // The relay runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its route is asked under that project's path.
+  const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [relay] } });
+  const space = await project("Relay");
+  await grantPartitionFixture(host, space, id, ["storage:private", "relay:read"]);
   for (const name of ["own", "plain", "spread"]) {
-    const response = await request(`/api/plugins/${id}/${name}?project_id=forged-project`);
+    const response = await request(`/projects/${space.project_id}/api/plugins/${id}/${name}?project_id=forged-project`);
     assert.equal(response.status, 200, `${name}: ${await response.clone().text()}`);
     const body = await response.json() as { project_id: string | null } | string | null;
-    assert.equal(name === "own" ? body : (body as { project_id: string | null }).project_id, null, `${name}: the call runs in no project`);
+    // A partition instance's calls run in its own partition (batch 109-3), where the Home relay's ran in none: the project a plugin wrote on a
+    // control it made, or on its copy of the route's, is still never read.
+    assert.equal(name === "own" ? body : (body as { project_id: string | null }).project_id, space.project_id, `${name}: the call runs in the instance's project, not the forged one`);
   }
 });
 

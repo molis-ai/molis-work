@@ -4,8 +4,15 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+
+/** Command actions a fixture plugin provides itself, with their handlers made from its started context (`services.reviews` is asked from inside one). */
+export interface ProvidedActions {
+  readonly definitions: readonly ActionDefinition[];
+  handlers(context: PluginStartContext): readonly ActionHandlerBinding[];
+}
 
 /*
  * A Host operation a person reviews is asked for by a plugin through its SDK, with the caller the Host issued its session, and
@@ -14,25 +21,37 @@ import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, host
  */
 
 /** Plugins calling `host`'s actions in `reference`, started the way the Host starts them; their store is `databasePath`. */
-export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProjectReference, databasePath: string) {
+/**
+ * Manifest `reviews` for the kinds `permissions` name (batch 109-2: a plugin declares each kind it starts next to its `review:<kind>`
+ * permission; the platform keeps no list). Nothing when no permission names one, so a plugin that asks for none declares none.
+ */
+export function declaredReviews(name: string, permissions: PluginManifest["permissions"]): Pick<PluginManifest, "reviews"> {
+  const kinds = permissions.filter(entry => entry.permission.startsWith("review:") && entry.permission.length > "review:".length)
+    .map(entry => ({ kind: entry.permission.slice("review:".length), document: "operation" as const, title_text: { key: `${name}.review.title` }, writes_workspace: true }));
+  return kinds.length ? { reviews: { kinds } } : {};
+}
+
+export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProjectReference, databasePath: string, options: { reviewPorts?: () => PluginReviewsHostPorts | undefined } = {}) {
   const store = new LocalProjectDatabase(databasePath);
   const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: { registry: host.actionRegistry(reference),
     client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, project_id: reference.project_id },
     project_id: reference.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, ui: new UiHost(), dependencyCheck: hostDependencyCheck(host.client(reference)),
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), ...(options.reviewPorts ? { reviewPorts: options.reviewPorts } : {}) }),
+    { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
   const started = new Map<string, PluginStartContext>(), installs: string[] = [];
   return {
     runtime,
     /** Installs and starts `plugin_id`, declaring `permissions`, consuming `consumes` and granted `grants`; returns its installation. */
-    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[]): Promise<string> {
+    async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [...grants], definition: {
         manifest: { schema_version: 1, host_api_version: 1, plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-        async start(context) { started.set(plugin_id, context); return { kind: "app" }; } } });
+          permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
+          ...(provided ? { actions: [...provided.definitions] } : {}) },
+        async start(context) { started.set(plugin_id, context); return provided ? { kind: "app", actions: [...provided.handlers(context)] } : { kind: "app" }; } } });
       installs.push(install.install_id);
       await runtime.start(install.install_id);
       return install.install_id;

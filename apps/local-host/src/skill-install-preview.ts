@@ -54,9 +54,10 @@ function preview(skill: Skill, change?: SkillInstallPreview['change']): SkillIns
 /**
  * The preview's `skills`: each Skill of `next`, and in an upgrade (`installed` given) each one's change and each installed Skill the
  * upgrade removes. A Skill whose body or resources changed while its `version` stayed, or whose `version` went down, refuses the whole
- * package with `plugin.declaration_invalid`, naming each such Skill (SKC-04): the Host never makes up a version for it.
+ * package with `plugin.declaration_invalid`, naming each such Skill (SKC-04): the Host never makes up a version for it. A Skill pack replacing
+ * the installed one (`checkVersions` false, user decision 2026-11-28) is compared without that rule: Skill packs have no versions.
  */
-export function skillInstallPreviews(next: PackagedSkillSet, installed?: PackagedSkillSet): SkillInstallPreview[] {
+export function skillInstallPreviews(next: PackagedSkillSet, installed?: PackagedSkillSet, checkVersions = true): SkillInstallPreview[] {
   const skills = skillsOf(next), before = installed ? skillsOf(installed) : undefined;
   const problems: Array<{ skill_id: string; reason: string }> = [];
   const previews = [...skills.values()].map(skill => {
@@ -68,7 +69,7 @@ export function skillInstallPreviews(next: PackagedSkillSet, installed?: Package
     else if (change && version === was) problems.push({ skill_id: skill.declaration.skill_id, reason: `${change === 'body_changed' ? '正文' : '附带文件'}变了，版本仍是 ${was}：要把版本加一` });
     return preview(skill, change);
   });
-  if (problems.length) refuseDeclarations(problems);
+  if (checkVersions && problems.length) refuseDeclarations(problems);
   for (const held of before?.values() ?? []) if (!skills.has(held.declaration.skill_id)) previews.push(preview(held, 'removed'));
   return previews;
 }

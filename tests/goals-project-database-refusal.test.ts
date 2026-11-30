@@ -87,10 +87,10 @@ async function developmentState(t: TestContext) {
   await mkdir(join(sample, "node_modules/@molis-ai"), { recursive: true });
   await symlink(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
   const manifest = JSON.parse(await readFile(join(sample, "manifest.json"), "utf8")) as {
-    permissions: Array<{ permission: string; required: boolean; reason: string }>;
+    permissions: Array<{ permission: string; reason: string }>;
     capabilities: { provides: string[]; consumes: string[] };
   };
-  manifest.permissions.push({ permission: "goals:read", required: true, reason: "Read Goals snapshot during development refusal test" });
+  manifest.permissions.push({ permission: "goals:read", reason: "Read Goals snapshot during development refusal test" });
   manifest.capabilities.consumes.push("goals.snapshot.read");
   await writeFile(join(sample, "manifest.json"), JSON.stringify(manifest, null, 2));
   const sampleSource = await readFile(join(sample, "index.mjs"), "utf8");

@@ -16,12 +16,12 @@ export class GoalQueryFactsRepository {
     return this.db.prepare("SELECT 1 AS found FROM boards").get() ? [libraryPartition(this.db)] : [];
   }
 
-  listWorkEventGoalLinks(_projectId: string): GoalWorkEventLinkRecord[] {
+  listWorkEventGoalLinks(): GoalWorkEventLinkRecord[] {
     return (this.db.prepare("SELECT event_id, goal_id FROM goal_work_events ORDER BY journal_seq")
       .all() as Row[]).map(row => ({ goal_id: rowText(row.goal_id), event_id: rowText(row.event_id) }));
   }
 
-  listDependencies(_projectId: string, goalId: string): GoalDependencyFact[] {
+  listDependencies(goalId: string): GoalDependencyFact[] {
     return (this.db.prepare(`
       SELECT g.goal_id, g.title, g.fulfillment_state, g.validity_state
       FROM goal_relations r JOIN goals g ON g.goal_id = r.to_goal_id
@@ -35,7 +35,7 @@ export class GoalQueryFactsRepository {
     }));
   }
 
-  activeReplacement(_projectId: string, goalId: string): GoalReplacementFact | null {
+  activeReplacement(goalId: string): GoalReplacementFact | null {
     const row = this.db.prepare(`
       SELECT relation.relation_id, replacement.goal_id AS replacement_goal_id,
         replacement.title AS replacement_goal_title

@@ -34,8 +34,8 @@ function feedModules(store: LocalProjectDatabase): {
 } {
   let feed!: FeedModule;
   const attention = new AttentionModule(store.db, {
-    exists: (projectId, subjectType, subjectId) =>
-      subjectType === "feed_item" && feed.query.exists(projectId, subjectId),
+    exists: (_projectId, subjectType, subjectId) =>
+      subjectType === "feed_item" && feed.query.exists(subjectId),
   });
   feed = new FeedModule(fromProjectConnection(store.db), unassignedFeedAttention(attention), {
     ledger: feedLedger(createContextLedger(store.db, { authorize: (access) => access.scope.kind === "personal" })),

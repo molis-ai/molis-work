@@ -1,7 +1,7 @@
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { execFileSync } from "node:child_process";
-import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { signedAgentPackage, newPublisher, PACKAGE_PLUGIN_ID } from "./fixtures/sandbox-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
@@ -21,6 +21,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentD
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { roleOf } from "./fixtures/assistant-roles.js";
+import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
@@ -214,7 +215,7 @@ test("RAC-193 PG-051 two installations side by side: one stopping leaves the oth
       const ids = (platform: ReturnType<typeof platformIn>) => platform.platform.runtime.list().filter(record => record.plugin_id === AGENT_PROBE).map(record => record.install_id);
       assert.equal(new Set([...ids(first), ...ids(second)]).size, 2, "two installations, one per signature");
       const registry = homeAgentDefinitions(home);
-      // RAC-198: two installations are what the “多个安装” notice is for (one plugin's Home and project halves are one: tests/dual-instance-declaration.test.ts).
+      // RAC-198: two installations are what the “多个安装” notice is for.
       const notes = () => registry.registrations().find(row => row.owner_id === AGENT_PROBE)?.notes ?? [];
       assert.ok(notes().some(note => note.includes("此插件有多个安装")), JSON.stringify(notes()));
       const [view] = registry.prompts().filter(item => item.owner_id === AGENT_PROBE);
@@ -379,10 +380,11 @@ test("RAC-196 PG-051 Q1 b a stopped installation's declaration comes back as not
     } finally { rmSync(afterUninstall, { recursive: true, force: true }); }
   }));
 
-test("RAC-2636/2641/2643 signed mixed registrations survive two projects, Home controls, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+// Batch 109-3: a signed package is installed in partitions only, so the Home-scope package and the Home settings door this test also drove
+// are gone with the mechanism; its personal edit, cold recovery and tampered-package checks run on the partition package.
+test("RAC-2636/2641/2643 signed mixed registrations survive two projects, cold recovery and failed upgrades", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
   const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
   let host = h.host;
-  let settings: Awaited<ReturnType<typeof serveTestHost>> | undefined;
   const initial = signedAgentPackage(publisher, { version: "1.1.0" });
   const install = async (project: typeof a, bundle: typeof initial) => {
     const client = host.actionClient(project.reference), caller = person(project.project_id);
@@ -428,50 +430,56 @@ test("RAC-2636/2641/2643 signed mixed registrations survive two projects, Home c
     complete(PACKAGE_PLUGIN_ID);
     const restored = reg.signedRoles().find(item => item.owner_id === PACKAGE_PLUGIN_ID)!;
     assert.equal(restored.default_ref.source.plugin_version, "1.2.0"); assert.equal(reg.signedMaterial(restored.install_id, restored.default_ref).body, "我的角色修订");
-    const homeId = "com.example.signed-home-agent", homeBundle = signedAgentPackage(publisher, { pluginId: homeId, scope: "home", version: "1.1.0" });
-    await install(a, homeBundle); complete(homeId);
-    const homePrompt = reg.prompts().find(item => item.owner_id === homeId && item.kind === "agent")!;
-    reg.save(homePrompt.key, "个人角色修订", null, LOCAL_PERSON_ACTOR_ID);
     await h.close(); await host.close();
     const cold = execFileSync(process.execPath, ["--input-type=module", "-e", `
       import { MolisWorkLocalHost, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
-      const [home, reference, promptKey, homeKey] = process.argv.slice(1);
+      const [home, reference, promptKey] = process.argv.slice(1);
       const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
       try {
         const ref = JSON.parse(reference);
         await host.inspectActions({ actor_id: "web-user", audience: "user", project_id: ref.project_id, permissions: [] }, ref);
         const registry = homeAgentDefinitions(home);
-        console.log(JSON.stringify({ recovered: true, project: registry.prompt(promptKey), home: registry.prompt(homeKey), methods: registry.methods() }));
+        console.log(JSON.stringify({ recovered: true, project: registry.prompt(promptKey), methods: registry.methods() }));
       } finally { await host.close(); }
-    `, h.home, JSON.stringify(a.reference), prompt.key, homePrompt.key], { encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
+    `, h.home, JSON.stringify(a.reference), prompt.key], { encoding: "utf8", timeout: 30_000, maxBuffer: 4 * 1024 * 1024 });
     const persisted = JSON.parse(cold.split("\n").find(line => line.startsWith('{"recovered":'))!);
     assert.equal(persisted.project.body, "我的角色修订"); assert.equal(persisted.project.default_ref.source.plugin_version, "1.2.0");
-    assert.equal(persisted.home.body, "个人角色修订");
-    assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID || item.owner_id === homeId).length, 2);
+    assert.equal(persisted.methods.filter((item: { owner_id: string }) => item.owner_id === PACKAGE_PLUGIN_ID).length, 1);
     host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null });
-    await host.inspectActions(person(a.project_id), a.reference); complete(PACKAGE_PLUGIN_ID); complete(homeId);
+    await host.inspectActions(person(a.project_id), a.reference); complete(PACKAGE_PLUGIN_ID);
     const recovered = homeAgentDefinitions(h.home);
     assert.equal(recovered.prompt(prompt.key).body, "我的角色修订"); assert.equal(recovered.prompt(prompt.key).default_ref!.source.plugin_version, "1.2.0");
-    assert.equal(recovered.prompt(homePrompt.key).body, "个人角色修订");
-    settings = await serveTestHost(null, { home: h.home, host });
-    const oldSelection = (await consumer().service.reads.methods(null)).find(roleOf(homeId))!;
-    assert.equal((await consumer().service.reads.readRole(null, oldSelection)).body, "个人角色修订");
-    await settings.web.post("/api/settings/plugin-permissions/disable", { plugin_id: homeId });
-    await assert.rejects(consumer().service.reads.readRole(null, oldSelection));
-    await settings.web.post("/api/settings/plugin-permissions/enable", { plugin_id: homeId }); complete(homeId);
-    const listed = await settings.web.post<{ plugins: Array<{ plugin_id: string; uninstall_target?: unknown }> }>("/api/settings/plugin-permissions/list", {});
-    await settings.web.post("/api/settings/plugin-permissions/uninstall", { plugin_id: homeId, keep_data: true, target: listed.plugins.find(row => row.plugin_id === homeId)!.uninstall_target });
-    assert.equal(recovered.prompts().some(item => item.owner_id === homeId), false);
-    await install(a, homeBundle); complete(homeId);
-    await assert.rejects(consumer().service.reads.readRole(null, oldSelection), /版本已变化/);
-    const current = (await consumer().service.reads.methods(null)).find(roleOf(homeId))!;
-    assert.equal((await consumer().service.reads.readRole(null, current)).body, "个人角色修订");
-    const directory = new SandboxPackageStore(h.home).load(homeId, publisher.identity, "1.1.0").directory;
-    await settings.close(); settings = undefined; await host.close();
+    const offered = () => consumer().service.reads.methods(null, { project_ref: a.reference });
+    assert.ok((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), "its role is offered before the kept package is changed");
+    const directory = new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, publisher.identity, "1.2.0").directory;
+    await host.close();
     const stored = join(directory, "bundle.json"); chmodSync(stored, 0o600);
     const changed = JSON.parse(readFileSync(stored, "utf8")); changed.payload.files.find((item: { path: string }) => item.path === "agent/role.md").content_base64 = Buffer.from("被篡改的正文").toString("base64"); writeFileSync(stored, JSON.stringify(changed)); chmodSync(stored, 0o400);
     host = new MolisWorkLocalHost({ homeDirectory: h.home, completeText: null }); await host.inspectActions(person(a.project_id), a.reference);
-    assert.equal((await consumer().service.reads.methods(null)).some(roleOf(homeId)), false);
-    await assert.rejects(consumer().service.reads.readRole(null, current));
-  } finally { await settings?.close(); await host.close(); }
+    assert.equal((await offered()).some(roleOf(PACKAGE_PLUGIN_ID)), false, "a tampered kept package offers no role");
+  } finally { await host.close(); }
+});
+
+test("P1-10 a signed package taken out of a project stops offering its role there at once, and the project it stays in keeps offering it", { skip: process.platform !== "darwin", timeout: 120_000 }, async t => {
+  const h = await openTestHome(t), a = await h.createProject("正文 A"), b = await h.createProject("正文 B"), publisher = newPublisher();
+  const bundle = signedAgentPackage(publisher, { version: "1.1.0" });
+  for (const project of [a, b]) {
+    const client = h.host.actionClient(project.reference), caller = person(project.project_id);
+    const preview = await client.invoke(caller, pluginInstallActions.preview, { bundle }) as { preview_id: string };
+    await client.invoke(caller, pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true, pin_label: "Signed text" });
+  }
+  const consumer = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost: new AgentHost({ reviews: new AgentReviewQueue() }), agentReady: async () => {}, projectTitle: async () => "正文", pages: async () => [] });
+  const offered = async (project: typeof a) => (await consumer.service.reads.methods(null, { project_ref: project.reference })).some(roleOf(PACKAGE_PLUGIN_ID));
+  assert.equal(await offered(a), true);
+  // The person takes it out of A in the project's plugin settings: a membership write, not an uninstall.
+  const catalog = h.host.projectCatalogActions.passiveClient(a.reference), caller = { ...person(a.project_id), permissions: ["projects:settings"] };
+  const exact = <A extends object>(action: A) => ({ ...action, provider_id: PROJECT_WORKSPACE_PROVIDER_ID });
+  const membership = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+  assert.ok(membership.plugins.includes(PACKAGE_PLUGIN_ID), JSON.stringify(membership.plugins));
+  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: false, expected_revision: membership.revision });
+  assert.equal(await offered(a), false, "its role goes from the project it was taken out of");
+  assert.equal(await offered(b), true, "and stays where it is still a member");
+  const removed = await catalog.invoke(caller, exact(projectPluginActions.get), {}) as VersionedProjectPluginMembership;
+  await catalog.invoke(caller, exact(projectPluginActions.set), { plugin_id: PACKAGE_PLUGIN_ID, enabled: true, expected_revision: removed.revision });
+  assert.equal(await offered(a), true, "added back, it offers its role there again");
 });

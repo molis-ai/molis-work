@@ -15,8 +15,6 @@ import { randomUUID } from 'node:crypto';
 
 export interface SandboxServiceContext {
   readonly identity: Readonly<SandboxIdentity>; readonly signal: AbortSignal; readonly operationId: string;
-  /** The Host's opaque subject, carried only for the current runner call. */
-  readonly projectReach?: object;
   /** Recheck the original Host invocation after waits and immediately before a side effect. */
   beforeEffect?(): Promise<void>;
 }
@@ -31,8 +29,8 @@ export interface SandboxServices {
   resource?: { read(context: SandboxServiceContext, name: string): Promise<string> };
   /** The plugin's own tables in the project's library (`sandboxDatabase` over `services.project_database`). */
   projectDatabase?: SandboxDatabaseService;
-  /** The plugin's own library in the Home (`sandboxDatabase` over `services.database_statements`, BL-490); only the Home Runtime builds it. */
-  homeDatabase?: SandboxDatabaseService;
+  /** The plugin's own library in the partition it runs in (`sandboxDatabase` over `services.database_statements`, `databases.partition`, batch 109-3). */
+  database?: SandboxDatabaseService;
   /** The activation's `services.interaction`: drawing only, so no effect is declared or granted for it (S-56). */
   interaction?: PluginInteractionClient;
   /** The activation's `services.connections`: requests through the account the person bound to a slot (S-57, S-60). */
@@ -78,7 +76,7 @@ export class SandboxBroker {
   }
   /** `connections`: the call's own (S-95), in the activation's place, from the Host's proxy alone; `images`: the runner call's held image result (BL-918). */
   invoke(operation: SandboxOperationContract, signal: AbortSignal, method: SandboxSdkMethod, args: SandboxJson[], guard?: () => Promise<void>, serviceTimeoutMs = this.limits.serviceTimeoutMs,
-    connections: PluginConnectionsClient | undefined = this.services.connections, projectReach?: object, images?: SandboxImageHolder): Promise<SandboxJson> {
+    connections: PluginConnectionsClient | undefined = this.services.connections, images?: SandboxImageHolder): Promise<SandboxJson> {
     try { this.calls.consume(); assertJson(args); } catch (error) { return Promise.reject(error); }
     return this.queue.submit(async () => {
       signal.throwIfAborted();
@@ -91,7 +89,7 @@ export class SandboxBroker {
         lifetime.signal.addEventListener('abort', forwardAbort, { once: true });
         if (lifetime.signal.aborted) forwardAbort();
       }
-      const context: SandboxServiceContext = { identity: this.identity, signal: modelRequest?.signal ?? lifetime.signal, operationId: operation.id, beforeEffect, projectReach };
+      const context: SandboxServiceContext = { identity: this.identity, signal: modelRequest?.signal ?? lifetime.signal, operationId: operation.id, beforeEffect };
       try {
         await lifetime.wait(beforeEffect());
         const result = await lifetime.wait(this.dispatch(context, operation, method, args, connections, images));
@@ -224,7 +222,7 @@ export class SandboxBroker {
     result.validateResult();
     return modelResultJson(result);
   }
-  private async dispatchBackground(context: SandboxServiceContext, operation: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], { permit, count, string, missing }: DispatchGuards): Promise<SandboxJson> {
+  private async dispatchBackground(operation: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], { permit, count, string, missing }: DispatchGuards): Promise<SandboxJson> {
     // The Host's client asks the Manifest's `background_job` metadata on the plugin's own concurrent action, the running instance and the original
     // caller's authority (before the Host accepts, and again at each `beforeEffect` of the run). Here: only a command starts or cancels work, the
     // operation that runs is one the contract names and the person approved, its input is checked before anything is accepted, and the number of
@@ -248,7 +246,7 @@ export class SandboxBroker {
     this.accepting += 1;
     let execution: PluginBackgroundExecution<SandboxJson>;
     try { execution = await background.client.start(control => background.lane.run(target, input, { signal: control.signal, beforeEffect: control.beforeEffect,
-      assert_authority_current: control.assert_authority_current, projectReach: context.projectReach })); }
+      assert_authority_current: control.assert_authority_current })); }
     finally { this.accepting -= 1; }
     if (this.stopped) {
       execution.cancel();
@@ -296,20 +294,21 @@ export class SandboxBroker {
         return null;
       });
     }
-    for (const key of ['projectDatabase', 'homeDatabase'] as const) {
+    for (const key of ['projectDatabase', 'database'] as const) {
       if (!method.startsWith(`${key}.`)) continue;
-      // The same statements over two libraries (the project's, the Home's): the effect names which, the Host's service is the one it built for it.
-      const database = this.services[key];
+      // The same statements over two libraries (the partition's main database, the plugin's own library in the partition): the effect names
+      // which, the Host's service is the one it built for it.
+      const library = this.services[key];
       if (method === `${key}.transaction`) {
         count(1); permit(key, 'write');
         const statements = sandboxStatements(args[0], key === 'projectDatabase');
-        return database ? database.transaction(context, statements) : missing();
+        return library ? library.transaction(context, statements) : missing();
       }
       if (method !== `${key}.get` && method !== `${key}.all`) throw new SandboxError('sandbox.invalid_request', 'Unknown database method');
       count(2); permit(key, 'read');
       const statement = sandboxStatement(args[0], args[1]);
-      if (!database) return missing();
-      return method === `${key}.get` ? database.get(context, statement) : database.all(context, statement);
+      if (!library) return missing();
+      return method === `${key}.get` ? library.get(context, statement) : library.all(context, statement);
     }
     if (method === 'connections.request') {
       // The slot is the Manifest's, the account is the person's: the plugin names neither the origin nor a credential. The Host's client
@@ -336,7 +335,7 @@ export class SandboxBroker {
     }
     if (method.startsWith('model.')) return this.dispatchModel(context, operation, method, args, guards);
     if (method.startsWith('imageGeneration.')) return imageGenerationCall(this.services.imageGeneration, images, context, operation, method, args, guards);
-    if (method.startsWith('background.')) return this.dispatchBackground(context, operation, method, args, guards);
+    if (method.startsWith('background.')) return this.dispatchBackground(operation, method, args, guards);
     if (method.startsWith('interaction.')) {
       // Drawing reads only what the plugin passes and writes nothing; the Host checks each drawing's shape, the channel that it is an object.
       const object = <T>(index: number): T => {

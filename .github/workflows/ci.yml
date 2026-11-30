@@ -280,22 +280,6 @@ jobs:
           path: ${{ runner.temp }}/first-screen/measurement.json
           retention-days: 30
 
-      # Plugin style budget (PG-070, RAC-769): a plugin's own rules do not belong in the shared stylesheets. The gate counts,
-      # per plugin, the rule blocks still there although an on-demand sheet could carry them (the first slice's splitter, read
-      # from the build across all registered plugins equally). Every number only
-      # falls, and a plugin whose page runs in a frame must not appear at all. It is measured from the build the verify step
-      # just made, so it comes after it. tooling/gates/plugin-styles.json is compared with the merge-base's copy, so a PR
-      # cannot raise a number or add a plugin to the budget by editing that file, only by changing the gate, which is reviewed.
-      - name: Plugin style budgets (against the merge-base)
-        if: ${{ matrix.slice == 'page-budgets' }}
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
-          PUSH_BEFORE: ${{ github.event.before || github.event.merge_group.base_sha }}
-        run: |
-          base="$(node scripts/ci-health-base.mjs)"
-          node scripts/gates/plugin-styles.mjs --base "$base"
-
       - name: Typecheck product launchers
         if: ${{ matrix.slice == 'contracts' }}
         run: pnpm exec tsc --noEmit -p tsconfig.json

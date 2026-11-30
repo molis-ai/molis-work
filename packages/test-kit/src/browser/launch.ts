@@ -25,10 +25,22 @@ const STANDARD_ARGS = [
   "--disable-component-update", "--disable-extensions", "--disable-background-timer-throttling",
   "--disable-renderer-backgrounding", "--disable-backgrounding-occluded-windows", "--no-first-run",
   "--no-default-browser-check", "--remote-debugging-port=0",
+  // Optimization Guide fetches its on-device models (CRX3 files from optimizationguide-pa.googleapis.com/downloads) through
+  // Chrome's download service even with the flags above, and those downloads land in the folder `Browser.setDownloadBehavior`
+  // gives the page, as `downloads.html(.crdownload)`, with no `Browser.downloadWillBegin` (BL-test-browser-stray-download).
+  "--disable-features=OptimizationHints",
   // A desktop with a mouse (hover, fine pointer), as headless Chrome on macOS reports by itself: on Linux it finds no pointing
   // device and reports `hover: none`, which the pages rightly treat as a touch screen. Touch emulation still overrides it.
   "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",
 ] as const;
+const DISABLE_FEATURES = "--disable-features=";
+/** Chrome keeps only the last `--disable-features`, so one in `extraArgs` is folded into the standard one instead of replacing it. */
+function launchArgs(profileDirectory: string, extraArgs: readonly string[]): string[] {
+  const extraFeatures = extraArgs.filter(arg => arg.startsWith(DISABLE_FEATURES)).flatMap(arg => arg.slice(DISABLE_FEATURES.length).split(",")).filter(Boolean);
+  const standard = STANDARD_ARGS.map(arg => arg.startsWith(DISABLE_FEATURES) && extraFeatures.length
+    ? `${DISABLE_FEATURES}${[...new Set([...arg.slice(DISABLE_FEATURES.length).split(","), ...extraFeatures])].join(",")}` : arg);
+  return [...standard, `--user-data-dir=${profileDirectory}`, ...extraArgs.filter(arg => !arg.startsWith(DISABLE_FEATURES)), "about:blank"];
+}
 const DEBUGGER_LINE = /DevTools listening on (ws:\/\/\S+)/;
 /** What of Chrome's stderr is kept: enough to hold the debugger line and the tail an error message quotes. */
 const STDERR_WINDOW = 8_192;
@@ -95,7 +107,7 @@ async function shutdown(child: ChildProcess, debuggerUrl?: string): Promise<void
 export async function launchHeadlessChrome(options: LaunchHeadlessChromeOptions): Promise<LaunchedChrome> {
   const startTimeoutMs = options.startTimeoutMs ?? 30_000;
   const child = spawn(options.executable,
-    [...STANDARD_ARGS, `--user-data-dir=${options.profileDirectory}`, ...(options.extraArgs ?? []), "about:blank"],
+    launchArgs(options.profileDirectory, options.extraArgs ?? []),
     { stdio: ["ignore", "ignore", "pipe"] });
   let debuggerUrl: string;
   try {

@@ -26,7 +26,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 '--banner:js=(host) => {' --footer:js=} --define:WORK_BRIEF_CSS=\"$(node tooling/minify-styles.mjs)\" --outfile=dist/work-brief-client.js && node ../../../scripts/client-literals.mjs --factory dist/work-brief-client.js",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 '--banner:js=(host) => {' --footer:js=} --define:WORK_BRIEF_CSS=\"$(node ../../../tooling/minify-styles.mjs WORK_BRIEF_STYLES)\" --outfile=dist/work-brief-client.js && node ../../../scripts/client-literals.mjs --factory dist/work-brief-client.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {

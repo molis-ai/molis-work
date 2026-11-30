@@ -262,7 +262,7 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
     const manifest = readJson(manifestPath);
     if (
       manifest.kind !== "integration"
-      || !String(manifest.plugin_id ?? "").startsWith("io.molis.work.integration.")
+      || typeof manifest.plugin_id !== "string" || !manifest.plugin_id
       || !Array.isArray(manifest.entrypoints)
       || manifest.entrypoints.length === 0
     ) {

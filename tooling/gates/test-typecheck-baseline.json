@@ -550,7 +550,6 @@
     "tests/plugin-sandbox.test.ts": 1,
     "tests/plugin-small-ux.e2e.test.ts": 7,
     "tests/plugin-stop-timeout.test.ts": 1,
-    "tests/plugin-styles-gate.test.ts": 1,
     "tests/plugin-sync-foundation.test.ts": 1,
     "tests/plugin-sync-service.test.ts": 2,
     "tests/plugin-tab-groups-multiselect.test.ts": 2,

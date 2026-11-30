@@ -40,8 +40,8 @@ description: How to add or change an AI capability in Molis Work — anything th
 - **先分清谁管什么**：理解与选择归模型（含同名插件与同名能力的上下文分辨——平台统一按插件 UUID 路由，并在发现或调用遇到同名时一并返回全部候选给 AI 判断）；做法归方法（Skill）；这一次的事实归材料；发生了什么归工具回执；身份、权限、幂等、取消、预算、恢复归代码（手册 12.1）。固定步骤只给出错代价高、又能事先写清的部分（12.3）。
 - **每样东西放在它的层里**：产品约束放 base 层，角色目的放角色提示词，有界调用的要求放登记的指令，会变的事实放每一轮的材料，用户这一次的话不由插件代写；同一条规则只写一层（13.1）。机器要读的输出写清形状并由代码校验，给人看的回复不套固定标题和条数。
 - **规则要有来由**：每句话给出一个事实或一个理由；说不出理由的「不要」，要么交给代码，要么删掉（13.1、15.6）。不为一次交付加关键词路由、固定子任务数、固定轮数判完成，也不在每次失败后追加一条禁令。
-- **回复语言由平台给**：一轮用哪种语言回复，由宿主在一处给模型（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里不写「用中文回复」，也不按语言分支（手册 13.1）。有界单次调用（于 `104-1` 落地）按显式 `reply_language_policy` 区分 `"follow_locale"`（人看正文）与 `"fixed_schema"`（结构化 JSON/枚举抽取，严禁盲灌回复语言）（手册 13.6）。
-- **四类 Prompt 统一治理与受保护策略（决定 67）**：送进模型的全部文本归入 `editable`、`protected`、`platform-fixed` 或 `user-owned` 四类，零游离硬编码。`AgentDefinitions.effective()`（仅豁免 `reply-language`）与 `resolveModelPrompt()` 拒绝未登记或裸字符串调用；停用插件保留 `body_by_locale`。直接决定副作用放行权的安全门控提示词（如 `65-2` AI 低风险命令自动放行）必须零 DDL 声明 `override_policy: "protected"` 并进 `WORDING_HISTORY`，设置页只读可见，保存/重置/导入/同步一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖（见 `S-protected-prompt-override`）。
+- **回复语言由平台给**：一轮用哪种语言回复，由宿主在一处给模型（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里不写「用中文回复」，也不按语言分支（手册 13.1）。有界单次调用按 `127-1` + `104-1` 登记的 `reply_language`（`"follow"` 给用户可读正文 vs `"none"` 给结构化 JSON/枚举抽取，严禁向结构化抽取器盲灌回复语言）（决定 74，手册 13.6）。
+- **三类 Prompt 统一治理与内部提示词边界（决定 74 修订决定 67）**：送进模型的全部文本统一登记，不再留游离硬编码，第 `127-1` 批起在独立的提示词横向包（规划路径 horizontal/prompts，见 `specs/prompt-governance/spec.md`）归入 `editable`、`internal`（合并原 `protected` 与 `platform-fixed`）与 `user-owned` 三类，模型侧提示词与系统技能改为英文单份正文并以自动正文哈希取代版本号（删 `.en.md` 双语拷贝与 `WORDING_HISTORY`）。`AgentDefinitions.effective()`（仅豁免 `reply-language`）与 `resolveModelPrompt()` 拒绝未登记或裸字符串调用；停用或卸载插件保留用户改写。不面向用户的内部与安全门控提示词（现 `override_policy: "protected"`，`127-1` 并入 `class: "internal"`）**不在设置页展示、不导出**（按总规范 §5.9 第 3 条与决定 74 废止旧「设置页只读可见」），保存/重置/导入/同步一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖（见 `S-protected-prompt-override`）。
 - **双缓存域五层动态拼装、精简首轮提示词与模型侧工具稳定语言（决定 58、67、70）**：
   - **首轮提示词保持精简（4–8K 按需加载）**：静态基础/角色指令写精炼，长参考资料、技能正文与项目大纲按需加载，不把 25–33K 冗长模板盲灌进每一轮首帧；静态工具面（Zone 0，拆 6–8 个核心必带工具＋按场景扩展＋`pinnedToolNames`，确定性排序，**模型侧工具名/副作用标签/描述保持稳定语言不随 UI 切换变动**）与静态系统指令（Zone 1：`runtime:clock` 留 `developer` 层、`base`→`role`→Character→`project`→会话冻结常驻记忆→`reply_language`，断点 #1）禁止混入 UUID、毫秒时间戳、轮中易变状态或动态召回记忆；
   - 须保持 `trust: "instruction"` 守 `S-13` 的按轮条件宿主指令放入 Two-Zone `system` Dynamic 区（Zone 2，全双语、不打断点，绝不降级为 `data`）；半静态目录放 Zone 3，热态 `situation`/当前对象/动态召回记忆/永久锚定于 `userTask` 的 `start.attachments` 与即时纠正覆写层放 Zone 4；Anthropic 总断点 ≤4 且默认 `ephemeral`（禁默认 `ttl: "1h"`）。
@@ -74,7 +74,7 @@ description: How to add or change an AI capability in Molis Work — anything th
    - **判断服务（TypeSafe）写在代码里的固定题面同样登记**（不是“判断服务没有 Prompt”）。题面归谁，就走谁的那条路，两条都以 `tests/prompt-registration.test.ts` 为检查：
      - 插件自己的题面（如创作台挑能力、挑组件，`horizontal/plugin-studio/src/choice-prompts.ts`）：在包里用 `defineInstructionPrompt` 声明，列进包导出的 `<插件>_INSTRUCTIONS`。插件创作台是平台能力（PG-051 Q2），它的题面由 Host 在 `BUILTIN_INSTRUCTIONS` 里登记；别的插件把指令放进自己定义的 `instructions`，运行时登记；工作流经端口取有效正文（创作台是 `AgentBuilderPorts.instruction`，没有端口就用默认文字）。
      - Host 自己的题面（不属于任何插件，如选区推荐的 `CONTEXTUAL_NEXT`、`CONTEXTUAL_SURFACE`）：在 `apps/local-host/src/agent-definitions/system-prompts.ts` 声明（默认文字放在调用它的包里），再加进 `apps/local-host/src/agent-definitions/builtin-instructions.ts` 的 `BUILTIN_INSTRUCTIONS`；owner 是新的 `system:<模块>` 时，还要在同一文件的 `SYSTEM_INSTRUCTION_SOURCES` 登记显示名，否则设置里它显示成一个名叫 `system:<模块>` 的插件。调用时经 `registeredInstructionBody` 取有效正文；缓存的判断结果用 `registeredInstructionRevision`（只读，不记使用）判断题面有没有被改过。
-     - 默认文字改了要同时升 `version`，并在 `WORDING_HISTORY`（同一个测试文件）为它加一行（只加不改）：版本和文字指纹对不上，测试就失败。新增的题面在这张表里自己开一条历史，并把它的 id 前缀加进同一个测试里 `everyWording` 的筛选。没登记就直接调 `evaluateTypeSafe` 的 Host 文件也会被这个测试拦下。
+     - （决定 74 衔接：中央版本表与内容版本门禁已随 `113-2` GA［`#2392`］退役，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；仅在 `127-1` 落地前改现役受锁题面时，才按 `tests/prompt-registration.test.ts` 同步指纹。）没登记就直接调 `evaluateTypeSafe` 的 Host 文件仍会被登记测试拦下。
      - Host 自己的 AI 写法总表见 `docs/system/EXTENSION-POINTS.md` 第 3.4 节；登记后用户改了怎样在下一次判断生效，见手册 `docs/platform/PROLOGUE-AI.md`“判断服务（Jev）的固定题面也登记”一段。用户自己写的判断规则（Functions）题面是用户的数据，不在此列。
    - Host 适配器经 `resolveModelPrompt(home, prompt, 插件 id)` 取有效正文（用户在设置“提示词”里改过就用用户版，并记一次使用）；插件的 `*_INSTRUCTIONS` 放进自己定义的 `instructions`（`PluginDefinition.instructions`），插件运行时由 Host 登记，调用只能发送定义里带的指令（PG-051）。
    - 不经 Agent Host 的 Agent（如插件创作台）也一样：Prompt 登记在同一处，运行时经端口取有效正文，版本里写出 `+user.<修订号>`。
@@ -127,7 +127,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`（接入 `Unif
 - 改了 `horizontal/agent-host`：跑 `tests/agent-*.test.ts` 与 `tests/prologue-*.test.ts`；动到真实 SDK 路径时用本机替身模型服务跑一次（见 `tests/agent-budget-prologue.test.ts`）。
 - 改了插件的 Agent 角色或 `services.agents.run` 的用法：跑 `tests/agent-built-plugins-agent.test.ts` 和该插件自己的 Agent 用例；平台回归用 `tests/security-invariants-plugin-agents.test.ts`。
 - 真实模型实测用用户配置的 MiniMax（anthropic-messages）；图片、TypeSafe 需要各自服务，做不到就写「未验证」。
-- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；创作台挂载的章节和提示词先跑 `pnpm studio:replay`。
+- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `pnpm studio:replay` 随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
 - 界面有变：浏览器里把主路径点一遍（加载、成功、失败、取消、未配置模型）。
 - 交付时分清：源码审查、替身、真实 SDK、真实模型、产品实操、用户验收。
 

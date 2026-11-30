@@ -161,9 +161,14 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **不用 `runtime.releaseIdempotent`。** 卡住的键只挡「同一个 `request_id` 原样重发」。`checkRequest` 先读子任务的执行记录，送到了就答「已送到」；读不到才答「不确定」。界面照实说「不确定有没有送到」，让本人看子任务记录，需要时作为一条新消息再发（新的 `request_id`、新键），由本人判断，不替本人放开旧键。
   - **测试：** T 线带一条「结果未知后同键不重发」：发消息在传输层丢失后，用同一个 `request_id` 再提交，断言子任务只收到一次、第二次答 `unknown`。再带一条「动手之前被拒后同键可以重试」，钉住第 1 条不被误伤。
   - **其余已核，Work 都没有引用：** `createRuntime({ disable })`、`RUNTIME_HARD_BOUNDARY_LOCKED`、`SLOT_NAMES`、`ASSEMBLED_ONLY_SLOTS`、`inspectFunction` / `FunctionPhase`、命令名 `agent-start`（Work 用 `molis.subagent.command`，不冲突）。Work 认 `STORAGE_RECONCILE_REQUIRED` 的地方（`home-restore-contract.ts` 等）语义不变。Work 没有对 `AuditKind` 做穷举，新增的 `stored-row-skipped` 不用加分支。
+- **Host 合同 PR-A（上游 #193，评审通过、等 CI 合入，提交号待报）。** 已核 Work main，四条都不用改代码：
+  - `ModelAuthScheme` 加了 `"none"`：Work 没有引用这个类型，也没有对它穷举。
+  - Host 协议版本 1.0 → 2.0：Work 没有写死协议主版本，两层 Host 包装原样转握手，不用改。
+  - 改图下载逐跳跟重定向：Work 的 `agent-host` 没有在外层挡这件事，不用删东西。`apps/local-host` 里 `redirect: "error"` / `"manual"` 的几处（连接器 OAuth、MCP、工具下载、资料读取、续传管理）是 Work 自己的出网，和上游改图无关，不动。
+  - 「没回答」变窄（2xx 头之后一字节没到才算）：Work 只开了 `retryUnansweredModelCalls: true`（`prologue-node.ts`），不自己判断，触发面跟着上游变窄，不用改。
 - **Host 合同与 Rust 1:1（上游）。** Work 只用 Node 宿主：`apps/desktop/src-tauri` 不引用上游 crate，那里的 `runtime-capabilities/*.json` 是 Work 自己的桌面权限；钩子都是进程内 handler（`prologue-review-documents.ts` 里的 `kind: "command"` 是命令审批单，不是命令型钩子）。所以「Tauri 授权档」和「钩子负载走 stdin」两条不适用。换包时要跟的：
   - **HTTP 钩子出网通道：** Work 不用，`network` 里不写就是关，`{ model, mcp, loopback }` 不动。
-  - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。三条边界：① 只认回环，非回环没钥匙照旧判「还没有填 API Key」，带一条测试钉住这条拒绝；② 回环端点用户填了钥匙的，照旧用钥匙起 Run，不因为是回环就丢掉；③ 设置页文案三语同改。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页，归模型设置的主人，随换包那一批落，不单开 PR（统筹 11-29 同意，不另问用户）。
+  - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。**依赖上游：**Host 合同 PR-A（#193）之后，`startAgentRun` 和会话跑的 `credentialRef` 仍是必填，只有带 auth 选项的入口（出图、语音、单次推理）能给 `none`。R 线已要求上游在换包点之前把它改成可选，这项落地以上游实际合入为准。三条边界：① 只认回环，非回环没钥匙照旧判「还没有填 API Key」，带一条测试钉住这条拒绝；② 回环端点用户填了钥匙的，照旧用钥匙起 Run，不因为是回环就丢掉；③ 设置页文案三语同改。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页，归模型设置的主人，随换包那一批落，不单开 PR（统筹 11-29 同意，不另问用户）。
   - **`HostError` 新增的 `status`、`providerReason`、`retryable`，以及 `ModelNetworkInspect` 的 `retryable` / `retryAfterMs` / `unanswered`：** Work 的断线重试（`retryUnansweredModelCalls`）和报错转译直接读这些字段，不再自己猜。
   - **`CommandRequest.stdin`、`readInteractive` 的 `waitMs`：** 都是可选的，Work 现在不用。Host 接口若有新增必填项，按上游换包清单 D 节逐个核对 Work 的两层 Host 包装（动作回执桥、效应存储守卫）。
 

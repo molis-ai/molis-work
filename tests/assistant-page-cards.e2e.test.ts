@@ -56,7 +56,7 @@ function turn(tool?: { name: string; input: unknown }, text = "好的。"): stri
   return events.join("");
 }
 
-type Stop = { where: string; name: string; action: string; visible: boolean; ring: boolean; zone: string };
+type Stop = { where: string; name: string; action: string; visible: boolean; ring: boolean; zone: string; geo: string };
 const SUGGESTED = "另记一条：买咖啡豆", CONFIRMED = "整理周报";
 
 // BL-033 (specs/archive/system-assistant/implementation.md §14 「未做」): a confirmation card and a suggestion card in one
@@ -89,7 +89,7 @@ test("BL-033: Tab and Shift+Tab walk through a confirmation card and a suggestio
   };
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome, projectPlugins: ["todo"] }); if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId, homeDirectory } = browser;
-  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 640, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${encodeURIComponent(`/projects/${projectId}/`)}` }, sessionId));
   const key = async (name: "Tab" | "Enter", shift = false) => {
@@ -115,14 +115,15 @@ test("BL-033: Tab and Shift+Tab walk through a confirmation card and a suggestio
     const where = card ? (card.dataset.review ? 'confirm' : 'suggest') : a.closest('[data-assistant-composer]') ? 'composer' : a.closest('[data-assistant-thread]') ? 'thread' : a.closest('[data-assistant-panel]') ? 'panel' : a === document.body ? 'body' : 'page';
     return { where, name: (a.getAttribute('aria-label') || a.textContent || a.tagName).replace(/\\s+/g, ' ').trim().slice(0, 48),
       action: a.dataset.ixAction || a.dataset.assistantDecision || (a.tagName === 'SUMMARY' ? 'summary' : a.tagName.toLowerCase()), visible, ring: a.matches(':focus-visible'),
-      zone: [...(a.closest('[data-assistant-thread]')?.children || [])].find(child => child.contains(a))?.className.split(' ')[0] || '' }; })()`);
+      zone: [...(a.closest('[data-assistant-thread]')?.children || [])].find(child => child.contains(a))?.className.split(' ')[0] || '',
+      geo: [box.top, box.bottom, view?.top, view?.bottom, innerHeight].map(n => n === undefined ? '-' : Math.round(n)).join('/') }; })()`);
   const walk = async (shift: boolean, until: (stop: Stop, all: Stop[]) => boolean, limit = 60) => {
     const stops: Stop[] = [];
     for (let step = 0; step < limit; step++) { await key("Tab", shift); const stop = await here(); stops.push(stop); if (until(stop, stops)) return stops; }
     assert.fail(`walk did not end: ${JSON.stringify(stops)}`);
   };
   // The order actually walked goes into the test's diagnostics (the evidence written into BL-033's tombstone).
-  const show = (label: string, stops: Stop[]) => { t.diagnostic(`[BL-033] ${label}\n` + stops.map((s, i) => `${String(i + 1).padStart(2)}. ${s.where.padEnd(8)} ${s.action.padEnd(10)} ${s.visible ? "visible" : "HIDDEN "} ${s.ring ? "ring" : "NO-RING"} ${s.zone.padEnd(22)} ${s.name}`).join("\n")); };
+  const show = (label: string, stops: Stop[]) => { t.diagnostic(`[BL-033] ${label}\n` + stops.map((s, i) => `${String(i + 1).padStart(2)}. ${s.where.padEnd(8)} ${s.action.padEnd(10)} ${s.visible ? "visible" : "HIDDEN "} ${s.ring ? "ring" : "NO-RING"} ${s.zone.padEnd(22)} ${s.geo.padEnd(20)} ${s.name}`).join("\n")); };
   const onCards = (stops: Stop[]) => stops.filter(stop => stop.where === "confirm" || stop.where === "suggest").map(stop => `${stop.where}:${stop.action}`);
   const seen = (label: string, stops: Stop[]) => { show(label, stops); for (const stop of stops) assert.ok(stop.visible && stop.ring, `${label}: every stop is on screen with its focus ring: ${JSON.stringify(stop)}`); };
   const state = async () => { const view = await thisWork(); return { cards: view.cards.map(card => [card.title, card.status]), reviews: view.reviews.length, todos: todos() }; };

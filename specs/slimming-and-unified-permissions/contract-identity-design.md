@@ -96,7 +96,8 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - `recordGrant` 返回 `grantId`（§2.4 已是），适配器把它交回 SDK，刚批准的那一笔被撤时 SDK 能中止它（`C-09`）。
 - 作用域只给 SDK 不透明的 `PermissionScopeKey`（`home` / `partition:<id>`），没有 `session` 档。
 - 主体：「谁在做」由 Work 从起 Run 时的 `CallPrincipal` 得到，不由 SDK 传；「对什么做」由 SDK 结构化给出，适配器据此算出第 2.3 节的能力名（`tool:`、`exec:`、`dir:`、`mcp-tool:`、`operate:surface`、`action:`）。
-- 拒绝原因用 `reasonKey`（界面文字键）和 §2.4 的 `floorId`，不用自由文本。
+- 拒绝：上游 SDK 不认识 Work 的词表，它的形状是 `{ outcome: "deny", why?: 给模型看的说明, detail?: 不透明载荷 }`，SDK 把 `detail` 原样带回。Work 的适配器在 `detail` 里放 §2.4 的 `floorId` 与 `reasonKey`（界面文字键），界面只走键，不用 `why` 的自由文本。
+- Work 的 `check` 直接回 allow（`via` 为 `action_as_grant`、`scope_default`、`tier_default`）时，SDK 按普通允许排位：盖不住「逃出沙箱」「沙箱内点名多要」「上传」这几种要专门批准的，它们只有经 `approvalCovers` 判过的候选授权才盖得住。所以 Work 的服务不用、也不应该拿 `scope_default` 去放行这几种。
 - `once` 与只活一轮的批准不经 Port、不落盘；照常经 Prologue 的决定事件进工作记录。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：

@@ -15,7 +15,7 @@
 7. **`supersedes` 不进 `113-3A`，随波 3 的迁移工具一起落。** 它只依赖 `PluginUuid`，没有哪条线在波 3 之前用它；先放进 Manifest 就会有一个声明了却什么都不做的字段。`local_access` 照总规范 §7.1 进 `113-3A`，因为 X、U、K 三条线在波 2 就要按它设计安装确认、权限页与创作台指引。
 8. **刷新与分页只先给原语，不给 Manifest 块。** `PluginRefreshPolicy`、统一 `refresh` 的输入输出、`InvalidateTarget`、游标分页 `{ cursor, page_size }` 进 `113-3A`，供 S 线波 2 做推送底座与分页；`home`、`search`、`badges` 等 22 类 Manifest 块留到波 3 的 `S01..S22` 契约 PR，按消费线拆成四个（第 5 节）。
 9. **资产唯一 UUID、别处只存引用：走得通，不用机械窗口。** 固定版本的记录由主人存在自己的库里，序号在同一个库里算；产物放平台按 UUID 存取的文件存放处（只写一次，由平台保证不可变）；成果库只存引用，可以随时从主人重建。多人共享接到同步服务端**现有**的按摘要产物仓，本批就接上，免得同一个人的第二台设备看不到固定版本（第 11.6 节）。全仓唯一的跨库同提交（固定成果，5 个插件）连同 `packages/storage` 的 `ATTACH` 原语整体退役。`AssetRef` 合同进 `113-3A`，各线依次是 S 出原语、A 改成果库、B 改插件，最后同一个 PR 删旧。有代价的地方单列在第 11.4 节；对象移到别的项目时，已固定的版本跟着走（第 9 节第 6 点，用户 2026-11-29 定）。
-10. **「不面向用户的提示词」用 `internal?: true` 表达，取代 `override_policy`。** 不写就是开放；写了就不在设置里展示、不导出，也不接受改写、重置、导入或同步覆盖（第 12.2 节）。
+10. **「不面向用户的提示词」在 113 只落行为，不引入过渡布尔字段 `internal?: true`。** 现行 `override_policy: "protected"` 保持不动，U 线在本批只把这类提示词从设置页列表与导出里隐藏、并保留写入/重置/导入/同步四路拒绝（同时可删已无人使用的 `AgentPromptRevision`）；合同改三类枚举（`editable` / `internal` / `user-owned`）与正文哈希去版本统一留在第 `127-1` 批一次切换（[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)，见第 12.2 节）。
 11. **合同请求多一类「放宽」。** 只去掉上限（`maxItems`、`maxLength`、上限检查），不删别处还在引用的导出。这类不会让 main 编译不过，可以像新增一样由合同台先合只改合同的小 PR（第 7.1 节）。
 
 ## 1. 现状盘点（开工参考）
@@ -32,7 +32,7 @@
 
 ## 2. 波 1 合同 PR（`113-3A`）落什么
 
-前提：`109-1`～`109-3` 已合入、G1 已合入。PR 只碰 `packages/contracts/`、`packages/plugin-sdk/`、`tooling/gates/api/` 的快照与几份文档，不改任何调用方。
+前提：`109-1`～`109-3` 已合入、GA 已合入。PR 只碰 `packages/contracts/`、`packages/plugin-sdk/`、`tooling/gates/api/` 的快照与几份文档，不改任何调用方。
 
 ### 2.1 插件身份
 
@@ -152,9 +152,9 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **核对卡的三个出口：**
     1. 有 Host 回执的，自动收口，不出卡；
     2. 「已经发生」：`person-confirmed-happened`（`why` 可选），收成 completed，`Effect.confirmedBy` 记 `{ by: "person" }`；只收口、不重做，只能由 App 经 `runtime.effects.reconcile` 给；
-    3. 「没有发生」：`known-not-happened`。它的 `why` 目前必填，统筹已请上游改成可选；改之前 Work 传一句固定的说明键，不让本人填。
+    3. 「没有发生」：`known-not-happened`。上游 `#199`（`909b992a4`）已将 `why` 改为可选，Work 直接不强制传理由，也不让本人填。
   - **核销只走现有的 `agent.reviews.recover`**，在它的 `action` 里加 `"happened"`，不另开入口。卡片上点一下就是本人的决定，不叠加确认弹窗，不强迫填原因（`reason` 保持可填可不填）。现有「没有发生」要求另勾 `confirmed: true`（否则报 `workbench.agent-review.must-confirm`），这就是叠加的确认，同批删掉这个字段、这条检查和三语词条。删掉是安全的：上游对「没有发生」只收口、禁止自动再做，真要重做是一次新的提案，照常过审批。Git 索引操作的「按原执行记录核对」照旧。
-  - **在那条会话里发新消息会起不了跑。** 同一会话子树里有开着的未知写时，下一次 `startAgentRun` 仍报 `EFFECT_RECONCILE_REQUIRED`。Work 已把它列在 `REFUSED_BEFORE_RUN`（`prologue-run.ts`），按「开跑前被拒」处理；换包时这里要把核对卡摆到本人面前，提示文字和助理现有的「上一轮有结果未确认」（`assistant-dispatch.ts`）共用。统筹已请上游核这道门是否多余，若放开再改。
+  - **会话树停写后仍可照常开跑（上游 `#198` 已放开）。** 原先同一会话子树里有开着的未知写时，下一次 `startAgentRun` 会报 `EFFECT_RECONCILE_REQUIRED`；上游 `#198`（`b5ee9e885`，`behaviour-tail.md`）已改为照常开跑，读、提问、回答继续放行，改写类调用与新派出仍由整棵树停写拦在 `EFFECT_PAUSED_FOR_RECONCILE`（仅副作用账本身读不回来 `effectRecoveryIssue` 时开跑仍报 `EFFECT_RECONCILE_REQUIRED`）。Work 不能再依赖 `startAgentRun` 抛 `EFFECT_RECONCILE_REQUIRED`（`prologue-run.ts`）来提示对账，改统一看 `effect-unknown` 事件（`rootSession`）和打开根会话时查 `effects.readRecovery()`，把核对卡摆到本人面前。
   - **不再靠父亲失败来提示对账。** 现在助理按本轮的 `reconcile-required` 阶段挡下一条消息、显示「需要核对」（`assistant-dispatch.ts`、`assistant-delivery.ts`、`assistant-present.ts`）。父亲不再因孩子未知而收在 `reconcile-required` 之后，这几处改为同时看 `effects.readRecovery()` 里这棵树有没有开着的未知写；Work 自己的 Git、MCP、动作网关抛的 `EFFECT_RECONCILE_REQUIRED` 照旧走原路。
   - **取消信号现在会立刻响。** 取消一跑时，正在执行的那次工具调用的 abort 信号立刻触发（以前只在到期时）。前面「Work 的 `runTool` 要自己听取消信号」那条现在有信号可接：P 的薄适配器把它接到 ActionService 那次调用上，T 线的「撤销后动作零写入」测试照记。
   - **信件只能在同一棵树或同一张图里寄。** 模型寄的每种信（含 inject、status、cancel-request）出了范围报 `DELIVERY_SCOPE_REFUSED`。Work 的 `session-send` 只发给同一项目的其他会话，这些会话都挂在项目工作板这张图上（`prologue-messages.ts`），本来就靠上游的同图规则，不受影响；`session-inject` 等 Work 不提供给模型。换包时跑一遍现有的跨会话发信测试确认。
@@ -174,6 +174,20 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。上游 R4-01 已把 `startAgentRun`、`session.startRun`、`probeModel` 的 `credentialRef` 改为可选：不给就按 none 发，只到放行的回环或点名主机，别处在准备时就拒、零出网。三条边界：① 只认回环，非回环没钥匙照旧判「还没有填 API Key」，带一条测试钉住这条拒绝；② 回环端点用户填了钥匙的，照旧用钥匙起 Run，不因为是回环就丢掉；③ 设置页文案三语同改。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页，归模型设置的主人，随换包那一批落，不单开 PR（统筹 11-29 同意，不另问用户）。
   - **`HostError` 新增的 `status`、`providerReason`、`retryable`，以及 `ModelNetworkInspect` 的 `retryable` / `retryAfterMs` / `unanswered`：** Work 的断线重试（`retryUnansweredModelCalls`）和报错转译直接读这些字段，不再自己猜。
   - **`CommandRequest.stdin`、`readInteractive` 的 `waitMs`：** 都是可选的，Work 现在不用。Host 接口若有新增必填项，按上游换包清单 D 节逐个核对 Work 的两层 Host 包装（动作回执桥、效应存储守卫）。
+- **行为尾扫（上游 `#198`，`b5ee9e885`；换包说明 `behaviour-tail.md`）：公开类型与导出不变，Work 须改对账入口判断。**
+  - 会话树存在未收口未知写时，`startAgentRun` 不再抛 `EFFECT_RECONCILE_REQUIRED`（见上条 R4-13 修订），读与问答照常、改写与新派出停在 `EFFECT_PAUSED_FOR_RECONCILE`（仅 `effectRecoveryIssue` 仍拒开跑）；`prologue-run.ts` 与 `prologue-stream.ts` 改靠 `effect-unknown` 与 `effects.readRecovery()` 展示核对卡。
+  - 模型侧 `session-archive`、`session-fork`、`session-wait` 统一过同树/同图作用域检查（越界报 `DELIVERY_SCOPE_REFUSED`，App 直调入口不受影响）；会话树停写时模型 `session-fork` 报 `EFFECT_PAUSED_FOR_RECONCILE`；MCP stdio 并行请求各自按剩余期限到期。
+- **错误码与入口导出清理（上游 `#199`，`909b992a4`；换包说明 `errors-exports.md`——`113-7` 最后一个改 Work 接口的 PR）：已逐项核过 Work main。**
+  - **错误码零变化**：`PrologueErrorCode` 258 个逐字不变，无需增删分支。
+  - **删除的导出 Work 零引用**：`@prologue/sdk/node` 删除的 `openNodeRecoveryInspection`/`openNodeRecoveryMaintenance` 及 6 个类型、`@prologue/sdk` 删除的 17 个 `assert*` 守卫与 12 个内部截断常量、`@prologue/sdk/experimental` 删除的 8 个导出，均已核实 Work 全仓零 import。
+  - **必须跟改一处类型收窄**：`MemoryRecord.disabled.reason`、`MemoryRevision.disabled.reason` 与 `ExportedMemoryState` 停用分支的 `reason` 改为可选（`string | undefined`）；换包时 `horizontal/agent-host/src/adapters/prologue-memory-values.ts`（读取 `entry.disabled.reason`）须处理 `undefined`（缺省回退无原因键而非假设非空字符串）。`MemoryStore.disable`、`DispatchProof`（`known-not-happened.why`）均为放宽，原调用兼容；新增具名出口 `outcomeUnknown(message)` 与根/tauri 类型导出 `ModelAuthScheme`。
+- **模型建会话挂靠会话树（上游 `#200`，`a53c09a0e`；换包说明 `model-session-tree.md`）：Work 零接口改动。** 模型经系统工具 `session-create`/`session-fork` 建出的会话自动挂靠在建它的会话树下，共享作用域与停写范围，`effect-unknown.rootSession` 指向建它的树根，`session.purge()` 连带清挂靠；App 直接调 `sessions.create()`/`session.fork()` 仍各自独立成树。
+- **循环默认参数与边界行为（上游 `#201`，`b483d6369`；换包说明 `agent-loop-defaults.md`）：公开类型、导出、错误码不变，换包时注意 6 项行为变化。**
+  - 提前压缩失败默认继续跑（仍发 `compaction-failed`，`context.continueWhenCompactionFails: false` 恢复旧快失败）；
+  - `config.agent.maxTurns` 默认值从 `8` 升至 `20`（显式传 `budget.maxTurns` 不受影响），轮次用完错误码仍为 `TOOL_FAILED` 但消息文本改为 `"This run used all N of its turns and stopped before another model call; ..."`（若测试匹配旧英文消息须同改）；
+  - `DEFAULT_GUARDRAIL_TIMEOUT_MS` 从 `5s` 升至 `30s`，取消一跑时立即中止护栏等待（`runGuardrails` 新增可选 `signal`）；
+  - 非 `system` 消息上的 `zone` 或未知 `zone` 改为忽略/规整为 `"static"`，不再报 `MODEL_REQUEST_INVALID`；
+  - `mount.textResources` 不再在 2 万字/8 万字节处整份拒收，超单段上限时自动按 `resource:<id>@<revision>#<i>/<n>` 分段进包。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 
@@ -319,7 +333,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 测试 | 一个合同单测文件，只测行为：`isPluginUuid`、`subjectKeyOf`、`permissionScopeKey`、`isDirectHuman`（不锁文案、不数行数） |
 | 文档 | `docs/system/CONTRACT-CHANGES.md` 第 8 节一条；`docs/system/GLOSSARY.md` 加 `plugin_uuid`、统一权限服务、`CallPrincipal`、`EffectClass`、资产 UUID 与 `AssetRef`；`docs/system/PACKAGE-BOUNDARIES.md` 新开一节写入[终态包清单](end-state-packages.md)与五条主链（总规范 §7.1 要求；第 7 节现行清单表不动，因为 `scripts/gates/package-inventory.mjs` 固定了它的 11 列表头并要求行数正好等于现有工作区包）；`skills/molis-plugin-dev/` 里 `local_access` 与能力名的写法；总规范 §2.4 的三处补正 |
 
-合同包里新函数都写短（20 行以内），避免碰到 G1 之后仍在的 `contracts-purity` 门禁（它数合同包里 20 行以上的函数，新文件从 0 起）；用到 `crypto` 的 `mintPluginUuid` 本来就放在 SDK。合计约 16 个文件、净增约 750 行，没有删除。**`113-3A` 本身不要求任何线改自己的文件。** 要各线同步改的是第 4 节的窗口 PR；它们在波 1 里串行合，那时别的线还没开写。
+合同包里新函数都写短（20 行以内），避免碰到 GA 之后仍在的 `contracts-purity` 门禁（它数合同包里 20 行以上的函数，新文件从 0 起）；用到 `crypto` 的 `mintPluginUuid` 本来就放在 SDK。合计约 16 个文件、净增约 750 行，没有删除。**`113-3A` 本身不要求任何线改自己的文件。** 要各线同步改的是第 4 节的窗口 PR；它们在波 1 里串行合，那时别的线还没开写。
 
 ## 3. 要删的类型：删什么、谁删、何时
 
@@ -337,7 +351,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 8 | 旧效应：`ActionMetadata.effect` 的三值、`IRREVERSIBLE_ID`、`withActionEffect`、`actionEffect` 推测；`read_only_effects` | `platform/actions.ts` | 同名字段原地改成必填 `effect: EffectClass` | 前四项在波 1 窗口 M-EFF 一次换完（C、P 合写，同 PR 改全部读取方）；`read_only_effects` 由 P 在波 2 删 | `actionEffect(` 非测试 22 个文件（`apps/local-host` 11、`horizontal/agent-host` 6、`packages/kernel` 2、`horizontal/surfaces` 2、`horizontal/evaluation` 1）；`read_only_effects` 15 |
 | 9 | 旧主体：`actor_kind`、`direct_person_entry`、9 处 `isPerson` | `platform/actions.ts`、`platform/action-source.ts` | 必填 `principal: CallPrincipal` 与 `isDirectHuman()` | 新字段在波 1 窗口 M-PRN 加；旧字段由 P 在波 2 删 | 构造点约 40（`apps/local-host` 38）、测试约 534；读取点由 P 逐个换 |
 | 10 | 闭集锁：`additionalProperties: false`、`closedObjectSchema` | 全仓；`platform/closed-object-schema.ts` | 无（已声明字段的类型与必填照查，多出的字段宽容忽略） | 波 1 窗口 M-AP | 406 个文件 |
-| 11 | 版本注解与格式号：`/* @version */`、Manifest `schema_version`/`host_api_version`、包格式 `schema_version` | 全仓 | 无；`product.release`（桌面二进制更新确认页要用，`D-40` B）保留 | 波 1 窗口 M-VER（G1 先删 `tooling/versions.json` 与读它的脚本） | 581 个文件带注解；Manifest 两个字段在测试约 300、源码约 160 |
+| 11 | 版本注解与格式号：`/* @version */`、Manifest `schema_version`/`host_api_version`、包格式 `schema_version` | 全仓 | 无；`product.release`（桌面二进制更新确认页要用，`D-40` B）保留 | 波 1 窗口 M-VER（GA 先删 `tooling/versions.json` 与读它的脚本） | 581 个文件带注解；Manifest 两个字段在测试约 300、源码约 160 |
 | 12 | 动作版本：动作 `version` 字段、`@N` 引用与 `ExactActionReference` 的版本、`output_schema`、事件 `type_version`、MCP 工具名 `__vN` | `platform/actions.ts`、`action-client.ts`、`plugin-events.ts`、`apps/mcp/src/action-tools.ts` 与全部动作定义 | `capability_id` + 提供方 `plugin_uuid`；同名 MCP 工具以 `__<uuid8>` 区分 | 波 3 窗口 W3，在 X 改完 `CapabilityRegistry` 主键之后 | `@N` 546 个文件（代码约 190 处）；`output_schema` 392；`type_version` 104；`__vN` 58（生成处只有 1 个）|
 | 13 | 来源分类与执行轨：`PluginKind` 的 `native`/`app` 之分、`PluginDefinition.execution`（`host`/`sandbox`）、`databases.project`/`databases.home` | `plugin-manifest.ts`、`plugin.ts`、`plugin-database.ts` | 单扩展进程、全员 `databases.partition` | X 波 3（`113-5` ②），S 波 2～3（`113-4` ①） | X 与 S 自己的宿主、存储代码；B 六个迁库插件 |
 | 14 | 旧失效接口：`UiPluginClientHost.invalidateView()`、`watchRevision()`、无参 `services.ui.invalidate()` | `platform/ui.ts`、`platform/plugin-host-services.ts` | `host.invalidate(InvalidateTarget)`、`host.onRefresh()` | 新接口进波 3 `S01..S22` 契约 PR；旧接口由 U、B 在波 4 适配完删 | U：`apps/workbench`；B：20 个插件 |
@@ -347,7 +361,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 18 | 旧成果引用 `ArtifactReference`（`{ artifact_id, version }`） | `modules/artifacts.ts` 与各处引用 | `AssetRef` | A，与第 17 行同一串步骤；先并存，最后一个消费者换完再删 | 非测试约 52 个文件，按线：A（`modules/artifacts` 7、`modules/characters` 5、`modules/shelf` 3）、X（`apps/local-host` 8、`packages/plugin-runtime` 3）、U（`apps/workbench` 6：`artifacts/` 下 3 个、`index.ts`、`stage-renderers.ts`、`ui-composition.ts`）、B（`plugins/native/coding` 7，随 coding 迁库 PR 一起换；`goals` 3；`git` 1）、Z（`server/src/continuity` 1，随删除消失）、C（合同 8、SDK 1）；测试 13。`horizontal/agent-host` 里只有同名字段 `artifact_id`，不是这个类型，R 不必动 |
 | 19 | 插件写别人的库：`services.project_database.journal`（共享流水的写口 `PluginJournalWriter`）、`PluginAttentionClient` 的 `join`/写口、`PluginContextLedgerClient` 的写口 | `platform/plugin-database.ts`、`platform/plugin-attention.ts`、`platform/plugin-host-services.ts` | 流水与幂等记录进主人自己的库；待你处理与上下文关联改由平台按来源登记、可从主人重建（第 11.3 节第 12 条） | B 在 goals、feed、inbox 迁库前或同 PR 改完，A 删 Attention 与上下文写口，S 只删插件写流水的那条路（`apps/local-host/src/plugin-project-journal.ts`、`PluginJournalWriter`）；`events`、`idempotency_records` 两张表是存储的、平台模块还在用，保留 | B：goals（共享流水写口，109 后只剩它）；goals、feed、inbox（待你处理与上下文关联的写口）；X：`apps/local-host` 约 6 个文件；A：`modules/attention-resumption`；platform 模块自己写流水的（artifacts、projects、shelf、private-work-context）不受影响 |
 | 20 | 验收证据分档：`AcceptanceTier`、`AcceptanceCheckKind`、证据的 `kind`/`tier`、`acceptance_checks` 的 `tier`/`kind` 约束；共享审查合同 `ReviewEvidence` 的三档 `tier` | `modules/acceptance.ts`、`platform/reviews.ts`、`modules/acceptance` 的建表 | 证据只记谁报的、跑了什么、结果如何；本人逐项认可留作「决定引用」，不再叫一档 | A，波 3（`113-6`，`D-35`）；T 合审拒绝测试 | 约 20 个文件：`modules/acceptance` 5、`apps/local-host` 约 7、`apps/workbench` 3、`horizontal/project-approvals` 1、插件 2、`modules/sync-replication` 1 |
-| 21 | 提示词 `override_policy`/`PromptOverridePolicy` | `platform/model-prompts.ts`、`platform/plugin-agent.ts`、`services/agent-definitions.ts` | `internal?: true`（第 12.2 节） | U（资产 ③ 提示词整片归 U：设置里的提示词页与 `apps/local-host/src/agent-definitions/`），R 合审；U 同 PR 删已无人使用的 `AgentPromptRevision`，合同台合审 | `apps/local-host/src/agent-definitions/` 4 个文件、`apps/workbench` 2 个（都是 U）、测试 3 个（含 `security-invariants-protected-prompts.test.ts`，T 合审） |
+| 21 | 提示词未用类型 `AgentPromptRevision`（注：`override_policy`/`PromptOverridePolicy` 与 `version` 本批不动，留第 `127-1` 批按[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)一次切为三类 `class` 与正文哈希） | `platform/model-prompts.ts`、`services/agent-definitions.ts` | 本批 U 线只落行为（`override_policy: "protected"` 从设置页与导出隐藏、保留四路写入拒绝），不引临时 `internal?: true`（第 12.2 节） | U（资产 ③ 提示词整片归 U：设置里的提示词页与 `apps/local-host/src/agent-definitions/`），R、T、合同台合审 | `apps/local-host/src/agent-definitions/` 4 个文件、`apps/workbench` 2 个（都是 U）、测试 3 个（含 `security-invariants-protected-prompts.test.ts`，T 合审） |
 | 22 | X 线对账点名的：`plugin-trust.ts` 整个文件、`publisher_trust`（并入第 3 行）；`actions.provider_ambiguous`（同名一并返回全部候选后不再报错）；`action-subjects.ts` 里的 `actions.subject_ambiguous`；Manifest `ui.embedded_plugins` | `platform/plugin-trust.ts`、`action-client.ts`、`action-errors.ts`、`action-subjects.ts`、`plugin-manifest.ts`、`ui.ts` | 无 | X：`plugin-trust.ts` 与 `publisher_trust` 在 W2 去签名 PR；其余在波 3，`provider_ambiguous` 与 `provider_id` 合并同 PR，`embedded_plugins` 随单扩展进程；删 `tooling/gates/error-owners.json` 与 `action-errors.ts` 里的错误码，由最后一个还在抛它的 PR 删（`subject_ambiguous` 在 `action-subjects.ts` 与 `artifact-pins.ts` 两处抛，X 与 A 的第 ⑤ 步谁后合谁删） | X 自己的宿主与目录代码；`artifact-pins.ts` 里那处 `subject_ambiguous` 随第 17 行删 |
 | 23 | 存储线对账点名的：`PluginDatabaseDeclaration` 的 `project`/`home` 两种（只留 `partition`，路径键改 `plugin_uuid`）；总览、搜索、到期读合同的上限常量（`OVERVIEW_ROW_LIMIT`、`OVERVIEW_READ_LIMIT`、`SEARCH_ENTRIES_PAGE_LIMIT`，到期的 `RUNS_UPCOMING_LIMIT`/`RUNS_MISSED_LIMIT`，以 S 线清单为准）；`PLUGIN_ROUTE_STREAM_LIMITS` | `plugin-database.ts`、`plugin-overview.ts`、`search-sources.ts`、`scheduled-runs.ts`、路由合同 | `pluginLibraryPath(uuid)`；`PageRequest`/`Page<T>`；流式路由与 `BlobHandle` | S，波 2～3，各自底座的 PR 里连消费者一起改；`BlobHandle` 先由合同台按新增类合 | S 自己的底座；X 换宿主里的调用点；B 六个迁库插件 |
 | 24 | 第 109 批「安装时同意的本机文件 / 网络不能逐项收回，只能停用或卸载」：安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（三语）与 `plugins.install.confirm` 的动作说明 | `apps/workbench/src/package-install-card.ts`、三语词条、`apps/local-host/src/plugin-install-actions.ts` | `local:files`、`local:network` 在「权限与放行」页逐项可撤，插件保持启用（第 2.6 节「两项授权可单项撤销」） | P 定语义，X 在 `113-5` 随 `local_access` 的拦法让出文件，U 改安装单与权限页 | 只这两项；Manifest `permissions[]` 的安装即授权不变 |
@@ -360,9 +374,9 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 
 | 窗口 | 改动 | 估计触及文件 | 前置 | 执行 |
 | --- | --- | --- | --- | --- |
-| **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：G1 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | G1 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
+| **W1-a** M-VER | 删 `/* @version */` 注解（值留下，如 `version: 1`）、Manifest `schema_version`/`host_api_version`、包格式号；`product.release` 不动（G 线答复：GA 草案里 `verify-release-versions` 只核对产品版本五处一致，`PRODUCT_VERSION` 前有没有注解都能过，版本号直接写在 `apps/local-host/src/product-version.ts`） | 约 900 | GA 已删 `tooling/versions.json`、`generate-versions.mjs`、`initial-versions.mjs`、`version-declarations.mjs`、`content-versions.mjs` 与合并驱动里的版本规则 | G 出脚本里门禁那一半，C 出合同那一半，合成一个 PR |
 | **W1-b** M-AP | 删 `additionalProperties: false` 与 `closedObjectSchema`；快照重生成 | 约 410 | 无 | C |
-| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 G1 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 G1 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 G1 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
+| **W1-c** M-ID | Manifest `plugin_id` → `plugin_uuid`（按类型改名）；内置与官方集成插件的反向域名换成固定 UUID（按一张旧名→新值对照表替换字面量，不按前缀替换，因为 `io.molis.work.` 前缀也出现在类型名和语言键里）；`calling_plugin_id` → `calling_plugin_uuid`；删反向域名正则，保留前缀检查换成内置 UUID 名单检查并改写 `S-reserved-host-prefix`。**不**合并 `provider_id`（X 波 3） | 约 1,000（测试约 780） | 读 Manifest `plugin_id` 或反向域名前缀的门禁要么 GA 已删，要么本 PR 里一起改：`plugin-name-exceptions`、`translations.mjs`（按 `plugin_id` 键找语言文件主人）、`check-package-boundaries.mjs`（要求 `io.molis.work.integration.` 前缀）、`plugin-styles`、`artifacts-platform-ui`、`page-assets-measure`；本窗口跑完重建开发 Home（零迁移） | G 出门禁那一半，C 出合同与替换那一半，合成一个 PR；X、T 合审身份检查。G 线答复：`plugin-name-exceptions`、`plugin-styles`（要求 `project_plugin_id` 以小写字母开头，UUID 会红）、边界脚本的 `io.molis.work.integration.` 前缀检查，并入 GA 时删门禁自测被拒，待用户定；这是 G 线的门禁改动，由 G 线按红线问用户；C 线不等它：默认就按本行合成一个 PR，用户放行后改为 GA 先删、W1-c 只剩替换，两种都不改 W1-c 的范围。`page-assets`、`first-screen` 预算表里没有插件包名，不受影响 |
 | **W1-d** M-EFF | 现有 `ActionMetadata.effect` 原地改成必填 `EffectClass`，每个动作写明；按现有值推：`read`→`read`，`write`→`local_write`，起进程的→`exec`，`irreversible` 逐个分到 `external_send` 或 `destructive`（清单列在 PR 里）；同 PR 改完 22 个 `actionEffect(` 读取文件与 `withActionEffect` 调用，删 `IRREVERSIBLE_ID` 推测（判断「不可逆」改用一个 `external_send \|\| destructive` 的小函数） | 动作定义所在的约 150 个文件 + 22 个读取文件 + 测试 | P 线主会话在波 1 到位，并看过 `irreversible` 的分法 | C 与 P 合写 |
 | **W1-e** M-PRN | `ActionCallContext` 加必填 `principal`，按 `audience` + `actor_kind` + `direct_person_entry` 推 | 约 40 个构造点 + 约 534 个测试 | P 线确认推法 | C 跑脚本，P 合审 |
 | **W2** | X 去签名（第 3 节第 3 行）；P 删 `consumes`（第 6 行）。各是**一个原子 PR**：合同删除 + 全部消费者 + 夹具一起合（`publisher` 在合同里是必填、SDK 还要求 `publisher.signature`，夹具和合同分开合哪边先都会红） | 约 280 + 约 260 | C 在波 2 第一天先合自己的 SDK 长度条数硬拒删除 PR（同碰 `plugin-manifest.ts` 与 SDK `manifest.ts`）；之后两个 W2 PR 串行 | X、P 各出各的，C 合审 |
@@ -397,7 +411,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 ## 6. 与在途 `109-2`/`109-3` 的交叠与先后
 
-- **先后**：第 109 批已合入（#2371，`75892d881c`，2026-11-30）。`113-3A` 的实施 PR 从合入后的 main 起，G1 合入后同步一次再入队。合同台已按合入后的 main 重核第 2、3、6 节：本节下面各条都还成立，第 3 节第 17～19 行的消费者清单按合入后的树改过。
+- **先后**：第 109 批已合入（#2371，`75892d881c`，2026-11-30）。`113-3A` 的实施 PR 从合入后的 main 起，GA 合入后同步一次再入队。合同台已按合入后的 main 重核第 2、3、6 节：本节下面各条都还成立，第 3 节第 17～19 行的消费者清单按合入后的树改过。
 - **`109` 新加、`113` 要改的**：
   - `ActionCallContext.calling_install_id`：`113` 删安装号后由 `calling_plugin_uuid` 代替（第 3 节第 5 行）。
   - `services.vcs` 与 Manifest `vcs`、权限 `vcs:run`：`109-2` 只给「安装信任为宿主构建」的插件（其设计稿 E5）。`113` 去掉信任分级后要换一种给法，X 线波 2 去签名时一起改；外部插件能不能用、用之前要不要问，见第 9 节第 3 点。
@@ -478,7 +492,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 4. **`horizontal/agent-host` 两线共写，按文件分、按先后排**：R 线只动换包所需的 `vendor/prologue-sdk/` 与适配层；P 线的删除（委托账本、精确参数记忆、审批 TTL 等适配文件）在 R 的换包 PR 之前合，P 接 Prologue 新权限 Port 的薄适配器在换包之后写。两边动同一个文件时，后合的一方先同步。
 5. **`apps/local-host` 按文件分**（按统筹 2026-11-29 对账后的线表）：`plugin-*` 里安装、账本、装配、渲染归 X，做授权判断的（页面授权、任务授权、同意设置、卸载清权，含 `plugin-service-permissions.ts`）语义归 P，X 在 P 那一组开工时让出具体文件；`connector-*` 和不带前缀的连接、出网与资料文件（含 `public-https.ts`、`material-local-page.ts`）归 N，其中 `public-https.ts` 是 `C-04` 的落点，T 补好拒绝测试后才动；`*-authority`/`*-policy`/`*-grants` 归 P；存储原语下沉到 `packages/storage/`（S 写），宿主里的调用点由 X 换；`agent-definitions/` 归 U（提示词资产整片归 U），R 合审。动别人的文件先提小请求（批次文件「必须串行的卡点」）。其余文件批次文件没分，本稿建议按主题归 A，与第 7 条一起登记。
 6. **测试目录 `tests/`**：各线只改测自己代码的测试；跨线批量改测试只在窗口里做。
-7. **对账后已定的归属**：H 线不再独占文件，条目仍由 H 记账，改动按文件派给所在的线（`B-17`～`B-22` 归 R）；`horizontal/search/` 的索引底座归 S，来源与连接部分归 N；`server/src/sync/`、`tooling/plugin-cli/`、`apps/mcp/src/action-tools.ts` 归 X 线下一名独立写手；`packages/ui-host/` 归 U；Git 相关文件在 `109-2` 合入后随 `plugins/native/git/` 归 B。**本稿仍在提议、待统筹登记的**：`apps/mcp` 其余文件、`horizontal/sessions`、`horizontal/runtime-host` 归 P；`apps/sync-worker` 归 X；`apps/cli`、`apps/server` 归 Z。
+7. **对账后已定的归属**：H 线不再独占文件，条目仍由 H 记账，改动按文件派给所在的线（`B-17`～`B-22` 归 R）；`horizontal/search/` 的索引底座归 S，来源与连接部分归 N；`server/src/sync/`、`tooling/plugin-cli/`、`apps/mcp/src/action-tools.ts` 归 X 线下一名独立写手；`packages/ui-host/` 归 U；Git 相关文件在 `109-2` 合入后随 `plugins/native/git/` 归 B；`apps/mcp` 其余文件、`horizontal/sessions`、`horizontal/runtime-host` 归 P；`apps/sync-worker` 归 X；`apps/cli`、`apps/server` 归 Z（均已于 2026-11-29 登记确认，见第 9 节与 `113.md`）。
 8. **资产 UUID 那一串改动按第 11.5 节的先后走**：C 合同 → S 原语 → A 成果库 → B 插件 → A 删旧。B 改 goals、feed、inbox 的流水与待你处理，排在它们迁库之前或同一个 PR 里。
 
 ## 9. 已定的点（2026-11-29）
@@ -618,12 +632,10 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 ### 12.2 不面向用户的提示词
 
-合同写法由合同台定：`override_policy?: "editable" | "protected"` 换成 `internal?: true`。
+2026-11-30 结合[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 `127-1` 批统一把提示词升级为三类枚举 `editable` / `internal` / `user-owned` 与正文哈希去版本）定下衔接口径：**本批 `113` 不引入过渡布尔字段 `internal?: true`，现行 `override_policy?: "editable" | "protected"` 字段名不动，合同只做一次切换（留给 `127-1`）。**
 
-- **不写**：面向用户，全开放（可以看、改、重置、导入、导出、同步）。
-- **写 `internal: true`**：不在设置里展示，不导出，也不接受改写、重置、导入或同步覆盖。
-
-这样改的理由：字段名直接说「给谁看的」，比说「禁止什么」更准；不写就是开放，和默认放行一致。这不是新增的运行期限制，只是把平台内部的提示词不放进用户的设置页（用户裁决）。消费者见第 3 节第 21 行，由 U（资产 ③ 提示词整片归 U）在自己的 PR 里改，R、T 合审，合同台合审合同部分。改字段时写入路径的拒绝（改写、重置、导入、同步覆盖）一条不能少，`security-invariants-protected-prompts.test.ts` 跟着改字段名、不减断言。提示词上的 `version`（出厂文字改义时提示「默认已更新」）不在这次裁决里，不动。
+- **本批 `113` 只落行为（U 线）**：标记为 `override_policy: "protected"` 的不面向用户内部提示词，不在设置页列表展示、不随导出输出，并继续在保存、重置、导入、同步覆盖四路一律拒绝（`agent_definitions.prompt_override_protected`）；同 PR 删去已无人使用的 `AgentPromptRevision`。`security-invariants-protected-prompts.test.ts` 将「设置页只读可见」断言改为「不在设置页与导出中出现」，四路写入拒绝断言一条不减（T 合审）。
+- **第 `127-1` 批一次完成合同迁移**：合并四类为三类 `class: "editable" | "internal" | "user-owned"`（取代 `override_policy`），并以默认正文哈希取代提示词 `version`。
 
 ### 12.3 创作台空窗
 

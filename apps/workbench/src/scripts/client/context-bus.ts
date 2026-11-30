@@ -154,7 +154,7 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     }).catch((error) => { made.delete(id); bar.error(error); }).finally(() => { held.busy = false; });
   };
   const suggestCard = async (focus, candidate, offer) => {
-    const material = { title: globalThis.t.text("workbench.context-bus.selection") + (focus.object.title ? " · " + focus.object.title : ""), text: quoted(focus) };
+    const material = { title: selectionTitle(globalThis.t.text("workbench.context-bus.selection"), focus), text: quoted(focus) };
     const summary = offer.summary || candidate.hint;
     const source = { surface: focus.plugin_id, title: focus.object.title || "" };
     const card = { title: candidate.title, summary, reference: offer.action, input: offer.input,

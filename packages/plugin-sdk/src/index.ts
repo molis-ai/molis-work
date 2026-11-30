@@ -1,5 +1,6 @@
 export { rollbackPreservingError } from "./transaction-errors.js";
 export { PLUGIN_ID } from "./plugin-id.js";
+export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./plugin-uuid.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
 /** The page runtime installs this helper; its shape is owned by the UI contract. */
 declare global {

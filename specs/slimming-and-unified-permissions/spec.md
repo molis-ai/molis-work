@@ -500,7 +500,7 @@ export interface UnifiedPermissionService {
 3. **支柱三：Isolated Test Sandbox（隔离测试沙箱 ＋ 实时 `srcdoc` 交互预览 ＋ 用户始终可安装）**：
    - 复用 A1 `ExtensionHost` + A2 `srcdoc` iframe（零第二套运行时！），为每个构建分配独立临时分区目录 `<tmp>/studio-sandbox/<build_uuid>/`（临时分库 `libraries/<plugin_uuid>.db` + 临时 `owner_files/` + 内存临时权限放行集，绝不污染真实项目与真实 Home）。
    - 提供 4 个极简沙箱工具供 Coding Agent 自主迭代闭环：`sandbox_build`（毫秒级 `esbuild`，零 Seatbelt）、`sandbox_test`（真实临时 `ExtensionHost` 加载启停与跑单测，返回完整 stdout/stderr/栈跟踪）、`sandbox_invoke` / `sandbox_reset`（发真实 action/HTTP 路由验证 SQLite 读写、模拟平台发起统一 `refresh` 动作、校验分页游标与精准 `invalidate` 推送及清库重测）、`sandbox_preview`（刷新右侧真实可交互 `srcdoc` iframe 实时预览窗，直接验证卡片刷新与深链跳转）。
-   - 用户亲自在右侧实时体验后，点击**始终可用的一键「安装到当前项目 / 安装到 Home」**（同 `plugin_uuid` 原地覆盖保留原分库与永久权限；任何 L2 警告只清晰展示、绝不阻断用户安装决定）。
+   - 用户亲自在右侧实时体验后，点击**始终可用的一键「安装到当前项目 / 安装到 Home」**（同 `plugin_uuid` 原地覆盖保留原分库与永久权限；任何 L2 警告只清晰展示、绝不阻断用户安装决定）。**2026-11-29 [决定 71](../post-anticorruption-roadmap/reference/decisions.md#decision-71) 修正**：同 `plugin_uuid` 原地覆盖只适用于同一份草稿反复试装；从已装插件点「修改」起一个新插件（新 `plugin_uuid`、新库，迁移在沙箱用旧数据副本跑过才装，安装时问一次是否停用旧插件）；草稿与插件归个人，安装时选装进哪个项目或个人空间，细节见 [114](../post-anticorruption-roadmap/reference/batches/114.md)。
 
 ### 5.6 终检补盲清单（`BLIND-01` ～ `BLIND-28`，19 P0 + 8 P1，`BLIND-09` 已撤回）
 

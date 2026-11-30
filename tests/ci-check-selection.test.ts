@@ -6,7 +6,7 @@ import test from "node:test";
 import { matchesGlob } from "node:path";
 import { decideChecks } from "../scripts/ci-check-selection.mjs";
 import { gateRuleFiles } from "../scripts/run-tests/strata.mjs";
-import { evaluateExpression, fullSuiteWorkflow, jobBlock, stepScript, testRunsInJob, workflowFiles } from "./fixtures/ci-workflow.js";
+import { evaluateExpression, fullSuiteWorkflow, jobBlock, stepScript, workflowFiles } from "./fixtures/ci-workflow.js";
 
 const change = (...paths: string[]) => ({ changes: paths.map(path => ({ path })), tests: [], full: [], uncovered: [] });
 test("CIP-01 CIP-02 CIP-04 documentation selection rejects mixed, protected, unknown and malformed changes", () => {
@@ -29,15 +29,6 @@ test("CIP-01 CIP-02 CIP-04 documentation selection rejects mixed, protected, unk
   assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts", "tests/fixtures/todo-helper.ts", "specs/todo/spec.md", "README.md") }).gate_rules.mode, "none");
   for (const file of ["scripts/check.mjs", "tooling/gates/limits.json", "tests/fixture.txt", "tests/fixtures/ci-workflow.ts", "tests/quarantine.json", "pnpm-lock.yaml", "unknown/input.toml", "apps/workbench/vite.config.ts"]) {
     assert.equal(decideChecks({ affected: change(file) }).gate_rules.mode, "whole", file);
-  }
-});
-
-test("CIP-12 VG-14: changing version rules, inputs or their test runs the version self-test", () => {
-  const job = jobBlock("gates"), file = "tests/version-source.test.ts";
-  for (const input of ["tooling/versions.json", "scripts/version-source.mjs", "scripts/generate-versions.mjs", "scripts/gates/version-declarations.mjs", "tooling/gates/version-exceptions.json", file]) {
-    const gate = decideChecks({ affected: change(input) }).gate_rules;
-    assert.equal(gate.mode, "some", input);
-    assert.ok(testRunsInJob(job, JSON.stringify(gate.files)).some(args => args.includes(file)), input);
   }
 });
 
@@ -67,7 +58,7 @@ test("CIP-12 a published snapshot scopes rule self-tests even beside product cod
   const api = "tests/health-gates-api-snapshot.test.ts";
   const input = {
     ...change("apps/workbench/src/view.ts", "docs/system/CONTRACT-CHANGES.md", "tooling/gates/api/plugins/native/example/contract.txt",
-      "tooling/gates/actions/host-actions.tsv", "tests/fixtures/web-route-table.snapshot.json"),
+      "tests/fixtures/web-route-table.snapshot.json"),
     full: ["shared core"], uncovered: ["apps/workbench/src/view.ts"],
     tests: [
       { file: "tests/affected-tests.test.ts", reasons: [{ code: "readme" }] },
@@ -80,7 +71,8 @@ test("CIP-12 a published snapshot scopes rule self-tests even beside product cod
   assert.equal(result.documentation.mode, "code");
   assert.equal(result.account_login.mode, "whole");
   assert.deepEqual(result.gate_rules.files, ["tests/affected-tests.test.ts", "tests/ci-shard-weights.test.ts", api,
-    "tests/page-assets-budget.test.ts", "tests/version-source.test.ts"].sort());
+    "tests/page-assets-budget.test.ts", "tests/doc-reference-gates.test.ts", "tests/doc-reference-gates-violations-1.test.ts",
+    "tests/doc-reference-gates-violations-2.test.ts"].sort());
   const renamed = { ...input, changes: [{ path: "docs/design/example/pane.css", from: "tooling/gates/api/contracts/platform/example.txt" }] };
   assert.ok(decideChecks({ affected: renamed }).gate_rules.files?.includes(api));
   for (const path of ["scripts/run-tests.mjs", "tooling/gates/api/new-rules.mjs", "tests/fixtures/goals-page-golden/unknown.mjs",
@@ -96,7 +88,7 @@ test("CIP-12 directory walkers and indirect rule imports still run for their inp
   assert.ok(files("tests/ci-shard-weights.json").includes("tests/run-tests-shard.test.ts"));
   assert.ok(files("scripts/gates/browser-graph.mjs").includes("tests/health-gates-browser-fetch.test.ts"));
   assert.ok(files("scripts/gates/browser-graph.mjs").includes("tests/health-gates-source-counts.test.ts"));
-  for (const input of ["tooling/versions.json", "tooling/gates/README.md", "docs/system/PACKAGE-BOUNDARIES.md"]) {
+  for (const input of ["docs/releases/POLICY.md", "tooling/gates/README.md", "docs/system/PACKAGE-BOUNDARIES.md"]) {
     for (const file of ["tests/doc-reference-gates.test.ts", "tests/doc-reference-gates-violations-1.test.ts", "tests/doc-reference-gates-violations-2.test.ts"]) {
       assert.ok(files(input).includes(file), `${input} selects ${file}`);
     }

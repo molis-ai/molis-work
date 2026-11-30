@@ -175,7 +175,6 @@ const MORE_ROWS = [
   // The Goals page client (src/browser/page.ts, bundled by the Goals build) hands a submitted proposal form to its proposal part.
   { check: checkProposalUiOwnershipInTree, file: "plugins/native/goals/src/browser/page.ts", needle: "handleGoalProposalSubmit(submittedForm, event)", kind: "code" },
   { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: '"io.molis.work.integration.github"', kind: "text" },
-  { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: '"adeptify-official-signature-v1"', kind: "text" },
 ];
 
 defineRowTests(MORE_ROWS, ["RAC-2061", "RAC-2062", "RAC-2063"]);

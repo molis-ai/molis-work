@@ -5,7 +5,7 @@ import type { TextRef, UiMessage } from "./ui-text.js";
 // hands back; the parsers themselves, and every refusal, are the plugin SDK's. No value here is CSS text: the fields hold structure,
 // and text positions hold names and translations that are only ever output as text.
 
-/** The current format of each file. A parser refuses any other value; these JSON files are not `tooling/versions.json` carriers. */
+/** The current format of each file. A parser refuses any other value. */
 export const UI_FORMAT_VERSIONS = {
   spec: /* @version format.ui.spec */ 1,
   skin: /* @version format.ui.skin */ 1,

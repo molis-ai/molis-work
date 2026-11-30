@@ -18,25 +18,23 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 1. 一个产品版本和它的载体
 
-所有自有版本的唯一维护入口是 `tooling/versions.json`：产品、各库和文件格式、动作、提示词、角色、方法、同步集合与自有协议分别命名。修改条目后运行 `pnpm versions:generate`，它只把表里的值写到用的地方，校验不过就一个文件也不写。构建入口只核对不生成：结果过期就失败，并提示运行这条命令。绕过这张表的新声明归 `scripts/gates/version-declarations.mjs` 管，由 `node scripts/verify-release-versions.mjs` 调用；例外都写在 `tooling/gates/version-exceptions.json`，按文件、名字和字面量个数逐条登记，各带理由。代码只写字面量加标记（`version: /* @version action.todo.items.list */ 1`），不导入版本表，也没有生成的常量文件；写不了标记的地方（方法 Markdown、Manifest、配置，以及 `server/src/sync/quota.rs`、`server/src/sync/round.rs`、`apps/local-host/src/assistant/assistant-agent.ts` 里的几处）只由表里的 `carriers` 改写。例外是外观与语言文件（共同规格、皮肤、字体方案、语言包、资源登记表，`format.ui.*`）：格式版本升一号时文件形状也变了，只改数字的工具帮不上忙，所以这些 JSON 手写 `format_version`，不走 `carriers`，`scripts/gates/version-declarations.mjs` 也不读它们；解析器发现不符就拒绝，CI 的解析测试拦住（`specs/font-and-skin-system/a-section-contract.md` 第 1.4 节）。开发前阶段全部持久化库与带版本文件固定为 v1，由 `scripts/gates/initial-versions.mjs` 与 `tooling/versions.json` 统一守住；[检查清单第 3 节](CHECKLIST.md#3-各库版本表)保留为人工参考表。
+产品只有一个版本，写在根 `package.json` 的 `version`。带它的另外四处是 `apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及宿主代码里唯一的 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`；发版 PR 同时改这五处，`node scripts/verify-release-versions.mjs` 核对它们一致、工作区包都是私有 `0.0.0`、当前版本有发布说明和 CHANGELOG 小节（CI 与 `release-macos.yml` 都跑，后者另核对 tag）。
 
-字面量保留公开 literal 类型和浏览器函数的独立作用域；它只是表的副本，手改会被核对拦下。动作工厂没有缺省版本：`define*Action` 的版本是紧跟 id 的必填参数，`createActionDefinition` 和 `defineWorkExecutorAction` 也必须传；每个静态业务动作传自己的条目，调用方使用已有 descriptor.version。改这个值会让旧数据或旧调用方不再被接受，就进表，包括读时按整串比较或拒绝的类型名和前缀（`type.molis.work-executor.*`、`type.molis-work-local-payload`）；只是一个名字就不进，比如界面贡献 id；其他的只留字面量。工作流内容的四个角色各是一份共享协议；动态 SDK 成果动作按真实操作管理。并存的 inline/blob、inline/chunks 编码是线上判别值，用具名常量加例外，不进表：成果一侧内容超过 64 KB 或带原件的导入文档走附件，项目内容一侧超过 64 KB 的 Goal 内容分块，其余内联。远端 D1 同步基线同样固定为干净 v1，固定成果生产者身份跟产品版本。依赖、上游协议、业务修订计数和用于拒绝的历史测试输入不属于当前声明。
+动作、提示词、角色、方法、库与文件格式的版本号写在用它的地方，不再有中央版本表、生成步骤或「是否绕过版本表」的检查（`tooling/versions.json`、`scripts/generate-versions.mjs`、`scripts/gates/version-declarations.mjs`、`scripts/gates/initial-versions.mjs` 随第 113 批 `113-2` G1 退役，决定 70）。代码里残留的 `/* @version <key> */` 注释只是说明、不再被任何脚本读取，随 `113` 波 1 机械清理删除；插件、Skill、Character 与动作的版本号本身随 `113-5`/`113-6` 取消。
 
-**生成器的拒绝。** 模板没有 `{version}` 或含 `*`、值不是普通整数、JSON 有重复键，都失败。一个 carrier 只能命中一处、只改一行，Markdown 只改 frontmatter。注释里引用的标记不算使用。
+**信封前缀。** 信封前缀解封时按整串比较，升版本后旧密文打不开，所以要连同读取旧前缀一起设计。
 
-**页面脚本与信封前缀。** 页面脚本不能 import 服务端的值，在脚本文件里带同一条目的标记。信封前缀解封时按整串比较，升版本后旧密文打不开，所以要连同读取旧前缀一起设计。
-
-产品条目为 `product.release`，本次候选是 0.1.0。根 `package.json` 与下面各载体都是生成结果：
+本次候选是 0.1.0。各载体：
 
 | 载体 | 位置 | 规则 | 谁核对 |
 | --- | --- | --- | --- |
-| 根包 | `package.json` | 由 `product.release` 生成；发布核对从这里读产品版本 | 脚本 |
+| 根包 | `package.json` | 产品版本的来源；发布核对从这里读产品版本 | 脚本 |
 | 桌面端、Tauri | `apps/desktop/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop` | 等于产品版本 | 脚本 |
 | 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`connector-mcp.ts` 的两处 `Client`）的版本、Codex 会话传输的 `clientInfo.version`（`horizontal/runtime-host` 不持有版本，宿主在 `session-runtime-resources.ts` 以 `clientVersion` 选项传入）。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
 | 发布说明与 CHANGELOG | `docs/releases/v<版本>.md`、`docs/releases/CHANGELOG.md` 里的 `[<版本>]` 一节 | 当前产品版本两者都有；CHANGELOG 第一节永远是 `[Unreleased]` | 脚本 |
 | 工作区包 | 每个 `pnpm-workspace.yaml` 列出的包 | 私有，版本固定 0.0.0；它们不单独发布，随产品一起构建 | 脚本 |
-| 内置插件 Manifest | `plugins/native/*/src/manifest.ts` 的 `version` | 等于产品版本。当前内置插件（以 `plugins/native/*` 为准，不在这里写死个数）统一为 0.1.0；Runtime 对 `bundled` 插件始终跟随当前构建（第 7 节），其安装身份与私有数据保留。官方集成、示例和第三方插件不在此范围 | 脚本；构建后的 `BUILTIN_PLUGIN_CATALOG` 由 `tests/plugin-declaration-rules.test.ts` 再核对 |
-| 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | `scripts/gates/initial-versions.mjs` 与 `tooling/versions.json` |
+| 内置插件 Manifest | `plugins/native/*/src/manifest.ts` 的 `version` | 等于产品版本。当前内置插件（以 `plugins/native/*` 为准，不在这里写死个数）统一为 0.1.0；Runtime 对 `bundled` 插件始终跟随当前构建（第 7 节），其安装身份与私有数据保留。官方集成、示例和第三方插件不在此范围 | 发布核对不再读它（插件版本号随第 113 批 `113-5`/`113-6` 取消）；构建后的 `BUILTIN_PLUGIN_CATALOG` 仍由 `tests/plugin-declaration-rules.test.ts` 核对 |
+| 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | 开发规范（第 113 批 `113-2` G1 起不再由门禁强制） |
 
 不属于这份策略的版本：非内置插件（第三方、生成的）的 Manifest 版本由插件自己定；`examples/plugin-sample` 是示例插件，自己的 2.0.0 不是产品版本；`vendor/` 里的包版本跟上游。官方集成（`plugins/official-integrations/*`：GitHub、Gmail、目录连接器、RSS［含 YouTube 频道］）也不属于这份策略：内置插件指 `BUILTIN_PLUGIN_CATALOG` 里的条目（`docs/system/GLOSSARY.md` 第 3.2 节），官方集成另算，它们的 Manifest 版本（写在版本表里，各自独立）。它们通过各自的 `./drivers` 导出驱动、经生成的登记清单由 `apps/local-host/src/builtin-drivers.ts` 与 `apps/local-host/src/integration-registry.ts` 统一装配，没有持久的插件安装记录；所以第 7 节的两种情形不会发生在它们身上。用户 2026-10-08 的决定没有说到它们，这个归类是起草时按上面的口径定的，等用户确认；要让它们也跟产品版本，就把它们并进上表「内置插件 Manifest」一行，并让脚本核对。
 
@@ -68,7 +66,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 **开发前阶段规则（用户 2026-11-26 定）：**
 - 1.0.0 对外发布之前，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。
-- 所有持久化 SQLite 库、插件库与带版本文件一律固定版本 `1`（由 `scripts/gates/initial-versions.mjs` 与 `tooling/versions.json` 强制守住，`upgrades` 保持空）；结构变动直接原地修改 v1 基线，版本或结构不符时直接拒绝打开（只有 `search/search.db` 这类可重建的派生索引清空重建）；旧本机开发 Home 直接删除并干净重建。
+- 所有持久化 SQLite 库、插件库与带版本文件一律固定版本 `1`（`upgrades` 保持空；第 113 批起不再由门禁强制，按开发规范守）；结构变动直接原地修改 v1 基线，版本或结构不符时直接拒绝打开（只有 `search/search.db` 这类可重建的派生索引清空重建）；旧本机开发 Home 直接删除并干净重建。
 - 通用升级引擎代码（Plan A）仅休眠保留在仓库中；存储升级链与合同读取兼容均统一自 1.0.0 首次装到开发机之外的版本起启用（见 [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 与 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
 
 ## 6. 交付状态与尚缺项

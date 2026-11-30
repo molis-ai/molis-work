@@ -1033,7 +1033,6 @@ test("the checks that go with the tests: boundaries, health gates and the secret
     put(file, "export const X = 1;\n");
     assert.ok(cli(file).out.includes("pnpm build"), `${file} is built source`);
   }
-  assert.match(cli("plugins/native/alpha/src/baseline-store.ts").out, /verify-release-versions\.mjs/, "a file that holds a schema");
   assert.match(cli("plugins/native/alpha/src-tauri/tauri.conf.json").out, /verify-release-versions\.mjs/);
   assert.match(cli("docs/releases/CHECKLIST.md").out, /verify-release-versions\.mjs/);
 });

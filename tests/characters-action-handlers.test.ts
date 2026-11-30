@@ -131,17 +131,6 @@ test("RAC-67 pinning the same content again returns the pinned version; changed 
   await assert.rejects(owner.handlers.publish({ id: draft.character_id, expected_revision: draft.revision }, beforeWrite), code("characters.conflict"), "a stale revision is not published");
 });
 
-test("RAC-68 the registered action ids, versions and provider are the ones the contract snapshot already holds", () => {
-  // CHR-1: no Manifest declares them; they are the Host's own registrations (host-actions.tsv), under the same provider id.
-  const snapshot = (file: string) => readFileSync(new URL(`../tooling/gates/actions/${file}`, import.meta.url), "utf8").split("\n")
-    .filter(line => line.startsWith("characters.")).map(line => line.split("\t"));
-  assert.deepEqual(snapshot("actions.tsv"), [], "no built-in Manifest declares a Characters action");
-  const rows = snapshot("host-actions.tsv");
-  const defined = CHARACTERS_ACTIONS.map(definition => `${definition.capability_id}@${definition.version}`).sort();
-  assert.deepEqual(rows.map(row => `${row[0]}@${row[1]}`).sort(), defined);
-  assert.ok(rows.every(row => row[2] === CHARACTER_PLUGIN_ID), "the provider stays the plugin id saved references name");
-});
-
 test("RAC-69 the Characters browser client holds no empty catch and no raw fetch, and asks through the workbench's request helper", () => {
   const client = readdirSync(clientSource).filter(name => name.endsWith(".ts")).map(name => readFileSync(new URL(name, clientSource), "utf8")).join("\n");
   assert.ok(!/\bcatch\s*(\([^)]*\))?\s*\{\s*\}/.test(client), "no empty catch in the browser program");

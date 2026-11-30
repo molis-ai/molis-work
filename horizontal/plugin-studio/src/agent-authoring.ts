@@ -92,7 +92,7 @@ export function expandType(spec: unknown, where: string, dropped: string[] = [])
     properties[key] = expandType(value, where + '.' + key, dropped);
     if (!optional) required.push(key);
   }
-  return { type: 'object', properties, required, additionalProperties: false };
+  return { type: 'object', properties, required };
 }
 function normalizeSchema(spec: Json, where: string, dropped: string[]): SandboxSchema {
   const result: Json = {};
@@ -108,12 +108,11 @@ function normalizeSchema(spec: Json, where: string, dropped: string[]): SandboxS
     }
     result.properties = properties;
     result.required = Array.isArray(result.required) ? (result.required as unknown[]).filter((key): key is string => typeof key === 'string' && key in properties) : [];
-    result.additionalProperties = false;
   }
   if (result.type === 'array') result.items = expandType(result.items ?? 'string', where + '[]', dropped);
   return result as unknown as SandboxSchema;
 }
-const emptyObject: SandboxSchema = { type: 'object', properties: {}, required: [], additionalProperties: false };
+const emptyObject: SandboxSchema = { type: 'object', properties: {}, required: [] };
 
 /* ---------------- operations ---------------- */
 function kindOf(value: unknown, where: string): 'query' | 'command' {

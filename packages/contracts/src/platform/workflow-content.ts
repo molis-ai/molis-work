@@ -1,5 +1,5 @@
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
-import { closedObjectSchema as object } from "./closed-object-schema.js";
+import { objectSchema as object } from "./object-schema.js";
 import type { ActionDefinition, ActionExecutionContext, ActionHandlerBinding, ActionReference, ActionSchema } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ActionIntake } from "./item-intake.js";

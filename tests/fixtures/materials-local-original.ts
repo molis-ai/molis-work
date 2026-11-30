@@ -22,7 +22,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
       title: suffix, description: "本机页面与原始文件的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions: needed.filter(permission => permissions.includes(permission)),
       scheduling: "concurrent" as const,
-      input_schema: { type: "object", additionalProperties: false, properties: { url: { type: "string" }, key: { type: "string" }, max: { type: "integer" } } },
+      input_schema: { type: "object", properties: { url: { type: "string" }, key: { type: "string" }, max: { type: "integer" } } },
     },
   });
   const local = action("local", ["materials:fetch_local"]), source = action("source", ["materials:fetch"]), claim = action("claim", ["materials:original"]),

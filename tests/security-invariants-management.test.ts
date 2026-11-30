@@ -59,12 +59,9 @@ test("S-07 W3-07-7-02 management HTTP keeps its body closed, trusts the catalog 
     assert.equal("call_id" in reply.body, false); assert.deepEqual(await env.facts(), original);
   }
   assert.deepEqual(env.host.callLog!.find(base.call_id), []);
+  // An actor named in the action's input is dropped before the handler (batch 113 W1-b): the read runs as the person on this machine.
   const identity = env.body({ ...base.input as object, actor_id: "other-user" });
-  const refused = await env.post(identity); assert.equal(refused.status, 400); assert.equal(refused.body.code, "actions.input_invalid");
-  assert.equal(refused.body.call_id, identity.call_id, "an action schema refusal has its original findable operation number");
-  const diagnostic = env.host.callLog!.find(identity.call_id);
-  assert.equal(diagnostic.length, 1);
-  assert.deepEqual([diagnostic[0]!.capability_id, diagnostic[0]!.actor_id, diagnostic[0]!.ok, diagnostic[0]!.code], ["project.approvals.request.read", LOCAL_PERSON_ACTOR_ID, false, "actions.input_invalid"]);
+  const read = await env.post(identity); assert.equal(read.status, 200, JSON.stringify(read.body));
   assert.deepEqual(await env.facts(), original);
   const alias = join(env.home, "same-owner.db"); await symlink(env.project.database_path, alias);
   // An alias of the catalog's database is the same project: the call reaches the platform instead of being refused as another one.

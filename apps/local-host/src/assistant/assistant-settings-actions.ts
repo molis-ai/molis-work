@@ -19,15 +19,15 @@ export const assistantSettingActions = defineSettingsActions({
 const declaration: SettingsDeclaration = {
   entries: [
     { key: LOOKBACK_KEY, title: { key: "workbench.settings-assistant.lookback" }, layers: ["personal"], consequence: ["reach"],
-      schema: { type: "object", additionalProperties: false, required: ["count", "unit"], properties: {
+      schema: { type: "object", required: ["count", "unit"], properties: {
         count: { type: "integer", minimum: 1 }, unit: { type: "string", enum: ["hours", "days", "weeks"] } } } },
     { key: REPORT_SCHEDULE_KEY, title: { key: "workbench.settings-assistant.report-schedule" },
       summary: { key: "workbench.settings-assistant.report-effect" }, layers: ["personal"], consequence: ["schedule"], schema: reportScheduleSchema },
     { key: DAILY_CAP_KEY, title: { key: "workbench.settings-assistant.daily-cap" }, summary: { key: "workbench.settings-assistant.cap-range" },
       layers: ["personal"], consequence: ["cost"], schema: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } },
     { key: OVERVIEW_GRANTS_KEY, title: { key: "workbench.settings-assistant.overview-grants" }, summary: { key: "workbench.settings-assistant.overview-grants-hint" },
-      layers: ["personal"], consequence: ["reach"], schema: { type: "object", additionalProperties: false, required: ["grants"], properties: {
-        grants: { type: "array", maxItems: OVERVIEW_GRANTS_LIMIT, items: { type: "object", additionalProperties: false, required: ["partition_id", "fields"], properties: {
+      layers: ["personal"], consequence: ["reach"], schema: { type: "object", required: ["grants"], properties: {
+        grants: { type: "array", maxItems: OVERVIEW_GRANTS_LIMIT, items: { type: "object", required: ["partition_id", "fields"], properties: {
           partition_id: { type: "string", minLength: 1, maxLength: 200 },
           fields: { type: "array", minItems: 1, items: { type: "string", enum: [...OVERVIEW_SUMMARY_FIELDS] } } } } } } } },
   ],

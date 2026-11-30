@@ -17,19 +17,19 @@ const words = (maximum: number) => ({ type: "string", minLength: 1, maxLength: m
 const reference = { type: "string", maxLength: QUESTION_LIMITS.maxReferenceChars };
 /** A choice question's picks, or the value of any other question: words, a date or a moment as text, a number, picked objects, or nothing. */
 const answerItem = { oneOf: [{
-  type: "object", additionalProperties: false, required: ["question", "indexes"],
+  type: "object", required: ["question", "indexes"],
   properties: {
     question: { type: "integer" },
     indexes: { type: "array", maxItems: 20, items: { type: "integer" } },
     other: { type: "string", maxLength: 500 },
   },
-}, { type: "object", additionalProperties: false, required: ["question", "value"],
+}, { type: "object", required: ["question", "value"],
   properties: { question: { type: "integer" }, value: { oneOf: [{ type: "string", maxLength: 2000 }, { type: "number" }, { type: "null" }, { type: "array", maxItems: QUESTION_LIMITS.maxReferences, items: {
-    type: "object", additionalProperties: false, required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
+    type: "object", required: ["kind", "id", "label"], properties: { kind: reference, id: reference, label: reference } } }] } } }],
 };
 function controlBranch(kind: string, extra: Record<string, unknown>, required: readonly string[]): ActionSchema {
   return {
-    type: "object", additionalProperties: false,
+    type: "object",
     properties: { ...identity, kind: { const: kind }, ...extra },
     required: ["session_id", "run_id", "kind", ...required],
   };

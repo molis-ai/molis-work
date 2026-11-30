@@ -56,7 +56,7 @@ export interface AgentWriteCheckerStore {
 
 const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max, pattern: "^[^\\u0000-\\u001f]+$" }) as const;
 const workspaceId = { type: "string", minLength: 1, maxLength: 200 } as const;
-const checker = { type: "object", required: ["checker_id", "display_name", "executable", "args", "applies_to"], additionalProperties: false, properties: {
+const checker = { type: "object", required: ["checker_id", "display_name", "executable", "args", "applies_to"], properties: {
   checker_id: { type: "string", pattern: "^[a-z0-9][a-z0-9._-]{0,63}$" },
   display_name: text(80),
   executable: text(255),
@@ -65,7 +65,7 @@ const checker = { type: "object", required: ["checker_id", "display_name", "exec
   cwd: text(1024),
   timeout_ms: { type: "integer", minimum: 1000, maximum: 60_000 },
 } } as const;
-const list = { type: "object", required: ["workspace_id", "version", "checkers"], additionalProperties: false, properties: {
+const list = { type: "object", required: ["workspace_id", "version", "checkers"], properties: {
   workspace_id: workspaceId, version: { type: "integer", minimum: 0 }, checkers: { type: "array", items: checker } } } as const;
 
 /**
@@ -78,14 +78,14 @@ export const agentWriteCheckerActions = {
     capability_id: "agent.write_checkers.list", version: /* @version action.agent.write_checkers.list */ 1, operation: "query",
     action: { title: "写后检查器", description: "列出当前项目每个已授权工作区的写后检查器与版本：写入文件后，由人配置的检查命令", kind: "query", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", additionalProperties: false, properties: {} },
-      output_schema: { type: "object", required: ["lists"], additionalProperties: false, properties: { lists: { type: "array", items: list } } } },
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", required: ["lists"], properties: { lists: { type: "array", items: list } } } },
   } as ActionDefinition<Record<string, never>, { lists: AgentWriteCheckerList[] }>,
   save: {
     capability_id: "agent.write_checkers.save", version: /* @version action.agent.write_checkers.save */ 1, operation: "command",
     action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；带上读取时的版本，版本过时就不保存", kind: "operation", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: { type: "object", required: ["workspace_id", "expected_version", "checkers"], additionalProperties: false, properties: {
+      input_schema: { type: "object", required: ["workspace_id", "expected_version", "checkers"], properties: {
         workspace_id: workspaceId, expected_version: { type: "integer", minimum: 0 }, checkers: { type: "array", maxItems: 20, items: checker } } },
       output_schema: list },
   } as ActionDefinition<AgentWriteCheckerSave, AgentWriteCheckerList>,

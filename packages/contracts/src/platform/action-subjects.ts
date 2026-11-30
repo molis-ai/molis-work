@@ -24,11 +24,11 @@ export interface SubjectStateCapture {
 }
 export interface SubjectStateRequest { subject_id: string }
 const stateId = { type: "string", minLength: 1, maxLength: 200 };
-export const SUBJECT_STATE_INPUT_SCHEMA = { type: "object", properties: { subject_id: stateId }, required: ["subject_id"], additionalProperties: false };
+export const SUBJECT_STATE_INPUT_SCHEMA = { type: "object", properties: { subject_id: stateId }, required: ["subject_id"] };
 export const SUBJECT_STATE_OUTPUT_SCHEMA = { type: "object", properties: {
-  subject: { type: "object", properties: { kind: stateId, id: stateId }, required: ["kind", "id"], additionalProperties: false },
+  subject: { type: "object", properties: { kind: stateId, id: stateId }, required: ["kind", "id"] },
   state: { enum: ["active", "archived", "deleted"] },
-}, required: ["subject", "state"], additionalProperties: false };
+}, required: ["subject", "state"] };
 export type { ActionSubject } from "./action-subject.js";
 export interface ActionSubjectContext {
   subject: ActionSubject;
@@ -60,19 +60,19 @@ export const SUBJECT_CONTEXT_PAGE_CHARS = 32_000;
 export interface SubjectContextRequest { subject_id: string; offset?: number }
 const id = { type: "string", minLength: 1 } as const;
 const position = { type: "integer", minimum: 0 } as const;
-export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: id, id }, required: ["kind", "id"], additionalProperties: false } as const;
-export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, offset: position }, required: ["subject_id"], additionalProperties: false } as const;
+export const ACTION_SUBJECT_SCHEMA = { type: "object", properties: { kind: id, id }, required: ["kind", "id"] } as const;
+export const SUBJECT_CONTEXT_INPUT_SCHEMA = { type: "object", properties: { subject_id: id, offset: position }, required: ["subject_id"] } as const;
 const required = { subject: ACTION_SUBJECT_SCHEMA, revision: id, title: { type: "string", maxLength: 1000 }, content: { type: "string", maxLength: SUBJECT_CONTEXT_PAGE_CHARS },
   truncated: { type: "boolean" } };
 const properties = { ...required, attached_to: { type: "array", maxItems: 100, items: ACTION_SUBJECT_SCHEMA } };
 const paging = { offset: position, length: position };
-const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"], additionalProperties: false };
+const open = { type: "object", properties: { surface: { ...id, pattern: "^[a-zA-Z0-9_.-]+$" }, id }, required: ["surface", "id"] };
 const belongsTo = { type: ["string", "null"], maxLength: 120 };
-export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo, ...paging }, required: Object.keys(required), additionalProperties: false };
+export const SUBJECT_CONTEXT_OUTPUT_SCHEMA = { type: "object", properties: { ...properties, open, project_id: belongsTo, ...paging }, required: Object.keys(required) };
 /** The v1 output before `project_id` was added: readers declared with it keep working. */
-export const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT = { type: "object", properties: { ...properties, open }, required: Object.keys(required), additionalProperties: false };
+export const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT = { type: "object", properties: { ...properties, open }, required: Object.keys(required) };
 /** The v1 output before `open` was added: readers declared with it keep working. */
-export const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN = { type: "object", properties, required: Object.keys(required), additionalProperties: false };
+export const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN = { type: "object", properties, required: Object.keys(required) };
 /**
  * A reader of one object kind's context. `scope` is where its objects live: a project's (the default), or the
  * person's own Home (a calendar, personal notes), so personal work can read them back too. An object attached to nothing can omit `attached_to`.

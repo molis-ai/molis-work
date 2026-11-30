@@ -17,7 +17,7 @@ const declaration: ActionDelegationDeclaration = {
   ],
   control_fields: ["expected_version"],
 };
-const inputSchema = { type: "object", additionalProperties: false, properties: {
+const inputSchema = { type: "object", properties: {
     id: { type: "string" }, title: { type: "string" }, body: { type: "string" }, starred: { type: "boolean" },
     folder_id: { type: "string" }, goal_id: { type: "string" }, expected_version: { type: "integer" },
   }, required: ["id", "expected_version"] };
@@ -61,7 +61,7 @@ test("APR-07/08: missing, noncanonical, unsupported and extra targets never beco
 
 test("APR-08/11: only an explicit owner constant supplies a missing target, never an inferred publication goal", () => {
   const create: Pick<ActionMetadata, "input_schema" | "delegation"> = {
-    input_schema: { type: "object", additionalProperties: false, properties: {
+    input_schema: { type: "object", properties: {
       title: { type: "string" }, folder_id: { type: "string" }, goal_id: { type: "string" },
     } },
     delegation: {
@@ -78,7 +78,7 @@ test("APR-08/11: only an explicit owner constant supplies a missing target, neve
   });
   assert.deepEqual(extractActionDelegation(create, { title: "New", goal_id: "g1" }), { state: "confirmation-required", reason: "target-unsupported" });
   const publish: Pick<ActionMetadata, "input_schema" | "delegation"> = {
-    input_schema: { type: "object", additionalProperties: false, properties: { id: { type: "string" }, goal_id: { type: "string" } } },
+    input_schema: { type: "object", properties: { id: { type: "string" }, goal_id: { type: "string" } } },
     delegation: { targets: [declaration.targets[0]!, declaration.targets[2]!], control_fields: [], operations: [
       { key: "publish", title: "保存成果", fields: [], targets: ["document", "goal"], when: "always" },
       { key: "associate", title: "修改关联", fields: ["goal_id"], targets: ["document", "goal"], when: "always" },

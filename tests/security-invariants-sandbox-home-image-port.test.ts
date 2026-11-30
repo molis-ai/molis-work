@@ -172,10 +172,10 @@ test("BL-491 RAC-2635 forgetting a package's image slots unbinds them all and ke
 function modelSettingsPackage() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    const selection = { type: "object", properties: { provider_id: { type: "string" }, model_id: { type: "string" } }, required: ["provider_id", "model_id"], additionalProperties: false };
-    const view = { type: "object", properties: { chosen: { type: "string" }, models: { type: "array", items: { type: "string" } } }, required: ["chosen", "models"], additionalProperties: false };
+    const selection = { type: "object", properties: { provider_id: { type: "string" }, model_id: { type: "string" } }, required: ["provider_id", "model_id"] };
+    const view = { type: "object", properties: { chosen: { type: "string" }, models: { type: "array", items: { type: "string" } } }, required: ["chosen", "models"] };
     contract.operations.push(
-      { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false }, output: view,
+      { id: "model.view", kind: "query", input: { type: "object", properties: {}, required: [] }, output: view,
         effects: { modelSettings: ["read"] }, errors: [], examples: [{ input: {}, output: { chosen: "", models: [] } }] },
       { id: "model.choose", kind: "command", input: selection, output: view,
         effects: { modelSettings: ["read", "save"] }, errors: [], examples: [{ input: { provider_id: "p", model_id: "m" }, output: { chosen: "p/m", models: ["p/m"] } }] });

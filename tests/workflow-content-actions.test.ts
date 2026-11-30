@@ -181,7 +181,7 @@ test("W4-6-01 receive is v1 with a flat input and a required request id; the oth
   const register = (definition: ActionDefinition) => () => service.registerProvider({ provider: { provider_id: "old-shape", title: "old", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
   const oldShape: ActionDefinition = { ...stations.receive, version: 1, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
-    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
   assert.throws(register(oldShape), /没有兑现工作流内容协议 receive v1 的输入合同/);
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
   const withoutRequestId: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action,

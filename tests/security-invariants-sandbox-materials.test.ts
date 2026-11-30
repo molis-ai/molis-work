@@ -66,7 +66,7 @@ function rig(services: "materials" | "none" = "materials"): Rig {
   const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
   const action = (concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: "example.sbx.read", version: 1, operation: "command", action: {
     title: "read", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
-    permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object", additionalProperties: false } } });
+    permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" } } });
   const caller = { permissions: ["materials:read", "materials:fetch"], audience: "user", signal: state.abort.signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const inAction = <T>(run: () => T, options: { concurrent?: boolean; permissions?: string[] } = {}): T =>
     runInPluginAction({ install_id: "install-sbx", installation_generation: "g1", definition: action(options.concurrent ?? true, options.permissions ?? ["materials:read", "materials:fetch"]), caller }, run);

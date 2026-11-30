@@ -260,7 +260,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   const id = "com.example.failing";
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", audiences: ["user"], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["case"], properties: { case: { type: "integer" } } } } };
+      input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
   const failing: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "failing", kind: "app",
     publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],

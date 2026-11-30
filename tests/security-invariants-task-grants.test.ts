@@ -29,11 +29,12 @@ import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugi
 import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 const READER = "com.example.taskreader";
 /** The plugin Agent service runs its rounds on the Prologue Runtime; this fixture's Runtime answers under its id. */
 const RUNTIME = "prologue";
-const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const empty = { type: "object", properties: {} } as const;
 const query = (capability_id: string, scope: "project" | "home" = "project"): ActionDefinition => ({ capability_id, version: 1, operation: "query", action: {
   title: capability_id, description: "What a task reads", kind: "query", scope, audiences: ["agent", "user"], permissions: [], subject_kinds: [],
   input_schema: empty, output_schema: { type: "object" } } });
@@ -628,13 +629,15 @@ test("S-task-grant-subjects S-17 a plugin's round reads as a task only from a re
   // A business role without a task gets no gateway and no tools: it does not borrow the built-in Agent's grants (§3.3).
   await a.run({});
   assert.deepEqual(w.rounds.map(round => [round.gateway === undefined, round.tools]), [[true, false]]);
-  // A tool input that names an identity is business input, refused before the action runs.
+  // A tool input that names an identity is business input the action does not declare: dropped before it runs (batch 113 W1-b), so each
+  // call is the task's own subject's, never the identity it named.
+  const fields = ["actor_id", "grant_subject", "audit_actor_id"];
   await a.run({ grant_subject: "daily" }, async gateway => {
-    for (const field of ["actor_id", "grant_subject", "audit_actor_id"]) {
-      await assert.rejects(gateway!.invoke({ capability_id: notes.capability_id, version: 1, provider_id: a.providerId }, { [field]: "agent:task:x:y:z" }), { code: "actions.input_invalid" }, field);
-    }
+    for (const field of fields) await gateway!.invoke({ capability_id: notes.capability_id, version: 1, provider_id: a.providerId }, { [field]: "agent:task:x:y:z" });
   });
-  assert.deepEqual(w.reader.handled, []);
+  assert.deepEqual(w.reader.handled.map(called => called.actor_id), fields.map(() => a.subject("daily")));
+  assert.equal(w.reader.handled.some(called => called.audit_actor_id === "agent:task:x:y:z"), false, "the author recorded is the round's, not the named one");
+  assertWrittenNowhere(w.home, "agent:task:x:y:z", "the identity a tool input named");
 });
 
 test("S-task-grant-subjects S-08 a task's subject is no client of 对外接入 and cannot cross the action gateway", { timeout: 120_000 }, async t => {
@@ -663,7 +666,9 @@ test("S-task-grant-subjects a task reads a partition plugin's items only in its 
     assert.ok(view, "the to-do list is readable by the task");
     const { items } = await gateway.invoke(w.exact(view), { view: "all" }) as { items: Array<{ title: string }> };
     assert.deepEqual(items.map(item => item.title), [`只在 ${a.project.display_name}`], "only its own project's to-dos");
-    await assert.rejects(gateway.invoke(w.exact(view), { view: "all", all_projects: true }), { code: "actions.input_invalid" }, "there is no reading across projects to ask for");
+    // There is no reading across projects to ask for: the action does not declare one, so the field is dropped (batch 113 W1-b).
+    const asked = await gateway.invoke(w.exact(view), { view: "all", all_projects: true }) as { items: Array<{ title: string }> };
+    assert.deepEqual(asked.items.map(item => item.title), [`只在 ${a.project.display_name}`], "there is no reading across projects to ask for");
   });
 });
 

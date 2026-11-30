@@ -11,7 +11,7 @@ import { pluginOnDemandStylesheet, pluginWorkbenchClientBootstrap, pluginWorkben
 
 const action: ActionDefinition = { capability_id: 'fixture.future.read', version: 1, operation: 'query',
   action: { title: 'Read', description: 'Read a fixture value', kind: 'query', scope: 'project', audiences: ['mcp'], permissions: ['fixture:read'], subject_kinds: [],
-    input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'], additionalProperties: false },
+    input_schema: { type: 'object', properties: { value: { type: 'string' } }, required: ['value'] },
     output_schema: { type: 'string' } } };
 function futurePlugin(): PluginRegistration {
   const id = 'io.molis.work.future', contribution = id + '.panel';

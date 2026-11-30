@@ -188,12 +188,12 @@ export interface SurfaceCorrectionInput {
 export interface SurfaceCorrectionResult { corrections_revision: string }
 
 const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength } as const);
-const SLOT_SCHEMA = { type: "object", additionalProperties: false, required: ["kind"],
+const SLOT_SCHEMA = { type: "object", required: ["kind"],
   properties: { kind: { enum: SURFACE_SLOT_KINDS }, plugin_id: text(200), slot_id: text(200) },
   if: { properties: { kind: { const: "plugin-slot" } } }, then: { required: ["plugin_id", "slot_id"] },
   else: { not: { anyOf: [{ required: ["plugin_id"] }, { required: ["slot_id"] }] } } } as const;
 const SUBJECTS_SCHEMA = { type: "array", items: ACTION_SUBJECT_SCHEMA, maxItems: PRESENTATION_LIMITS.values_subjects } as const;
-const REQUEST_SCHEMA = { type: "object", additionalProperties: false, required: ["slot"], properties: { slot: SLOT_SCHEMA,
+const REQUEST_SCHEMA = { type: "object", required: ["slot"], properties: { slot: SLOT_SCHEMA,
   subjects: SUBJECTS_SCHEMA, delivery_subjects: { ...SUBJECTS_SCHEMA, uniqueItems: true }, expanded: { const: true }, task: { enum: SURFACE_TASKS },
   home_order: { type: "array", items: text(200), maxItems: SURFACE_HOME_ORDER_LIMIT, uniqueItems: true } },
   allOf: [
@@ -201,73 +201,73 @@ const REQUEST_SCHEMA = { type: "object", additionalProperties: false, required: 
     { if: { required: ["expanded"] }, then: { properties: { slot: { properties: { kind: { enum: ["conversation", "discussion"] } } } } } },
     { if: { required: ["home_order"] }, then: { properties: { slot: { properties: { kind: { const: "home" } } } } } },
   ] } as const;
-const ACTION_SCHEMA = { type: "object", additionalProperties: false, required: ["ref", "primary"], properties: { ref: text(PRESENTATION_LIMITS.action_ref), primary: { type: "boolean" },
+const ACTION_SCHEMA = { type: "object", required: ["ref", "primary"], properties: { ref: text(PRESENTATION_LIMITS.action_ref), primary: { type: "boolean" },
   provider_id: text(200), prepared_input: { type: "object", additionalProperties: text(PRESENTATION_LIMITS.field_key) }, consequence: { type: "array", items: { enum: SURFACE_CONSEQUENCES }, uniqueItems: true } },
   if: { properties: { ref: { enum: SURFACE_GENERIC_OPERATIONS } } }, then: { not: { required: ["provider_id"] } },
   else: { required: ["provider_id"], properties: { ref: { pattern: "^[^@\\s]+@[1-9]\\d*$" } } } };
-const NOTICE_SCHEMA = { type: "object", additionalProperties: false, required: ["reason"], properties: {
+const NOTICE_SCHEMA = { type: "object", required: ["reason"], properties: {
   reason: OWNED_TEXT_REF_SCHEMA, next: { ...ACTION_SCHEMA, required: [...ACTION_SCHEMA.required, "provider_id"] },
 } };
-const MERGED_SCHEMA = { type: "object", additionalProperties: false, required: ["subject", "owner_plugin_id", "relation"],
+const MERGED_SCHEMA = { type: "object", required: ["subject", "owner_plugin_id", "relation"],
   properties: { subject: ACTION_SUBJECT_SCHEMA, owner_plugin_id: text(200), relation: { enum: Object.values(CONTEXT_RELATION_TYPES) } } };
-const ITEM_SCHEMA = { type: "object", additionalProperties: false, required: ["subject", "owner_plugin_id", "form", "state", "fields", "actions"], properties: {
+const ITEM_SCHEMA = { type: "object", required: ["subject", "owner_plugin_id", "form", "state", "fields", "actions"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, owner_plugin_id: text(200), form: { enum: PRESENTATION_FORM_KINDS }, state: { enum: PRESENTATION_VALUE_STATES },
   read_at: { type: "string", format: "date-time" },
-  fields: { type: "array", maxItems: PRESENTATION_LIMITS.fields, items: { type: "object", additionalProperties: false, required: ["key", "role"],
+  fields: { type: "array", maxItems: PRESENTATION_LIMITS.fields, items: { type: "object", required: ["key", "role"],
     properties: { key: text(PRESENTATION_LIMITS.field_key), role: { enum: PRESENTATION_FIELD_ROLES } } } },
   actions: { type: "array", items: ACTION_SCHEMA }, notices: { type: "array", items: NOTICE_SCHEMA }, merged: { type: "array", items: MERGED_SCHEMA } },
   if: { properties: { state: { const: "stale" } } }, then: {}, else: { not: { required: ["read_at"] } } };
-const EXCLUSION_SCHEMA = { type: "object", additionalProperties: false, required: ["reason"],
+const EXCLUSION_SCHEMA = { type: "object", required: ["reason"],
   properties: { reason: { const: "disabled" }, count: { type: "integer", minimum: 1 }, owner_plugin_id: text(200) } };
 const REVISION = text(PRESENTATION_LIMITS.revision);
-const INSTALLATION = { type: "object", additionalProperties: false, required: ["scope", "install_id", "installation_generation", "version", "manifest_digest"],
+const INSTALLATION = { type: "object", required: ["scope", "install_id", "installation_generation", "version", "manifest_digest"],
   properties: { scope: { enum: ["project", "home"] }, install_id: text(200), installation_generation: text(200), version: text(200), manifest_digest: text(200) } } as const;
 export const PROJECT_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "project" } } } as const;
 const HOME_INSTALLATION = { ...INSTALLATION, properties: { ...INSTALLATION.properties, scope: { const: "home" } } };
-const CARD_ACTION = { type: "object", additionalProperties: false, required: ["ref", "provider_id", "primary"], properties: {
+const CARD_ACTION = { type: "object", required: ["ref", "provider_id", "primary"], properties: {
   ref: { ...ACTION_SCHEMA.properties.ref, ...ACTION_SCHEMA.else.properties.ref }, provider_id: ACTION_SCHEMA.properties.provider_id,
   primary: ACTION_SCHEMA.properties.primary, consequence: ACTION_SCHEMA.properties.consequence,
 } };
 const START_SCHEMA = { oneOf: [
-  { type: "object", additionalProperties: false, required: ["kind", "action", "installation"],
+  { type: "object", required: ["kind", "action", "installation"],
     properties: { kind: { const: "invoke" }, action: CARD_ACTION, installation: INSTALLATION } },
-  { type: "object", additionalProperties: false, required: ["kind", "action", "installation", "view_id", "panel"],
+  { type: "object", required: ["kind", "action", "installation", "view_id", "panel"],
     properties: { kind: { const: "form" }, action: CARD_ACTION, installation: INSTALLATION,
       view_id: text(PRESENTATION_LIMITS.start_view_id), panel: text(PRESENTATION_LIMITS.start_panel) } },
 ] };
 const ENABLE_SCHEMA = { oneOf: [
-  { type: "object", additionalProperties: false, required: ["kind", "installation", "action", "expected_revision"],
+  { type: "object", required: ["kind", "installation", "action", "expected_revision"],
     properties: { kind: { const: "project_membership" }, installation: PROJECT_INSTALLATION, action: CARD_ACTION, expected_revision: REVISION } },
-  { type: "object", additionalProperties: false, required: ["kind", "installation", "action"],
+  { type: "object", required: ["kind", "installation", "action"],
     properties: { kind: { const: "project_installation" }, installation: PROJECT_INSTALLATION, action: CARD_ACTION } },
-  { type: "object", additionalProperties: false, required: ["kind", "installation"],
+  { type: "object", required: ["kind", "installation"],
     properties: { kind: { const: "home_plugin_settings" }, installation: HOME_INSTALLATION } },
 ] };
-const PLUGIN_CARD_SCHEMA = { type: "object", additionalProperties: false, properties: {
+const PLUGIN_CARD_SCHEMA = { type: "object", properties: {
   summary: OWNED_TEXT_REF_SCHEMA, note: OWNED_TEXT_REF_SCHEMA,
   start: { type: "array", minItems: 1, maxItems: PRESENTATION_LIMITS.overview_start, uniqueItems: true, items: START_SCHEMA },
-  open: { type: "object", additionalProperties: false, required: ["kind", "installation", "view_id"],
+  open: { type: "object", required: ["kind", "installation", "view_id"],
     properties: { kind: { const: "stage" }, installation: INSTALLATION, view_id: text(PRESENTATION_LIMITS.start_view_id) } },
   enable: ENABLE_SCHEMA,
-  lede: { type: "object", additionalProperties: false, required: ["label", "sentences"], properties: {
+  lede: { type: "object", required: ["label", "sentences"], properties: {
     label: OWNED_TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
-    invite: { type: "object", additionalProperties: false, required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } } } },
+    invite: { type: "object", required: ["text", "action"], properties: { text: OWNED_TEXT_REF_SCHEMA, action: OWNED_TEXT_REF_SCHEMA } } } },
 } };
-const GROUP_SCHEMA = { type: "object", additionalProperties: false, required: ["kind", "state", "items"], properties: {
+const GROUP_SCHEMA = { type: "object", required: ["kind", "state", "items"], properties: {
   kind: { enum: ["attention", "continue", "plugin", "slot", "outline"] }, owner_plugin_id: text(200), state: { enum: ["ok", "unreadable", "stale", "disabled", "undeclared"] },
   read_at: { type: "string", format: "date-time" }, excluded: { type: "array", items: EXCLUSION_SCHEMA },
-  hidden_above: { type: "object", additionalProperties: false, required: ["count", "label"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },
-  overflow: { type: "object", additionalProperties: false, required: ["count"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },
+  hidden_above: { type: "object", required: ["count", "label"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },
+  overflow: { type: "object", required: ["count"], properties: { count: { type: "integer", minimum: 1 }, label: OWNED_TEXT_REF_SCHEMA } },
   plugin_card: PLUGIN_CARD_SCHEMA, title: OWNED_TEXT_REF_SCHEMA, items: { type: "array", items: ITEM_SCHEMA },
   outline: { type: "array", maxItems: PRESENTATION_LIMITS.outline_nodes, items: PRESENTATION_OUTLINE_NODE_SCHEMA } },
   allOf: [
     { if: { properties: { kind: { const: "plugin" } } }, then: {}, else: { not: { required: ["plugin_card"] } } },
     { if: { properties: { kind: { const: "outline" } } }, then: { required: ["outline", "owner_plugin_id", "title"] }, else: { not: { required: ["outline"] } } },
   ] };
-const DESCRIPTION_SCHEMA = { type: "object", additionalProperties: false, required: ["composed_by", "revision", "corrections_revision", "groups"], properties: {
+const DESCRIPTION_SCHEMA = { type: "object", required: ["composed_by", "revision", "corrections_revision", "groups"], properties: {
   composed_by: { enum: ["rules", "assistant"] }, revision: REVISION, corrections_revision: REVISION, groups: { type: "array", items: GROUP_SCHEMA }, reason: OWNED_TEXT_REF_SCHEMA } };
 // `expected_revision` stays a top-level property, where the Kernel looks for the version a command commits from.
-const CORRECTION_SCHEMA = { type: "object", additionalProperties: false, required: ["slot", "correction", "expected_revision"], properties: {
+const CORRECTION_SCHEMA = { type: "object", required: ["slot", "correction", "expected_revision"], properties: {
   slot: SLOT_SCHEMA, subject: ACTION_SUBJECT_SCHEMA, correction: { enum: ["form", "remove", "pin", "reset"] }, form: { enum: PRESENTATION_FORM_KINDS },
   position: { type: "integer", minimum: 0, maximum: PRESENTATION_LIMITS.values_subjects - 1 }, expected_revision: REVISION },
   oneOf: [
@@ -296,6 +296,6 @@ export const surfaceCompositionActions = {
     action: { title: "纠正操作面", description: "记住你在这个位置换的形态、移走或固定的东西，下次先照这个排；只影响你自己",
       kind: "operation", scope: "project", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<SurfaceCorrectionInput>()(CORRECTION_SCHEMA),
-      output_schema: { type: "object", additionalProperties: false, required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
+      output_schema: { type: "object", required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
   } as ActionDefinition<SurfaceCorrectionInput, SurfaceCorrectionResult>,
 };

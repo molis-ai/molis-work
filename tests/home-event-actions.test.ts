@@ -154,7 +154,7 @@ test("a recommendation read that fails never hides the events and leaves its cod
   const service = new ActionService();
   const recommendations = { capability_id: "test.home.recommendations", version: 1, operation: "query", action: { title: "首页建议", description: "读取首页建议",
     kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["home:read"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });
   service.registerProvider({ provider: { provider_id: "test.recommender", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],

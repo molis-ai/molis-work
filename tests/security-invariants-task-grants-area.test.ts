@@ -12,7 +12,7 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const READER = "com.example.areareader", NEIGHBOUR = "com.example.areaneighbour", SCHEDULE = "io.molis.work.schedule";
-const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const empty = { type: "object", properties: {} } as const;
 const notesOf = (name: string): ActionDefinition => ({ capability_id: `${name}.notes.list`, version: 1, operation: "query", action: { title: "Notes", description: "What a task reads",
   kind: "query", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } });
 

@@ -154,7 +154,7 @@ test("the CLI acts as the caller the management test helper builds, and keeps th
   } finally { await done(); }
 });
 
-test("the CLI keeps its wire: the payload's project must be the bound one, and identity is refused with the same codes and words", async () => {
+test("the CLI keeps its wire: the payload's project must be the bound one, and an identity in it is dropped, never trusted", async () => {
   const { cli, propose, decisions, done } = await setup();
   try {
     // A payload that does not carry the project this command is bound to (here by --project-id) is refused, and nothing is written.
@@ -162,18 +162,13 @@ test("the CLI keeps its wire: the payload's project must be the bound one, and i
       await assert.rejects(cli(operation, input, "--project-id", PROJECT), { code: "actions.scope_mismatch" }, `${operation} without the bound project`);
     }
     const proposalId = await propose("propose");
-    const contractSays = { code: "actions.input_invalid", message: /^输入不符合能力合同：/ };
     const request = await cli<ReviewRequest>("review-request", reviewed(proposalId, "decide"));
     const decide = confirm(request.reference, "decide");
-    for (const [names, identity] of [[["runtime_actor_id"], { runtime_actor_id: "forged" }], [["audit_actor_id"], { audit_actor_id: "runtime:forged:session" }],
-      [["actor_id", "actor_kind"], { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" }]] as const) {
-      await assert.rejects(cli("review-decide", { ...decide, ...identity }), contractSays, `decide refuses ${names}`);
-    }
-    await assert.rejects(cli("review-decide", { ...decide, unknown_field: 1 }), contractSays, "decide refuses an unknown field, by its contract");
-    for (const named of [{ actor_id: "someone-else" }, { authority_source: "web" }, { actor_kind: "runtime" }]) {
-      await assert.rejects(cli("review-decide", { ...decide, authority: named }), contractSays, `decide refuses ${Object.keys(named)} in the authority`);
-    }
-    assert.deepEqual(await decisions(proposalId), [], "nothing was decided");
+    // Identity fields and an unknown field are dropped before the handler (batch 113 W1-b): the decision names the person on this machine.
+    await cli("review-decide", { ...decide, runtime_actor_id: "forged", audit_actor_id: "runtime:forged:session", actor_id: "someone-else", actor_kind: "runtime",
+      unknown_field: 1, authority: { actor_id: "someone-else", authority_source: "web", actor_kind: "runtime" } });
+    const [stored] = await decisions(proposalId);
+    assert.deepEqual([stored!.actor_id, stored!.authority_source], [LOCAL_PERSON_ACTOR_ID, "management"]);
   } finally { await done(); }
 });
 

@@ -37,7 +37,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
         link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
-        priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"], additionalProperties: false },
+        priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
       output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] } } },
     async (_context, input) => {
       await pauseTicket?.();

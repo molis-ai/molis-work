@@ -33,7 +33,7 @@ const EVENT = `${PRODUCER}.updated`;
 function demoAction(capability_id: string): ActionDefinition<{ value: string }, string> {
   return { capability_id, version: 1, operation: "query", action: { title: capability_id, description: "Demo read", kind: "query", scope: "project",
     audiences: ["plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"], additionalProperties: false }, output_schema: { type: "string" } } };
+    input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] }, output_schema: { type: "string" } } };
 }
 const CAPABILITY = demoAction("demo.read.v1");
 const FORBIDDEN = demoAction("demo.secret.v1");
@@ -539,7 +539,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
     const preview = artifactPreview(PRODUCER, "example.note");
     const record: ActionDefinition = { capability_id: `${PRODUCER}.record`, version: 1, operation: "command", action: {
       title: "记下当前调用者", description: "用宿主绑定的身份固定结果", kind: "operation", scope: "project", audiences: ["user"],
-      permissions: ["artifact:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, required: [], additionalProperties: false },
+      permissions: ["artifact:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, required: [] },
       output_schema: { type: "null" },
     } };
     producer.actions = [preview.definition, record];

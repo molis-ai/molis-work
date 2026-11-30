@@ -69,7 +69,7 @@ export const MATERIAL_RECENT_KEEP = 20;
 
 const text = (maxLength: number) => ({ type: "string", minLength: 1, maxLength });
 const positive = { type: "integer", minimum: 1 };
-const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required, additionalProperties: false });
+const closed = (properties: Record<string, unknown>, required = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
 const version = closed({ artifact_id: text(MATERIAL_REF_LIMITS.artifact_id), version: positive });
 const roles = ["input", "output"] satisfies DirectoryRole[];
 

@@ -311,14 +311,14 @@ const door = webEntryDoor<AssistantPageEntry>("assistant:panel", () => uiText.te
 /** The panel's fields as their owner reads them: the owner checks each one, the action's schema bounds only the envelope. */
 const pageBody = <T>(body: Readonly<Record<string, unknown>>): T => body as unknown as T;
 const pageId = { type: "string", minLength: 1, maxLength: 200 } as const, body = { type: "object", additionalProperties: true } as const;
-const ofPanel = { type: "object", properties: { body }, required: ["body"], additionalProperties: false } as const;
-const ofWork = { type: "object", properties: { work_id: pageId, body }, required: ["work_id", "body"], additionalProperties: false } as const;
-const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, body }, required: ["work_id", "item", "body"], additionalProperties: false } as const;
-const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"], additionalProperties: false } as const;
+const ofPanel = { type: "object", properties: { body }, required: ["body"] } as const;
+const ofWork = { type: "object", properties: { work_id: pageId, body }, required: ["work_id", "body"] } as const;
+const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, body }, required: ["work_id", "item", "body"] } as const;
+const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
   decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string", maxLength: 2000 }, subtask: body,
-}, required: ["decision", "version"], additionalProperties: false } } } as const;
+}, required: ["decision", "version"] } } } as const;
 const scoped = (entry: AssistantPageEntry) => entry.ports.projectRef ? { project_ref: entry.ports.projectRef } : {};
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
   const control = assistantPermissionCaller(caller, entry.page);

@@ -46,11 +46,9 @@ export declare const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["expected_revision", "reason", "kind"];
-    readonly additionalProperties: false;
     readonly oneOf: readonly [{
         readonly properties: {
             readonly kind: {
@@ -96,10 +94,8 @@ export declare const PROJECT_APPROVAL_RULE_FILTER_SCHEMA: {
                 };
             };
             readonly required: readonly ["order", "id"];
-            readonly additionalProperties: false;
         };
     };
-    readonly additionalProperties: false;
 };
 
 export interface ProjectApprovalRule {
@@ -212,7 +208,6 @@ export declare const TRUSTED_REVIEW_COMMAND_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                        readonly additionalProperties: false;
                     }, {
                         readonly type: "object";
                         readonly properties: {
@@ -236,7 +231,6 @@ export declare const TRUSTED_REVIEW_COMMAND_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                        readonly additionalProperties: false;
                     }];
                 };
                 readonly id: {
@@ -253,7 +247,6 @@ export declare const TRUSTED_REVIEW_COMMAND_SCHEMA: {
                 };
             };
             readonly required: readonly ["owner", "id", "version"];
-            readonly additionalProperties: false;
         };
         readonly choice_id: {
             readonly type: "string";
@@ -273,7 +266,6 @@ export declare const TRUSTED_REVIEW_COMMAND_SCHEMA: {
         };
     };
     readonly required: readonly ["reference", "choice_id", "request_key"];
-    readonly additionalProperties: false;
 };
 
 export declare const TRUSTED_REVIEW_LOOKUP_SCHEMA: {
@@ -300,7 +292,6 @@ export declare const TRUSTED_REVIEW_LOOKUP_SCHEMA: {
                 };
             };
             readonly required: readonly ["capability_id", "version", "provider_id"];
-            readonly additionalProperties: false;
         };
         readonly request_id: {
             readonly type: "string";
@@ -313,7 +304,6 @@ export declare const TRUSTED_REVIEW_LOOKUP_SCHEMA: {
         };
     };
     readonly required: readonly ["action", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA: {
@@ -329,7 +319,6 @@ export declare const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA: {
     };
     readonly type: "object";
     readonly required: readonly ["request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const TRUSTED_REVIEW_OWNER_INPUT_SCHEMA: {
@@ -342,7 +331,6 @@ export declare const TRUSTED_REVIEW_OWNER_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const TRUSTED_REVIEW_READ_SCHEMA: {
@@ -387,7 +375,6 @@ export declare const TRUSTED_REVIEW_READ_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                        readonly additionalProperties: false;
                     }, {
                         readonly type: "object";
                         readonly properties: {
@@ -411,7 +398,6 @@ export declare const TRUSTED_REVIEW_READ_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                        readonly additionalProperties: false;
                     }];
                 };
                 readonly id: {
@@ -428,7 +414,6 @@ export declare const TRUSTED_REVIEW_READ_SCHEMA: {
                 };
             };
             readonly required: readonly ["owner", "id", "version"];
-            readonly additionalProperties: false;
         };
         readonly action: {
             readonly type: "object";
@@ -451,7 +436,6 @@ export declare const TRUSTED_REVIEW_READ_SCHEMA: {
                 };
             };
             readonly required: readonly ["capability_id", "version", "provider_id"];
-            readonly additionalProperties: false;
         };
         readonly request_id: {
             readonly type: "string";
@@ -480,7 +464,6 @@ export declare const TRUSTED_REVIEW_READ_SCHEMA: {
             }];
         };
     }];
-    readonly additionalProperties: false;
 };
 
 export interface TrustedReviewCommand {

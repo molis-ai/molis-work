@@ -3,7 +3,7 @@ export { skillErrors } from "./skill-errors.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
-import { closedObjectSchema as object } from "../platform/closed-object-schema.js";
+import { objectSchema as object } from "../platform/object-schema.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
 import { CHARACTER_IMPORT_LIMITS, CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
 import type { SkillRef } from "./agent-definitions.js";

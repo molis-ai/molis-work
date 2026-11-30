@@ -20,7 +20,7 @@ export function ownerFilesProbe(name = "ownerprobe", scope: "home" | "project" =
   const action = (suffix: string, operation: "query" | "command", required: string[]): ActionDefinition<Record<string, never>, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation,
     action: { title: suffix, description: "Exercise the owner's files through the real action scope", kind: operation === "query" ? "query" : "operation", scope,
-      audiences: ["user"], permissions: required, subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } },
+      audiences: ["user"], permissions: required, subject_kinds: [], scheduling: "concurrent", input_schema: { type: "object" } },
   });
   const readAction = action("read", "query", [read]), writeAction = action("write", "command", [write]);
   const queryWrite = action("query_write", "query", [write]), undeclared = action("undeclared", "command", [read]);

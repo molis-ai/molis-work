@@ -5,7 +5,7 @@ import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/executi
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { actionExecutionContext, assertReadOnlyEffects, prepareSubjectStateResult } from "./action-execution-context.js";
 import { assertCallerProvenance } from "./action-authorship.js";
-import { type ActionValidator, validateActionValue } from "./action-schema.js";
+import { type ActionValidator, validateActionValue, withoutUndeclared } from "./action-schema.js";
 import { assertCurrentAuthority, runActionHandler } from "./action-settlement.js";
 import { consumeTrustedDecision } from "./action-trusted-decision.js";
 import { inDirectoryPass } from "./directory-pass.js";
@@ -38,6 +38,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
   return (context: ActionCallContext, input: unknown) => {
     assertReadOnlyEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
+    input = withoutUndeclared(definition.action.input_schema, input);
     validateActionInput(validateInput, definition, context, input);
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
     const policy = definition.action.execution;

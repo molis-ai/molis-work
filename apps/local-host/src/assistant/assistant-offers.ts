@@ -99,7 +99,7 @@ export class AssistantOffers {
 
   async recordOffer(work: StoredWork, offer: AgentActionOffer & Pick<AssistantPreparedCard, "choices">, views: readonly ActionView[],
     page?: Pick<StoredCard, "from" | "source_object" | "materials" | "runs_as">, beforeSave?: () => void): Promise<{ offer_id: string }> {
-    const drafted = await draftActionCard(`card-${randomUUID()}`, offer, views, { ...this.rules(work), check: (view, input) => assertActionInput(view.action.input_schema, input) });
+    const drafted = await draftActionCard(`card-${randomUUID()}`, offer, views, { ...this.rules(work), check: (view, input) => { assertActionInput(view.action.input_schema, input); } });
     // A round's suggestion belongs to that round; a card a page placed belongs to no round (it shows as coming from that page).
     const card: StoredCard = { ...drafted, work_id: work.work_id, run_id: page ? null : this.ports.store.rounds(work.work_id).at(-1)?.run_id ?? null, ...(page ?? {}) };
     beforeSave?.();
@@ -286,7 +286,7 @@ export class AssistantOffers {
         return {
           discover: () => client.discover(),
           ...(client.discoverOne ? { discoverOne: client.discoverOne } : {}),
-          check: (view, prepared) => assertActionInput(view.action.input_schema, prepared),
+          check: (view, prepared) => { assertActionInput(view.action.input_schema, prepared); },
           invoke: async (reference, prepared) => {
             await validate?.();
             return client.invoke(reference, prepared, decision?.signal, undefined, review);

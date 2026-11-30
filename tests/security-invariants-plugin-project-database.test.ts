@@ -376,7 +376,7 @@ test("PLIB-08 SQLD-05 one SQLite library per file: the reader is read-only and t
 
 /** One operation of the sandboxed stand-in: it takes its call as JSON text and answers with what it got back, or the code it was refused with. */
 const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id, kind, effects, errors: [], input: { type: "string" },
-  output: { type: "object", additionalProperties: false, properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
+  output: { type: "object", properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
   examples: [{ input: "[]", outputIncludes: {} }] });
 
 test("PLIB-10 S-46 a sandboxed plugin reaches its own tables through the broker, under the same check as in the Host's process; a refused transaction writes none of its statements", { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {

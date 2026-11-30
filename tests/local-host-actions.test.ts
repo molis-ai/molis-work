@@ -12,7 +12,7 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "
 
 const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", scope: "project", audiences: ["user", "mcp"],
-    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"], additionalProperties: false },
+    permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
 const ref = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
 const context = (id: string): ActionCallContext => ({ actor_id: "alice", project_id: id, audience: "user", permissions: [] });
@@ -324,9 +324,9 @@ function settlements() {
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", version: 1, operation: "command",
-  action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false }, output_schema: { type: "string" } } };
+  action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" } } };
 const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", version: 1, operation: "command",
-  action: { ...counter.action, title: "坏掉的", input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+  action: { ...counter.action, title: "坏掉的", input_schema: { type: "object" }, output_schema: { type: "string" } } };
 const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", version: 1, operation: "command",
   action: { ...counter.action, title: "同步累计", audiences: ["plugin"], input_schema: { type: "integer" } } };
 /** A plugin started in a bare Host's project, acting for alice: its synchronous calls present the caller the Host issued it. */

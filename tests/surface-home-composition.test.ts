@@ -13,7 +13,7 @@ const person = { actor_id: "local-person", project_id: project, audience: "user"
 const request = { slot: { kind: "home" } } satisfies SurfaceRequest;
 const available = { available: true } as const;
 const denied = { available: false, code: "actions.forbidden", reason: "no permission" } as const;
-const emptyInput = { type: "object", properties: {}, additionalProperties: false } as const;
+const emptyInput = { type: "object", properties: {} } as const;
 const at = "2026-11-08T08:00:00Z";
 const subject = (kind: string, id: string): ActionSubject => ({ kind, id });
 const target = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
@@ -155,7 +155,7 @@ test("SCS-08 SCS-11 SCS-12 SSC-18 cards preserve exact starts and restore routes
   nativeOff.home = { ...nativeOff.home, enable: { kind: "project_membership", action: exact(membership), expected_revision: "members-r7" } };
   signedOff.home = { ...signedOff.home, enable: { kind: "project_installation", action: exact(installed) } };
   homeOff.home = { ...homeOff.home, enable: { kind: "home_plugin_settings" } };
-  const withRequired = { type: "object", properties: { title: { type: "string" } }, additionalProperties: false, allOf: [{ required: ["title"] }] } as const;
+  const withRequired = { type: "object", properties: { title: { type: "string" } }, allOf: [{ required: ["title"] }] } as const;
   const required = ownedView(ready, command("notes.required", withRequired));
   const startForm = { view_id: "stage", panel: "create-dialog" };
   // The form a start opens is its action's own intake.start.open (contract-design §2.4); the overview only names the action.

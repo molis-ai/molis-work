@@ -73,7 +73,7 @@ export const AUTOMATION_PROVIDER_ID = "system.automation-recommendations";
 const token = { type: "string", pattern: "^[0-9a-f-]{36}$" } as const;
 const revision = { type: "string", minLength: 1, maxLength: 80 } as const;
 const closed = (properties: Record<string, ActionSchema>): ActionSchema =>
-  ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+  ({ type: "object", properties, required: Object.keys(properties) });
 
 function action<I, O>(name: string, version: number, title: string, operation: "query" | "command", input_schema: ActionSchema): ActionDefinition<I, O> {
   return { capability_id: name, version, provider_id: AUTOMATION_PROVIDER_ID, operation,
@@ -153,7 +153,7 @@ export interface AutomationUndoResult {
   readonly kept: readonly { readonly title: string; readonly reason: string }[];
 }
 const suggestionIds = { type: "array", maxItems: AUTOMATION_OFFER_LIMIT, uniqueItems: true, items: { type: "string", pattern: "^[a-f0-9]{64}$" } } as const;
-const named = { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"], additionalProperties: false } } as const;
+const named = { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] } } as const;
 const adoption = (name: string, version: number, title: string, description: string, input_schema: ActionSchema, output_schema: ActionSchema,
   extra: Partial<ActionDefinition["action"]>): ActionDefinition => ({
   capability_id: name, version, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID, operation: "command",
@@ -166,17 +166,17 @@ export const automationAdoptionActions = {
     { type: "object", properties: {
       adopt: { ...suggestionIds, title: "开启这些" }, never: { ...suggestionIds, title: "以后别再提" },
       skill_state: { title: "技能怎么用", oneOf: [{ const: "auto", title: "适用时自动用" }, { const: "manual", title: "只在点名时用" }] },
-    }, required: ["adopt", "never", "skill_state"], additionalProperties: false },
+    }, required: ["adopt", "never", "skill_state"] },
     { type: "object", properties: { adoption_id: { type: "string", format: "uuid" }, kit_section: { const: "kit" }, summary: { type: "string" }, enabled: named, hidden: named,
-      authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"], additionalProperties: false },
+      authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"] },
     { undo: { capability_id: "automation.adoption.undo", version: /* @version action.automation.adoption.undo */ 1, input: { adoption_id: "adoption_id" } },
       result_view: { summary: "已处理所选建议", text_pointer: "/summary",
         link: { label: "在能力包里看", href_template: "/settings/{/kit_section}?project={project_id}" }, pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
   undo: adoption("automation.adoption.undo", /* @version action.automation.adoption.undo */ 1, "撤销开启的建议",
     "本人撤销一次开启：把那次开的技能关回原来的状态；之后被别人改过的保持现状并说明。",
-    { type: "object", properties: { adoption_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["adoption_id"], additionalProperties: false },
+    { type: "object", properties: { adoption_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["adoption_id"] },
     { type: "object", properties: { adoption_id: { type: "string" }, summary: { type: "string" }, restored: { type: "array", items: { type: "string" } },
-      kept: { type: "array", items: { type: "object", properties: { title: { type: "string" }, reason: { type: "string" } }, required: ["title", "reason"], additionalProperties: false } } },
-      required: ["adoption_id", "summary", "restored", "kept"], additionalProperties: false },
+      kept: { type: "array", items: { type: "object", properties: { title: { type: "string" }, reason: { type: "string" } }, required: ["title", "reason"] } } },
+      required: ["adoption_id", "summary", "restored", "kept"] },
     { result_view: { summary: "已撤销", text_pointer: "/summary" } }) as ActionDefinition<{ adoption_id: string }, AutomationUndoResult>,
 };

@@ -32,8 +32,8 @@ export function feedWakeAction(tick: ActionDefinition): ActionDefinition<Schedul
     audiences: ["plugin"], scheduling: "concurrent", permissions: tick.action.permissions, subject_kinds: [],
     execution: { timeout_ms: 660_000 },
     input_schema: { type: "object", properties: { job_id: text, plugin_id: text, capability_id: text, object_ref: text, due_at: text },
-      required: ["job_id", "plugin_id", "capability_id", "object_ref", "due_at"], additionalProperties: false },
-    output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" }, view_changed: { const: false } }, additionalProperties: false },
+      required: ["job_id", "plugin_id", "capability_id", "object_ref", "due_at"] },
+    output_schema: { type: "object", properties: { status: { enum: ["ok", "failed", "plugin_unavailable"] }, detail: { type: "string" }, view_changed: { const: false } } },
   }, /* @version action.feed.sources.wake */ 1);
 }
 

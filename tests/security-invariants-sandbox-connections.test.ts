@@ -51,7 +51,7 @@ function rig(reply: (dispatch: PluginConnectionDispatch) => Promise<typeof ok> =
     requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
   const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.sbx.fetch", version: 1, operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
-    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } });
+    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const caller = { permissions: ["connections:use"], signal: state.abort.signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const inAction = <T>(run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id: "install-sbx", installation_generation: "g1", definition: action(kind), caller }, run);
   return {
@@ -80,7 +80,7 @@ async function recordRig(t: TestContext) {
   // A command action deliberately surrounds even a query operation: the broker itself must refuse query release.
   const definition: ActionDefinition = { capability_id: "example.sbx.records", version: 1, operation: "command", action: {
     title: "records", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"],
-    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } };
+    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } };
   const caller = { permissions: ["connections:use"], project_id: IDENTITY.projectId, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext;
   const services = sandboxServicesFor({ storage: { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true }, connections: client });
   return {

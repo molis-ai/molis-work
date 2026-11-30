@@ -41,10 +41,13 @@ test("S-mainline-own-line another person's and another project's items are not f
   assert.deepEqual((await me.invoke(mainlineItemActions.read, {})).mainline, mainline, "nothing of mine changed");
 });
 
-test("S-mainline-own-line whose mainline it is comes from the call: an owner or project in the input is refused", { timeout: 60_000 }, async t => {
+test("S-mainline-own-line whose mainline it is comes from the call: an owner or project in the input is dropped", { timeout: 60_000 }, async t => {
   const { a, b, as } = await rigged(t), me = as(a);
-  await assert.rejects(me.invoke(mainlineItemActions.read, { owner_actor_id: "someone-else" } as never), code("actions.input_invalid"));
-  await assert.rejects(me.invoke(mainlineItemActions.create, { name: "x", project_id: b.project_id } as never), code("actions.input_invalid"));
+  // Dropped before the handler (batch 113 W1-b): the read is the caller's own mainline, and the item lands in the caller's project.
+  assert.deepEqual(await me.invoke(mainlineItemActions.read, { owner_actor_id: "someone-else" } as never), await me.invoke(mainlineItemActions.read, {}));
+  const { item } = await me.invoke(mainlineItemActions.create, { name: "x", project_id: b.project_id } as never);
+  assert.ok((await me.invoke(mainlineItemActions.read, {})).mainline.items.some((row: { item_id: string }) => row.item_id === item.item_id), "the item is in the caller's own mainline");
+  assert.ok(!(await as(b).invoke(mainlineItemActions.read, {})).mainline.items.some((row: { item_id: string }) => row.item_id === item.item_id), "and not in the project the input named");
   // No project, no mainline: a call without one is refused by the project's gateway before the mainline is opened.
   await assert.rejects(as(a, { project_id: undefined }).invoke(mainlineItemActions.read, {}), code("actions.scope_mismatch"), "no project, no mainline");
 });

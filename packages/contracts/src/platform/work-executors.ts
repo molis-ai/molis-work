@@ -1,5 +1,5 @@
 import { inputSchemaFor } from "./action-input.js";
-import { closedObjectSchema as closed } from "./closed-object-schema.js";
+import { objectSchema as closed } from "./object-schema.js";
 import type { ActionAudience, ActionDefinition, ActionSchema } from "./actions.js";
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { AgentMcpServerView } from "../services/agent-host-ports.js";

@@ -65,23 +65,23 @@ const positiveRevision = { ...revision, minimum: 1 } as const;
 const requestId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const ref = { type: "object", properties: {
   id: { type: "string", pattern: UI_FILE_PATTERNS.definition_id.source }, revision: positiveRevision,
-}, required: ["id", "revision"], additionalProperties: false } as const;
+}, required: ["id", "revision"] } as const;
 const nullableRef = { anyOf: [ref, { type: "null" }] } as const;
 const selection = { type: "object", properties: {
   skin: ref,
   font: { oneOf: [
-    { type: "object", properties: { policy: { const: "follow-skin" } }, required: ["policy"], additionalProperties: false },
-    { type: "object", properties: { policy: { const: "pinned" }, scheme: ref }, required: ["policy", "scheme"], additionalProperties: false },
+    { type: "object", properties: { policy: { const: "follow-skin" } }, required: ["policy"] },
+    { type: "object", properties: { policy: { const: "pinned" }, scheme: ref }, required: ["policy", "scheme"] },
   ] },
   mono: nullableRef,
-}, required: ["skin", "font", "mono"], additionalProperties: false } as const;
+}, required: ["skin", "font", "mono"] } as const;
 const choice = { oneOf: [
-  { type: "object", properties: { kind: { const: "selection" }, selection }, required: ["kind", "selection"], additionalProperties: false },
-  { type: "object", properties: { kind: { const: "restore" } }, required: ["kind"], additionalProperties: false },
+  { type: "object", properties: { kind: { const: "selection" }, selection }, required: ["kind", "selection"] },
+  { type: "object", properties: { kind: { const: "restore" } }, required: ["kind"] },
 ] } as const;
 const receipt = { type: "object", properties: { request_id: requestId, selection_revision: positiveRevision, selection },
-  required: ["request_id", "selection_revision", "selection"], additionalProperties: false } as const;
-const builtin = { type: "object", properties: { ref, name: TEXT_REF_SCHEMA }, required: ["ref", "name"], additionalProperties: false } as const;
+  required: ["request_id", "selection_revision", "selection"] } as const;
+const builtin = { type: "object", properties: { ref, name: TEXT_REF_SCHEMA }, required: ["ref", "name"] } as const;
 const builtinSkin = { ...builtin, properties: { ...builtin.properties, recommended_font: ref }, required: [...builtin.required, "recommended_font"] } as const;
 const view = { type: "object", properties: {
   selection: { anyOf: [selection, { type: "null" }] },
@@ -89,12 +89,12 @@ const view = { type: "object", properties: {
   effective_selection: selection,
   builtins: { type: "object", properties: {
     skins: { type: "array", items: builtinSkin }, fonts: { type: "array", items: builtin },
-  }, required: ["skins", "fonts"], additionalProperties: false },
+  }, required: ["skins", "fonts"] },
   problems: { type: "array", items: { type: "object", properties: {
     code: { type: "string" }, subject: { type: "string" }, detail: { type: "string" },
-  }, required: ["code", "subject"], additionalProperties: false } },
-  recovery: { type: "object", properties: { applied: receipt, undone: receipt }, required: ["applied"], additionalProperties: false },
-}, required: ["selection", "selection_revision", "effective_selection", "builtins", "problems"], additionalProperties: false } as const;
+  }, required: ["code", "subject"] } },
+  recovery: { type: "object", properties: { applied: receipt, undone: receipt }, required: ["applied"] },
+}, required: ["selection", "selection_revision", "effective_selection", "builtins", "problems"] } as const;
 
 const person = { scope: "home", audiences: ["user"], subject_kinds: [] } as const;
 const writes = { ...person, kind: "operation", effect: "write", permissions: [APPEARANCE_WRITE_PERMISSION] } as const;
@@ -102,21 +102,21 @@ const undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt> = {
   capability_id: "appearance.selection.undo", version: /* @version action.appearance.selection.undo */ 1, operation: "command",
   action: { ...writes, title: "撤销外观变更", description: "还原本次应用前的外观。之后已有其他变更时请重新选择。",
     input_schema: inputSchemaFor<UiAppearanceUndoInput>()({ type: "object", properties: { expected_revision: positiveRevision, applied_request_id: requestId },
-      required: ["expected_revision", "applied_request_id"], additionalProperties: false }),
+      required: ["expected_revision", "applied_request_id"] }),
     output_schema: receipt },
 };
 const get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView> = {
   capability_id: "appearance.selection.get", version: /* @version action.appearance.selection.get */ 1, operation: "query",
   action: { ...person, kind: "query", effect: "read", permissions: [APPEARANCE_READ_PERMISSION],
     title: "查看当前外观", description: "读取这个 Home 的外观及可选内置方案，也可查看本人的一次应用结果。",
-    input_schema: inputSchemaFor<UiAppearanceGetInput>()({ type: "object", properties: { request_id: requestId }, additionalProperties: false }),
+    input_schema: inputSchemaFor<UiAppearanceGetInput>()({ type: "object", properties: { request_id: requestId } }),
     output_schema: view },
 };
 const apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt> = {
   capability_id: "appearance.selection.apply", version: /* @version action.appearance.selection.apply */ 1, operation: "command",
   action: { ...writes, title: "应用外观", description: "应用准确版本的皮肤和字体，或恢复内置外观。",
     input_schema: inputSchemaFor<UiAppearanceApplyInput>()({ type: "object", properties: { expected_revision: revision, request_id: requestId, choice },
-      required: ["expected_revision", "request_id", "choice"], additionalProperties: false }),
+      required: ["expected_revision", "request_id", "choice"] }),
     output_schema: receipt,
     undo: { capability_id: undo.capability_id, version: undo.version, input: { expected_revision: "selection_revision", applied_request_id: "request_id" } } },
 };

@@ -649,8 +649,8 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
       audiences: ["user", "plugin"],
       permissions: [],
       subject_kinds: [],
-      input_schema: { type: "object", properties: {}, additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
   const slowRef: ExactActionReference = { capability_id: slowWriteDef.capability_id, version: 1, provider_id: "fixture.slow" };
@@ -758,7 +758,6 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
           expected_revision: { type: "string" },
         },
         required: ["op", "page_id", "expected_revision"],
-        additionalProperties: false,
       },
     },
   };

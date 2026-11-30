@@ -2,7 +2,7 @@ import { defineErrorCodes } from "./action-errors.js";
 import { inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ActionSchema } from "./actions.js";
-import { closedObjectSchema as closed } from "./closed-object-schema.js";
+import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
 
 /**

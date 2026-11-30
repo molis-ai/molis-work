@@ -44,7 +44,7 @@ const foreign = defineInstructionPrompt({ owner_id: "com.example.someoneelse", p
 /** A sandboxed plugin that exists only for the test: three actions that run whatever `behavior` says, over the model its start was given. */
 function sandboxedProbe(instructions: readonly InstructionPrompt[]) {
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const,
-    input_schema: { type: "object", additionalProperties: false } as const, output_schema: { type: "string" } as const };
+    input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
   const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${PLUGIN_ID}.${id}`, version: 1,
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   const ask = define("ask", true, [MODEL_INVOKE]), serial = define("ask-serial", false, [MODEL_INVOKE]), plain = define("ask-plain", true, []);

@@ -96,8 +96,8 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   t.after(async () => { finish.resolve(); external.closeAllConnections(); await new Promise<void>(resolve => external.close(() => resolve())); });
   const definition: ActionDefinition<{ body: string }, { external_id: string }> = { capability_id: "fixture.external.accept", version: 1, operation: "command",
     action: { title: "External acceptance", description: "Controlled external delivery", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: ["external:write"], subject_kinds: [],
-      input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"], additionalProperties: false },
-      output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"], additionalProperties: false } } };
+      input_schema: { type: "object", properties: { body: { type: "string" } }, required: ["body"] },
+      output_schema: { type: "object", properties: { external_id: { type: "string" } }, required: ["external_id"] } } };
   const unregister = f.host.actionRegistry(f.reference).registerProvider({ provider: { provider_id: "fixture-external", title: "External fixture", kind: "plugin", project_id: f.reference.project_id },
     definitions: [definition], handlers: [{ ...definition, async handle(context, input) {
       await context.beforeEffect(); context.assert_authority_current?.();

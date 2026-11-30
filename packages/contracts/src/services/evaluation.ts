@@ -1,6 +1,6 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import {
   OBSERVATION_LIMITS,
@@ -52,9 +52,9 @@ const nullableToken = { type: ["string", "null"], maxLength: OBSERVATION_LIMITS.
 const shortText = { type: "string", minLength: 1, maxLength: 2048 } as const;
 const versionValue = { type: ["string", "integer"], maxLength: OBSERVATION_LIMITS.ref_text } as const;
 
-const QUERY_FILTER_SCHEMA = closedObjectSchema(OBSERVATION_QUERY_FIELDS, []);
+const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
-const DETERMINISTIC_RULE_SCHEMA = closedObjectSchema({
+const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   check: {
     enum: [
       "record_count",
@@ -92,11 +92,11 @@ const DETERMINISTIC_RULE_SCHEMA = closedObjectSchema({
   secondary_work_ref: token,
 }, ["check"]);
 
-const EVALUATOR_RULE_SCHEMA = closedObjectSchema({
+const EVALUATOR_RULE_SCHEMA = objectSchema({
   evaluator_id: token,
   evaluator_version: token,
   rubric: shortText,
-  evidence_source: closedObjectSchema({ fact: token, role: token }, ["fact", "role"]),
+  evidence_source: objectSchema({ fact: token, role: token }, ["fact", "role"]),
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
   required_facts: { type: "array", maxItems: 32, items: token },
   required_skill_ids: { type: "array", maxItems: 16, items: token },
@@ -107,7 +107,7 @@ const EVALUATOR_RULE_SCHEMA = closedObjectSchema({
   allowed_variations: { type: "array", maxItems: 16, items: shortText },
 }, ["evaluator_id", "evaluator_version", "rubric"]);
 
-const HUMAN_REFERENCE_RULE_SCHEMA = closedObjectSchema({
+const HUMAN_REFERENCE_RULE_SCHEMA = objectSchema({
   reference_id: token,
   guidance: shortText,
   expected_verdict: { enum: EVALUATION_VERDICTS },
@@ -115,7 +115,7 @@ const HUMAN_REFERENCE_RULE_SCHEMA = closedObjectSchema({
 
 const EXPECTATION_SCHEMA = {
   oneOf: [
-    closedObjectSchema({
+    objectSchema({
       expectation_id: token,
       stage: { enum: EVALUATION_STAGES },
       description: shortText,
@@ -123,7 +123,7 @@ const EXPECTATION_SCHEMA = {
       required_evidence: { type: "boolean" },
       rule: DETERMINISTIC_RULE_SCHEMA,
     }, ["expectation_id", "stage", "description", "source", "rule"]),
-    closedObjectSchema({
+    objectSchema({
       expectation_id: token,
       stage: { enum: EVALUATION_STAGES },
       description: shortText,
@@ -131,7 +131,7 @@ const EXPECTATION_SCHEMA = {
       required_evidence: { type: "boolean" },
       rule: EVALUATOR_RULE_SCHEMA,
     }, ["expectation_id", "stage", "description", "source", "rule"]),
-    closedObjectSchema({
+    objectSchema({
       expectation_id: token,
       stage: { enum: EVALUATION_STAGES },
       description: shortText,
@@ -142,7 +142,7 @@ const EXPECTATION_SCHEMA = {
   ],
 } as const;
 
-const MODEL_RUN_INFO_SCHEMA = closedObjectSchema({
+const MODEL_RUN_INFO_SCHEMA = objectSchema({
   mode: { enum: ["none", "stand_in", "live"] },
   provider: token,
   model_id: token,
@@ -164,7 +164,7 @@ export const evaluationActions = {
       permissions: [],
       subject_kinds: [],
       scheduling: "concurrent",
-      input_schema: inputSchemaFor<EvaluationSampleInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationSampleInput>()(objectSchema({
         sample_id: token,
         version: { type: "integer", minimum: 1 },
         title: shortText,
@@ -174,25 +174,25 @@ export const evaluationActions = {
         case_ref: token,
         initial_intent: shortText,
         query: QUERY_FILTER_SCHEMA,
-        window: closedObjectSchema({
+        window: objectSchema({
           since: { type: "string" },
           until: { type: "string" },
           observation_cutoff_at: { type: "string" },
         }, []),
-        opportunity_basis: closedObjectSchema({
+        opportunity_basis: objectSchema({
           source: { enum: ["independent_fixture", "human_audit", "rule"] },
           description: shortText,
           expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
           candidate_refs: { type: "array", maxItems: 32, items: token },
         }, ["source", "description", "expected_posture"]),
-        baseline_conditions: closedObjectSchema({
+        baseline_conditions: objectSchema({
           platform_version: token,
-          model: closedObjectSchema({
+          model: objectSchema({
             provider: token,
             model_id: token,
             api_format: { enum: ["anthropic-messages", "openai-chat-completions"] },
           }, ["provider", "model_id"]),
-          skills: { type: "array", maxItems: 16, items: closedObjectSchema({ id: token, version: versionValue }) },
+          skills: { type: "array", maxItems: 16, items: objectSchema({ id: token, version: versionValue }) },
           plugins: { type: "object", maxProperties: 32, additionalProperties: token },
         }, []),
         allowed_variations: { type: "array", maxItems: 16, items: shortText },
@@ -201,7 +201,7 @@ export const evaluationActions = {
         hold_expires_at: nullableToken,
         pinned_record_ids: { type: "array", maxItems: 500, items: token },
       }, ["sample_id", "version", "title", "purpose", "work_mode", "initial_intent", "query", "expectations"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         sample: { type: "object" },
         created: { type: "boolean" },
       }),
@@ -221,14 +221,14 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationSampleListInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationSampleListInput>()(objectSchema({
         project_id: nullableToken,
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
         work_mode: { enum: EVALUATION_WORK_MODES },
         sample_id: token,
         all_versions: { type: "boolean" },
       }, [])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         samples: { type: "array" },
       }),
     },
@@ -248,12 +248,12 @@ export const evaluationActions = {
       permissions: [],
       subject_kinds: [],
       scheduling: "concurrent",
-      input_schema: inputSchemaFor<EvaluationSampleRemoveInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationSampleRemoveInput>()(objectSchema({
         sample_id: token,
         version: { type: "integer", minimum: 1 },
         release_holds: { type: "boolean" },
       }, ["sample_id"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         removed_versions: { type: "array", items: { type: "integer" } },
         released_hold_ids: { type: "array", items: token },
       }),
@@ -274,7 +274,7 @@ export const evaluationActions = {
       permissions: [],
       subject_kinds: [],
       scheduling: "concurrent",
-      input_schema: inputSchemaFor<EvaluationRunExecuteInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationRunExecuteInput>()(objectSchema({
         sample_id: token,
         sample_version: { type: "integer", minimum: 1 },
         execution_kind: { enum: EVALUATION_EXECUTION_KINDS },
@@ -282,7 +282,7 @@ export const evaluationActions = {
         model_run_info: MODEL_RUN_INFO_SCHEMA,
         hold_records: { type: "boolean" },
       }, ["sample_id"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         run_id: token,
         sample_id: token,
         sample_version: { type: "integer", minimum: 1 },
@@ -341,7 +341,7 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationRunGetInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationRunGetInput>()(objectSchema({
         run_id: token,
       })),
       output_schema: { type: "object" },
@@ -361,7 +361,7 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationRunListInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationRunListInput>()(objectSchema({
         sample_id: token,
         project_id: nullableToken,
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
@@ -369,7 +369,7 @@ export const evaluationActions = {
         verdict: { enum: EVALUATION_VERDICTS },
         limit: { type: "integer", minimum: 1, maximum: 200 },
       }, [])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         runs: { type: "array" },
       }),
     },
@@ -388,18 +388,18 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationRunCompareInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationRunCompareInput>()(objectSchema({
         baseline_run_id: token,
         candidate_run_id: token,
       })),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         sample_id: token,
         baseline_run_id: token,
         candidate_run_id: token,
         comparable: { type: "boolean" },
         shared_conditions: { type: "array", items: { type: "string" } },
         incomparable_differences: { type: "array", items: { type: "string" } },
-        verdict_change: closedObjectSchema({
+        verdict_change: objectSchema({
           from: { enum: EVALUATION_VERDICTS },
           to: { enum: EVALUATION_VERDICTS },
         }),
@@ -421,7 +421,7 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationReviewRecordInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationReviewRecordInput>()(objectSchema({
         run_id: token,
         expectation_id: nullableToken,
         verdict: { enum: EVALUATION_VERDICTS },
@@ -429,7 +429,7 @@ export const evaluationActions = {
         rationale: shortText,
         cited_record_ids: { type: "array", maxItems: 64, items: token },
       }, ["run_id", "verdict", "rationale"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         review: { type: "object" },
         run: { type: "object" },
       }),
@@ -449,7 +449,7 @@ export const evaluationActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<EvaluationMetricsSummarizeInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<EvaluationMetricsSummarizeInput>()(objectSchema({
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
         project_id: nullableToken,
         work_mode: { enum: EVALUATION_WORK_MODES },
@@ -457,9 +457,9 @@ export const evaluationActions = {
         since: { type: "string" },
         until: { type: "string" },
       }, ["purpose"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         purpose: { enum: EVALUATION_SAMPLE_PURPOSES },
-        window: closedObjectSchema({
+        window: objectSchema({
           since: { type: ["string", "null"] },
           until: { type: ["string", "null"] },
         }),

@@ -1302,7 +1302,7 @@ async function judging(t: TestContext, options: { goals?: readonly string[] } = 
     action: { title: id, description: id, kind, scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: kind === "judgment" ? ["feed_item"] : [],
       input_schema: input, output_schema: output, ...extra } as ActionDefinition["action"] });
   const judge = define(JUDGE.capability_id, "judgment", feedCaptureScene.input_schema, feedCaptureScene.result_schema, { output_type: feedCaptureScene.result_type });
-  const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key], additionalProperties: false });
+  const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key] });
   const inboxEvaluate = define("inbox.judgment.evaluate", "operation", idsInput("entry_ids", { type: "string" }), { type: "object" }, { scheduling: "concurrent" });
   const homeEvaluate = define("home.judgment.evaluate", "operation", idsInput("subjects", { type: "object" }), { type: "object" }, { scheduling: "concurrent" });
   f.registry.registerProvider({ provider: { provider_id: JUDGE_PROVIDER, title: "判断", kind: "system" }, definitions: [judge, inboxEvaluate, homeEvaluate], handlers: [

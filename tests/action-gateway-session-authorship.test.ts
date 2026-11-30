@@ -15,8 +15,8 @@ const CLIENT = "runtime:gateway-author";
 const recorded: ActionDefinition<{ text: string }, { author: string }> = { capability_id: "fixture.gateway.recorded", version: 1, operation: "command", action: {
   title: "记在会话名下", description: "作者取自可信调用上下文", kind: "operation", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
   authorship: "session",
-  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-  output_schema: { type: "object", properties: { author: { type: "string" } }, required: ["author"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+  output_schema: { type: "object", properties: { author: { type: "string" } }, required: ["author"] } } };
 
 test("the gateway refuses a Runtime client that names no Session for an action that declares authorship, and records the Session otherwise", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "action-gateway-authorship-"));

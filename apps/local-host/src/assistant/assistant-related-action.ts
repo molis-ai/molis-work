@@ -24,7 +24,7 @@ export const assistantRelatedAction: ActionDefinition<RelatedInput, { works: rea
     description_text: { key: "workbench.capability-library.system-assistant-rules--assistant-works-related.description" },
     kind: "query", effect: "read",
     scope: "project", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { kind: text(120), id: text(256) }, required: ["kind", "id"] },
     output_schema: { type: "object", required: ["works"], properties: { works: { type: "array", items: { type: "object",
       required: ["work_id", "title", "state", "relation", "updated_at", "results"], properties: {
         work_id: { type: "string" }, title: { type: "string" }, state: { type: "string" }, relation: { type: "string" },

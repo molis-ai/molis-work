@@ -441,3 +441,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **SDK 新增：** `mintPluginUuid`、`mintAssetUuid`，并转出 `isPluginUuid`、`isAssetUuid`。
   - **以后哪里会用：** 第 113 批后续步骤把 Manifest、内置常量、授权、分区库和路由换到 `plugin_uuid` 上，那时再按各自的 PR 记录调用方影响。
   - **快照：** API 快照新增四份，`contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` 随之刷新。
+- **第 113 批 W1-b：对象 schema 一律开放，删 `additionalProperties: false` 与 `closedObjectSchema`**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 4 节，总规范 `D-03`）：只放宽，不升版本。
+  - **对调用方：** 动作的输入输出、Manifest 声明里的对象都不再拒绝多出来的字段。已声明字段的类型与必填照查。
+    - **输入：** 动作服务在校验和调用处理器之前，丢掉输入里没声明的字段（`packages/kernel` 的 `withoutUndeclared`），所以处理器拿不到调用方夹带的身份或主人字段（`C-05`）。场景触发的事件同样处理。
+    - **输出：** 只查已声明字段，多出来的字段原样交给调用方，不丢也不拒。现有页面读着一些答复里没写进 schema 的字段，例如 Feed 定时设置的 `source.schedule`。
+    - **`oneOf`：** 以前靠封闭对象区分的分支（例如「新建」和「带版本的修改」，只差有没有某几个字段），现在由内核在编译时补上：一个对象分支要求只有兄弟分支声明的字段不出现。所以分支照旧互斥；没有任何分支声明的字段仍然只是被忽略。丢字段时，也只保留值实际满足的那个分支声明的字段。
+    - **`assertActionInput`：** 按动作服务的方式核对，即先丢未声明字段再校验，并返回处理器会拿到的值。
+    - **给模型的结构化答复 schema：** 一并开放。现有调用都是 `mode: "local"`，由 Prologue 在本机核对，不受影响。今后谁要用 `mode: "native"`（OpenAI 兼容线路带 `strict: true`），需要在那一处自己把对象写封闭。
+  - **对插件作者：** SDK 的 `objectSchema` 不再写 `additionalProperties: false`。沙箱合同、示例数据、委托与采纳声明、创作台生成的 schema 都不再要求对象封闭；作者自己写了 `additionalProperties: false` 照常生效，平台不拦也不要求。
+  - **合同包内部：** `platform/closed-object-schema.ts` 改名 `platform/object-schema.ts`，帮手改名 `objectSchema`，不进公开子路径。
+  - **唯一留下的封闭合同：** 能力包上报（`platform/kit-report.ts`）。上报者的答复多一个字段就整份作废，这样正文、凭据、端点或路径到不了能力包页面（`S-kit-catalog`，`C-02`）。它在自己文件里写封闭，别处不跟。
+  - **快照：** API 快照随本窗口重生成。

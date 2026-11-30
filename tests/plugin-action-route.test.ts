@@ -24,8 +24,8 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     capability_id: "unknown.double", version: 1, operation: "query", action: {
       // `plugin`: the activation also calls its own action outside every call (PG-028 gives that self-call the plugin audience).
       title: "Double", description: "Pure arithmetic", kind: "query", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"], additionalProperties: false },
-      output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"], additionalProperties: false },
+      input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
+      output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
     },
   };
   let calls = 0, failStart = false;
@@ -92,8 +92,8 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
 const routeAction: ActionDefinition<{ value: number }, { doubled: number }> = {
   capability_id: "unknown.route-errors", version: 1, operation: "query", action: {
     title: "Route errors", description: "Always fails with what the test gives it", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"], additionalProperties: false },
-    output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"], additionalProperties: false },
+    input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
+    output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
   },
 };
 const routeRequest = (body: unknown, actor_id = "owner"): PluginRouteRequest => ({ actor_id, body, params: {}, query: {}, method: "POST", pathname: "/api/plugins/example/double" });

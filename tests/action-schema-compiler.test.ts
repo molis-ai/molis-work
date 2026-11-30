@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionSchemaAccepts, compileActionSchema, createActionSchemaCompiler } from "../packages/kernel/dist/action-schema.js";
+import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler } from "../packages/kernel/dist/action-schema.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
@@ -40,7 +40,7 @@ test("the built-in default meta alias survives registration cleanup and cannot b
 function recordSchema($schema: string, minimum: number): ActionSchema {
   return { $schema, $id: rootId,
     $defs: { value: { $id: valueId, type: "integer", minimum } },
-    type: "object", properties: { value: { $ref: valueId } }, required: ["value"], additionalProperties: false };
+    type: "object", properties: { value: { $ref: valueId } }, required: ["value"] };
 }
 
 for (const dialect of dialects) {
@@ -77,7 +77,7 @@ for (const dialect of dialects) {
     const schema: ActionSchema = { $schema: dialect, type: "object", properties: {
       count: { type: "integer", minimum: 1, default: 3 }, address: { type: "string", format: "email" },
       note: { type: "string", default: "Do not inject" },
-    }, required: ["count", "address"], additionalProperties: false };
+    }, required: ["count", "address"] };
     const originalSchema = structuredClone(schema);
     const validate = compile(schema);
     const valid = { count: 2, address: "reader@example.com" };
@@ -86,7 +86,7 @@ for (const dialect of dialects) {
     const invalid = { count: "2", address: "not an email", extra: true };
     const before = structuredClone(invalid);
     assert.equal(validate(invalid), false);
-    assert.deepEqual(validate.errors!.map(error => error.keyword).sort(), ["additionalProperties", "format", "type"]);
+    assert.deepEqual(validate.errors!.map(error => error.keyword).sort(), ["format", "type"]);
     assert.deepEqual(invalid, before);
     const missing = { address: "reader@example.com" };
     assert.equal(validate(missing), false);
@@ -185,4 +185,32 @@ test("checking a schema that refers to its meta schema leaves that meta schema v
     assert.ok(metaShaped.errors?.length);
     assert.throws(() => compile({ $schema: dialect, minimum: "one" }), invalidSchema);
   }
+});
+
+// Batch 113 W1-b: objects are open. An undeclared field is dropped before a handler sees it, never refused.
+test("an undeclared field is dropped, at any depth and in array items, and a map or an explicitly open object keeps what it got", () => {
+  const schema: ActionSchema = { type: "object", required: ["title"], properties: {
+    title: { type: "string" }, tags: { type: "array", items: { type: "object", properties: { name: { type: "string" } } } },
+    meta: { type: "object", additionalProperties: { type: "string" } }, free: { type: "object" },
+  } };
+  assert.deepEqual(assertActionInput(schema, { title: "t", actor_id: "forged", tags: [{ name: "a", owner: "x" }], meta: { any: "kept" }, free: { any: 1 } }),
+    { title: "t", tags: [{ name: "a" }], meta: { any: "kept" }, free: { any: 1 } });
+  assert.throws(() => assertActionInput(schema, { title: 1, actor_id: "forged" }), { code: "actions.input_invalid" }, "declared fields are still checked");
+  assert.throws(() => assertActionInput({ type: "object", properties: { range: { type: "object", minProperties: 1, properties: { line: { type: "integer" } } } } }, { range: { offset: 1 } }),
+    { code: "actions.input_invalid" }, "what is left after dropping is what gets checked");
+});
+
+test("oneOf branches told apart by which fields are present stay apart, and only the satisfied branch's fields are kept", () => {
+  const save: ActionSchema = { oneOf: [
+    { type: "object", required: ["draft"], properties: { draft: { type: "string" } } },
+    { type: "object", required: ["draft", "page_id", "expected_version"], properties: { draft: { type: "string" }, page_id: { type: "string" }, expected_version: { type: "integer" } } },
+  ] };
+  assert.deepEqual(assertActionInput(save, { draft: "d", note: "x" }), { draft: "d" });
+  assert.deepEqual(assertActionInput(save, { draft: "d", page_id: "p", expected_version: 1 }), { draft: "d", page_id: "p", expected_version: 1 }, "a narrower branch does not also match");
+  assert.throws(() => assertActionInput(save, { draft: "d", page_id: "p" }), { code: "actions.input_invalid" }, "a half-written observed version is not taken as a new draft");
+  const either: ActionSchema = { type: "object", properties: { item: { oneOf: [
+    { type: "object", required: ["ref"], properties: { ref: { type: "string" } } }, { type: "object", required: ["subject"], properties: { subject: { type: "string" } } },
+  ] } } };
+  assert.throws(() => assertActionInput(either, { item: { ref: "r", subject: "s" } }), { code: "actions.input_invalid" }, "a reference or a subject, not both");
+  assert.deepEqual(assertActionInput(either, { item: { ref: "r", extra: true } }), { item: { ref: "r" } });
 });

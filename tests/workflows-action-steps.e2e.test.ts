@@ -223,7 +223,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   const note = '<script>原文不会执行</script>' + '无空格的长正文'.repeat(1000);
   const action = defineAction({ capability_id: 'fixture.long-result.create', version: 1, operation: 'command', action: {
     title: '保存长结果', description: '浏览器验证用的真实返回', kind: 'operation', scope: 'project', audiences: ['user', 'workflow'], permissions: [], subject_kinds: [],
-    input_schema: { type: 'object', properties: {}, additionalProperties: false },
+    input_schema: { type: 'object', properties: {} },
     output_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
     result_view: { summary: '长结果已保存', text_pointer: '/note' },
   } }, () => ({ note }));

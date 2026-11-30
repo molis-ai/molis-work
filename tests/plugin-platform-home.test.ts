@@ -23,7 +23,7 @@ const PROBE = "com.example.fixture-probe";
 const SECOND = "com.example.fixture-second";
 const SHIPPED = "io.molis.work.diff";
 
-const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } };
+const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 function hello(id: string): ActionDefinition<Record<string, never>, string> {
   return { capability_id: `${id}.hello`, version: 1, operation: "query",
     action: { ...shape, title: "问候", description: "夹具插件的一个只读动作", kind: "query", permissions: [], output_schema: { type: "string" } } };

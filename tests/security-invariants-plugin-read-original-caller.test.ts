@@ -18,7 +18,7 @@ const action = (capability_id: string, permission: string, operation: "query" | 
   capability_id, version: 1, operation, action: {
     title: "BL-943 probe", description: "Reads or writes the probe's own library", kind: operation === "query" ? "query" : "operation",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: [permission], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false, properties: { id: { type: "integer" } } },
+    input_schema: { type: "object", properties: { id: { type: "integer" } } },
     output_schema: { type: "object", required: ["id"], properties: { id: { type: "integer" } } },
   },
 } as ActionDefinition);

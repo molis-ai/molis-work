@@ -261,7 +261,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
 /** W5-01-D1-05: independent expected contracts keep the old five @1 shapes intact and fix the new queries' full schemas. */
 function sdkContracts() {
   const id = { type: "string", minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 }, text = { type: "string" };
-  const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required, additionalProperties: false });
+  const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
   const nullable = (schema: unknown) => ({ anyOf: [schema, { type: "null" }] });
   const array = (items: unknown) => ({ type: "array", items });
   const reference = object({ artifact_id: id, version });

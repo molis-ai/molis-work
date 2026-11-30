@@ -351,13 +351,13 @@ function gatewayToolDefinitions(timeoutMs: number) {
   });
   return [
     tool(GATEWAY_TOOLS.find, "Search available capabilities in this scope by provider or name (e.g. \"Pages 新建\"). Returns exact identity, read/change effect, and input schema; unavailable matches appear last with their reason.",
-      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." } }, required: ["query"], additionalProperties: false }, "safe-read"),
+      { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." } }, required: ["query"] }, "safe-read"),
     tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillRef) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task (at most ${SKILL_ROUND_AUTO_LIMIT} auto skills per round; user-named skills are already loaded and do not count).`, CAPABILITY_PARAMETERS, "safe-read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "mutate-external"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "mutate-external"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "mutate-external"),
     tool(DELEGATION_TOOLS.start, "Delegate one independent sub-task to a separate work (same person and scope, own session, cannot delegate further). Its changes still wait for confirmation; do small tasks yourself.",
-      { type: "object", additionalProperties: false, required: ["title", "brief", "acceptance"], properties: {
+      { type: "object", required: ["title", "brief", "acceptance"], properties: {
         title: { type: "string", description: "Short name of the sub-task, as the person would recognise it." },
         brief: { type: "string", description: "What to do, with the context it needs. It does not see this conversation." },
         acceptance: { type: "string", description: "How to tell it is done and right: what must exist and hold." },
@@ -365,14 +365,14 @@ function gatewayToolDefinitions(timeoutMs: number) {
         character: { type: "string", description: "Optional: the id of one professional role from \"可委托的专业角色\" when this part needs that role; omit to run as the Assistant." }, ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT,
       } }, "mutate-external"),
     tool(DELEGATION_TOOLS.check, "Read the delegated works (all, or given work_ids): state, latest reply, objects they produced. With wait_seconds (≤50) it waits for them to finish or to need the person. A work's own report is not proof: check its results against the acceptance bar before relying on them.",
-      { type: "object", additionalProperties: false, properties: { work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: 50 } } }, "safe-read"),
+      { type: "object", properties: { work_ids: { type: "array", items: { type: "string" } }, wait_seconds: { type: "integer", minimum: 0, maximum: 50 } } }, "safe-read"),
     tool(DELEGATION_TOOLS.follow, "Tell a delegated work exactly what to fix or add (its next round). Only a few follow-ups per work are allowed; if it still falls short, stop it and report to the person.",
-      { type: "object", additionalProperties: false, required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "mutate-external"),
+      { type: "object", required: ["work_id", "text"], properties: { work_id: { type: "string" }, text: { type: "string" } } }, "mutate-external"),
     tool(DELEGATION_TOOLS.stop, "Stop a delegated work that is no longer needed or keeps falling short.",
-      { type: "object", additionalProperties: false, required: ["work_id"], properties: { work_id: { type: "string" } } }, "mutate-external"),
+      { type: "object", required: ["work_id"], properties: { work_id: { type: "string" } } }, "mutate-external"),
     tool(DELIVERY_TOOLS.report, DELIVERY_REPORT.description, DELIVERY_REPORT.input, "mutate-external"),
     tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, one-off choices, or secrets). Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
-      { type: "object", additionalProperties: false, required: ["text", "scope", "said"], properties: {
+      { type: "object", required: ["text", "scope", "said"], properties: {
         text: { type: "string", description: "What to keep. Recorded directly as the person's own words only when it matches one whole message they sent in this work verbatim (case, width, whitespace, quote style, and one trailing period may differ); any rewrite or summary becomes a suggestion awaiting approval." },
         scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: all their work; project: this project only; character: work carried by the current Character only." },
         said: { type: "string", description: "The person's exact message this rests on (pointer only; verified against the Host's saved copy)." },
@@ -381,11 +381,11 @@ function gatewayToolDefinitions(timeoutMs: number) {
         expires_at: { type: "string", description: "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = Sunday 23:59:59, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term." },
       } }, "mutate-external"),
     tool(MEMORY_TOOLS.list, "List kept memories (personal, project, Character) with id, scope, and text. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
-      { type: "object", additionalProperties: false, properties: {} }, "safe-read"),
+      { type: "object", properties: {} }, "safe-read"),
     tool(MEMORY_TOOLS.forget, "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory.",
-      { type: "object", additionalProperties: false, required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "mutate-external"),
+      { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "mutate-external"),
     tool(MEMORY_TOOLS.propose, "Suggest keeping reference data the person did not ask to store (recurring preference, project background, or experience). Never for one-off choices, secrets, standing rules, procedures, or items already kept, pending, or declined. At most one per round; report it as a suggestion awaiting approval, not saved.",
-      { type: "object", additionalProperties: false, required: ["text", "scope", "why", "applies"], properties: {
+      { type: "object", required: ["text", "scope", "why", "applies"], properties: {
         text: { type: "string", description: "What would be kept, one short self-contained sentence in the person's language." },
         scope: { type: "string", enum: ["personal", "project"], description: "personal: all their work; project: this project only." },
         why: { type: "string", description: "What in this work it rests on (e.g. they corrected the same thing twice)." },
@@ -495,26 +495,26 @@ export function prologueActionGateway(
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
 const DELEGATE_REQUIREMENTS = {
   requirements: { type: "array", maxItems: 20, description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
-    items: { type: "object", additionalProperties: false, required: ["statement"], properties: { statement: { type: "string", description: "One requirement, in one sentence." }, expected: { type: "string", description: "What should be seen when it holds." }, requires_person: { type: "boolean" } } } },
+    items: { type: "object", required: ["statement"], properties: { statement: { type: "string", description: "One requirement, in one sentence." }, expected: { type: "string", description: "What should be seen when it holds." }, requires_person: { type: "boolean" } } } },
 } as const;
 
 /** The delivery report's declaration: no field names the object, the version or the round (S-assistant-delivery-own-object). */
 const DELIVERY_REPORT = {
   description: "Record what you deliver against the requirements you were handed, once your part is done and before your last reply: what you made or changed, and for each requirement what you checked, how, and what you saw. It is saved as it is and shown to the person; whether an item counts as verified is the platform's finding, not yours, so report an item that falls short as contradicts. After a follow-up, report again and name the requirements this round touched.",
-  input: { type: "object", additionalProperties: false, required: ["summary", "checks"], properties: {
+  input: { type: "object", required: ["summary", "checks"], properties: {
     summary: { type: "string", description: "What this delivery is, and from the second one on what changed." },
     touched: { type: "array", items: { type: "string" }, description: "From the second delivery on: the ids of the requirements this round changed anything for." },
-    checks: { type: "array", minItems: 1, maxItems: 40, items: { type: "object", additionalProperties: false, required: ["requirement_id", "verdict", "method", "observed"], properties: {
+    checks: { type: "array", minItems: 1, maxItems: 40, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
       requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
       hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", maxItems: 8, items: { type: "object", additionalProperties: false, required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
+      artifacts: { type: "array", maxItems: 8, items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
       command_call_ids: { type: "array", maxItems: 8, items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
   } },
 };
 
 /** Where a sub-task belongs on the work line (specs/work-line §5): an event there, an event of its own, or neither. */
 const DELEGATE_PLACEMENT = {
-  for_event: { type: "object", additionalProperties: false, required: ["kind", "id"], properties: { kind: { type: "string" }, id: { type: "string" } }, description: "Optional: the event on the work line this sub-task is done for, exactly as the line read gave its subject. Leave it out when it belongs to no event on the line." },
+  for_event: { type: "object", required: ["kind", "id"], properties: { kind: { type: "string" }, id: { type: "string" } }, description: "Optional: the event on the work line this sub-task is done for, exactly as the line read gave its subject. Leave it out when it belongs to no event on the line." },
   track: { type: "boolean", description: "Optional: true puts this sub-task on the work line as an event of its own, for work the person will want to follow (it makes something, or they said to keep an eye on it). Not together with for_event; leave both out for a passing errand, which then shows only in the background task panel." },
 } as const;
 

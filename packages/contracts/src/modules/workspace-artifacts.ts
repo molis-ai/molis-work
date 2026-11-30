@@ -579,7 +579,7 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
  */
 const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[]): ActionMetadata => ({
   title, description, kind: "query", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
-  input_schema: { type: "object", properties: input, required, additionalProperties: false }, output_schema: { type: "object" },
+  input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
 export const workspaceReadActions = {
   file: { capability_id: "projects.workspace.files.read", version: /* @version action.projects.workspace.files.read */ 1, operation: "query",

@@ -164,10 +164,10 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
       title: "Save doubled value", description: "Persist the result", kind: "operation", scope: "project",
       audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"], additionalProperties: false },
+      input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
       output_schema: { type: "object", properties: { doubled: { type: "integer" }, report: { type: "object",
         properties: { title: { type: "string" }, body_markdown: { type: "string" }, run_id: { type: "string" } },
-        required: ["title", "body_markdown", "run_id"], additionalProperties: false } }, required: ["doubled", "report"], additionalProperties: false },
+        required: ["title", "body_markdown", "run_id"] } }, required: ["doubled", "report"] },
     },
   };
   const result = (value: number) => ({ doubled: value * 2, report: { title: "Opaque data", body_markdown: "**unchanged**", run_id: "unrelated" } });
@@ -249,8 +249,8 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
       title: "Save", description: "Save a project note", kind: "operation", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-      output_schema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      output_schema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
     },
   };
   const platform = await host.withProject(reference, async runtime => {

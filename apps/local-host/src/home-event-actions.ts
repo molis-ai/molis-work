@@ -13,10 +13,10 @@ const metadata = { scope: "project" as const, scheduling: "concurrent" as const,
 const eventSchema = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string" }, source: ACTION_REFERENCE_SCHEMA, origin: WORK_EVENT_SOURCE_SCHEMA, suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: [...WORK_EVENT_SCHEMA.required, "id", "source", "origin", "suggested_behavior_ids"] };
 export const homeEventActions = {
   events: { capability_id: "home.events.read", version: /* @version action.home.events.read */ 1, operation: "query", action: { ...metadata, title: "首页事项", description: "从已授权插件查询当前窗口的事项，保留各自对象与提供方身份。", kind: "query", input_schema: WORK_EVENT_WINDOW_SCHEMA,
-    output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"], additionalProperties: false } } } as ActionDefinition<WorkEventWindow, HomeEventsResult>,
+    output_schema: { type: "object", properties: { events: { type: "array", items: eventSchema }, issues: { type: "array", items: { type: "string" } } }, required: ["events", "issues"] } } } as ActionDefinition<WorkEventWindow, HomeEventsResult>,
   openEvent: { capability_id: "home.events.open", version: /* @version action.home.events.open */ 1, operation: "query", action: { ...metadata, title: "打开首页事项", description: "重新读取原提供方并核对显示的目标，返回可由界面打开的当前对象或分组；不修改业务数据。", kind: "query",
-    input_schema: { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"], additionalProperties: false },
-    output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"], additionalProperties: false } } } as ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>,
+    input_schema: { type: "object", properties: { window: WORK_EVENT_WINDOW_SCHEMA, source: ACTION_REFERENCE_SCHEMA, event_id: { type: "string", minLength: 1 }, target: OPEN_TARGET_SCHEMA }, required: ["window", "source", "event_id", "target"] },
+    output_schema: { type: "object", properties: { target: OPEN_TARGET_SCHEMA }, required: ["target"] } } } as ActionDefinition<HomeEventOpenInput, { target: OpenTarget }>,
 };
 const same = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
 /** `projectPlugins` asks whether the project reaches a provider's plugin: absent (old callers and tests) keeps the previous rule, turning off only `plugin_disabled`. */

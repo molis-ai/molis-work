@@ -67,7 +67,7 @@ const workflowShape = { id: "example-list", title: "Example", icon: "list", prot
 const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
   input_type: "molis.workflow.content.receive.input.v1", output_type: "molis.workflow.content.receive.output.v1",
   input_schema: WORKFLOW_CONTENT_SCHEMAS.receive.input, output_schema: WORKFLOW_CONTENT_SCHEMAS.receive.output };
-const oldReceiveInput = { type: "object", additionalProperties: false, required: ["payload", "context"],
+const oldReceiveInput = { type: "object", required: ["payload", "context"],
   properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } } };
 const { request_id: _requestId, ...flatWithoutRequestId } = (WORKFLOW_CONTENT_SCHEMAS.receive.input as { properties: Record<string, unknown> }).properties;
 

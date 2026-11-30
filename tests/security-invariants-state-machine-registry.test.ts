@@ -239,15 +239,13 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
     }
     // The project is the caller's own: neither query takes one in its input, so a caller cannot read another project's registry.
     for (const definition of [stateMachineActions.list, stateMachineActions.get]) assert.equal(Object.hasOwn(definition.action.input_schema.properties as object, "project_id"), false);
-    // Through the action service, naming another project is an input the queries do not take: refused before the handler, no entries leave.
+    // Through the action service, naming another project is an input the queries do not take: it is dropped before the handler (batch 113
+    // W1-b), so the read is the caller's own project's, exactly as without it.
     const service = new ActionService();
     service.registerProvider(f.provider);
-    for (const [definition, input] of [[stateMachineActions.list, { project_id: "another-project" }],
-      [stateMachineActions.get, { machine_id: "platform.plugin-runtime.lifecycle", project_id: "another-project" }]] as const) {
-      let leaked: unknown;
-      await assert.rejects(service.invoke(f.person, { capability_id: definition.capability_id, version: definition.version }, input).then(result => { leaked = result; }),
-        { code: "actions.input_invalid" }, definition.capability_id);
-      assert.equal(leaked, undefined, "a refused read returns nothing");
+    for (const [definition, own] of [[stateMachineActions.list, {}], [stateMachineActions.get, { machine_id: "platform.plugin-runtime.lifecycle" }]] as const) {
+      const read = (input: object) => service.invoke(f.person, { capability_id: definition.capability_id, version: definition.version }, input);
+      assert.deepEqual(await read({ ...own, project_id: "another-project" }), await read(own), definition.capability_id);
     }
     await assert.rejects(f.invoke("state_machines.list", {}, { ...agent, signal: AbortSignal.abort() }), { name: "AbortError" });
   } finally { f.db.close(); }

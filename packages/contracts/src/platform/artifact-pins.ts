@@ -18,10 +18,10 @@ export interface ArtifactPinInput { subject_id: string }
 export interface ArtifactPinResult { artifact: ArtifactReference; recovered: boolean }
 
 const id = { type: "string", minLength: 1 } as const;
-export const ARTIFACT_PIN_INPUT_SCHEMA = { type: "object", properties: { subject_id: id }, required: ["subject_id"], additionalProperties: false } as const;
+export const ARTIFACT_PIN_INPUT_SCHEMA = { type: "object", properties: { subject_id: id }, required: ["subject_id"] } as const;
 export const ARTIFACT_PIN_OUTPUT_SCHEMA = { type: "object", properties: {
-  artifact: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"], additionalProperties: false },
-  recovered: { type: "boolean" } }, required: ["artifact", "recovered"], additionalProperties: false };
+  artifact: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] },
+  recovered: { type: "boolean" } }, required: ["artifact", "recovered"] };
 
 export function defineArtifactPinAction(capabilityId: string, version: number, subjectKind: string, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPinInput, ArtifactPinResult> {
   return { capability_id: capabilityId, version: version, operation: "command", action: {
@@ -96,8 +96,8 @@ export function defineArtifactCompareAction(capabilityId: string, version: numbe
     title: `比较${typeTitle}与原对象`, description: `判断固定下来的这一版${typeTitle}与原对象现在的内容是否相同；不修改数据。`,
     kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], plugin: false, permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_COMPARE_INPUT_TYPE, output_type: ARTIFACT_COMPARE_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"], additionalProperties: false },
-    output_schema: { type: "object", properties: { state: { enum: ["same", "changed", "moved", "missing"] } }, required: ["state"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
+    output_schema: { type: "object", properties: { state: { enum: ["same", "changed", "moved", "missing"] } }, required: ["state"] } } };
 }
 
 export function isArtifactCompareAction(action: { input_type?: string; output_type?: string }): boolean {
@@ -169,9 +169,9 @@ export function defineArtifactContinueAction(capabilityId: string, version: numb
     intake: { intake_id: "artifact.continue", item_kind: from.item_kind, title: objectTitle, verb: "从这一版继续", describe: `用成果库里的一版新建一份${objectTitle}继续编辑`,
       accepts: [{ kind: "artifact", artifact_types: from.artifact_types.map(type => ({ ...type })), ...(from.file ? { file: { ...from.file, extensions: [...from.file.extensions] } } : {}) }], examples: [] },
     input_type: ARTIFACT_CONTINUE_INPUT_TYPE, output_type: ARTIFACT_CONTINUE_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"], additionalProperties: false },
-    output_schema: { type: "object", properties: { open: { type: "object", properties: { surface: id, id, title: { type: "string" } }, required: ["surface", "id", "title"], additionalProperties: false } },
-      required: ["open"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { artifact: { type: "object" } }, required: ["artifact"] },
+    output_schema: { type: "object", properties: { open: { type: "object", properties: { surface: id, id, title: { type: "string" } }, required: ["surface", "id", "title"] } },
+      required: ["open"] } } };
 }
 
 export function isArtifactContinueAction(action: { input_type?: string; output_type?: string }): boolean {
@@ -204,10 +204,10 @@ export function defineArtifactReferrersAction(capabilityId: string, version: num
     kind: "query", scope: "project", audiences: ["user", "agent"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_REFERRERS_INPUT_TYPE, output_type: ARTIFACT_REFERRERS_OUTPUT_TYPE,
     input_schema: inputSchemaFor<ArtifactReferrersInput>()({ type: "object", properties: { reference: { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } },
-      required: ["artifact_id", "version"], additionalProperties: false } }, required: ["reference"], additionalProperties: false }),
+      required: ["artifact_id", "version"] } }, required: ["reference"] }),
     output_schema: { type: "object", properties: { referrers: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" },
-      open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"], additionalProperties: false } }, required: ["subject", "title", "open"], additionalProperties: false } } },
-      required: ["referrers"], additionalProperties: false } } };
+      open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] } }, required: ["subject", "title", "open"] } } },
+      required: ["referrers"] } } };
 }
 
 export function isArtifactReferrersAction(action: { input_type?: string; output_type?: string }): boolean {
@@ -232,10 +232,10 @@ export function defineArtifactLinkSubjectsAction(capabilityId: string, version: 
     title: `链接到成果的${objectTitle}`, description: `按 id 读出链接到成果库版本的${objectTitle}的名字和打开位置；读不到的不返回，不修改数据。`,
     kind: "query", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [...permissions], subject_kinds: [],
     input_type: ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, output_type: ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE,
-    input_schema: inputSchemaFor<ArtifactLinkSubjectsInput>()({ type: "object", properties: { ids: { type: "array", items: id, minItems: 1, maxItems: ARTIFACT_LINK_SUBJECTS_BATCH } }, required: ["ids"], additionalProperties: false }),
+    input_schema: inputSchemaFor<ArtifactLinkSubjectsInput>()({ type: "object", properties: { ids: { type: "array", items: id, minItems: 1, maxItems: ARTIFACT_LINK_SUBJECTS_BATCH } }, required: ["ids"] }),
     output_schema: { type: "object", properties: { objects: { type: "array", items: { type: "object", properties: { id, title: { type: "string" },
-      open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"], additionalProperties: false } }, required: ["id", "title", "open"], additionalProperties: false } } },
-      required: ["objects"], additionalProperties: false } } };
+      open: { type: "object", properties: { surface: id, id }, required: ["surface", "id"] } }, required: ["id", "title", "open"] } } },
+      required: ["objects"] } } };
 }
 
 export function isArtifactLinkSubjectsAction(action: { input_type?: string; output_type?: string }): boolean {

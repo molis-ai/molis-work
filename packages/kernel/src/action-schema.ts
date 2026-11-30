@@ -10,6 +10,76 @@ export interface ActionValidator {
   errors?: ErrorObject[] | null;
 }
 
+/**
+ * An action's input keeps only the fields its schema declares (batch 113 W1-b). Objects are open, so an undeclared field is ignored, never
+ * refused; it also never reaches the handler, which keeps identity and owner fields out of a handler that copies its input on (C-05).
+ * A field counts as declared when the object, one of its `allOf` branches, or an `anyOf`/`oneOf` branch the value satisfies names it:
+ * a field only another branch declares is dropped too, so a handler that tells the branches apart by which fields are present still
+ * sees the branch that was checked. A field more than one of them names is kept as it came; a map, an explicitly open object or a
+ * `$ref` is left as it came.
+ */
+export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unknown): unknown {
+  if (!isRecord(schema)) return value;
+  const $schema = dialect ?? schema.$schema;
+  if (Array.isArray(value)) return isRecord(schema.items) ? value.map(item => withoutUndeclared(schema.items, item, $schema)) : value;
+  if (!isRecord(value)) return value;
+  const shapes = declaredShapes(schema, value, $schema);
+  if (!shapes || (shapes.size === 0 && !isRecord(schema.properties))) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => shapes.has(key))
+    .map(([key, item]) => { const shape = shapes.get(key); return [key, shape === undefined ? item : withoutUndeclared(shape, item, $schema)]; }));
+}
+
+/** Each declared field and its one schema (`undefined` when more than one names it); `null` when the object takes fields it does not name. */
+function declaredShapes(schema: Record<string, unknown>, value: Record<string, unknown>, $schema: unknown): Map<string, unknown> | null {
+  if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
+  const shapes = new Map<string, unknown>();
+  if (isRecord(schema.properties)) for (const [key, shape] of Object.entries(schema.properties)) shapes.set(key, shape);
+  const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf as unknown[] : [];
+  const branches = [
+    ...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []),
+    ...(Array.isArray(schema.anyOf) ? (schema.anyOf as unknown[]).filter(branch => satisfies(branch, value, $schema)) : []),
+    ...exclusiveOneOf(oneOf).filter(branch => satisfies(branch, value, $schema)),
+  ];
+  for (const branch of branches) {
+    if (!isRecord(branch)) return null;
+    const inner = declaredShapes(branch, value, $schema);
+    // A branch that is any object at all lets every field through.
+    if (!inner || (inner.size === 0 && branch.type === "object" && !isRecord(branch.properties))) return null;
+    for (const [key, shape] of inner) shapes.set(key, shapes.has(key) && shapes.get(key) !== shape ? undefined : shape);
+  }
+  return shapes;
+}
+
+/**
+ * Objects are open (W1-b), so `oneOf` branches told apart only by which fields are present would overlap. Each object branch therefore
+ * also requires the fields only a sibling declares to be absent: the same split as before, while a field no branch declares stays free.
+ */
+function exclusiveOneOf(branches: readonly unknown[]): unknown[] {
+  const keys = branches.map(branch => isRecord(branch) && isRecord(branch.properties) ? Object.keys(branch.properties) : null);
+  return branches.map((branch, index) => {
+    const own = keys[index];
+    if (!own || !isRecord(branch)) return branch;
+    const others = [...new Set(keys.flatMap((names, at) => at === index || !names ? [] : names.filter(name => !own.includes(name))))];
+    return others.length ? { allOf: [branch, { not: { anyOf: others.map(name => ({ required: [name] })) } }] } : branch;
+  });
+}
+
+/** The schema as it is compiled: every `oneOf` of objects made exclusive, nothing else changed. */
+function withExclusiveBranches(schema: unknown, key?: string): unknown {
+  if (key === "const" || key === "enum" || key === "default" || key === "examples") return schema;
+  if (Array.isArray(schema)) return schema.map(item => withExclusiveBranches(item));
+  if (!isRecord(schema)) return schema;
+  const out = Object.fromEntries(Object.entries(schema).map(([name, item]) => [name, key === "properties" ? withExclusiveBranches(item) : withExclusiveBranches(item, name)]));
+  return Array.isArray(out.oneOf) ? { ...out, oneOf: exclusiveOneOf(out.oneOf) } : out;
+}
+
+/** A branch that cannot be checked on its own (it refers elsewhere) counts as satisfied, so its fields are kept rather than lost. */
+function satisfies(branch: unknown, value: unknown, $schema: unknown): boolean {
+  if (!isRecord(branch)) return true;
+  try { return compileActionSchema(($schema === undefined ? branch : { ...branch, $schema }) as ActionSchema)(value) === true; }
+  catch { return true; }
+}
+
 /** No coercion/default injection: callers must send the data the handler receives. */
 export function compileActionSchema(schema: ActionSchema): ValidateFunction {
   return schemaCompiler().compile(schema);
@@ -88,7 +158,10 @@ function schemaCompiler(): { check(schema: ActionSchema): ActionValidator; compi
       ajv.addMetaSchema(meta.schema as AnySchemaObject, metaAlias, false);
       instances[dialect] = ajv;
     }
-    try { return ajv.compile(schema); }
+    const compiled = withExclusiveBranches(schema) as ActionSchema;
+    // The placeholder is chosen by identity: point it at the schema Ajv really gets.
+    if (checking === schema) checking = compiled;
+    try { return ajv.compile(compiled); }
     catch (error) { throw new ActionError("actions.schema_invalid", `能力 schema 无效：${error instanceof Error ? error.message : String(error)}`); }
     finally { ajv.removeSchema(); }
   }
@@ -117,8 +190,11 @@ export function validateActionValue(validate: ActionValidator, value: unknown, s
 }
 
 /** Consumers preparing inputs use exactly the same validation as actual dispatch. */
-export function assertActionInput(schema: ActionSchema, value: unknown): void {
-  validateActionValue(compileActionSchema(schema), value, "input");
+/** Check an input the way the action service does: undeclared fields dropped, then the schema. Answers what the handler would get. */
+export function assertActionInput(schema: ActionSchema, value: unknown): unknown {
+  const kept = withoutUndeclared(schema, value);
+  validateActionValue(compileActionSchema(schema), kept, "input");
+  return kept;
 }
 
 const frozenSchemaAccepts = new WeakMap<object, WeakMap<object, boolean>>();
@@ -165,11 +241,8 @@ function computeSchemaAccepts(target: ActionSchema, source: ActionSchema): boole
     const required = Array.isArray(target.required) ? target.required : [];
     const supplied = Array.isArray(source.required) ? source.required : [];
     if (required.some(k => !supplied.includes(k))) return false;
-    if (target.additionalProperties === false && (source.additionalProperties !== false || Object.keys(sourceProps).some(k => !(k in targetProps)))) return false;
     for (const [key, shape] of Object.entries(targetProps)) {
-      if (key in sourceProps) {
-        if (!isRecord(shape) || !isRecord(sourceProps[key]) || !actionSchemaAccepts(shape, sourceProps[key])) return false;
-      } else if (source.additionalProperties !== false) return false;
+      if (key in sourceProps && (!isRecord(shape) || !isRecord(sourceProps[key]) || !actionSchemaAccepts(shape, sourceProps[key]))) return false;
     }
     if (isRecord(target.additionalProperties)) return false;
   }

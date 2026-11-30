@@ -13,14 +13,14 @@ const db = new DatabaseSync(database);
 db.exec("PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, project TEXT NOT NULL, actor TEXT NOT NULL, text TEXT NOT NULL)");
 const metadata: ActionMetadata = { title: "笔记", description: "保存项目笔记", kind: "operation", scope: "project",
   audiences: ["user", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"], input_schema: {
-    type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false,
+    type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"],
   }, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } };
 const write = defineAction<{ text: string }, { id: number }>({ capability_id: "fixture.notes.create", version: 1, operation: "command", action: metadata },
   (context, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, actor, text) VALUES (?, ?, ?)")
     .run(context.project_id, context.actor_id, input.text).lastInsertRowid) }));
 const read = defineAction({ capability_id: "fixture.notes.list", version: 1, operation: "query", action: {
   ...metadata, title: "读取笔记", description: "读取当前项目笔记", kind: "query", permissions: [],
-  input_schema: { type: "object", additionalProperties: false },
+  input_schema: { type: "object" },
   output_schema: { type: "array", $defs: { row: { type: "object", properties: { text: { type: "string" }, actor: { type: "string" } }, required: ["text", "actor"] } }, items: { $ref: "#/$defs/row" } },
 } }, context => db.prepare("SELECT text, actor FROM notes WHERE project = ? ORDER BY id").all(context.project_id));
 const plugin = definePlugin({ manifest: {

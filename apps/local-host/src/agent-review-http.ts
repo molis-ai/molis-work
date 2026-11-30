@@ -91,7 +91,7 @@ export const agentReviewActions = {
     input_schema: { type: "object", properties: { review_id: reviewId, version: reviewId,
       mode: { enum: ["read-only", "confirm", "automatic"] }, lifetime: { enum: ["work", "ongoing"] },
       expected_version: { type: "integer", minimum: 0 }, scope_version: reviewId },
-      required: ["review_id", "version", "mode", "lifetime", "expected_version", "scope_version"], additionalProperties: false } },
+      required: ["review_id", "version", "mode", "lifetime", "expected_version", "scope_version"] } },
   async (entry, input, caller) => {
     const held = await exactReviewPermission(entry.ports, input.review_id, input.version, input.lifetime);
     if (input.scope_version !== held.scopeVersion) throw new ActionError("actions.conflict", "原操作范围已变化");
@@ -113,7 +113,7 @@ export const agentReviewActions = {
   decide: door.define({ capability_id: "agent.reviews.decide", version: /* @version action.agent.reviews.decide */ 1, scope: "home",
     title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", maxLength: 2000 },
-      remember: { enum: ["session", "app-this-round"] } }, required: ["review_id", "version", "decision"], additionalProperties: false } },
+      remember: { enum: ["session", "app-this-round"] } }, required: ["review_id", "version", "decision"] } },
   async ({ ports, page }, input, caller) => {
     const review = ports.agentHost.reviews.get(input.review_id);
     const assertCurrent = () => {
@@ -138,7 +138,7 @@ export const agentReviewActions = {
   recover: door.define({ capability_id: "agent.reviews.recover", version: /* @version action.agent.reviews.recover */ 1, scope: "home",
     title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，或在确认后记下原操作没有发生。",
     input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened"] }, confirmed: { type: "boolean" },
-      revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"], additionalProperties: false } },
+      revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();

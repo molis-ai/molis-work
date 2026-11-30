@@ -13,7 +13,7 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
       title: suffix, description: "连接服务的探针动作", scope: "home", kind: shape.query ? "query" : "operation", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),
-      ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object", additionalProperties: false },
+      ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" },
     },
   });
   const send = action("send", ["connections:use"]), query = action("query", ["connections:use"], { query: true });

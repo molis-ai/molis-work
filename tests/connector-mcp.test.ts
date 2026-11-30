@@ -808,7 +808,7 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
     owner: { type: "string", enum: ["molis-ai"], "x-mcp-header": "owner" },
     repo: { type: "string", "x-mcp-header": "repo" }, message: { type: "string", minLength: 1 },
     "x-mcp-header": { type: "string" },
-  }, required: ["owner", "repo", "message"], additionalProperties: false };
+  }, required: ["owner", "repo", "message"] };
   const rejected: FixtureTool["inputSchema"][] = [
     { type: "object", properties: { value: { type: "string", "x-unrecognized-constraint": true } } },
     { type: "object", properties: { value: { type: "string", "x-mcp-header": "bad\r\nheader" } } },

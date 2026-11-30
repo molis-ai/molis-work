@@ -50,7 +50,7 @@ const id = { type: "string", minLength: 1, maxLength: 2400 } as const;
 const revision = { type: "string", maxLength: 300 } as const;
 const owner = { enum: AUTHORIZATION_OWNERS } as const;
 const object = (properties: Record<string, ActionSchema>, required = Object.keys(properties)): ActionSchema =>
-  ({ type: "object", additionalProperties: false, properties, required });
+  ({ type: "object", properties, required });
 const key = { owner, id };
 const mutation = (owner: ActionSchema, kind: ActionSchema, fields: Record<string, ActionSchema> = {}) =>
   object({ ...key, owner, kind, expected: revision, ...fields });

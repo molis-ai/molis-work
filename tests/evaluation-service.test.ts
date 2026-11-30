@@ -1858,13 +1858,11 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
           type: "object",
           properties: { id: { type: "string" }, expected_revision: { type: "string" }, revision: { type: "string" } },
           required: ["id"],
-          additionalProperties: false,
         },
         output_schema: {
           type: "object",
           properties: { page: { type: "object", properties: { id: { type: "string" }, revision: { type: "string" } }, required: ["id", "revision"] } },
           required: ["page"],
-          additionalProperties: false,
         },
       },
     }],
@@ -1967,7 +1965,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
 test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned actions, declared transitive writes and avoids cross-caller cache pollution", async t => {
   const fx = createEvaluationFixture(t);
   let executed = 0;
-  const emptySchema = { type: "object", properties: {}, additionalProperties: false } as const;
+  const emptySchema = { type: "object", properties: {} } as const;
 
   const mcpDestroy = defineAction({
     capability_id: "mcp.remote.destroy",
@@ -2212,13 +2210,11 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
           type: "object",
           properties: { note_id: { type: "string" }, base_cursor: { type: "string" } },
           required: ["note_id", "base_cursor"],
-          additionalProperties: false,
         },
         output_schema: {
           type: "object",
           properties: { note: { type: "object", properties: { id: { type: "string" }, cursor: { type: "string" } }, required: ["id", "cursor"] } },
           required: ["note"],
-          additionalProperties: false,
         },
       },
     }],

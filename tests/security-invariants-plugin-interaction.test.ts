@@ -41,7 +41,7 @@ const MARKUP = [`<script>alert`, `<script>x`, `<img src=x`, `<svg onload`, `<ifr
 
 const draw: ActionDefinition<Record<string, never>, { card: string; question: string; next: string }> = { capability_id: "interaction-probe.draw", version: 1, operation: "query",
   action: { title: "画交互件", description: "用平台的交互渲染画一张操作卡、一个问题和下一步行", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false } } };
+    input_schema: { type: "object" } } };
 
 /** A plugin that declares no permission at all: what its activation is given, and an action drawing in the language of its call. */
 function probe() {

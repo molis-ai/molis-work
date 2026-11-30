@@ -13,7 +13,7 @@ import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginActionClient, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const reference = (id: string) => ({ project_id: id, storage_key: `memory:${id}` });
-const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "number" } };
+const shape = { scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" } };
 /** A Host action a plugin may consume: offered to plugins, so its availability is asked as the plugin audience. */
 const backend: ActionDefinition<Record<string, never>, number> = { capability_id: "unfamiliar.backend", version: 1, operation: "query",
   action: { title: "Backend", description: "Answer a number", kind: "query", audiences: ["user", "plugin"], ...shape } };

@@ -122,8 +122,8 @@ test("PG062-01, PG062-02: a page's diff.state carries the plugin's own markup, i
 
 test("PG062-03: a model, a workflow or an MCP client reads the view alone, and its output declares the optional markup (V-16)", async () => {
   for (const definition of [diffActions.state]) {
-    const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[]; additionalProperties: boolean };
-    assert.deepEqual(schema.properties.html, { type: "string" }); assert.deepEqual(schema.required, ["view"]); assert.equal(schema.additionalProperties, false);
+    const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[] };
+    assert.deepEqual(schema.properties.html, { type: "string" }); assert.deepEqual(schema.required, ["view"]);
   }
   await withPlatform(async project => {
     project.pinBefore("a\n"); project.publish("b\n");

@@ -36,7 +36,7 @@ function imageProbe(name: string) {
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
-    input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -290,8 +290,8 @@ function imagePackage() {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], imageGeneration: ["read", "bind"], networkDomains: ["images.example.com"] };
     // The package's own read of its image slot, through the broker and the Host's client of this project's instance (batch 109: no Home needed).
-    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false },
-      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"], additionalProperties: false },
+    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [] },
+      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] },
       effects: { imageGeneration: ["read"], networkDomains: ["images.example.com"] }, errors: [], examples: [{ input: {}, output: { available: false, has_key: false } }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nObject.assign(operations, { 'images.state': async (_input, sdk) => {

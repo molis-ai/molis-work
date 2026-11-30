@@ -279,10 +279,10 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
 
 test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
   const base = currentManifest();
-  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: {}, additionalProperties: false } } };
+  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   const declaration = { capability_id: command.capability_id, version: 1 };
   assert.throws(() => parsePluginManifest({ ...base, demo_seed: declaration }), /demo_seed/);
-  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false } } } ]) {
+  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } } } } } ]) {
     assert.throws(() => parsePluginManifest({ ...base, actions: [action], demo_seed: declaration }), /demo_seed/);
   }
   assert.deepEqual(parsePluginManifest({ ...base, actions: [command], demo_seed: declaration }).demo_seed, declaration);
@@ -299,8 +299,8 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
   refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id, version: 1 }] } }));
   for (const action of [{ ...taking, action: { ...taking.action, scope: "home" } }, { ...taking, operation: "query", action: { ...taking.action, kind: "query" } },
     { ...taking, action: { ...taking.action, audiences: ["user", "agent"] } }, { ...taking, action: { ...taking.action, audiences: ["workflow"] } },
-    { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {}, additionalProperties: false } } },
-    { ...taking, action: { ...taking.action, output_schema: { type: "object", properties: {}, additionalProperties: false } } }])
+    { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {} } } },
+    { ...taking, action: { ...taking.action, output_schema: { type: "object", properties: {} } } }])
     refuses(() => parsePluginManifest({ ...base, actions: [action] }));
   for (const bad of [{ ...intake, accepts: [{ kind: "folder" }] }, { ...intake, accepts: [{ kind: "code_root" }, { kind: "code_root" }] }, { ...intake, accepts: [{ kind: "code_root", path: "/x" }] },
     { ...intake, extra: true }, { ...intake, title: "Take the folder" }, { ...intake, intake_id: "Bad Id" }])

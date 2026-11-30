@@ -23,7 +23,7 @@ const scope = "home", door = contextOnboardingDoor;
 export const contextOnboardingActions = {
   create: door.define({ capability_id: "onboarding.context.create", version: /* @version action.onboarding.context.create */ 1, scope,
     title: "开始一轮整理", description: "首次引导：建一轮整理旅程，之后选来源；带上已有项目时，这一轮给那个项目补材料（如外部会话）。",
-    input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } }, additionalProperties: false } },
+    input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
   async (entry, input) => {
     // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
     if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
@@ -31,32 +31,32 @@ export const contextOnboardingActions = {
   }),
   stageFile: door.define({ capability_id: "onboarding.context.stage_file", version: /* @version action.onboarding.context.stage_file */ 1, scope,
     title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
-    input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
   async (entry, input) => {
     if (!entry.body) throw new Error("请求里没有文件");
     return stageContextFile(entry.home, input.journey, input.path, entry.body);
   }),
   select: door.define({ capability_id: "onboarding.context.select", version: /* @version action.onboarding.context.select */ 1, scope,
     title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
-    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => selectContextSources(entry.home, input.journey, { ...input.body })),
   start: door.define({ capability_id: "onboarding.context.start", version: /* @version action.onboarding.context.start */ 1, scope, metered: true,
     title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
-    input_schema: { type: "object", properties: { journey }, required: ["journey"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey }, required: ["journey"] } },
   // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
   // answer is read only after the action returns.
   (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
   reopen: door.define({ capability_id: "onboarding.context.reopen", version: /* @version action.onboarding.context.reopen */ 1, scope,
     title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
-    input_schema: { type: "object", properties: { journey }, required: ["journey"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey }, required: ["journey"] } },
   (entry, input) => reopenContextJourney(entry.home, input.journey)),
   draft: door.define({ capability_id: "onboarding.context.draft", version: /* @version action.onboarding.context.draft */ 1, scope,
     title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
-    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => updateContextDraft(entry.home, input.journey, { ...input.body })),
   adopt: door.define({ capability_id: "onboarding.context.adopt", version: /* @version action.onboarding.context.adopt */ 1, scope,
     title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
-    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"], additionalProperties: false } },
+    input_schema: { type: "object", properties: { journey, body }, required: ["journey", "body"] } },
   (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
   secret: door.define({ capability_id: "onboarding.context.secret", version: /* @version action.onboarding.context.secret */ 1, scope,
     title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
@@ -65,14 +65,13 @@ export const contextOnboardingActions = {
       body: {
         type: "object",
         required: ["key", "decision"],
-        additionalProperties: false,
         properties: {
           key: { type: "string", minLength: 1, maxLength: 500 },
           decision: { enum: ["strip", "raw", "exclude"] },
           reorganize: { type: "boolean" },
         },
       },
-    }, required: ["journey", "body"], additionalProperties: false } },
+    }, required: ["journey", "body"] } },
   async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, { ...input.body }, entry.ports, {
     signal: caller.signal,
     beforeEffect: () => caller.beforeEffect(),

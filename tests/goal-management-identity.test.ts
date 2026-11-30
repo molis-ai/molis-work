@@ -42,11 +42,11 @@ const formerDoors = (goal_id: string, cursor: number): FormerDoor[] => [
 
 /**
  * The CLI and the management MCP are the management door. They have no caller identity of their own, so they record the person on
- * this machine and refuse an actor_id or actor_kind carried in the arguments instead of trusting it (specs/goal-closure-identity).
+ * this machine; an actor_id or actor_kind carried in the arguments is dropped before the handler (batch 113 W1-b), never trusted.
  * Goals management writes are actions. The action caller supplies the project and identity,
  * so a foreign project stays a scope mismatch and an input cannot supply the writer.
  */
-test("every management write records the person on this machine and refuses an identity in its arguments", async () => {
+test("every management write records the person on this machine and never an identity in its arguments", async () => {
   const home = await mkdtemp(join(tmpdir(), "goal-management-identity-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Identity", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -62,37 +62,22 @@ test("every management write records the person on this machine and refuses an i
     const before = await cursor();
 
     for (const [definition, business] of [[goalsActions.create, { title: "目标" }], [goalsActions.decide, { goal_id, conclusion: "可以" }]] as const) {
-      for (const identity of [{ actor_id: "someone-else" }, { actor_kind: "runtime" }, { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" }]) {
-        await assert.rejects(actions.invoke({ ...managementCaller(project_id), permissions: ["goals:read", "goals:write", "goals:decide", "attention:write"] }, definition, { ...business, idempotency_key: "refused", ...identity } as never),
-          { code: "actions.input_invalid" });
-      }
       await assert.rejects(actions.invoke(managementCaller("foreign"), definition, { ...business, idempotency_key: "foreign", actor_id: "someone-else" } as never),
         { code: "actions.scope_mismatch" }, "the caller's project is checked before its input");
     }
-    // The ten writes that are actions now: the input is closed and names neither who writes nor which project (both come from the
-    // management caller's context), an identity in it is refused, and a context for a foreign project is a scope mismatch.
+    // The ten writes that are actions now: the input names neither who writes nor which project (both come from the management caller's
+    // context; an identity added to it is dropped before the handler, batch 113 W1-b), and a context for a foreign project is a scope mismatch.
     for (const { name, definition, call, business } of formerDoors(goal_id, before)) {
-      const schema = definition.action.input_schema as { additionalProperties?: boolean; properties?: Record<string, unknown> };
-      assert.equal(schema.additionalProperties, false, `${name}: the input is closed`);
+      const schema = definition.action.input_schema as { properties?: Record<string, unknown> };
       assert.deepEqual(["actor_id", "actor_kind", "project_id"].filter(field => field in (schema.properties ?? {})), [], `${name}: its input does not name who writes`);
-      for (const identity of [{ actor_id: "someone-else" }, { actor_kind: "runtime" }, { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" }]) {
-        await assert.rejects(call(management, { idempotency_key: `refused-${name}`, ...business, ...identity }),
-          { code: "actions.input_invalid" }, `${name} refuses ${Object.keys(identity).join(" and ")}`);
-      }
       await assert.rejects(actions.invoke(managementCaller("foreign", `foreign-${name}`), definition, { ...business, idempotency_key: `foreign-${name}` }),
         { code: "actions.scope_mismatch" }, `${name}: a foreign project is a scope mismatch`);
     }
     const forgedActive = { goal_id, reason: "当前", idempotency_key: "refused-active", actor_id: "someone-else" };
-    await assert.rejects(management.invoke(goalsActions.active, forgedActive as never), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke(managementCaller("foreign"), goalsActions.active, forgedActive as never), { code: "actions.scope_mismatch" });
     const forgedCheck = { proposal_id: "p", idempotency_key: "refused-check", actor_id: "someone-else" };
-    await assert.rejects(management.invoke(goalsActions.treeCheck, forgedCheck as never), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke(managementCaller("foreign"), goalsActions.treeCheck, forgedCheck as never), { code: "actions.scope_mismatch" });
     // The progress action Coding uses has no project in its input; the management caller is the door there too.
-    for (const identity of [{ actor_id: "someone-else" }, { actor_kind: "runtime" }]) {
-      await assert.rejects(management.invoke(goalPluginActions.progress, { goal_id, based_on_cursor: before, summary: "进展", idempotency_key: "refused-record", ...identity } as never),
-        { code: "actions.input_invalid" });
-    }
     assert.equal(await cursor(), before, "a refused call writes nothing");
 
     // Without an identity the writer is the person on this machine, and the same key replays for that person.
@@ -165,15 +150,16 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
     const second = () => host.withProject(ref, runtime => goalApplicationOf(runtime).goalQueries.getGoal(project_id, "PLUGIN-SECOND"));
     await assert.rejects(second(), { code: "goals.not_found" }, "the retired create entry left no record");
 
-    // Reversible create/note record the plugin's actual caller, the person its session runs for; an identity in the input is refused.
+    // Reversible create/note record the plugin's actual caller, the person its session runs for; an identity in the input is dropped.
     const pluginCaller = callAs(issued, ["goals:read", "goals:write"]);
     await host.actionClient(ref).invoke(pluginCaller, goalsActions.create,
       { goal_id: "PLUGIN-SECOND", title: "再一个", idempotency_key: "plugin-intent" });
     assert.equal((await second()).goal_id, "PLUGIN-SECOND");
     const pluginCreated = await management.invoke(goalsActions.events, { goal_id: "PLUGIN-SECOND" });
     assert.equal(pluginCreated.events[0]!.actor_id, issued.actor_id, "reversible create records the real caller");
-    await assert.rejects(host.actionClient(ref).invoke(pluginCaller, goalsActions.note,
-      { goal_id, body: "伪造写作者", idempotency_key: "forged-plugin-note", actor_id: LOCAL_PERSON_ACTOR_ID } as never), { code: "actions.input_invalid" });
+    const forgedNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note,
+      { goal_id, body: "伪造写作者", idempotency_key: "forged-plugin-note", actor_id: LOCAL_PERSON_ACTOR_ID } as never);
+    assert.equal((await event(forgedNote.event_id)).actor_id, issued.actor_id, "the writer is the caller, never a name in the input");
     const pluginNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note, { goal_id, body: "插件写的便笺", idempotency_key: "plugin-note" });
     assert.equal((await event(pluginNote.event_id)).actor_id, issued.actor_id);
     const noted = await management.invoke(goalsActions.note, { goal_id, body: "本机这个人写的便笺", idempotency_key: "note" });
@@ -394,7 +380,7 @@ type KeysOf<Input> = Input extends readonly [infer First, ...unknown[]] ? keyof 
 type Free<Input> = [Extract<KeysOf<Input>, Identity>] extends [never] ? true : false;`;
 
 /**
- * The host refuses an actor_id or actor_kind in these entries' arguments, so a caller that follows the types must not be asked for
+ * The host drops an actor_id or actor_kind in these entries' arguments, so a caller that follows the types must not be asked for
  * one. `GoalTreeProposalCheckInput` is the domain input and still names the actor, which the action handler derives from its trusted context.
  */
 test("the management actions are typed without an identity, so a caller that follows the types is not refused", { timeout: 180_000 }, () => {
@@ -441,13 +427,9 @@ test("a structure proposal written through the management door records the perso
   const project_id = project.project_id, management = managementGoals(host.actionClient(ref), project_id);
   const runtime = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:writer", audit_actor_id: "runtime:writer:session", actor_kind: "runtime",
     audience: "agent", project_id, permissions: ["goals:read", "goals:write", "attention:write"], runtime_session_id: "session" }));
-  const identities = [{ actor_id: "someone-else" }, { actor_kind: "runtime" }, { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" }];
   try {
     // Structure proposal submit.
     const proposal = proposalEntry("proposal-submit");
-    for (const identity of [...identities, { submitted_session_id: "forged-session" }]) {
-      await assert.rejects(management.invoke(goalsActions.treeSubmit, { ...proposal, ...identity } as never), { code: "actions.input_invalid" }, `submit refuses ${Object.keys(identity).join(" and ")}`);
-    }
     await assert.rejects(host.actionClient(ref).invoke(managementCaller("foreign"), goalsActions.treeSubmit, { ...proposal, actor_id: "someone-else" } as never), { code: "actions.scope_mismatch" });
     assert.deepEqual((await runtime.invoke(goalsActions.treeRead, {})).proposals, [], "a refused call writes nothing");
     const submitted = await management.invoke(goalsActions.treeSubmit, proposal);
@@ -464,7 +446,7 @@ test("a structure proposal written through the management door records the perso
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("structure submit takes a plugin's own action identity and refuses an identity claimed in its input", async () => {
+test("structure submit takes a plugin's own action identity, never one claimed in its input", async () => {
   const home = await mkdtemp(join(tmpdir(), "goal-management-entries-plugin-"));
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "EntriesPlugin", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -478,9 +460,7 @@ test("structure submit takes a plugin's own action identity and refuses an ident
     await startProjectPlugins(host, ref);
     const issued = await issuedCaller(probe, writer, project_id);
     const caller = callAs(issued, ["goals:read", "goals:write", "attention:write"]);
-    await assert.rejects(actions.invoke(caller, goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as never), { code: "actions.input_invalid" });
-    assert.deepEqual((await actions.invoke(caller, goalsActions.treeRead, {})).proposals, []);
-    const saved = await actions.invoke(caller, goalsActions.treeSubmit, proposal);
+    const saved = await actions.invoke(caller, goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as never);
     assert.equal(saved.proposal.submitted_by, issued.actor_id);
     assert.equal(saved.proposal.submitted_session_id, null);
     assert.equal((await actions.invoke(caller, goalsActions.treeRead, { proposal_id: saved.proposal.proposal_id })).proposals[0]?.proposal_id, saved.proposal.proposal_id);

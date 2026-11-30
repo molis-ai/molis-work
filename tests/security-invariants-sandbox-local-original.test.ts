@@ -79,7 +79,7 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
   const storage = { get: () => null, set: () => {}, delete: () => false, compareAndSet: () => true };
   const action: ActionDefinition = { capability_id: "example.sbx.local", version: 1, operation: "command", action: {
     title: "read", description: "probe", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user", "agent", "workflow", "mcp", "plugin"],
-    permissions: ["materials:fetch_local", "materials:original"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } };
+    permissions: ["materials:fetch_local", "materials:original"], scheduling: "concurrent", input_schema: { type: "object" } } };
   const caller = () => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, signal: state.abort.signal, beforeEffect: async () => {},
     ...(state.offered ? { original_file: { path: state.offered, install_id: state.offeredFor } } : {}) }) as ActionExecutionContext;
   async function call(op: SandboxOperationContract, method: SandboxSdkMethod, args: SandboxJson[], settings: { grants?: SandboxEffects; guard?: () => Promise<void>; where?: "action" | "outside" } = {}): Promise<Outcome> {

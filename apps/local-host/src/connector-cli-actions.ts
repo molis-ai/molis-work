@@ -4,11 +4,11 @@ import { cliSetupPlan, installPreparedCli, connectPreparedCli, type CliSetupInpu
 
 const text = { type: "string", minLength: 1, maxLength: 4096 };
 const metadata = { scope: "home", audiences: ["user", "agent", "mcp"], subject_kinds: ["connector"], kind: "operation", effect: "write", permissions: ["connectors:management:write"] } as const;
-const request = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"], additionalProperties: false };
+const request = { type: "object", properties: { authorization_id: { type: "string", format: "uuid" } }, required: ["authorization_id"] };
 export const connectorCliActions = {
   prepare: { capability_id: "connectors.cli.prepare", version: /* @version action.connectors.cli.prepare */ 1, operation: "command", action: { ...metadata,
     title: "准备官方 CLI 安装", scheduling: "concurrent", description: "按已有适配的正式包或原生发布源准备固定版本。npm、Python、Microsoft Graph 必须另选运行时版本；原生客户端固定官方校验和。先检查已有客户端；此动作不安装或登录。npm/Python 可明确选择包源，默认官方。",
-    input_schema: { type: "object", properties: { service_id: text, display_name: { ...text, maxLength: 100 }, version: text, runtime_version: text, registry: text }, required: ["service_id", "display_name", "version"], additionalProperties: false },
+    input_schema: { type: "object", properties: { service_id: text, display_name: { ...text, maxLength: 100 }, version: text, runtime_version: text, registry: text }, required: ["service_id", "display_name", "version"] },
     output_schema: { type: "object" }, result_view: { summary: "客户端安装方案已准备", title_pointer: "/setup/display_name", link: { label: "继续接入", href_template: "/capabilities/connections?setup={/authorization_id}" } },
   } } as ActionDefinition,
   install: { capability_id: "connectors.cli.install", version: /* @version action.connectors.cli.install */ 1, operation: "command", action: { ...metadata,

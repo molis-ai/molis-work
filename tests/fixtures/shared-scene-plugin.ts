@@ -30,17 +30,16 @@ const bindingAction: ActionDefinition<{ session_id: string }, {
     subject_kinds: [],
     input_type: MEMORY_SESSION_BINDING_INPUT_TYPE,
     output_type: MEMORY_SESSION_BINDING_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { session_id: idSchema }, required: ["session_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { session_id: idSchema }, required: ["session_id"] },
     output_schema: {
       type: "object",
       properties: {
         session_id: idSchema,
         project_id: idSchema,
         archived: { type: "boolean" },
-        runtime: { anyOf: [{ type: "null" }, { type: "object", properties: { runtime_id: idSchema, session_id: idSchema }, required: ["runtime_id", "session_id"], additionalProperties: false }] },
+        runtime: { anyOf: [{ type: "null" }, { type: "object", properties: { runtime_id: idSchema, session_id: idSchema }, required: ["runtime_id", "session_id"] }] },
       },
       required: ["session_id", "project_id", "archived", "runtime"],
-      additionalProperties: false,
     },
   },
 };
@@ -73,17 +72,15 @@ const runAction: ActionDefinition<AltCoderRunInput, { session_id: string; runtim
         directory: { type: "string", minLength: 1, maxLength: 4000 },
       },
       required: ["session_id", "task", "directory"],
-      additionalProperties: false,
     },
     output_schema: {
       type: "object",
       properties: {
         session_id: idSchema,
         runtime_session_id: idSchema,
-        run: { type: "object", properties: { session_id: idSchema, run_id: idSchema }, required: ["session_id", "run_id"], additionalProperties: false },
+        run: { type: "object", properties: { session_id: idSchema, run_id: idSchema }, required: ["session_id", "run_id"] },
       },
       required: ["session_id", "runtime_session_id", "run"],
-      additionalProperties: false,
     },
   },
 };
@@ -102,12 +99,11 @@ const enqueueAction: ActionDefinition<{ session_id: string; run_id: string }, { 
     permissions: ["artifact:read"],
     subject_kinds: [],
     scheduling: "concurrent",
-    input_schema: { type: "object", properties: { session_id: idSchema, run_id: idSchema }, required: ["session_id", "run_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { session_id: idSchema, run_id: idSchema }, required: ["session_id", "run_id"] },
     output_schema: {
       type: "object",
       properties: { outcome: { enum: ["queued", "skipped"] }, task_key: { anyOf: [{ type: "string" }, { type: "null" }] } },
       required: ["outcome", "task_key"],
-      additionalProperties: false,
     },
   },
 };

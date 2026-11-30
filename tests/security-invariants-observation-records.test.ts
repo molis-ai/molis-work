@@ -74,7 +74,7 @@ test("S-observation-records 3: a plugin reports only under its own plugin_id, na
 
 test("S-observation-records 4: a call refused before its handler, or failing once it began, keeps no input or result", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { secret: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { secret: { type: "string" } } } as const;
   const definition = (capability_id: string) => ({ capability_id, version: 1, operation: "command" as const, action: { title: capability_id, description: capability_id,
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } });
   const failing = definition("test.fails"), personOnly = { ...definition("test.person_only"), action: { ...definition("test.person_only").action, audiences: ["user" as const] } };
@@ -93,7 +93,7 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
 
 test("S-observation-records 6: an action that declares its input an unsent draft is recorded as saved, never with the draft's words", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { draft: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
   const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, draft: true as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
@@ -112,7 +112,7 @@ test("S-observation-records 6: an action that declares its input an unsent draft
 // plugin's write unrecorded; only the person's own call to save a draft is kept without its words.
 test("S-observation-records 7: the draft rule is refused to every caller but the person: another audience's write through a draft action keeps its content", async t => {
   const { service, records } = home(t);
-  const schema = { type: "object", properties: { draft: { type: "string" } }, additionalProperties: false } as const;
+  const schema = { type: "object", properties: { draft: { type: "string" } } } as const;
   const draft = { capability_id: "test.save_draft", version: 1, operation: "command" as const, action: { title: "save draft", description: "save draft",
     kind: "operation" as const, scope: "home" as const, effect: "write" as const, draft: true as const, audiences: ["user" as const, "agent" as const, "plugin" as const], permissions: [], subject_kinds: [],
     input_schema: schema, output_schema: { type: "object" } } };
@@ -162,7 +162,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     action: {
       title: "note", description: "note", kind: "operation" as const, scope: "home" as const, effect: "write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { body: { type: "string" } }, additionalProperties: false },
+      input_schema: { type: "object", properties: { body: { type: "string" } } },
       output_schema: { type: "object" },
     },
   };
@@ -227,7 +227,7 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
     action: {
       title: "work", description: "work", kind: "operation" as const, scope: "home" as const, effect: "write" as const,
       audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } } },
       output_schema: { type: "object" },
     },
   };

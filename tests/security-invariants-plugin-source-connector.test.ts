@@ -71,7 +71,7 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
     const declared = shape.declared ?? [CONNECTIONS, CONNECTOR], held = shape.held ?? declared, kind = shape.kind ?? "command";
     const definition: ActionDefinition = { capability_id: "example.connector.pull", version: 1, operation: kind, action: {
       title: "pull", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", subject_kinds: [], audiences: ["user"],
-      permissions: declared, ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object", additionalProperties: false } } };
+      permissions: declared, ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" } } };
     const project_id = shape.project_id === undefined ? "p-1" : shape.project_id;
     return runInPluginAction({ install_id, installation_generation: "g1", definition, caller: { permissions: held, project_id, signal: state.abort.signal,
       beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);
@@ -407,7 +407,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
     const id = `com.example.${name}`;
     owned.add(id);
     const run: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: "run", description: "Pulls an account source",
-      scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false }, output_schema: {} } };
+      scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
     const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, name, version: "1.0.0", kind: "app",

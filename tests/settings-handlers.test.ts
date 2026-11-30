@@ -25,7 +25,7 @@ const declaration: SettingsDeclaration = {
   entries: [
     { key, title: { key: "fixture.settings.budget" }, layers: ["project", "personal"], schema: {
       type: "object", properties: { cap: { type: "integer", minimum: 0 }, enabled: { type: "boolean" } },
-      required: ["cap", "enabled"], additionalProperties: false,
+      required: ["cap", "enabled"],
     } },
     { key: unavailableKey, title: { key: "fixture.settings.unavailable" }, layers: ["personal"], schema: { type: "boolean" } },
   ],

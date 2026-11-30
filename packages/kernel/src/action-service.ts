@@ -14,7 +14,7 @@ import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/pl
 import { CapabilityRegistry } from "./capability-registry.js";
 import { assertCallerProvenance } from "./action-authorship.js";
 import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallReports } from "./action-settlement.js";
-import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, validateActionValue, type ActionValidator } from "./action-schema.js";
+import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
 import { validateActionInput } from "./version-precondition.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
@@ -528,6 +528,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
     this.requireCompatible(context, scene, binding.function);
     const functionDefinition = this.actionDefinition(context, binding.function)!;
     const functionRegistration = this.registry.registrationToken(functionDefinition);
+    if (scene.definition.event_schema) event = withoutUndeclared(scene.definition.event_schema, event);
     if (scene.validateEvent) validateActionValue(scene.validateEvent, event, "input");
     const prepared = scene.handler.prepare ? await scene.handler.prepare(context, event) : { input: event };
     const assertSceneCurrent = () => {

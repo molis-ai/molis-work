@@ -1,7 +1,7 @@
 import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
-import { closedObjectSchema as object } from "../platform/closed-object-schema.js";
+import { objectSchema as object } from "../platform/object-schema.js";
 import {
   KIT_ENTRY_SCHEMA, KIT_LIMITS, KIT_MANAGE_LINK_SCHEMA, KIT_PACK_ID_SCHEMA, KIT_PLUGIN_SOURCE_SCHEMA, KIT_UPGRADED_SCHEMA, KIT_VERSION_SCHEMA,
   type KitEntry, type KitEntryKey, type KitKind, type KitManageLink, type KitPackId, type KitReportedEntry, type KitSource, type KitVersion,

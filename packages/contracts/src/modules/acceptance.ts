@@ -194,22 +194,22 @@ export const acceptanceErrors = defineErrorCodes("acceptance", {
 
 const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) as const;
 const id = text(200);
-const SUBJECT = { type: "object", properties: { provider_id: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["provider_id", "subject"], additionalProperties: false } as const;
+const SUBJECT = { type: "object", properties: { provider_id: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["provider_id", "subject"] } as const;
 const EVIDENCE = { oneOf: [
-  { type: "object", properties: { kind: { const: "artifact_version" }, artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["kind", "artifact_id", "version"], additionalProperties: false },
-  { type: "object", properties: { kind: { const: "command_receipt" }, run_id: id, call_id: id }, required: ["kind", "run_id", "call_id"], additionalProperties: false },
+  { type: "object", properties: { kind: { const: "artifact_version" }, artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["kind", "artifact_id", "version"] },
+  { type: "object", properties: { kind: { const: "command_receipt" }, run_id: id, call_id: id }, required: ["kind", "run_id", "call_id"] },
 ] } as const;
 const REQUIREMENT = { type: "object", properties: { id, statement: text(1000), expected: text(1000), part: text(200), requires_person: { type: "boolean" } },
-  required: ["id", "statement", "requires_person"], additionalProperties: false } as const;
+  required: ["id", "statement", "requires_person"] } as const;
 const REPORT = { type: "object", properties: { requirement_id: id, verdict: { enum: ["supports", "contradicts"] }, kind: { enum: ["engineering", "hands_on"] },
-  checked: { type: "object", properties: { version: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["version"], additionalProperties: false },
+  checked: { type: "object", properties: { version: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["version"] },
   method: text(1000), observed: text(2000), evidence: { type: "array", maxItems: ACCEPTANCE_EVIDENCE_MAX, items: EVIDENCE } },
-  required: ["requirement_id", "verdict", "checked", "method", "observed"], additionalProperties: false } as const;
-const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"], additionalProperties: false } as const;
+  required: ["requirement_id", "verdict", "checked", "method", "observed"] } as const;
+const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"] } as const;
 /** The view is the owner's projection; a consumer reads it whole. */
 const VIEW = { type: "object", properties: { subject: SUBJECT, version: { type: ["string", "null"] }, round: { type: "integer", minimum: 0 }, requirements: { type: "array", items: { type: "object" } },
-  counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "counts", "complete", "changes"], additionalProperties: false } as const;
-const REVIEW_INPUT = { type: "object", properties: { request_id: text(240), draft: { type: "object" } }, required: ["request_id"], additionalProperties: false } as const;
+  counts: { type: "object" }, complete: { type: "boolean" }, changes: { type: ["object", "null"] }, review_reference: REVIEW_REFERENCE_SCHEMA }, required: ["subject", "version", "round", "requirements", "counts", "complete", "changes"] } as const;
+const REVIEW_INPUT = { type: "object", properties: { request_id: text(240), draft: { type: "object" } }, required: ["request_id"] } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
 export const acceptanceActions = {
@@ -217,22 +217,22 @@ export const acceptanceActions = {
     title: "写下交付要满足的各项要求", description: "把一件工作要满足的要求逐项挂到它的对象上：每项一句话说明、可选的预期与所指的部分、是否要用户本人认可。同一个 id 的说明变了算这条要求的新版本，之前的核验和认可不再算数；没再列出的要求撤下。第一次交付之后只有用户本人能改要求。",
     kind: "operation", effect: "write", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceSetRequest>()({ type: "object", properties: { subject: SUBJECT, requirements: { type: "array", minItems: 1, maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: REQUIREMENT } },
-      required: ["subject", "requirements"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
+      required: ["subject", "requirements"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceSetRequest, AcceptanceView>,
   deliver: { capability_id: "acceptance.deliveries.record", version: /* @version action.acceptance.deliveries.record */ 1, operation: "command", action: { ...metadata,
     title: "记下交付了哪个版本", description: "记下这件工作交付的确切版本（不写「最新」）。返工后再交付时写明这一版动了哪几项要求、改了什么：没动到的要求沿用上一版的核验与认可，动到的重新核。交付本身不算任何一项通过。",
     kind: "operation", effect: "write", audiences: ["user", "agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text(2000), touches: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, uniqueItems: true, items: id },
-      made_in: { type: "object", properties: { run_id: id }, required: ["run_id"], additionalProperties: false } }, required: ["subject", "version"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
+      made_in: { type: "object", properties: { run_id: id }, required: ["run_id"] } }, required: ["subject", "version"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
   report: { capability_id: "acceptance.reports.submit", version: /* @version action.acceptance.reports.submit */ 1, operation: "command", action: { ...metadata,
     title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附至多 8 条证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。算不算「核验通过」由平台自己核对后给出：只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令没有正常结束，都照常保存但不算通过。工程检查和产品实操分开报告。",
     kind: "operation", effect: "write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, maxItems: ACCEPTANCE_REQUIREMENT_MAX * 2, items: REPORT } },
-      required: ["subject", "reports"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
+      required: ["subject", "reports"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
   read: { capability_id: "acceptance.read", version: /* @version action.acceptance.read */ 1, operation: "query", action: { ...metadata,
     title: "逐项看要求、证据与认可", description: "读取一件或几件工作（subjects，至多 32 个）的各项要求此刻的状态：所核版本、方法、证据与可信层级、缺口、用户的认可或退回、各轮的记录，以及执行、核验、认可三个各自的进度。按所问的顺序返回 views；没挂要求的对象返回空的一份。只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "plugin"], permissions: [ACCEPTANCE_READ_PERMISSION],
-    input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: ACCEPTANCE_READ_MAX, items: SUBJECT } }, required: ["subjects"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"], additionalProperties: false } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,
+    input_schema: inputSchemaFor<AcceptanceReadRequest>()({ type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: ACCEPTANCE_READ_MAX, items: SUBJECT } }, required: ["subjects"] } as const),
+    output_schema: { type: "object", properties: { views: { type: "array", items: VIEW } }, required: ["views"] } } } as ActionDefinition<AcceptanceReadRequest, AcceptanceReadResult>,
   review: { capability_id: "acceptance.review", version: /* @version action.acceptance.review */ 1, operation: "query", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
     title: "查看交付要求的待审状态与选项", description: "读取一件已交付对象的各项要求、依据、延续认可和当前可决定的选项，供受保护可信决定入口与双卡引用共用；只读。",
     kind: "query", effect: "read", audiences: ["user"], permissions: [ACCEPTANCE_READ_PERMISSION],
@@ -243,5 +243,5 @@ export const acceptanceActions = {
     kind: "operation", effect: "write", audiences: ["user"], permissions: [ACCEPTANCE_DECIDE_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: ITEM },
       returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: text(2000) }, required: ["id", "version", "note"] } } },
-      required: ["subject", "version", "accepts", "returns"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDecideRequest, AcceptanceView>,
+      required: ["subject", "version", "accepts", "returns"] } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDecideRequest, AcceptanceView>,
 };

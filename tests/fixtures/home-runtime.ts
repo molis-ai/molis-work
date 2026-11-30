@@ -108,9 +108,9 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const action = <Input, Output>(suffix: string, declared: "home" | "project", required: string[], operation: "query" | "command", input: ActionSchema): ActionDefinition<Input, Output> =>
     ({ capability_id: `${name}.${suffix}`, version: 1, operation, action: { title: suffix, description: "Home 实例的真实动作", scope: scope === "project" ? "project" : declared, permissions: required,
       kind: operation === "query" ? "query" : "operation", audiences: ["user", "mcp"], subject_kinds: [], input_schema: input } });
-  const empty = { type: "object", additionalProperties: false };
+  const empty = { type: "object" };
   const state = action<Record<string, never>, { value: string | null; project_id: string | null }>("state", "home", [read], "query", empty);
-  const save = action<{ text: string }, string>("save", "home", [write], "command", { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } });
+  const save = action<{ text: string }, string>("save", "home", [write], "command", { type: "object", required: ["text"], properties: { text: { type: "string" } } });
   const project = action<Record<string, never>, string>("project", "project", [read], "query", empty);
   const serial = action<Record<string, never>, string>("serial", "home", ["model:invoke"], "command", empty);
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };

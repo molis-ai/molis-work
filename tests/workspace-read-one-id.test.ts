@@ -48,7 +48,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     handlers: [{ ...readFile, handle: context => { reads.host++; seen.push(context); return { outcome: "directory", entries: [], truncated: false }; } }] });
   // Another plugin's action, offered to plugins too (an agent action reaches the plugin audience): listing it under consumes reaches it.
   const other: ActionDefinition = { capability_id: "other.read", version: 1, operation: "query", action: { title: "Other", description: "Another plugin's read", kind: "query", scope: "project",
-    audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" } } };
+    audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   service.registerProvider({ provider: { provider_id: "io.molis.work.other", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
     handlers: [{ ...other, handle: () => { reads.other++; return {}; } }] });
   const actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
@@ -59,7 +59,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
   const contexts = new Map<string, PluginStartContext>();
   const pluginFor = (name: string, consumes: string[], ownAction = true): PluginDefinition => {
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", scope: "project",
-      audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" },
+      audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
     return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

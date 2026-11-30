@@ -7,6 +7,11 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 - **唯一 UUID 身份（决定 70）**：每个插件只有唯一 UUID 身份（官方内置插件保留固定 UUID，仅在展示层带可选 `official` 标签；创作台与外部插件发布即生成新 UUID）。彻底取消反向域名命名空间锁（不再按 `io.molis.work.` 前缀或发布者信任等级拒装），取消 `install_id` SHA-256 哈希与随机 `installation_generation`。`provider_id`、独立分区库名与权限主体键全部统一为插件唯一 UUID。声明了 `ui.locales` 时，文字键第一段避免与 `common`、`workbench` 冲突（[text-and-appearance.md](text-and-appearance.md)）。
 - **`name`（允许同名）**：给人看的显示名称，**显式允许多个插件同名**（如官方「文档」与自定义「文档」并行安装运行、零冲突）。助理/AI 发现或调用遇到同名插件或同名能力时，平台一并返回全部候选（含唯一 UUID、显示名、官方标签、摘要与能力）交由 AI 结合上下文判断。
 - **零插件版本号、零运行期签名、宽容字段解析**：取消插件 SemVer `version`、`publisher.signature`、`manifest_digest` 逐字比对与严格的 `schema_version` / `host_api_version` / `additionalProperties: false` 硬锁。作者/发布者信息仅作展示用途，不参与任何身份哈希、验签或授权绑定（签名留待未来插件市场独立服务）。
+- **对象一律开放（第 113 批 W1-b）**：动作输入里没在 schema 写出来的字段，平台在交给处理器之前就丢掉，不报错，所以处理器拿不到调用方夹带的身份或主人字段。
+  - 要读的字段一定写进 `input_schema`。
+  - `oneOf` 的几个分支只差「有没有某个字段」也没问题：一个分支不能出现只有别的分支声明的字段，平台会替你补上这条。
+  - 输出只查已声明字段，多出的字段原样交给调用方。
+  - 不必再写 `additionalProperties: false`。
 - `entrypoints[]`：`deployment: "local" | "server"` + `entrypoint` 路径。常用 `./index.js`。
 - `kind`：所有插件逻辑完全一致，不再区分 `native` 与 `app` 的运行期特权或信任分级，按实际声明的能力块（views / actions / integrations / methods）统一装配到同一单扩展进程。
 

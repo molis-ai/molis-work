@@ -47,7 +47,7 @@ test("N4 signed packages verify across fresh locales with numeric and Unicode sc
   const properties = Object.fromEntries(["é", "e\u0301", "e", "中", "😀", "\ue000", "2", "10"].map(key => [key, { type: "string" }]));
   bundle.payload.manifest.actions = [createActionDefinition("com.example.package-trust.inspect", "query", {
     title: "Read Unicode fields", description: "Keep original fields", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties, additionalProperties: false }, output_schema: { type: "null" },
+    input_schema: { type: "object", properties }, output_schema: { type: "null" },
   }, 1)];
   bundle.payload.files.find(file => file.path === "manifest.json")!.content_base64 = Buffer.from(JSON.stringify(bundle.payload.manifest)).toString("base64");
   const signed = signPluginPackage(bundle, signer);

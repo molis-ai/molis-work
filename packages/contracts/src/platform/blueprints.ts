@@ -1,7 +1,7 @@
 import type { RoleTemplate } from "../modules/characters.js";
 import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSchema, type ActionSubject, type InferActionInput } from "./actions.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "./blueprint-source.js";
-import { closedObjectSchema } from "./closed-object-schema.js";
+import { objectSchema } from "./object-schema.js";
 import type { PluginRequirementDeclaration } from "./plugin-manifest.js";
 import type { SandboxJson, SandboxSchema } from "./plugin-sandbox.js";
 import type { SettingLayer } from "./settings.js";
@@ -115,57 +115,57 @@ const batch = <const S extends object>(items: S) => ({ type: "array", minItems: 
 export const ADOPTION_REVISION_SCHEMA = { oneOf: [token, { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }] } as const;
 
 const selection = { oneOf: [
-  closedObjectSchema({ kind: { const: "create" } }),
-  closedObjectSchema({ kind: { enum: ["reuse", "update"] }, subject: ACTION_SUBJECT_SCHEMA, expected_revision: ADOPTION_REVISION_SCHEMA }),
+  objectSchema({ kind: { const: "create" } }),
+  objectSchema({ kind: { enum: ["reuse", "update"] }, subject: ACTION_SUBJECT_SCHEMA, expected_revision: ADOPTION_REVISION_SCHEMA }),
 ] } as const;
 
 type BodyEnvelope = InferActionInput<SandboxSchema>;
 
 /** The owner supplies just the bounded schema for the proposal's body. */
 export function contentAdoptionInputSchema(body: SandboxSchema): ActionSchema {
-  return inputSchemaFor<ContentAdoptionInput<BodyEnvelope>>()(closedObjectSchema({
+  return inputSchemaFor<ContentAdoptionInput<BodyEnvelope>>()(objectSchema({
     request_id: token, blueprint: BLUEPRINT_PART_ORIGIN_SCHEMA, selection, body,
   }));
 }
 
-export const CONTENT_ADOPTION_RESULT_SCHEMA = closedObjectSchema({
+export const CONTENT_ADOPTION_RESULT_SCHEMA = objectSchema({
   outcome: { enum: ADOPTION_OUTCOMES }, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA,
 });
 
 /** Services can add distinct read queries while keeping the common owner's query branches. */
 export function contentAdoptionReadInputSchema(body: SandboxSchema, extraQueries: readonly ActionSchema[] = []): ActionSchema {
   const branches = [
-    closedObjectSchema({ by: { const: "proposal" }, type: token, blueprint: BLUEPRINT_PART_ORIGIN_SCHEMA, body }),
-    closedObjectSchema({ by: { const: "subject" }, subject: ACTION_SUBJECT_SCHEMA }),
-    closedObjectSchema({ by: { const: "request" }, operation: adoptionOperation, request_id: token }),
+    objectSchema({ by: { const: "proposal" }, type: token, blueprint: BLUEPRINT_PART_ORIGIN_SCHEMA, body }),
+    objectSchema({ by: { const: "subject" }, subject: ACTION_SUBJECT_SCHEMA }),
+    objectSchema({ by: { const: "request" }, operation: adoptionOperation, request_id: token }),
   ] as const;
-  const base = inputSchemaFor<ContentAdoptionReadInput<BodyEnvelope>>()(closedObjectSchema({ queries: batch({ oneOf: branches }) }));
-  return extraQueries.length === 0 ? base : closedObjectSchema({ queries: batch({ oneOf: [...branches, ...extraQueries] }) });
+  const base = inputSchemaFor<ContentAdoptionReadInput<BodyEnvelope>>()(objectSchema({ queries: batch({ oneOf: branches }) }));
+  return extraQueries.length === 0 ? base : objectSchema({ queries: batch({ oneOf: [...branches, ...extraQueries] }) });
 }
 
 const current = { oneOf: [
-  closedObjectSchema({ state: { const: "present" }, revision: ADOPTION_REVISION_SCHEMA, value: json,
+  objectSchema({ state: { const: "present" }, revision: ADOPTION_REVISION_SCHEMA, value: json,
     origin: { oneOf: [BLUEPRINT_PART_ORIGIN_SCHEMA, nullValue] } }),
-  closedObjectSchema({ state: { const: "missing" } }),
-  closedObjectSchema({ state: { const: "unavailable" }, reason: token }),
+  objectSchema({ state: { const: "missing" } }),
+  objectSchema({ state: { const: "unavailable" }, reason: token }),
 ] };
 
 export function contentAdoptionReadOutputSchema(extraResults: readonly ActionSchema[] = []): ActionSchema {
   const receipt = { kind: { const: "receipt" }, request_id: token, current } as const;
-  return closedObjectSchema({ results: batch({ oneOf: [
-    closedObjectSchema({ kind: { const: "proposal" }, candidates: { type: "array", maxItems: BLUEPRINT_LIMITS.parts, items: closedObjectSchema({ subject: ACTION_SUBJECT_SCHEMA, current }) } }),
-    closedObjectSchema({ kind: { const: "subject" }, current }),
-    closedObjectSchema({ ...receipt, operation: { const: "adopt" }, receipt: CONTENT_ADOPTION_RESULT_SCHEMA }),
-    closedObjectSchema({ ...receipt, operation: { const: "revert" }, receipt: CONTENT_ADOPTION_REVERT_RESULT_SCHEMA }),
-    closedObjectSchema({ kind: { const: "missing" }, operation: adoptionOperation, request_id: token }),
+  return objectSchema({ results: batch({ oneOf: [
+    objectSchema({ kind: { const: "proposal" }, candidates: { type: "array", maxItems: BLUEPRINT_LIMITS.parts, items: objectSchema({ subject: ACTION_SUBJECT_SCHEMA, current }) } }),
+    objectSchema({ kind: { const: "subject" }, current }),
+    objectSchema({ ...receipt, operation: { const: "adopt" }, receipt: CONTENT_ADOPTION_RESULT_SCHEMA }),
+    objectSchema({ ...receipt, operation: { const: "revert" }, receipt: CONTENT_ADOPTION_REVERT_RESULT_SCHEMA }),
+    objectSchema({ kind: { const: "missing" }, operation: adoptionOperation, request_id: token }),
     ...extraResults,
   ] }) });
 }
 
-export const CONTENT_ADOPTION_REVERT_INPUT_SCHEMA = inputSchemaFor<ContentAdoptionRevertInput>()(closedObjectSchema({
+export const CONTENT_ADOPTION_REVERT_INPUT_SCHEMA = inputSchemaFor<ContentAdoptionRevertInput>()(objectSchema({
   adopt_request_id: token, request_id: token, subject: ACTION_SUBJECT_SCHEMA, expected_revision: ADOPTION_REVISION_SCHEMA,
 }));
 
-export const CONTENT_ADOPTION_REVERT_RESULT_SCHEMA = closedObjectSchema({
+export const CONTENT_ADOPTION_REVERT_RESULT_SCHEMA = objectSchema({
   outcome: { enum: ["restored", "detached"] }, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA,
 });

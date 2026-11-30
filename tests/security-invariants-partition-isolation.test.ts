@@ -759,8 +759,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
     action: {
       title: "写分区笔记", description: "在当前分区写入一条笔记", kind: "operation", scope: "project",
       audiences: ["user", "plugin"], permissions: ["notes:read", "notes:write"], subject_kinds: [],
-      input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"], additionalProperties: false },
-      output_schema: { type: "object", properties: { count: { type: "integer" }, partition: { type: "string" } }, required: ["count", "partition"], additionalProperties: false },
+      input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
+      output_schema: { type: "object", properties: { count: { type: "integer" }, partition: { type: "string" } }, required: ["count", "partition"] },
     },
   };
   const stopped: string[] = [];
@@ -928,7 +928,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
     action: {
       title: "写项目表", description: "写入分区主库插件表", kind: "operation", scope: "project",
       audiences: ["user"], permissions: ["pitems:read", "pitems:write"], subject_kinds: [],
-      input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"], additionalProperties: false },
+      input_schema: { type: "object", properties: { id: { type: "string", minLength: 1 } }, required: ["id"] },
     },
   };
   const projDef: PluginDefinition = {

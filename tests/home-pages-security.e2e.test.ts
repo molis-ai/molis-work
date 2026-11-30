@@ -465,7 +465,7 @@ test("SPC-11 ONB-26: a pending approved write cannot outlive its page version or
   const otherProject = await createProject(web, "另一个项目");
   const ledger = join(browser.homeDirectory, "saved-notes.txt");
   appendFileSync(ledger, "");
-  const schema = { type: "object" as const, properties: {}, additionalProperties: false };
+  const schema = { type: "object" as const, properties: {} };
   const capabilityId = "fixture.review.notes.save";
   let started = Promise.withResolvers<void>();
   let release = Promise.withResolvers<void>();

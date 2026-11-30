@@ -26,7 +26,7 @@ interface RecordInput extends SlotInput { record_key: string }
 type RecordBindInput = RecordInput & { service_id: string; connection_id: string | null; expected_connection_id?: string };
 const record = { ...slot, record_key: { type: "string", minLength: 1, maxLength: PLUGIN_CONNECTION_RECORD_KEY_MAX, pattern: "^[^/:\\u0000-\\u001f\\u007f]+$" } };
 const binding = { service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" }, connection_id: { anyOf: [{ type: "string", pattern: "^[a-z0-9-]{1,100}$" }, { type: "null" }] } };
-const result = { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"], additionalProperties: false };
+const result = { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] };
 
 export const pluginSlotErrors = defineErrorCodes("connector.plugin_slots", { installation_missing: "not_found", slot_undeclared: "invalid", project_required: "invalid",
   usage_missing: "not_found", connection_pinned: "forbidden", switch_failed: "conflict" });
@@ -44,24 +44,24 @@ export const connectorPluginSlotActions = {
   read: { capability_id: "connectors.plugin_slot.read", version: /* @version action.connectors.plugin_slot.read */ 1, operation: "query", action: { ...metadata,
     title: "查看插件连接槽的账号", description: "读取一个插件安装的连接槽当前绑定的账号；没有绑定时插件的请求不带凭据。不返回凭据。",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
-    input_schema: { type: "object", properties: slot, required: ["install_id", "plugin_id", "slot_id"], additionalProperties: false },
-    output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"], additionalProperties: false } } } as ActionDefinition<SlotInput, { connection: ConnectorConnectionView | null }>,
+    input_schema: { type: "object", properties: slot, required: ["install_id", "plugin_id", "slot_id"] },
+    output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } } as ActionDefinition<SlotInput, { connection: ConnectorConnectionView | null }>,
   bind: { capability_id: "connectors.plugin_slot.bind", version: /* @version action.connectors.plugin_slot.bind */ 1, operation: "command", action: { ...metadata,
     title: "为插件连接槽选择账号", description: "把本人的一条已连通的服务连接绑定到插件安装的连接槽，或传 connection_id: null 解除绑定。插件只能经平台向该服务的固定地址发请求，看不到凭据。",
     kind: "operation", effect: "write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
     input_schema: { type: "object", properties: { ...slot, service_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" },
       connection_id: { anyOf: [{ type: "string", pattern: "^[a-z0-9-]{1,100}$" }, { type: "null" }] } },
-    required: ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"], additionalProperties: false },
-    output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"], additionalProperties: false } } } as ActionDefinition<SlotInput & { service_id: string; connection_id: string | null }, { connection: ConnectorConnectionView | null }>,
+    required: ["install_id", "plugin_id", "slot_id", "service_id", "connection_id"] },
+    output_schema: { type: "object", properties: { connection: { type: ["object", "null"] } }, required: ["connection"] } } } as ActionDefinition<SlotInput & { service_id: string; connection_id: string | null }, { connection: ConnectorConnectionView | null }>,
   readRecord: { capability_id: "connectors.plugin_slot.record.read", version: /* @version action.connectors.plugin_slot.record.read */ 1, operation: "query", action: { ...metadata, scope: "project",
     title: "查看插件记录的账号", description: "读取本项目里一个插件安装按记录绑定的连接槽上，某条记录绑定的账号；没有绑定时插件为这条记录发的请求不带凭据。不返回凭据。",
     kind: "query", effect: "read", permissions: [CONNECTOR_MANAGEMENT_READ],
-    input_schema: { type: "object", properties: record, required: ["install_id", "plugin_id", "slot_id", "record_key"], additionalProperties: false },
+    input_schema: { type: "object", properties: record, required: ["install_id", "plugin_id", "slot_id", "record_key"] },
     output_schema: result } } as ActionDefinition<RecordInput, { connection: ConnectorConnectionView | null }>,
   bindRecord: { capability_id: "connectors.plugin_slot.record.bind", version: /* @version action.connectors.plugin_slot.record.bind */ 1, operation: "command", action: { ...metadata, scope: "project",
     title: "为插件的一条记录选择账号", description: "在本项目里，把本人的一条已连通的服务连接绑定到插件安装按记录绑定的连接槽上的一条记录，或传 connection_id: null 解除绑定。只认这个项目（或 Home）里安装、在 Manifest 里声明为 per_record 的槽。插件看不到凭据。",
     kind: "operation", effect: "write", permissions: [CONNECTOR_MANAGEMENT_WRITE],
-    input_schema: { type: "object", properties: { ...record, ...binding, expected_connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["install_id", "plugin_id", "slot_id", "record_key", "service_id", "connection_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { ...record, ...binding, expected_connection_id: { type: "string", pattern: "^[a-z0-9-]{1,100}$" } }, required: ["install_id", "plugin_id", "slot_id", "record_key", "service_id", "connection_id"] },
     output_schema: result } } as ActionDefinition<RecordBindInput, { connection: ConnectorConnectionView | null }>,
 };
 

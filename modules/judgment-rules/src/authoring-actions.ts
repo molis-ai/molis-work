@@ -12,15 +12,15 @@ const primitive = { enum: ["choice", "noul", "score"] };
 const strings = { type: "array", items: text };
 const criteria = { oneOf: [
   { type: "array", items: text },
-  { type: "array", minItems: 1, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"], additionalProperties: false } },
-  { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"], additionalProperties: false },
+  { type: "array", minItems: 1, items: { type: "object", properties: { key: text, description: text }, required: ["key", "description"] } },
+  { type: "object", properties: { true_description: text, false_description: text }, required: ["true_description", "false_description"] },
 ] };
 const patchSchema = { type: "object", properties: {
   name: text, function_key: text, instructions: text, criteria, scene_id: nullableText,
   scene_version: { type: ["integer", "null"], minimum: 1 }, scene_provider_id: nullableText,
   subject_kinds: strings, scene_map: { type: "object", additionalProperties: text },
   action_map: { type: "object", additionalProperties: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } },
-}, additionalProperties: false };
+} };
 const recordSchema = { type: "object", properties: {
   ...patchSchema.properties, id, status: { enum: ["draft", "published"] }, primitive,
   version: { type: ["integer", "null"], minimum: 1 }, model: text, config_hash: text,

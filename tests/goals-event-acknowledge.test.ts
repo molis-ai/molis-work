@@ -39,7 +39,7 @@ const operationOf = (event: GoalWorkEventRecord) => (event.payload as { operatio
 /** A probe offered to plugins only: it keeps the caller each plugin's call reached it with, which only the Host issues. */
 const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", version: 1, operation: "query",
   action: { title: "读取探针", description: "记下调用它的插件", kind: "query", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false } } };
+    input_schema: { type: "object" } } };
 
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {

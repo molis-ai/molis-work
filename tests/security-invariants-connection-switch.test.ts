@@ -11,9 +11,10 @@ import { connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsa
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { ActionError, actionReachesAudience, type ActionAudience, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { LocalHostHttpClient, isLocalHostHttpError } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openTestHome } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 const switchAction = defineConnectorUsagesSwitchAction("example.connection.switch", 1, "换用账号", ["connectors:management:write"], "home");
 
@@ -30,8 +31,9 @@ test("S-108 RAC-2941 a switch input names only the two connections and the usage
   const input = compileActionSchema(switchAction.action.input_schema);
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b" }), true);
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b", usage_ids: ["slot-1"] }), true);
+  // Who calls, where, or a credential is dropped before the handler (batch 113 W1-b).
   for (const trusted of ["actor_id", "project_id", "install_id", "audience", "credential"]) {
-    assert.equal(input({ from_connection_id: "a", to_connection_id: "b", [trusted]: "x" }), false, trusted);
+    assert.deepEqual(assertActionInput(switchAction.action.input_schema, { from_connection_id: "a", to_connection_id: "b", [trusted]: "x" }), { from_connection_id: "a", to_connection_id: "b" }, trusted);
   }
   assert.equal(input({ to_connection_id: "b" }), false);
   assert.equal(input({ from_connection_id: "", to_connection_id: "b" }), false);
@@ -192,14 +194,11 @@ const refusal = (expected: { status?: number; code?: string | RegExp }) => (erro
   return true;
 };
 
-test("S-108 ASC-59 the settings page's switch moves nothing for another service's connection, a body that names who asks, or a request without the Home's control token", { timeout: 60_000 }, async t => {
+test("S-108 ASC-59 the settings page's switch moves nothing for another service's connection, or a request without the Home's control token", { timeout: 60_000 }, async t => {
   const { home, a, b, image, keyOf } = await modelHome(t);
   const switchPath = (to: string) => `/api/settings/connectors/connections/${to}/switch`;
   await assert.rejects(home.web.post(switchPath(image.connection_id), { from_connection_id: a.connection_id }), refusal({ code: "connector.switch.service_mismatch" }));
   await assert.rejects(home.web.post(switchPath(a.connection_id), { from_connection_id: a.connection_id }), refusal({ code: "connector.switch.same_connection" }));
-  for (const trusted of ["actor_id", "project_id", "audience", "install_id"]) {
-    await assert.rejects(home.web.post(switchPath(b.connection_id), { from_connection_id: a.connection_id, [trusted]: "someone-else" }), refusal({ status: 400, code: "actions.input_invalid" }), trusted);
-  }
   const forged = new LocalHostHttpClient({ origin: home.origin, controlToken: "not-this-homes-control-token" });
   await assert.rejects(forged.post(switchPath(b.connection_id), { from_connection_id: a.connection_id }), refusal({ status: 403 }));
   // Everything the page sends but its control token: the same origin, JSON and a fresh one-time key. Only the missing token is left to refuse.
@@ -213,7 +212,11 @@ test("ASC-59 the settings page reads where the old connection is used and switch
   const { home, a, b, keyOf } = await modelHome(t);
   const read = await home.web.get<{ usages: Array<{ usage_id: string; source: { capability_id: string } }>; issues: string[] }>(`/api/settings/connectors/connections/${a.connection_id}/usages`);
   assert.deepEqual(read.usages.map(usage => usage.usage_id).sort(), ["here", "there"]);
-  const report = await home.web.post<Report>(`/api/settings/connectors/connections/${b.connection_id}/switch`, { from_connection_id: a.connection_id });
+  // A body that names who asks, where, or which installation is dropped before the handler (batch 113 W1-b): the switch is the person's own,
+  // in this Home, and none of those values is kept anywhere.
+  const named = { actor_id: "forged-switch-actor", project_id: "forged-switch-project", audience: "forged-switch-audience", install_id: "forged-switch-install" };
+  const report = await home.web.post<Report>(`/api/settings/connectors/connections/${b.connection_id}/switch`, { from_connection_id: a.connection_id, ...named });
+  for (const forged of Object.values(named)) assertWrittenNowhere(home.home, forged, "who asks, as the body said it");
   const models = report.results.find(result => result.capability_id === modelProviderSwitch.capability_id)!;
   assert.deepEqual(models.switched, ["here"]);
   assert.deepEqual(models.refused, [{ usage_id: "there", code: "model_provider.origin_mismatch" }]);

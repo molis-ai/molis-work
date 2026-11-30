@@ -27,7 +27,7 @@ const ID = "com.example.switches";
 const switchesPackage = (capability: string) => signedPackage(newPublisher(), files => {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   contract.operations.find(operation => operation.id === "notes.add")!.effects.storage = ["read", "write"];
-  const none = { type: "object", properties: {}, required: [], additionalProperties: false } as const;
+  const none = { type: "object", properties: {}, required: [] } as const;
   contract.operations.push({ id: "probe", kind: "command", input: none, output: { type: "string" }, errors: [], effects: { storage: ["read", "write"], capabilities: [capability] }, examples: [{ input: {}, output: "x" }] },
     { id: "runs", kind: "query", input: none, output: { type: "number" }, errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: 0 }] });
   contract.pages[0]!.regions[0]!.operationIds.push("probe", "runs");
@@ -127,7 +127,7 @@ test("B27-PERM-02 BL-701 the plugin's own page runs the operation that uses a pr
 /** A package with `fetch` (one site) and `signed` (the same site with a saved secret); each counts its runs before doing anything else. */
 const sitesPackage = () => signedPackage(newPublisher(), files => {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  const none = { type: "object", properties: {}, required: [], additionalProperties: false } as const;
+  const none = { type: "object", properties: {}, required: [] } as const;
   for (const [id, effects] of [["fetch", { storage: ["read", "write"], networkDomains: ["api.example.test"] }], ["signed", { storage: ["read", "write"], networkDomains: ["api.example.test"], secretRefs: ["token"] }]] as const) {
     contract.operations.push({ id, kind: "command", input: none, output: { type: "number" }, errors: [], effects: structuredClone(effects) as never, examples: [{ input: {}, output: 1 }] });
   }

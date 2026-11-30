@@ -396,7 +396,7 @@ export interface ProjectsApplicationApi {
 const WORKSPACE_SCHEMA = { type: "object", properties: {
   workspace_id: { type: "string" }, canonical_path: { type: "string" },
   realpath_verified: { type: "boolean" }, display_name: { type: "string" },
-}, required: ["workspace_id", "canonical_path", "realpath_verified", "display_name"], additionalProperties: false };
+}, required: ["workspace_id", "canonical_path", "realpath_verified", "display_name"] };
 
 const RUNTIME_PICK_SCHEMA = { anyOf: [{ type: "string", minLength: 1, maxLength: 200 }, { type: "null" }] };
 
@@ -434,17 +434,17 @@ const PROJECT_DIRECTORIES_SCHEMA: ActionSchema = { type: "object", properties: {
   directories: { type: "array", items: { type: "object", properties: { ...WORKSPACE_SCHEMA.properties,
     roles: { type: "array", items: { enum: ["input", "output"] }, minItems: 1, uniqueItems: true },
     state: { enum: ["ok", "missing", "not_created"] },
-  }, required: [...WORKSPACE_SCHEMA.required, "roles", "state"], additionalProperties: false } },
+  }, required: [...WORKSPACE_SCHEMA.required, "roles", "state"] } },
   source_links: { type: "array", items: { type: "object", properties: { source_workspace_id: { type: "string" }, workspace_id: { type: "string" } },
-    required: ["source_workspace_id", "workspace_id"], additionalProperties: false } },
+    required: ["source_workspace_id", "workspace_id"] } },
   instructions: { type: "object", properties: { off: { type: "boolean" }, trusted: { type: "boolean" }, why_not: { enum: ["default_output", "off", "not_chosen"] } },
-    required: ["off", "trusted"], additionalProperties: false },
+    required: ["off", "trusted"] },
   revision: { type: "string" },
-}, required: ["project_id", "directories", "source_links", "instructions", "revision"], additionalProperties: false };
+}, required: ["project_id", "directories", "source_links", "instructions", "revision"] };
 
 const expectedRevision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const closedInput = (properties: Record<string, unknown>): ActionSchema => ({ type: "object", properties: { ...properties, expected_revision: expectedRevision },
-  required: [...Object.keys(properties), "expected_revision"], additionalProperties: false });
+  required: [...Object.keys(properties), "expected_revision"] });
 /** A change to this project's directories: the local user's, who stands for the confirmation, committed from the revision they read. */
 const directoryCommand = <Input>(id: string, version: number, title: string, description: string, input_schema: ActionSchema, details: Pick<ActionMetadata, "effect"> = {}): ActionDefinition<Input & { expected_revision: string }, ProjectDirectories> => ({
   capability_id: id, version, operation: "command", action: { title, description, kind: "operation", scope: "project", audiences: ["user"], permissions: ["projects:settings"],
@@ -458,7 +458,7 @@ export const projectDirectoryActions = {
     version: /* @version action.projects.directories.get */ 1,
     operation: "query",
     action: { title: "项目目录", description: "读取当前项目的输入目录与输出目录；只读", kind: "query", scope: "project", audiences: ["user", "plugin", "agent", "workflow", "mcp"],
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {}, additionalProperties: false },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: PROJECT_DIRECTORIES_SCHEMA, output_type: "project.directories" },
   } as ActionDefinition<Record<string, never>, ProjectDirectories>,
   addInput: directoryCommand<{ workspace_path: string }>("projects.directories.add_input", /* @version action.projects.directories.add_input */ 1, "添加输入目录", "把本机一个文件夹加为当前项目的输入目录；路径核实不了时拒绝",
@@ -492,7 +492,6 @@ const projectPluginMembershipSchema: ActionSchema = {
   type: "object",
   properties: { plugins: membershipPluginIds, revision: expectedRevision },
   required: ["plugins", "revision"],
-  additionalProperties: false,
 };
 
 /** The call context supplies the project and actor. */
@@ -505,7 +504,7 @@ export const projectPluginActions = {
       title: "项目插件成员",
       description: "读取当前项目的插件成员和隐藏状态，返回供保存时核对的版本",
       kind: "query", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false }),
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
   } as ActionDefinition<Record<string, never>, VersionedProjectPluginMembership>,
@@ -521,7 +520,6 @@ export const projectPluginActions = {
         type: "object",
         properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" }, expected_revision: expectedRevision },
         required: ["plugin_id", "enabled", "expected_revision"],
-        additionalProperties: false,
       }),
       output_schema: projectPluginMembershipSchema, output_type: "project.plugin_membership",
     },
@@ -532,7 +530,6 @@ const partitionPluginMembershipSchema: ActionSchema = {
   type: "object",
   properties: { partition_id: { type: "string", minLength: 1 }, plugins: membershipPluginIds, revision: expectedRevision },
   required: ["partition_id", "plugins", "revision"],
-  additionalProperties: false,
 };
 
 /** The most changes one `partitions.plugins.set@1` call carries: a scene declares a handful of plugins, never the whole directory. */
@@ -552,7 +549,7 @@ export const partitionPluginActions = {
       title: "分区插件成员",
       description: "读取当前分区（个人空间或项目）启用了哪些插件，返回保存时要核对的版本",
       kind: "query", scope: "project", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: ["project"],
-      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false }),
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },
   } as ActionDefinition<Record<string, never>, VersionedPartitionPluginMembership>,
@@ -569,11 +566,10 @@ export const partitionPluginActions = {
         properties: {
           changes: { type: "array", minItems: 1, maxItems: PARTITION_PLUGIN_CHANGES_MAX, items: {
             type: "object", properties: { plugin_id: { type: "string", minLength: 1 }, enabled: { type: "boolean" } },
-            required: ["plugin_id", "enabled"], additionalProperties: false } },
+            required: ["plugin_id", "enabled"] } },
           expected_revision: expectedRevision,
         },
         required: ["changes", "expected_revision"],
-        additionalProperties: false,
       }),
       output_schema: partitionPluginMembershipSchema, output_type: "partition.plugin_membership",
     },
@@ -589,9 +585,9 @@ export const materialRecentActions = {
     operation: "query",
     // It asks each owner now, so it waits like a call to another service and does not hold the project's queue.
     action: { title: "最近用过的资料", description: "按调用方和当前项目读取最近用过的资料，新的在前，出处是现读的", kind: "query", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {}, additionalProperties: false },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: {} },
       output_schema: { type: "object", properties: { items: { type: "array", maxItems: MATERIAL_RECENT_KEEP, items: { type: "object",
-        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"], additionalProperties: false } } }, required: ["items"], additionalProperties: false },
+        properties: { ref: MATERIAL_REF_SCHEMA, origin: { anyOf: [MATERIAL_ORIGIN_SCHEMA, { type: "null" }] } }, required: ["ref", "origin"] } } }, required: ["items"] },
       output_type: "materials.recent" },
   } as ActionDefinition<Record<string, never>, { items: RecentMaterial[] }>,
   /** Answers nothing about what it kept: a reference the caller cannot read is dropped silently, so a call here cannot probe for one. */
@@ -601,8 +597,8 @@ export const materialRecentActions = {
     operation: "command",
     // Reading each reference's origin waits on its owner, so it is concurrent too and commits after `beforeEffect()`.
     action: { title: "记下用过的资料", description: "在引用、加入任务或打开资料这件事提交成功之后调用；只记引用不记正文，调用方此刻读不了的引用不记", kind: "operation", scope: "project", audiences: ["user", "plugin"], scheduling: "concurrent",
-      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1, maxItems: MATERIAL_RECENT_RECORD_MAX } }, required: ["refs"], additionalProperties: false },
-      output_schema: { type: "object", properties: {}, additionalProperties: false } },
+      permissions: [], subject_kinds: ["project"], input_schema: { type: "object", properties: { refs: { type: "array", items: MATERIAL_REF_SCHEMA, minItems: 1, maxItems: MATERIAL_RECENT_RECORD_MAX } }, required: ["refs"] },
+      output_schema: { type: "object", properties: {} } },
   } as ActionDefinition<{ refs: MaterialRef[] }, Record<string, never>>,
 };
 
@@ -614,8 +610,8 @@ export const materialOriginActions = {
     operation: "query",
     action: { title: "资料的出处", description: "按调用方此刻的授权现读每份引用的出处，按给的顺序一一返回；读不了的不说原因", kind: "query", scope: "project",
       audiences: ["user", "plugin"], scheduling: "concurrent", permissions: [], subject_kinds: ["project"],
-      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"], additionalProperties: false },
-      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"], additionalProperties: false },
+      input_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_QUERY_SCHEMA, minItems: 1, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
+      output_schema: { type: "object", properties: { items: { type: "array", items: MATERIAL_ORIGIN_ANSWER_SCHEMA, maxItems: MATERIAL_ORIGINS_MAX } }, required: ["items"] },
       output_type: "materials.origins" },
   } as ActionDefinition<{ items: MaterialOriginQuery[] }, { items: MaterialOriginAnswer[] }>,
 };

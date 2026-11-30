@@ -35,17 +35,17 @@ const identifiers = { type: "array", maxItems: 20, items: { type: "string", minL
 const measured = { anyOf: [{ type: "integer", minimum: 0 }, { const: "unknown" }] };
 const cost = { type: "object", properties: { directory_entries: measured, directory_enumerations: measured,
   directory_traversal: { enum: ["full", "bounded", "unknown"] }, metadata_reads: measured, body_reads: measured },
-  required: ["directory_entries", "directory_enumerations", "directory_traversal", "metadata_reads", "body_reads"], additionalProperties: false };
+  required: ["directory_entries", "directory_enumerations", "directory_traversal", "metadata_reads", "body_reads"] };
 const classification = { type: "object", properties: { scenes: { type: "array", items: text }, lifecycle: text,
-  extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"], additionalProperties: false };
+  extra: { type: "object", additionalProperties: { type: "array", items: text } } }, required: ["scenes", "lifecycle"] };
 const ownerProperties = { scope: { enum: ["personal", "project", "character"] }, character_id: { type: "string", minLength: 1, maxLength: 200 } };
 const filterProperties = { states: { type: "array", maxItems: 3, items: { enum: ["active", "paused", "disabled"] } },
   expired: { type: "boolean" }, unclassified: { type: "boolean" } };
 const continuationProperties = { query: { type: "string", maxLength: 400 }, limit: { type: "integer", minimum: 1, maximum: 100 },
   cursor: { type: "string", minLength: 1, maxLength: 65536 } };
 const pageProperties = { cursor: text, exhausted: { type: "boolean" }, stopped: { enum: ["end", "limit", "scan-limit", "unknown"] },
-  total: { anyOf: [{ type: "object", properties: { kind: { const: "exact" }, value: { type: "integer", minimum: 0 } }, required: ["kind", "value"], additionalProperties: false },
-    { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"], additionalProperties: false }] }, scanned: measured, cost };
+  total: { anyOf: [{ type: "object", properties: { kind: { const: "exact" }, value: { type: "integer", minimum: 0 } }, required: ["kind", "value"] },
+    { type: "object", properties: { kind: { const: "unknown" } }, required: ["kind"] }] }, scanned: measured, cost };
 
 /** Built at the existing memory Action owner; reuse the formal item schema without broadening write outputs. */
 export function memoryPageAction(item: { properties: Record<string, unknown>; required: string[] }, permission: string, writeKinds: readonly string[], sources: readonly string[]): ActionDefinition<MemoryPageRequest, MemoryPageResponse> {
@@ -56,14 +56,14 @@ export function memoryPageAction(item: { properties: Record<string, unknown>; re
     input_schema: { type: "object", properties: {
       ...ownerProperties,
       filter: { type: "object", properties: { scenes: identifiers, kinds: { type: "array", maxItems: 6, items: kinds }, lifecycles: identifiers,
-        ...filterProperties, sources: { type: "array", maxItems: 6, items: { enum: [...sources] } } }, additionalProperties: false },
+        ...filterProperties, sources: { type: "array", maxItems: 6, items: { enum: [...sources] } } } },
       ...continuationProperties,
-    }, additionalProperties: false },
+    } },
     output_schema: { type: "object", properties: {
       items: { type: "array", maxItems: 100, items: { type: "object", properties: { ...item.properties, owner: { type: "string", minLength: 1 }, kind: kinds,
         classification: { anyOf: [{ type: "null" }, classification] }, expired: { type: "boolean" } },
-        required: [...item.required, "owner", "classification", "expired"], additionalProperties: false } },
+        required: [...item.required, "owner", "classification", "expired"] } },
       ...pageProperties,
-    }, required: ["items", "exhausted", "stopped", "total", "scanned", "cost"], additionalProperties: false },
+    }, required: ["items", "exhausted", "stopped", "total", "scanned", "cost"] },
   } };
 }

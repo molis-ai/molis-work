@@ -24,7 +24,7 @@ const declaration: SettingsDeclaration = {
   entries: [{ key: RETENTION_KEY, title: { key: "workbench.scene.retention" }, summary: { key: "workbench.scene.retention-effect" },
     layers: ["personal"], schema: { type: "string", enum: [...OBSERVATION_RETENTION_MODES] }, consequence: ["reach", "schedule"] },
     { key: SPACE_KEY, title: { key: "workbench.settings-work-records.rem-row-title" }, summary: { key: "workbench.settings-work-records.rem-note-on" },
-      layers: ["personal"], schema: { type: "object", required: [], additionalProperties: false,
+      layers: ["personal"], schema: { type: "object", required: [],
         properties: { bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } }],
   read: { capability_id: retentionActions.read.capability_id, version: retentionActions.read.version },
   write: { capability_id: retentionActions.write.capability_id, version: retentionActions.write.version },

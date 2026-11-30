@@ -43,18 +43,18 @@ const text = { type: "string" } as const;
 const id = { ...text, minLength: 1 } as const;
 const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
-export const WORK_EVENT_WINDOW_SCHEMA = { type: "object", properties: { from: instant, to: instant, now: instant }, required: ["from", "to", "now"], additionalProperties: false } as const;
+export const WORK_EVENT_WINDOW_SCHEMA = { type: "object", properties: { from: instant, to: instant, now: instant }, required: ["from", "to", "now"] } as const;
 export const OPEN_TARGET_SCHEMA = { type: "object", properties: { kind: { enum: ["item", "group", "surface"] }, surface: token,
-  id: { type: ["string", "null"], minLength: 1 }, title: id, label: id }, required: ["kind", "surface", "id", "title", "label"], additionalProperties: false,
+  id: { type: ["string", "null"], minLength: 1 }, title: id, label: id }, required: ["kind", "surface", "id", "title", "label"],
   anyOf: [{ properties: { kind: { const: "surface" }, id: { type: "null" } } }, { properties: { kind: { enum: ["item", "group"] }, id } }] } as const;
 const WORK_EVENT_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const WORK_EVENT_SCHEMA = { type: "object", properties: { event_id: id, subject: ACTION_SUBJECT_SCHEMA, occurred_at: instant, scheduled_at: instant, state: { enum: WORK_EVENT_STATES },
   placement: { enum: ["occurred", "active", "today"] }, category: { enum: ["personal", "organization"] }, title: id, summary: text, content: text,
   facts: { type: "array", items: { type: "array", items: text, minItems: 2, maxItems: 2 } }, needs_attention: { type: "boolean" },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-  required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"], additionalProperties: false };
-export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: token, title: id, icon: token }, required: ["surface", "title", "icon"], additionalProperties: false };
-export const WORK_EVENT_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, events: { type: "array", items: WORK_EVENT_SCHEMA } }, required: ["source", "events"], additionalProperties: false };
+  required: ["event_id", "subject", "occurred_at", "placement", "category", "title", "summary", "content", "facts", "needs_attention", "open"] };
+export const WORK_EVENT_SOURCE_SCHEMA = { type: "object", properties: { surface: token, title: id, icon: token }, required: ["surface", "title", "icon"] };
+export const WORK_EVENT_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, events: { type: "array", items: WORK_EVENT_SCHEMA } }, required: ["source", "events"] };
 export function defineWorkEventsAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<WorkEventWindow, WorkEventCollection> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "从原数据提供当前窗口里值得人看到的事件及每件的打开位置，供事项线、首页与简报读取；不会执行事件上的动作。", kind: "query", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "workflow", "mcp", "plugin"], permissions, subject_kinds: kinds,

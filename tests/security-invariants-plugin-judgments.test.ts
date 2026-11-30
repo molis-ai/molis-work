@@ -18,8 +18,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // records nothing. The ledger is the Home's Functions library, so a row stays when the plugin's own project transaction rolls back.
 
 const JR = "judgments:read", JW = "judgments:write", OTHER_PROJECT = "another-project";
-const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false };
-const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"], additionalProperties: false };
+const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
+const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judge = (capability_id: string): ActionDefinition => ({ capability_id, version: 1, operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback", "feed_item"], input_schema: textInput, output_schema: decisionOutput } });

@@ -11,7 +11,7 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const TITLED = "com.example.grantstitled", UNTITLED = "com.example.grantsuntitled";
-const empty = { type: "object", properties: {}, additionalProperties: false } as const;
+const empty = { type: "object", properties: {} } as const;
 const entry = (kind: string, id: string, title: string): SearchEntry => ({ subject: { kind, id }, revision: "r1", title, summary: "", updated_at: null, content: "summary", open: null });
 
 /**

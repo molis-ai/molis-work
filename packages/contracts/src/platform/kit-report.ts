@@ -1,7 +1,9 @@
 // `platform/actions` first: it loads the action modules in the order their own cycle needs (`action-offers` alone cannot be loaded first).
 import { ACTION_REFERENCE_SCHEMA, type ActionAudience, type ActionDefinition, type ActionReference, type ActionSchema } from "./actions.js";
 import { inputSchemaFor } from "./action-input.js";
-import { closedObjectSchema as object } from "./closed-object-schema.js";
+import { objectSchema } from "./object-schema.js";
+/** Closed on purpose (S-kit-catalog, C-02): one undeclared field voids the reporter's whole answer. */
+const object: typeof objectSchema = (properties, required) => ({ ...objectSchema(properties, required), additionalProperties: false }) as never;
 import type { ExternalToolId } from "./external-tools.js";
 import type { AgentRoleExecution } from "./plugin-agent.js";
 import type { PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/character-role-scope.js";

@@ -11,7 +11,7 @@ import type { CharacterNativeRun } from "./runs.js";
 const text = { type: "string" };
 const id = { type: "string", minLength: 1, maxLength: 200 };
 const revision = { type: "integer", minimum: 1 };
-const reference = { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"], additionalProperties: false };
+const reference = { type: "object", properties: { artifact_id: id, version: { type: "integer", minimum: 1 } }, required: ["artifact_id", "version"] };
 const exact = { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id }, required: ["capability_id", "version", "provider_id"] };
 /** Local files and processes on this computer: imports read Agent configuration folders, launch starts a native Agent. */
 const LOCAL: readonly ActionAudience[] = ["user"];

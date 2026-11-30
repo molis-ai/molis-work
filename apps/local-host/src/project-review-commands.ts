@@ -38,8 +38,8 @@ export interface ReadReviewEntry {
 }
 
 export async function readProjectReview(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: unknown, entry: ReadReviewEntry): Promise<ReviewRequest> {
-  assertActionInput(TRUSTED_REVIEW_READ_SCHEMA, input);
-  const read = input as TrustedReviewRead;
+  // The read as the schema declares it: an undeclared field is dropped, as on the action chain (batch 113 W1-b).
+  const read = assertActionInput(TRUSTED_REVIEW_READ_SCHEMA, input) as TrustedReviewRead;
   if ("reference" in read) return readByReference(host, project, read.reference, entry);
   const held = await loadOffer(host, project, read, entry);
   const record = await inReviewLibrary(host, project, entry, decisions => decisions.forRequest(held.view.reference.id));
@@ -103,8 +103,7 @@ function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: Proj
 
 /** The operation is the same for Web and management MCP. Only either authenticated transport supplies entry authority. */
 export async function decideProjectReview(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
-  assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input);
-  const command = structuredClone(input) as TrustedReviewCommand;
+  const command = structuredClone(assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input)) as TrustedReviewCommand;
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const locator = reviewLookup(command.reference);
   // A transport retry after a successful commit returns its stored receipt even when the owner's pending request has since closed.

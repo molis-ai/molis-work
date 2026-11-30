@@ -32,7 +32,7 @@ export interface GoalsDemoSeedResult {
 
 export type GoalsDemoAct = <Result = unknown>(capability: string, version: number, input: object) => Promise<Result>;
 
-const demoInput = { type: "object", properties: {}, additionalProperties: false } as const;
+const demoInput = { type: "object", properties: {} } as const;
 
 /** Platform invokes this only for a trusted regenerable demo; already-seeded projects are left untouched. */
 export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeof demoInput>, GoalsDemoSeedResult>("goals.demo.seed", "command", {
@@ -60,11 +60,9 @@ export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeo
                   type: "object",
                   properties: { kind: { type: "string" }, id: { type: "string" } },
                   required: ["kind", "id"],
-                  additionalProperties: false,
                 },
               },
               required: ["provider_id", "subject"],
-              additionalProperties: false,
             },
             version: { type: "string" },
             accepts: {
@@ -73,17 +71,14 @@ export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeo
                 type: "object",
                 properties: { id: { type: "string" }, version: { type: "integer", minimum: 1 } },
                 required: ["id", "version"],
-                additionalProperties: false,
               },
             },
           },
           required: ["subject", "version", "accepts"],
-          additionalProperties: false,
         },
       },
     },
     required: ["seeded"],
-    additionalProperties: false,
   },
 }, /* @version action.goals.demo.seed */ 1);
 

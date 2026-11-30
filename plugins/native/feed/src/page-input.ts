@@ -2,7 +2,7 @@ import { feedErrors } from "./contract/feed.js";
 import type { FeedItemPage } from "./contract/feed-page.js";
 
 export const FEED_PAGE_INPUTS = ["offset", "filter", "material_offset"];
-export const feedPageSchema = { type: "object", properties: { offset: { type: "string" }, filter: { type: "string", maxLength: 2000 } }, additionalProperties: false };
+export const feedPageSchema = { type: "object", properties: { offset: { type: "string" }, filter: { type: "string", maxLength: 2000 } } };
 const FILTER_KEYS = new Set(["item_id", "source_id", "search", "status", "unread", "since", "provider", "source_label", "sort"]);
 function filters(value: string | undefined): Record<string, string> {
   if (value === undefined) return {};

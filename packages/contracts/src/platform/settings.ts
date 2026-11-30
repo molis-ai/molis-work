@@ -1,6 +1,6 @@
 import { inputSchemaFor, type InferActionInput } from "./action-input.js";
 import type { ActionReference } from "./actions.js";
-import { closedObjectSchema } from "./closed-object-schema.js";
+import { objectSchema } from "./object-schema.js";
 import type { SandboxJson } from "./plugin-sandbox.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, type SettingConsequence, type SettingEntryDeclaration, type SettingLayer } from "./setting-entry.js";
 
@@ -50,32 +50,32 @@ const nonblank = { type: "string", pattern: "\\S" } as const;
 export const SETTING_KEY_SCHEMA = nonblank;
 const json = { type: ["null", "boolean", "number", "string", "array", "object"] } as const;
 
-export const SETTINGS_READ_INPUT_SCHEMA = inputSchemaFor<SettingsReadInput>()(closedObjectSchema({
+export const SETTINGS_READ_INPUT_SCHEMA = inputSchemaFor<SettingsReadInput>()(objectSchema({
   keys: { type: "array", items: SETTING_KEY_SCHEMA },
 }));
 
 // The gateway checks the envelope. The SDK checks bounded JSON and the setting's value schema.
 type JsonEnvelope = InferActionInput<typeof json>;
 type SettingsWriteEnvelope = Omit<SettingsWriteInput, "change" | "recovery"> & { change: LayerChange<JsonEnvelope>; recovery?: SettingRecovery<JsonEnvelope> };
-const change = { oneOf: [closedObjectSchema({ set: json }), closedObjectSchema({ inherit: { const: true } })] } as const;
-export const SETTINGS_WRITE_INPUT_SCHEMA = inputSchemaFor<SettingsWriteEnvelope>()(closedObjectSchema({
+const change = { oneOf: [objectSchema({ set: json }), objectSchema({ inherit: { const: true } })] } as const;
+export const SETTINGS_WRITE_INPUT_SCHEMA = inputSchemaFor<SettingsWriteEnvelope>()(objectSchema({
   key: SETTING_KEY_SCHEMA,
   layer: { type: "string", enum: SETTINGS_LAYERS },
   change,
-  recovery: { oneOf: [closedObjectSchema({ previous: change }), closedObjectSchema({ undo_of: nonblank })] },
+  recovery: { oneOf: [objectSchema({ previous: change }), objectSchema({ undo_of: nonblank })] },
   expected_revision: nonblank,
   request_id: nonblank,
 }, ["key", "layer", "change", "expected_revision", "request_id"]));
 
 const observation = { key: SETTING_KEY_SCHEMA, revision: nonblank };
-const layers = closedObjectSchema({ project: json, personal: json, provider_default: json }, []);
-const available = closedObjectSchema({
+const layers = objectSchema({ project: json, personal: json, provider_default: json }, []);
+const available = objectSchema({
   ...observation, state: { const: "ok" }, value_unavailable: nonblank, value: json, source: { type: "string", enum: SETTINGS_SOURCES }, layers,
-  layer_revisions: closedObjectSchema({ project: nonblank, personal: nonblank }, []),
+  layer_revisions: objectSchema({ project: nonblank, personal: nonblank }, []),
 }, ["key", "revision", "state", "value", "source"]);
-const unavailable = closedObjectSchema({ ...observation, state: { const: "unavailable" }, reason: nonblank });
+const unavailable = objectSchema({ ...observation, state: { const: "unavailable" }, reason: nonblank });
 
 /** Both actions use this output shape. A write returns its single transaction readback. */
-export const SETTINGS_READ_OUTPUT_SCHEMA = closedObjectSchema({
+export const SETTINGS_READ_OUTPUT_SCHEMA = objectSchema({
   values: { type: "array", items: { oneOf: [available, unavailable] } },
 });

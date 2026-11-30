@@ -73,7 +73,7 @@ export const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, 
 
 const definition = (capability_id: string, operation: "query" | "command", kind: "query" | "operation" | "judgment", title: string, effect?: "read", permissions: string[] = []): ActionDefinition => ({
   capability_id, version: 1, operation, action: { title, description: title, kind, ...(effect ? { effect } : {}), ...(permissions.length ? { scheduling: "concurrent" as const } : {}), scope: "project", audiences: ["agent"], permissions, subject_kinds: [],
-    input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"], additionalProperties: false },
+    input_schema: { type: "object", properties: { job: { type: "string" } }, required: ["job"] },
     output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] } },
 });
 

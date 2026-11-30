@@ -68,7 +68,7 @@ const named = object({ workspace_id: id }, []);
 const idInput = { type: "string", minLength: 1 } as const;
 const operationIdInput = { type: "string", pattern: "^[a-zA-Z0-9-]{8,80}$" } as const;
 const pathInput = { type: "array", minItems: 1, maxItems: 64, items: { type: "string", minLength: 1, maxLength: 255 } } as const;
-const strict = { type: "object", additionalProperties: false } as const;
+const strict = { type: "object" } as const;
 /** A repository read (`WorkspaceGitQuery`): a diff names a file and a side, a conflict one file. */
 const gitQueryInput = { type: "object", oneOf: [
   { ...strict, properties: { workspace_id: idInput, kind: { enum: ["status", "summary", "pr-support"] } }, required: ["workspace_id", "kind"] },

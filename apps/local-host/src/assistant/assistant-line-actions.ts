@@ -39,14 +39,14 @@ export const ASSISTANT_LINE_ACTIONS = {
   tasks: own(defineBackgroundTasksAction("assistant.background.tasks", /* @version action.assistant.background.tasks */ 1, [ASSISTANT_WORK_KIND], "助理后台任务", [])),
   stop: own({ capability_id: "assistant.background.stop", version: /* @version action.assistant.background.stop */ 1, operation: "command", action: { title: "停止助理的后台任务",
     description: "停止一项在办的助理工作：它正在跑的一轮停下，已做出的保留。", kind: "operation", effect: "write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
-    input_schema: inputSchemaFor<AssistantStopInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"], additionalProperties: false } } } as ActionDefinition<AssistantStopInput, { stopped: boolean }>),
+    input_schema: inputSchemaFor<AssistantStopInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["work_id"] } as const),
+    output_schema: { type: "object", properties: { stopped: { type: "boolean" } }, required: ["stopped"] } } } as ActionDefinition<AssistantStopInput, { stopped: boolean }>),
   decide: own({ capability_id: "assistant.background.decide", version: /* @version action.assistant.background.decide */ 1, operation: "command", action: { title: "回答助理任务要你确认的操作",
     description: "同意或拒绝一项助理工作里等你确认的那一步操作；拒绝时可以带上怎么改，这项工作按你说的接着办。只作用于这一条待确认的操作。", kind: "operation", effect: "write", scope: "project",
     audiences: ["user"], permissions: [], subject_kinds: [ASSISTANT_WORK_KIND],
     input_schema: inputSchemaFor<AssistantDecideInput>()({ type: "object", properties: { work_id: { type: "string", minLength: 1, maxLength: 200 }, review_id: { type: "string", minLength: 1, maxLength: 200 },
-      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["work_id", "review_id", "version", "decision"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"], additionalProperties: false } } } as ActionDefinition<AssistantDecideInput, { decided: "approve" | "reject" }>),
+      version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["work_id", "review_id", "version", "decision"] } as const),
+    output_schema: { type: "object", properties: { decided: { enum: ["approve", "reject"] } }, required: ["decided"] } } } as ActionDefinition<AssistantDecideInput, { decided: "approve" | "reject" }>),
   servesList: own(defineTaskServesAction("list", "assistant.serves.list", /* @version action.assistant.serves.list */ 1, [ASSISTANT_WORK_KIND], "助理任务为哪个事件办", [])),
   servesBind: own(defineTaskServesAction("bind", "assistant.serves.bind", /* @version action.assistant.serves.bind */ 1, [ASSISTANT_WORK_KIND], "把助理任务挂到事件", [])),
   servesRelease: own(defineTaskServesAction("release", "assistant.serves.release", /* @version action.assistant.serves.release */ 1, [ASSISTANT_WORK_KIND], "把助理任务从事件移开", [])),
@@ -62,15 +62,15 @@ export const ASSISTANT_LINE_ACTIONS = {
  */
 export interface AssistantTaskTableRow { subject: ActionSubject; title: string; state: StateRingState; step?: string; waiting: boolean; who: string; from: string; serves: ActionSubject[]; asks: string[]; updated_at: string }
 export interface AssistantTaskTable { tasks: AssistantTaskTableRow[]; unreadable: string[] }
-const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"], additionalProperties: false } as const;
+const SUBJECT = { type: "object", properties: { kind: { type: "string" }, id: { type: "string" } }, required: ["kind", "id"] } as const;
 export const ASSISTANT_TASK_TABLE_ACTION = own({ capability_id: "assistant.background.read", version: /* @version action.assistant.background.read */ 1, operation: "query", action: { title: "后台任务办到哪了",
   description: "读取这个项目里此刻正在办、或等着用户处理的后台任务：各是什么、办到哪一步、谁在办、为线上的哪个事件办、在等用户定什么。只读：不能停止任务，也不能替用户回答它问的事。用户问「现在后台有哪些在办」「那件事办得怎样了」时用。",
   kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
-  input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false }),
+  input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
   output_schema: { type: "object", properties: { tasks: { type: "array", maxItems: 500, items: { type: "object", properties: { subject: SUBJECT, title: { type: "string" }, state: { type: "string" }, step: { type: "string" },
     waiting: { type: "boolean" }, who: { type: "string" }, from: { type: "string" }, serves: { type: "array", items: SUBJECT }, asks: { type: "array", items: { type: "string" } }, updated_at: { type: "string" } },
-    required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"], additionalProperties: false } }, unreadable: { type: "array", items: { type: "string" } } },
-    required: ["tasks", "unreadable"], additionalProperties: false } } } as ActionDefinition<Record<string, never>, AssistantTaskTable>);
+    required: ["subject", "title", "state", "waiting", "who", "from", "serves", "asks", "updated_at"] } }, unreadable: { type: "array", items: { type: "string" } } },
+    required: ["tasks", "unreadable"] } } } as ActionDefinition<Record<string, never>, AssistantTaskTable>);
 /** The reading copy of the table: what a row says, never what can be done to it. */
 export function assistantTaskTable(table: BackgroundTasksReadResult): AssistantTaskTable {
   return { tasks: table.tasks.map(task => ({ subject: { kind: task.subject.kind, id: task.subject.id }, title: task.title, state: task.state,

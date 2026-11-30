@@ -10,7 +10,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", version: 1, operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
-  scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", additionalProperties: false, properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" },
+  scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" },
 } };
 const query: ActionDefinition = { ...target, capability_id: "dependency.read", operation: "query", action: { ...target.action, kind: "query", permissions: [] } };
 const userOnly: ActionDefinition = { ...target, capability_id: "dependency.person", action: { ...target.action, audiences: ["user", "workflow"], permissions: [] } };

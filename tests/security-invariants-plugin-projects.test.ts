@@ -52,7 +52,7 @@ function projectsPackage(ids: readonly string[]) {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const query = contract.operations.find(operation => operation.id === "notes.list")!;
     query.effects = { projects: ["exist"] };
-    query.input = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [], additionalProperties: false };
+    query.input = { type: "object", properties: { ids: { type: "array", items: { type: "string" }, maxItems: 201 } }, required: [] };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = {
       'notes.list': async (input, sdk) => { try { return [{id:'answer',text:JSON.stringify(await sdk.projects.exist(input.ids ?? ${JSON.stringify(ids)}))}]; }

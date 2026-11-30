@@ -106,15 +106,14 @@ const sessionSchema = { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,
 const pluginIdSchema = { type: "string", minLength: 1, maxLength: 120 } as const;
 const programSchema: ActionSchema = {
   anyOf: [
-    { type: "object", properties: { runtime: { type: "string", minLength: 1, maxLength: 120 } }, required: ["runtime"], additionalProperties: false },
-    { type: "object", properties: { command: { type: "string", minLength: 1, maxLength: 4096 }, args: { type: "array", maxItems: 32, items: { type: "string", maxLength: 4096 } } }, required: ["command", "args"], additionalProperties: false },
+    { type: "object", properties: { runtime: { type: "string", minLength: 1, maxLength: 120 } }, required: ["runtime"] },
+    { type: "object", properties: { command: { type: "string", minLength: 1, maxLength: 4096 }, args: { type: "array", maxItems: 32, items: { type: "string", maxLength: 4096 } } }, required: ["command", "args"] },
   ],
 };
 const panelSchema: ActionSchema = {
   type: "object",
   properties: { key: keySchema, panel_id: id, title: { type: "string", maxLength: 200 }, runtime: { type: "string", maxLength: 120 }, program: programSchema, running: { type: "boolean" }, created_at: id },
   required: ["key", "panel_id", "title", "runtime", "program", "running", "created_at"],
-  additionalProperties: false,
 };
 const sourceContextsSchema = {
   type: "array",
@@ -123,7 +122,6 @@ const sourceContextsSchema = {
     type: "object",
     properties: { plugin_id: pluginIdSchema, source_context: { type: "string", minLength: 1, maxLength: UI_SUBJECT_CONTEXT_LIMIT } },
     required: ["plugin_id", "source_context"],
-    additionalProperties: false,
   },
 } as const;
 
@@ -132,7 +130,6 @@ export const WORK_TERMINAL_PROMPT_SCHEMAS = {
     type: "object",
     properties: { subject_id: id, onboarding: { type: "boolean" } },
     required: ["subject_id"],
-    additionalProperties: false,
   } as const),
   output: {
     type: "object",
@@ -146,7 +143,6 @@ export const WORK_TERMINAL_PROMPT_SCHEMAS = {
       current_facts: text,
     },
     required: ["subject", "title", "read_only"],
-    additionalProperties: false,
   } as ActionSchema,
 } as const;
 
@@ -184,10 +180,10 @@ export const workTerminalActions = {
     [WORK_TERMINAL_READ_PERMISSION],
     inputSchemaFor<WorkTerminalListInput>()({
       type: "object", properties: { plugin_id: pluginIdSchema, subject: ACTION_SUBJECT_SCHEMA },
-      required: ["plugin_id", "subject"], additionalProperties: false,
+      required: ["plugin_id", "subject"],
     }),
     { type: "object", properties: { panels: { type: "array", items: panelSchema }, read_only: { type: "boolean" }, read_only_reason: { type: "string", maxLength: 500 } },
-      required: ["panels", "read_only"], additionalProperties: false },
+      required: ["panels", "read_only"] },
   ),
   open: platformTerminalAction<WorkTerminalOpenInput, WorkTerminalOpenResult>(
     "work_terminals.open", /* @version action.work_terminals.open */ 1, "command",
@@ -200,11 +196,11 @@ export const workTerminalActions = {
         runtime: id, resume_session_id: sessionSchema, command: { type: "string", minLength: 1, maxLength: 4096 },
         args: { type: "array", maxItems: 32, items: { type: "string", maxLength: 4096 } }, workspace_id: id,
       },
-      required: ["plugin_id", "subject"], additionalProperties: false,
+      required: ["plugin_id", "subject"],
     }),
     { type: "object", properties: { panel_id: id, key: keySchema, started: { type: "boolean" },
-      folder_busy: { type: "object", properties: { text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }, required: ["text", "plugin_text"], additionalProperties: false } },
-      required: ["panel_id", "key", "started"], additionalProperties: false },
+      folder_busy: { type: "object", properties: { text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }, required: ["text", "plugin_text"] } },
+      required: ["panel_id", "key", "started"] },
   ),
   close: platformTerminalAction<WorkTerminalCloseInput, { closed: true }>(
     "work_terminals.close", /* @version action.work_terminals.close */ 1, "command",
@@ -212,9 +208,9 @@ export const workTerminalActions = {
     [WORK_TERMINAL_WRITE_PERMISSION],
     inputSchemaFor<WorkTerminalCloseInput>()({
       type: "object", properties: { plugin_id: pluginIdSchema, subject: ACTION_SUBJECT_SCHEMA, key: keySchema },
-      required: ["plugin_id", "subject", "key"], additionalProperties: false,
+      required: ["plugin_id", "subject", "key"],
     }),
-    { type: "object", properties: { closed: { const: true } }, required: ["closed"], additionalProperties: false },
+    { type: "object", properties: { closed: { const: true } }, required: ["closed"] },
   ),
   prompt: platformTerminalAction<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>(
     "work_terminals.prompt", /* @version action.work_terminals.prompt */ 1, "query",
@@ -223,10 +219,10 @@ export const workTerminalActions = {
     inputSchemaFor<WorkTerminalPromptActionInput>()({
       type: "object",
       properties: { plugin_id: pluginIdSchema, subject: ACTION_SUBJECT_SCHEMA, onboarding: { type: "boolean" }, source_contexts: sourceContextsSchema },
-      required: ["plugin_id", "subject"], additionalProperties: false,
+      required: ["plugin_id", "subject"],
     }),
     { type: "object", properties: { plugin_id: pluginIdSchema, subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", maxLength: 500 }, prompt: { type: "string" } },
-      required: ["plugin_id", "subject", "title", "prompt"], additionalProperties: false },
+      required: ["plugin_id", "subject", "title", "prompt"] },
   ),
 } as const;
 export const WORK_TERMINAL_ACTIONS: readonly ActionDefinition[] = Object.values(workTerminalActions);

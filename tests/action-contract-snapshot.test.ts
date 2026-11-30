@@ -107,9 +107,9 @@ test("the Host layer lists the providers no Manifest carries, and no Manifest pr
 
 // ---- the hash: what it sees and what it leaves out ---------------------------------------------------------------------
 test("a schema hash sees the shape and not the prose", () => {
-  const schema = { type: "object", properties: { title: { type: "string", minLength: 1 }, count: { type: "integer" } }, required: ["title"], additionalProperties: false };
+  const schema = { type: "object", properties: { title: { type: "string", minLength: 1 }, count: { type: "integer" } }, required: ["title"] };
   const hash = schemaHash(schema);
-  assert.equal(schemaHash({ additionalProperties: false, required: ["title"], properties: { count: { type: "integer" }, title: { minLength: 1, type: "string" } }, type: "object" }), hash, "key order is not a change");
+  assert.equal(schemaHash({ required: ["title"], properties: { count: { type: "integer" }, title: { minLength: 1, type: "string" } }, type: "object" }), hash, "key order is not a change");
   assert.equal(schemaHash({ ...schema, title: "A label", description: "A sentence", $comment: "c", examples: [{ title: "x" }],
     properties: { title: { ...schema.properties.title, title: "Name", description: "shown to people" }, count: { ...schema.properties.count, description: "how many" } } }), hash, "annotations are prose");
   assert.notEqual(schemaHash({ ...schema, properties: { ...schema.properties, title: { type: "number" } } }), hash, "a property called title is a property, not an annotation");
@@ -282,7 +282,7 @@ test("a hand-edited, missing or damaged snapshot file is refused", () => {
 // ---- the Host layer ----------------------------------------------------------------------------------------------------
 const hostView = (overrides: Record<string, unknown> = {}) => ({ capability_id: "mutation.host.read", version: 1, operation: "query", provider: { provider_id: "system.mutation" },
   action: { title: "Read", description: "Read.", kind: "query", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: {}, additionalProperties: false } }, ...overrides });
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } }, ...overrides });
 
 test("a registration the Host gains, loses or changes is named under host-actions.tsv", () => {
   const added = productProblems([...copyOfViews(), hostView()]);

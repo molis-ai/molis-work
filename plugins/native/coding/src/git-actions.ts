@@ -20,15 +20,15 @@ function consumed<Input, Output>(capability_id: string, version: number, operati
 
 // The fields Coding sends, as schemas its call types are read from (`InferActionInput`); Git's own registered schema is the one that is checked.
 const str = { type: "string" } as const;
-const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"], additionalProperties: false } as const;
-const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"], additionalProperties: false } as const;
-const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"], additionalProperties: false } as const;
+const workspaceInput = { type: "object", properties: { workspace_id: str }, required: ["workspace_id"] } as const;
+const summaryInput = { type: "object", properties: { workspace_id: str, kind: { const: "summary" } }, required: ["workspace_id", "kind"] } as const;
+const writerInput = { type: "object", properties: { workspace_id: str, operation_id: str }, required: ["workspace_id", "operation_id"] } as const;
 const sourceProperties = { session_id: str, run_id: str, subagent_id: str } as const;
-const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"], additionalProperties: false } as const;
+const sourceInput = { type: "object", properties: sourceProperties, required: ["session_id", "run_id"] } as const;
 const integrationInput = { type: "object", properties: { ...sourceProperties, operation_id: str, files: { type: "array", items: { type: "object",
-  properties: { path: { type: "array", items: str }, revision: str, resolution: str }, required: ["path", "revision"], additionalProperties: false } } },
-  required: ["session_id", "run_id", "operation_id", "files"], additionalProperties: false } as const;
-const resultsInput = { type: "object", properties: { workspace_id: str }, additionalProperties: false } as const;
+  properties: { path: { type: "array", items: str }, revision: str, resolution: str }, required: ["path", "revision"] } } },
+  required: ["session_id", "run_id", "operation_id", "files"] } as const;
+const resultsInput = { type: "object", properties: { workspace_id: str } } as const;
 
 export const GIT_ACTIONS = {
   inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", /* @version action.git.inspect */ 1, "query", summaryInput),

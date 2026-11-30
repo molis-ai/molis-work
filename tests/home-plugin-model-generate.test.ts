@@ -73,7 +73,7 @@ async function modelHome(t: TestContext) {
 function askingPackage(pluginId: string, prompts = [{ id: "summary", body: "Summarize the notes." }]) {
   return signedPackage(newPublisher(), files => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-    contract.operations.push({ id: "notes.ask", kind: "command", input: { type: "object", properties: { prompt: { type: "string", maxLength: 40 } }, required: ["prompt"], additionalProperties: false },
+    contract.operations.push({ id: "notes.ask", kind: "command", input: { type: "object", properties: { prompt: { type: "string", maxLength: 40 } }, required: ["prompt"] },
       output: { type: "string" }, errors: [], effects: { capabilities: ["model.generate"] }, examples: [{ input: { prompt: "summary" }, output: "GENERATED" }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     files[SANDBOX_PACKAGE_FILES.entrypoint] += "operations['notes.ask'] = async (input, sdk) => (await sdk.capability.call('model.generate', { prompt: input.prompt, input: 'the notes' })).text;\n";

@@ -129,12 +129,12 @@ export interface TaskGrantListResult {
 const id = { type: "string", minLength: 1, maxLength: 512 } as const;
 const words = { type: "string", maxLength: 2000 } as const;
 const key = { type: "string", pattern: TASK_GRANT_SUBJECT_KEY_PATTERN } as const;
-const setCategory = { type: "object", required: ["provider_id"], additionalProperties: false, properties: { provider_id: id, group_id: id, installation: id, confirm: { const: true } } } as const;
-const category = { type: "object", required: ["provider_id", "title", "description"], additionalProperties: false, properties: {
+const setCategory = { type: "object", required: ["provider_id"], properties: { provider_id: id, group_id: id, installation: id, confirm: { const: true } } } as const;
+const category = { type: "object", required: ["provider_id", "title", "description"], properties: {
   provider_id: id, group_id: id, installation: id, plugin_id: id, title: words, description: words } } as const;
-const categoryState = { type: "object", required: ["provider_id", "title", "description", "status"], additionalProperties: false, properties: {
+const categoryState = { type: "object", required: ["provider_id", "title", "description", "status"], properties: {
   ...category.properties, status: { enum: ["granted", "needs_confirmation", "unavailable", "removed"] } } } as const;
-const subject = { type: "object", required: ["plugin_install_id", "key", "revision", "categories"], additionalProperties: false, properties: {
+const subject = { type: "object", required: ["plugin_install_id", "key", "revision", "categories"], properties: {
   plugin_install_id: id, key, revision: { type: "string", maxLength: 256 }, categories: { type: "array", items: categoryState } } } as const;
 
 /**
@@ -147,7 +147,7 @@ export const agentTaskGrantActions = {
     capability_id: "agent.task_grants.set", version: /* @version action.agent.task_grants.set */ 1, operation: "command",
     action: { title: "设置任务能读的数据", description: "把一个后台任务能读的类别换成这些：已有的类照原记录保留，新加的类与本人重新允许的类按此刻目录里的只读动作记下；空列表就是全部撤回。只有本人能设。", kind: "operation", scope: "project", effect: "write",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: { type: "object", required: ["plugin_install_id", "key", "categories", "expected_revision"], additionalProperties: false, properties: {
+      input_schema: { type: "object", required: ["plugin_install_id", "key", "categories", "expected_revision"], properties: {
         plugin_install_id: id, key, categories: { type: "array", maxItems: 200, items: setCategory }, expected_revision: { type: "string", maxLength: 256 } } },
       output_schema: subject },
   } as ActionDefinition<TaskGrantSetRequest, TaskGrantSubject>,
@@ -155,15 +155,15 @@ export const agentTaskGrantActions = {
     capability_id: "agent.task_grants.clear", version: /* @version action.agent.task_grants.clear */ 1, operation: "command",
     action: { title: "清除任务的读取授权", description: "撤回一个后台任务能读的全部类别。插件只能清自己安装下的任务。", kind: "operation", scope: "project", effect: "write",
       audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["key"], additionalProperties: false, properties: { plugin_install_id: id, key } },
-      output_schema: { type: "object", required: ["cleared"], additionalProperties: false, properties: { cleared: { type: "boolean" } } } },
+      input_schema: { type: "object", required: ["key"], properties: { plugin_install_id: id, key } },
+      output_schema: { type: "object", required: ["cleared"], properties: { cleared: { type: "boolean" } } } },
   } as ActionDefinition<TaskGrantClearRequest, TaskGrantClearResult>,
   list: {
     capability_id: "agent.task_grants.list", version: /* @version action.agent.task_grants.list */ 1, operation: "query",
     action: { title: "列出任务的读取授权", description: "一次列出本项目里各后台任务能读的类别和状态（已授权、需要重新确认、暂时读不到、已不再提供）。插件只看到自己安装下的任务。", kind: "query", scope: "project",
       audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, properties: { plugin_install_id: id } },
-      output_schema: { type: "object", required: ["categories", "subjects"], additionalProperties: false, properties: {
+      input_schema: { type: "object", properties: { plugin_install_id: id } },
+      output_schema: { type: "object", required: ["categories", "subjects"], properties: {
         categories: { type: "array", items: category }, subjects: { type: "array", items: subject } } } },
   } as ActionDefinition<TaskGrantListRequest, TaskGrantListResult>,
 } as const;

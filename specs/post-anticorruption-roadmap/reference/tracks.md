@@ -166,7 +166,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [73-B](batches/73.md#batch-73-item-3) | 整份 Home 换机导出导入 U7 与生成插件业务数据回读（`73-3 + 73-4`） | F | 是 | C1、E |
 | [89-A](batches/89.md#batch-89-item-1) | 情境 W7 按需懒加载与总纲去硬编码收口 | E | 是 | A、B、C1、D |
 | [89-B](batches/89.md#batch-89-item-2) | 回执阶段 6 各场景透明可查收口 | E | 是 | F |
-| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 三段式效果评测与改进收口 | A | 是 | C3 |
+| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 评测结果与弱效分级治理（录题并入 67-2，决定 72） | A | 是 | C3 |
 | [91-0a](batches/91.md#batch-91-item-0a) | 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口 | D | 否 | — |
 | [91-0b](batches/91.md#batch-91-item-0b) | 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 共享底座 + 组件板 93 节 + 设置页 30 页收口 | D | 是 | C1、E |
 | [91-0c](batches/91.md#batch-91-item-0c) | 平台统一「列表—详情」标准容器、退役插件 `workbench.directory`／`DIRECT_WORK_SURFACE_IDS`、共享样式公共 `mw-*` 去插件名与顶部标签组联动底座 | D | 是 | C1、E |
@@ -226,7 +226,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [110-1](batches/110.md#batch-110-item-1) | 放置、搜索、记忆与角色去 `project_id: null` 业务双轨 | C3 | 是 | C2、E |
 | [110-2](batches/110.md#batch-110-item-2) | 同步收敛、线格式升版、分区启用清单独立同步（V4）与零唤醒发现 | G | 是 | C1、C3 |
 | [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫 | C1 | 是 | — |
-| [111-1](batches/111.md#batch-111-item-1) | 星型单向版本化推送引擎、不预记补账、大快照分片与 CAS GC 保护 | C3 | 是 | C1、G |
+| [111-1](batches/111.md#batch-111-item-1) | 发布与引用式推送引擎（决定 72） | C3 | 是 | C1、G |
 | [111-2](batches/111.md#batch-111-item-2) | 全部有业务对象的插件一次完成 `push` 声明（U8）与沙箱支持 | E | 是 | C1 |
 | [111-3](batches/111.md#batch-111-item-3) | 工作台界面定样落地、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
 | [112-1](batches/112.md#batch-112-item-1) | 彻底删除 `jelly-whisper` 与 626 MB 模型链、更名 `molis-material` 补日文 OCR | F | 是 | C1、E |

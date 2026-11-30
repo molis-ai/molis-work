@@ -45,7 +45,7 @@
 
 - [插件同等地位](plugin-equal-standing/spec.md)：第 44 批 #2155 已合入，外壳页面状态、通用样式分别经 #2219、#2258 收口。PEQ-11 待一骏实物验收，剩余外壳引用见 [BL-shell-goals-leftovers](backlog/BL-shell-goals-leftovers.md)。
 - [特殊逻辑平民化](plugin-specials-demotion/spec.md)：第 44B 批已合入保留前缀（#2262）、删除旧 Alchemist（#2279）、Shelf 平台化和官方集成驱动化（#2294）。独立复核修复已随 [#2308](https://github.com/molis-ai/molis-work/pull/2308) 合入，同步衔接见 #2260。
-- [unified-partition-plugins](unified-partition-plugins/spec.md)：统一工作分区——废除个人/项目插件分类，个人空间（保留右栏 IM 与双层自写 Skill）与项目同构、Home 装包一次分区按需启用、个人空间→项目单向版本化推送（不预记+补账、`push_superseded` 全留本机+只同步最新 1 版、>256 KiB 分片、CAS GC 保护）、干净 v1 清零双轨；含 20 个平等内置插件与第三方沙箱包改造矩阵、同步规则、语义安全不变量、V1～V15、R1～R22 与 UPP-01～36。2026-11-22 用户已拍板，排期 `106`～`111`（按先加、后迁、再删接在 `44B` 之后，排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前），尚未实现。
+- [unified-partition-plugins](unified-partition-plugins/spec.md)：统一工作分区——废除个人/项目插件分类，个人空间（保留右栏 IM 与双层自写 Skill）与项目同构、Home 装包一次分区按需启用、个人空间→项目单向推送（2026-11-30 决定 72 改为发布 + 引用：个人空间固定一版带资产 UUID、项目只存引用）、干净 v1 清零双轨；含 20 个平等内置插件与第三方沙箱包改造矩阵、同步规则、语义安全不变量、V1～V15、R1～R22 与 UPP-01～36。2026-11-22 用户已拍板，排期 `106`～`111`（按先加、后迁、再删接在 `44B` 之后，排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前），尚未实现。
 
 - [unified-account](unified-account/spec.md)：WORK-01 至 WORK-09 的本地隔离实现与 V2 账号统一已完成，并随 [#2013](https://github.com/molis-ai/molis-work/pull/2013)、[#2021](https://github.com/molis-ai/molis-work/pull/2021)、[#2025](https://github.com/molis-ai/molis-work/pull/2025) 合入 main（2026-11-11；合入提交 `ef06fed603`、`93eb5590ac`、`4d025ff4c6`）；真实存量迁移、外部服务与最终全量回归仍待补验。
 

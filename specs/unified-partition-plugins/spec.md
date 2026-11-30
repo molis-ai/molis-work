@@ -55,7 +55,7 @@
 | --- | --- | --- |
 | Shelf | **纯平台模块 `modules/shelf`（`system.shelf`，`kind:"system"`，`/api/platform/shelf`）**：右栏常驻全局中转架（经 `HostSurfaceRegistration`），Home 级 `home-document` 同步；**终审覆写 D1/U9：`always_on = 0`、`dual_instance = 0`** | [平民化 D1 终审](../plugin-specials-demotion/spec.md)、决定 66 |
 | 插件创作工作台 | 切换器顶部的扩展入口；`#2239` 起是平台框内页面（`horizontal/plugin-studio`），不是插件 | 原文；`#2239` |
-| Alchemist | **按 U10/D2+U13 终审**：`44B` 彻底删除旧包、宿主接线与磁盘豁免；第 82 批在创作台上按纯 UPP 场景插件从零重写 | 平民化 D2 + U13 |
+| Alchemist | **按 U10/D2+U13 终审**：`44B` 彻底删除旧包、宿主接线与磁盘豁免；第 82 批（现 [114-7](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-7)）在创作台上按纯 UPP 场景插件从零重写 | 平民化 D2 + U13 |
 | 系统技能与内容包 | `planning-methods` 在 `44B` 迁入纯平台 `packages/system-skills/`；其余普通内容包（`kind: "content"`，如技能包、场景包）声明式机制不变 | 原文；决定 66 |
 | Characters、判断规则 | `modules/characters`（`system.characters`）、`modules/judgment-rules` 职责与存储归属不变；无项目标记按 9.2 归类到「本人级」或「个人空间」 | 原文；复查 |
 

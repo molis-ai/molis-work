@@ -40,7 +40,7 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 - **平台产品服务。** 记忆、放置、系统搜索、项目资料、呈现组合、能力包目录与 Home 外观等跨插件的产品策略由平台产品服务持有，但不拥有业务事实；对象的内容总向它的主人读取。清单与分类以 `docs/system/ARCHITECTURE.md` §3 为准；情境排序在内核里，是只有一个消费者的例外。
 - **Coding 是参照应用。** 围绕代码的讨论、执行、委派与审查保留连续的任务记录，能在沙箱仓库里开真实 PR。
 - **一处搜索全部内容。** 工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个 `search.query`，按“本项目与个人 / 仅本项目 / 仅个人”搜索已接入插件的真实内容（包括没打开过的对象），只返回调用者当前能读的来源；点击结果先由原插件核对再打开并定位命中。索引是可重建的本地缓存，不是任何事实的来源（`specs/archive/system-search/spec.md`）。
-- **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 82 批](specs/post-anticorruption-roadmap/reference/batches/82.md)重新建设。
+- **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 114 批创作台专项](specs/post-anticorruption-roadmap/reference/batches/114.md)重新建设。
 - **界面**：纯色扁平，没有左侧栏；统一底栏承载助手与插件选择、Shelf 与灵光、项目入口（`specs/craft-finish/spec.md`）。
 
 ## Positioning

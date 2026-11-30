@@ -166,7 +166,7 @@ test("a failure the Host recorded shows its diagnostic ID, which copies whole an
   assert.equal(refused.header, body.call_id, "and it is the one in the header");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(errorButton)}).textContent`), `诊断编号 ${body.call_id!.slice(0, 8)}`, "the short form a person sees");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(errorButton)}).dataset.molisCallId`), body.call_id, "carrying the whole ID");
-  assert.equal(await evaluate("document.querySelector('[data-memory-settings] [data-memory-error]').firstChild.textContent"), body.error, "after the Host's own words");
+  assert.equal(await evaluate("document.querySelector('[data-memory-settings] [data-memory-error]').firstChild.textContent"), body.error + " ", "after the Host's own words and a word space (BL-workbench-diagnostic-spacing)");
   assert.equal(await evaluate("document.querySelector('[data-memory-settings] [data-memory-error]').hidden"), false);
   // The reason also shows where the person is (the toast), with the same button, and the toast does not run away from a pointer on it.
   await waitFor("!!document.querySelector('[data-toast].is-error [data-molis-call-id]')", 5_000);

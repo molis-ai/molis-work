@@ -216,7 +216,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['102.2'].hard, ['100.2']);
   assert.deepEqual(nodes['103.1'].hard, ['101.1', '101.2']);
   assert.deepEqual(nodes['103.2'].hard, ['101.1', '101.2']);
-  assert.deepEqual(nodes['104.1'].hard, ['91.2', '112.2']);
+  assert.deepEqual(nodes['104.1'].hard, ['91.2', '112.2', '127.1']);
   assert.deepEqual(nodes['104.2'].hard, ['104.1', '101.1']);
   assert.deepEqual(nodes['105.1'].hard, ['39.1', '39.2', '100.2', '91.2', ...U66]);
   assert.ok(nodes['62.1'].hard.includes('105.1'));
@@ -360,7 +360,7 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.ok(dec70 && dec70.includes('双仓全量体验瘦身'), `missing parsed Decision 70 tooltip in batch 113: ${JSON.stringify(b113.cond)}`);
   assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68（待定）：') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
   assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70（待定）：')), 'missing parsed Decision 70 tooltip in REL-5');
-  assert.ok(template.includes('开工时间另定，01～126 不等它'), 'template.html STAGES should cover 01～126');
+  assert.ok(template.includes('开工时间另定，01～127 不等它'), 'template.html STAGES should cover 01～127');
 });
 
 test('batch 114 (decision 71) is a serial chain and the studio batches it absorbed are marked moved', () => {
@@ -403,6 +403,22 @@ test('decision 73 module lines 115～126 are serial chains, absorb the moved ite
   // 起步时 115～126 都不可领（等 113、111）
   const D = apply(snapshot, {});
   for (const b of Object.keys(steps)) assert.equal(D.state[b], 'wait', `${b} waits`);
+});
+
+test('decision 74 prompt governance 127: two starting steps wait for 113, 104-1 and 126-3 wait for one step (partial), 114-1 waits for all of 127', () => {
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  assert.equal(byId['127'].items.length, 5);
+  for (const id of ['127.1', '127.4']) assert.ok(nodes[id].hard.includes('113.8'), `${id} waits for 113.8`);
+  assert.deepEqual(nodes['127.2'].hard, ['127.1']);
+  assert.deepEqual(nodes['127.3'].hard, ['127.2']);
+  assert.deepEqual(nodes['127.5'].hard, ['127.1', '127.2', '127.3', '127.4']);
+  for (const id of ['127.1', '127.5']) assert.ok(nodes['114.1'].hard.includes(id), `114.1 waits for ${id}`);
+  assert.ok(nodes['126.3'].hard.includes('127.4'));
+  // 104-1 只等 127-1、126-3 只等 127-4：按批的图上记作部分前置
+  for (const b of ['104', '126']) assert.ok(!byId[b].pre.includes('127') && byId[b].soft.some(s => s.id === '127' && s.k === 'p'), `${b} waits for one step of 127`);
+  assert.ok(byId['114'].pre.includes('127'), '114 waits for the last step of 127');
+  assert.equal(apply(snapshot, {}).state['127'], 'wait', '127 waits for 113');
 });
 
 test('moved or merged-away batches and items show as 无需处理 (green) and missing board rows for them are not counted as mismatches', () => {

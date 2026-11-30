@@ -141,26 +141,19 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **授权与底线不变：** 模型只能提议，接受和晋升只认管理用途，§2.2 记忆授权一节的做法照旧，只是 `refs` 里只剩 `"memory"`。`tests/security-invariants-assistant-memory-candidates.test.ts`、`security-invariants-memory-candidate-expiry.test.ts` 按新形状改写，保留「模型不能批准」「过期候选不能接受」这两条拒绝的断言。
   - **受影响的文件：** `horizontal/agent-host/src/adapters/` 下的 `prologue-memory*.ts`（authority、promotion、restore、values，以及 `prologue-memory.ts`）、`prologue-effects.ts`；`horizontal/memory/src/` 下的 `service.ts`、`candidates.ts`、`learning.ts`、`forgetting.ts`、`session-clear.ts`、`purge-project.ts`、`restore-retention.ts`、`facts.ts`、`moves.ts`、`scope-commands.ts`、`operations.ts`、`backend.ts`；`apps/local-host` 的 `memory-backend.ts`、`memory-runtime-policy.ts`、`assistant-http.ts`、`home-restore-retention.ts`；工作台的 `settings-memory.ts`、`assistant-side-path.ts`；约 30 个测试文件。旧行不读、不迁移，开发 Home 重建。
   - 「停用原因」上游以后改成可选，到时 Work 仍然每次都给原因键。
-- **待核：孩子的写结果未知时父亲不再失败（上游 R4-13，PR 未开，事件形状待转）。** 改后，子代理派出了一笔写、却没拿到结果时，这棵会话树里的非只读动作和新派活先停住，读照常；App 调 `runtime.effects.reconcile` 核销后自动恢复，上游会发事件告诉 App 是哪一笔。**Work 现状只覆盖主会话自己的写，不覆盖子代理的：**
-  - 「核对一项结果未知的原操作」（`agent.reviews.recover`，`apps/local-host/src/agent-review-http.ts`）挂在 `PrologueActionReviews` 上，后者按本轮主会话的 `session_id` 登记（`prologue-round-gateway.ts`）。子代理那笔 Effect 的 `origin.session` 是孩子会话，`actionReviews.get(孩子会话)` 取不到，所以既不会出核对卡，也没有核销入口。
-  - 能核销的只有两类：Git 索引操作（`prologue-git-recovery.ts`）和有 Host 回执的 Work 动作（`prologue-review-effects.ts`）。
-  - 换包时要补：上游事件带 effect 引用、所在会话、根会话、效应类别和可给人看的动作摘要。Work 收到后在**根会话**名下出一张核对卡（「这一步结果不确定，等你确认」），给人三个出口：
+- **孩子的写结果未知时父亲不再失败（上游 R4-13，#194 评审通过、等 CI 合入，提交号待报）。** 子代理派出了一笔写、却没拿到结果时，这棵会话树里的改写类调用先停住（报 `EFFECT_PAUSED_FOR_RECONCILE`，不算失败、不吃次数），读照常；App 核销后自动恢复。孩子的回报多一个 `reconcileRequired?: true`。
+  - **Work 现状只覆盖主会话自己的写，不覆盖子代理的。** 「核对一项结果未知的原操作」（`agent.reviews.recover`，`apps/local-host/src/agent-review-http.ts`）挂在 `PrologueActionReviews` 上，后者按本轮主会话的 `session_id` 登记（`prologue-round-gateway.ts`）。子代理那笔 Effect 的 `origin.session` 是孩子会话，取不到登记，所以既不出核对卡，也没有核销入口。能核销的只有 Git 索引操作（`prologue-git-recovery.ts`）和有 Host 回执的 Work 动作（`prologue-review-effects.ts`）。
+  - **核对卡从哪来：** 上游事件 `effect-unknown` 带 `effectRef`、`session`（未知写所在会话）、`rootSession`、`effectKind`、`summary`，Work 收到后在**根会话**名下出一张核对卡（「这一步结果不确定，等你确认」）。事件只发给这棵树里正在跑的 Run，没有 Run 在跑时没人收到，所以**打开根会话时也按 `runtime.effects.readRecovery()` 查一次**，不能只靠事件。`prologue-stream.ts` 对事件类型没有穷举，要为 `effect-unknown` 加一支处理。
+  - **核对卡的三个出口：**
     1. 有 Host 回执的，自动收口，不出卡；
-    2. 「已经发生」：上游在 R4-13 加的第三种证明「本人确认已发生」，只收口、不重做，只能由 App 经 `runtime.effects.reconcile` 给；
-    3. 「没有发生」：`known-not-happened`。
-  - 核销仍只走现有的 `agent.reviews.recover`，在它的 `action` 里加 `"happened"`，不另开入口。卡片上点一下就是本人的决定，不叠加确认弹窗，不强迫填原因（`reason` 保持可填可不填）。现有「没有发生」要求另勾 `confirmed: true`（否则报 `workbench.agent-review.must-confirm`），这就是叠加的确认，同批删掉这个字段、这条检查和三语词条。删掉是安全的：上游对「没有发生」只收口、禁止自动再做，真要重做是一次新的提案，照常过审批。Git 索引操作的「按原执行记录核对」照旧。确切的类型名和事件形状等上游 PR 开出后再核一次；上游定的是这项不晚于 A 线合入。
-- **工具超时分两档（上游 R4-03，`4332dc6e1`）。** 换包时要跟的：
-  - **删 `bounded-script`：** 全仓只有 `horizontal/agent-host/src/tool-catalog.ts` 的「不提供的运行时工具」名单里有它（和 `run-script`、`invoke-skill` 同一行），删掉这个名字；角色档案、授权名单、场景包里没有引用。`specs/` 下的历史提及不动。
-  - **会跑久的系统工具跟 `config.tool.maxTimeoutMs` 走，其余用 `quickTimeoutMs`（默认 30 秒）。** Work 配的是 `maxTimeoutMs: 300_000`（`prologue-node-port.ts`），换包后跑命令的单次上限从 30 秒变成 5 分钟。这个数保留：Coding 的构建和测试常常超过 30 秒，决定 70 也不许平台另加墙钟强杀；要调就调这个配置，不另加一层限制。抓网页、搜索等 Work 现在不提供（`RUNTIME_TOOLS_NOT_OFFERED`），不受影响。
-  - **`DEFAULT_TOOL_LIMITS.maxTimeoutMs` 从 60 秒变 180 秒。** `prologue-action-gateway.ts`、`prologue-action-tools.ts` 拿它当默认参数，但产品里唯一的调用点 `prologue-round-gateway.ts` 显式传 `Math.min(60_000, runtime.tools.limits.maxTimeoutMs)`，行为不变；不传参的只有 `tests/assistant-business-gateway.test.ts` 里的夹具。换包时把这两个函数的 `timeoutMs` 改成必填、删掉对 SDK 默认值的引用，夹具显式传值，免得以后默认值再变时悄悄跟着变。
-  - **夹紧、「还在跑」、`ledger-write-failed`：** Work 没有按 `TOOL_TIMEOUT` 显示的地方。按 `EFFECT_RECONCILE_REQUIRED` 显示「结果不确定」的只有 `prologue-stream.ts`，它认的是 Git、MCP、动作网关自己抛的这个码，这次不受影响；命令记录没存下时改为继续跑，不再走到这里，不用改。
-- **Runtime 与函数执行解锁（上游 R4-14，#192，`43776a417`；改法统筹 11-29 无异议）。** 唯一要改的是子任务输入命令，不改会重发：
-  - `prologue-subagent-conversation.ts` 的 `command` 用 `runtime.idempotent` 包住给子任务的输入（回答问题、停止、加额度、发消息、接续）。换包后回调抛错会自动放开键，只有错误码以 `_RECONCILE_REQUIRED` 结尾的 Prologue 错误才把键留在 pending。按「动手之前」和「动手之后」分开处理：
-    1. **动手之前抛的错照常抛，放开键是对的。** 包括子任务执行已变、授权已撤（`subagentAuthorityProblem`）、`beforeStart` / `assertBeforeStart` 被拒；这时什么都没发生，同键重试是正当的。明确的拒绝仍返回 `not-applied`。
-    2. **动手之后、不在已知拒绝名单里的错，一律改抛 `createPrologueError("EFFECT_RECONCILE_REQUIRED", …)`，原错放进 `cause`。** 动手指 `answerQuestion`、`subagents.cancel`、`extendBudget`、`subagents.send`、`continueChild` 这几次调用，以及 `continueChild` 返回空时的「缺少原始回执」。已知拒绝仍返回 `not-applied`：回答问题那四个码、接续时的 `agent.directory_unauthorized`。上游以后给有名字的显式出口替代后缀约定，出来后换过去。
-  - **不用 `runtime.releaseIdempotent`。** 卡住的键只挡「同一个 `request_id` 原样重发」。`checkRequest` 先读子任务的执行记录，送到了就答「已送到」；读不到才答「不确定」。界面照实说「不确定有没有送到」，让本人看子任务记录，需要时作为一条新消息再发（新的 `request_id`、新键），由本人判断，不替本人放开旧键。
-  - **测试：** T 线带一条「结果未知后同键不重发」：发消息在传输层丢失后，用同一个 `request_id` 再提交，断言子任务只收到一次、第二次答 `unknown`。再带一条「动手之前被拒后同键可以重试」，钉住第 1 条不被误伤。
-  - **其余已核，Work 都没有引用：** `createRuntime({ disable })`、`RUNTIME_HARD_BOUNDARY_LOCKED`、`SLOT_NAMES`、`ASSEMBLED_ONLY_SLOTS`、`inspectFunction` / `FunctionPhase`、命令名 `agent-start`（Work 用 `molis.subagent.command`，不冲突）。Work 认 `STORAGE_RECONCILE_REQUIRED` 的地方（`home-restore-contract.ts` 等）语义不变。Work 没有对 `AuditKind` 做穷举，新增的 `stored-row-skipped` 不用加分支。
+    2. 「已经发生」：`person-confirmed-happened`（`why` 可选），收成 completed，`Effect.confirmedBy` 记 `{ by: "person" }`；只收口、不重做，只能由 App 经 `runtime.effects.reconcile` 给；
+    3. 「没有发生」：`known-not-happened`。它的 `why` 目前必填，统筹已请上游改成可选；改之前 Work 传一句固定的说明键，不让本人填。
+  - **核销只走现有的 `agent.reviews.recover`**，在它的 `action` 里加 `"happened"`，不另开入口。卡片上点一下就是本人的决定，不叠加确认弹窗，不强迫填原因（`reason` 保持可填可不填）。现有「没有发生」要求另勾 `confirmed: true`（否则报 `workbench.agent-review.must-confirm`），这就是叠加的确认，同批删掉这个字段、这条检查和三语词条。删掉是安全的：上游对「没有发生」只收口、禁止自动再做，真要重做是一次新的提案，照常过审批。Git 索引操作的「按原执行记录核对」照旧。
+  - **在那条会话里发新消息会起不了跑。** 同一会话子树里有开着的未知写时，下一次 `startAgentRun` 仍报 `EFFECT_RECONCILE_REQUIRED`。Work 已把它列在 `REFUSED_BEFORE_RUN`（`prologue-run.ts`），按「开跑前被拒」处理；换包时这里要把核对卡摆到本人面前，提示文字和助理现有的「上一轮有结果未确认」（`assistant-dispatch.ts`）共用。统筹已请上游核这道门是否多余，若放开再改。
+  - **不再靠父亲失败来提示对账。** 现在助理按本轮的 `reconcile-required` 阶段挡下一条消息、显示「需要核对」（`assistant-dispatch.ts`、`assistant-delivery.ts`、`assistant-present.ts`）。父亲不再因孩子未知而收在 `reconcile-required` 之后，这几处改为同时看 `effects.readRecovery()` 里这棵树有没有开着的未知写；Work 自己的 Git、MCP、动作网关抛的 `EFFECT_RECONCILE_REQUIRED` 照旧走原路。
+  - **取消信号现在会立刻响。** 取消一跑时，正在执行的那次工具调用的 abort 信号立刻触发（以前只在到期时）。前面「Work 的 `runTool` 要自己听取消信号」那条现在有信号可接：P 的薄适配器把它接到 ActionService 那次调用上，T 线的「撤销后动作零写入」测试照记。
+  - **信件只能在同一棵树或同一张图里寄。** 模型寄的每种信（含 inject、status、cancel-request）出了范围报 `DELIVERY_SCOPE_REFUSED`。Work 的 `session-send` 只发给同一项目的其他会话，这些会话都挂在项目工作板这张图上（`prologue-messages.ts`），本来就靠上游的同图规则，不受影响；`session-inject` 等 Work 不提供给模型。换包时跑一遍现有的跨会话发信测试确认。
+  - **穷举点与自实现：** Work 没有对 `AuditKind`、错误码、事件类型做穷举，新增的 `hook-detached-failed`、`effect-reconciled`、`EFFECT_PAUSED_FOR_RECONCILE`、`effect-unknown` 不用补分支；`EFFECT_PAUSED_FOR_RECONCILE` 要在报错转译里给一句「这一步在等你确认上一步的结果」。Work 不自己实现 `SubagentRegistry`，也不实现 `Session`；`prologue-effects.ts` 用 `Proxy` 包了 `Session.startRun`、原样转参，换包时若 A 节改了 `startRun` 的参数，核一下这层转发。
 - **Host 合同 PR-A（上游 #193，`d2b7d51ca`）。** 已核 Work main，四条都不用改代码：
   - `ModelAuthScheme` 加了 `"none"`：Work 没有引用这个类型，也没有对它穷举。
   - Host 协议版本 1.0 → 2.0：Work 没有写死协议主版本，两层 Host 包装原样转握手，不用改。

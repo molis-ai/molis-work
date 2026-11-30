@@ -231,6 +231,10 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);
     } finally {
       // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
-      await sandbox.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), /沙箱执行|项目插件/u));
+      await assert.rejects(sandbox.close(), (error: unknown) => {
+        const said = [error, ...(error instanceof AggregateError ? error.errors : [])].map(item => item instanceof Error ? item.message : String(item)).join(" ");
+        assert.match(said, /沙箱执行/u);
+        return true;
+      });
     }
   }));

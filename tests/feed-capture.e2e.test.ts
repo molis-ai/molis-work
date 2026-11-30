@@ -413,6 +413,12 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   await mkdir(reviewEvidenceUrl("feed-capture/"), { recursive: true });
   const screenshot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
   await writeFile(reviewEvidenceUrl("feed-capture/bounded-pages.png"), Buffer.from(screenshot.data, "base64"));
+  // Opening an unread message on the second page saves it as read, and the page reads itself again in place (BL-131): the open item
+  // shows it is read, and the list stays on the page it was on.
+  const unread = items[1]!;
+  await child.click(`[data-feed-entry-id="${unread.item_id}"]`);
+  await child.waitFor(`document.querySelector('[data-feed-detail="${unread.item_id}"][data-feed-detail-read=read]') && pagingPending===0`);
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 5, "a save on the second page keeps the list on it");
   // A missed due pull still writes Feed's own schedule facts, without network. That wakeup must still invalidate its views.
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));

@@ -773,7 +773,8 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     if (outcome.ok && action.operation === "command" && provider) {
       host.search?.changed(provider, projectId);
       refreshAfterScheduledAction(caller, action, () => {
-        // Only a caller that still holds its authority has the pages told: one revoked or cancelled after its write tells none (C-09).
+        // Only a caller that still holds its authority has the pages told: one revoked or cancelled after its write tells none. Product
+        // behaviour carried over from Schedule (MR21-10, BL-schedule-view-refresh-followups), not a security floor.
         if (!callerStillCurrent(caller, action)) return;
         host.homePlugins?.invalidateView(provider);
         if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);

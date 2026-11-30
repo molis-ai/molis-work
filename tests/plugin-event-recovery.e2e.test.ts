@@ -40,7 +40,7 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
     last_error_code: "plugin.subscriber_outcome_unknown", updated_at: new Date().toISOString() };
   repository.saveCursor(cursor);
   // This installation's own position: a library a demo seed opened under a throwaway Home keeps that Home's positions, under its install
-  // generation, beside this one (an orphan nothing reads; recorded for batch 113's identity work).
+  // generation, beside this one (an orphan nothing reads; BL-cross-home-event-positions, for batch 113's identity work).
   const ownPosition = (row: { subscriber_plugin_id: string; subscriber_generation: string; event_type_id: string }) => row.subscriber_plugin_id === subscriber.plugin_id
     && row.subscriber_generation === subscriber.installation_generation && row.event_type_id === CODING_FILE_CHANGED_EVENT;
   const denied = await fetch(origin + endpoint + "/recover", { method: "POST", headers: { origin, "content-type": "application/json" }, body: "{}" });

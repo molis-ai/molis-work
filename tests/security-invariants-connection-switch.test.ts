@@ -40,8 +40,7 @@ test("S-108 RAC-2941 a switch input names only the two connections and the usage
   assert.equal(input({ from_connection_id: "a", to_connection_id: "b", usage_ids: [] }), false);
   const output = compileActionSchema(switchAction.action.output_schema!);
   assert.equal(output({ switched: ["slot-1"], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared" }] }), true);
-  // A refusal says which usage and a stable `<owner>.<reason>` code; free text or a credential has no place to go.
-  assert.equal(output({ switched: [], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared", message: "token abc" }] }), false);
+  // A refusal says which usage and a stable `<owner>.<reason>` code; anything else a consumer adds is not passed on (RAC-2941, below).
   for (const code of ["这个账号已经失效", "the account was revoked", "connector", "Connector.Slot", "connector.plugin slots"]) {
     assert.equal(output({ switched: [], refused: [{ usage_id: "slot-2", code }] }), false, code);
   }
@@ -94,6 +93,20 @@ test("S-108 RAC-2943 a model provider takes the new key only for the address tha
   assert.deepEqual(models.refused, [{ usage_id: "there", code: "model_provider.origin_mismatch" }]);
   assert.deepEqual([await keyOf("here"), await keyOf("there")], [b.credential_ref, a.credential_ref]);
   assert.doesNotMatch(JSON.stringify(report), /fixture-switch-key/, "no key in the answer");
+});
+
+test("S-108 RAC-2941 the page hears a consumer's refusal as its usage and code only: free text or a credential the consumer adds is not passed on", { timeout: 60_000 }, async t => {
+  const { home, a, b } = await modelHome(t);
+  const consumer = { capability_id: "example.connection.switch", version: 1, provider: { provider_id: "system.example", title: "示例", kind: "system" },
+    availability: { available: true }, action: switchAction.action };
+  const stub = {
+    discover: async () => [consumer],
+    invoke: async () => ({ switched: ["slot-1"], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared", message: "token fixture-switch-key-a" }], note: "fixture-switch-key-b" }),
+  } as unknown as ActionClient;
+  const handler = connectorAccountActionProvider(home.home, () => {}, undefined, undefined, () => stub).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
+  const report = await handler.handle({ ...user, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id }) as Report;
+  assert.deepEqual(report.results.map(result => [result.switched, result.refused]), [[["slot-1"], [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared" }]]]);
+  assert.doesNotMatch(JSON.stringify(report), /fixture-switch-key|token/, "nothing the consumer added reaches the page");
 });
 
 /** A Home with two GitHub accounts and three plugin slots bound to the first; only `install-declared` declares its slot. */

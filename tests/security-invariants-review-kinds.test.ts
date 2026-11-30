@@ -441,7 +441,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
     ["a plugin id in a child's result", gitActions.integrationRead, childResult, { ...childResult, plugin_id: "io.molis.work.coding" }],
     ["a listing naming a plugin", gitActions.writersList, { workspace_id: h.workspaceId }, { workspace_id: h.workspaceId, plugin_id: "io.molis.work.coding" }],
   ] as const) {
-    const invoke = (input: unknown) => holder.actions.invoke(action as typeof gitActions.writersPrepare, input as never);
+    const invoke = (input: unknown) => holder.actions.invoke(action as never, input as never);
     assert.deepEqual(await outcome(invoke(named)), await outcome(invoke(plain)), label);
   }
   assert.deepEqual(h.reviews.list(h.projectId), [], "a read reaches no review");

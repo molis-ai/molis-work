@@ -76,7 +76,9 @@ export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: 
       if (!consumer.availability.available) { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unavailable("").code }); continue; }
       try {
         const result = await client.invoke(nested, at, input) as ConnectorUsagesSwitchResult;
-        report.results.push({ ...at, reporter: consumer.provider.title, switched: result.switched, refused: result.refused });
+        // Copied by name, not passed on: a consumer's free text or a credential it adds never reaches the page (C-02).
+        report.results.push({ ...at, reporter: consumer.provider.title, switched: result.switched.map(String),
+          refused: result.refused.map(({ usage_id, code }) => ({ usage_id, code })) });
       } catch (error) {
         caller.signal?.throwIfAborted();
         report.failed.push({ ...at, code: refusalCode(error, connectionSwitchErrors.consumer_failed) });

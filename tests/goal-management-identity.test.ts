@@ -67,7 +67,7 @@ test("every management write records the person on this machine and never an ide
     }
     // The ten writes that are actions now: the input names neither who writes nor which project (both come from the management caller's
     // context; an identity added to it is dropped before the handler, batch 113 W1-b), and a context for a foreign project is a scope mismatch.
-    for (const { name, definition, call, business } of formerDoors(goal_id, before)) {
+    for (const { name, definition, business } of formerDoors(goal_id, before)) {
       const schema = definition.action.input_schema as { properties?: Record<string, unknown> };
       assert.deepEqual(["actor_id", "actor_kind", "project_id"].filter(field => field in (schema.properties ?? {})), [], `${name}: its input does not name who writes`);
       await assert.rejects(actions.invoke(managementCaller("foreign", `foreign-${name}`), definition, { ...business, idempotency_key: `foreign-${name}` }),
@@ -158,7 +158,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
     const pluginCreated = await management.invoke(goalsActions.events, { goal_id: "PLUGIN-SECOND" });
     assert.equal(pluginCreated.events[0]!.actor_id, issued.actor_id, "reversible create records the real caller");
     const forgedNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note,
-      { goal_id, body: "伪造写作者", idempotency_key: "forged-plugin-note", actor_id: LOCAL_PERSON_ACTOR_ID } as never);
+      { goal_id, body: "伪造写作者", idempotency_key: "forged-plugin-note", actor_id: LOCAL_PERSON_ACTOR_ID } as never) as { event_id: string };
     assert.equal((await event(forgedNote.event_id)).actor_id, issued.actor_id, "the writer is the caller, never a name in the input");
     const pluginNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note, { goal_id, body: "插件写的便笺", idempotency_key: "plugin-note" });
     assert.equal((await event(pluginNote.event_id)).actor_id, issued.actor_id);
@@ -460,7 +460,7 @@ test("structure submit takes a plugin's own action identity, never one claimed i
     await startProjectPlugins(host, ref);
     const issued = await issuedCaller(probe, writer, project_id);
     const caller = callAs(issued, ["goals:read", "goals:write", "attention:write"]);
-    const saved = await actions.invoke(caller, goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as never);
+    const saved = await actions.invoke(caller, goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as typeof proposal);
     assert.equal(saved.proposal.submitted_by, issued.actor_id);
     assert.equal(saved.proposal.submitted_session_id, null);
     assert.equal((await actions.invoke(caller, goalsActions.treeRead, { proposal_id: saved.proposal.proposal_id })).proposals[0]?.proposal_id, saved.proposal.proposal_id);

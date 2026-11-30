@@ -1,14 +1,14 @@
 # 第 113 批终态包清单与五条主链（C 线 · 波 0）
 
-状态：波 0 设计稿，待统筹与用户看过（2026-11-29，C 线合同台；同日按统筹对账后的线表与「资产唯一 UUID、别处只存引用」裁决修订）。`113-3A` 合入时把本页定稿后的表格与五条主链写进 [`docs/system/PACKAGE-BOUNDARIES.md`](../../docs/system/PACKAGE-BOUNDARIES.md) 新开的一节（总规范 §7.1；第 7 节现行清单表不动，它的 11 列表头与行数由 `scripts/gates/package-inventory.mjs` 守着）；之后各子 PR 对照它验收，`113-8` 只做对账。
+状态：波 0 设计稿，已按第 109 批合入后的 main 重核并同步统筹已定改名与线表归属（2026-11-30，C 线合同台；见[合同与身份设计稿第 9 节](contract-identity-design.md#9-已定的点2026-11-29)）。`113-3A` 合入时把本页定稿后的表格与五条主链写进 [`docs/system/PACKAGE-BOUNDARIES.md`](../../docs/system/PACKAGE-BOUNDARIES.md) 新开的一节（总规范 §7.1；第 7 节现行清单表不动，它的 11 列表头与行数由 `scripts/gates/package-inventory.mjs` 守着）；之后各子 PR 对照它验收，`113-8` 只做对账。
 
-依据：[总规范](spec.md) §1.1 铁律 7、9，§3.1，§5.1（`D3-01`、`D5-02`、`D6-03`、`D6-04` 等），§5.6（`BLIND-25`～`BLIND-28`），§7；[第 113 批「并行执行方案」](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)的线与文件范围。现状来自 `scripts/workspace-packages.mjs`（main `e0ed96b954`，75 个工作区包）、[`docs/system/PACKAGE-BOUNDARIES.md` 第 7 节](../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)与 [`docs/SSOT-MATRIX.md`](../../docs/SSOT-MATRIX.md) 第 3～7 节。合同怎么落见[合同与身份设计稿](contract-identity-design.md)。
+依据：[总规范](spec.md) §1.1 铁律 7、9，§3.1，§5.1（`D3-01`、`D5-02`、`D6-03`、`D6-04` 等），§5.6（`BLIND-25`～`BLIND-28`），§7；[第 113 批「并行执行方案」](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)的线与文件范围。现状来自 `scripts/workspace-packages.mjs`（main `75892d881c`，第 109 批 #2371 合入后，75 个工作区包）、[`docs/system/PACKAGE-BOUNDARIES.md` 第 7 节](../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)与 [`docs/SSOT-MATRIX.md`](../../docs/SSOT-MATRIX.md) 第 3～7 节。合同怎么落见[合同与身份设计稿](contract-identity-design.md)。
 
 ## 1. 一句话
 
-75 个工作区包，做完后约 65 个：删 5 个（`packages/plugin-sandbox`、`packages/im-ui`、`apps/server`、`horizontal/evidence`、`horizontal/home`），并掉 5 个只有一个使用者的小包，4 个官方集成包合成 1 个；不新增包。五条主链各只有一条路（第 4 节）。
+75 个工作区包，做完后约 65 个：删 5 个（`packages/plugin-sandbox`、`packages/im-ui`、`apps/server`、`horizontal/evidence`、`horizontal/home`），并掉 5 个只有一个使用者的小包，4 个官方集成包合成 1 个；本批不新增包（第 127 批[决定 74](../post-anticorruption-roadmap/reference/decisions.md#decision-74)另新增 `horizontal/prompts`）。五条主链各只有一条路（第 4 节）。
 
-「归哪条线」按统筹 2026-11-29 对账后的线表：H 线不再独占文件（条目由 H 记账，改动派给所在的线）；`apps/local-host/src/plugin-*` 里做授权判断的文件语义归 P、其余归 X；`horizontal/search/` 的索引底座归 S、来源与连接归 N；`server/src/sync/`、`tooling/plugin-cli/`、`apps/mcp/src/action-tools.ts` 归 X 线下一名独立写手；`packages/ui-host/` 归 U。仍是本页提议、待统筹在 #1743 确认的：`apps/mcp` 其余文件、`horizontal/sessions`、`horizontal/runtime-host`（P），`apps/sync-worker`（X），`apps/cli`、`apps/server`（Z），以及 `apps/local-host` 里未按前缀分的文件（A）。「变化」一列只写和现状比有什么不同；写「不变」的，职责与事实主人照现状。线名照并行执行方案：C 合同台、P 权限、S 存储、H 热路径、X 插件宿主、K 创作台、N 连接与搜索、U 工作台与桌面、A 自有资产与模块、B 插件、R 上游、T 底线测试、Z 收官。
+「归哪条线」按统筹 2026-11-29 对账确认后的线表：H 线不再独占文件（条目由 H 记账，改动派给所在的线）；`apps/local-host/src/plugin-*` 里做授权判断的文件语义归 P、其余归 X；`horizontal/search/` 的索引底座归 S、来源与连接归 N；`server/src/sync/`、`tooling/plugin-cli/`、`apps/mcp/src/action-tools.ts` 归 X 线下一名独立写手；`packages/ui-host/` 归 U；`apps/mcp` 其余文件、`horizontal/sessions`、`horizontal/runtime-host` 归 P；`apps/sync-worker` 归 X；`apps/cli`、`apps/server` 归 Z；`apps/local-host` 里未按前缀分的文件按主题归 A。「变化」一列只写和现状比有什么不同；写「不变」的，职责与事实主人照现状。线名照并行执行方案：C 合同台、P 权限、S 存储、H 热路径、X 插件宿主、K 创作台、N 连接与搜索、U 工作台与桌面、A 自有资产与模块、B 插件、R 上游、T 底线测试、Z 收官。
 
 ## 2. 逐包终态
 
@@ -19,10 +19,10 @@
 | `apps/local-host` | 唯一本机业务装配根与唯一写入者；`/api/internal/action-service` 唯一内部网关；`PartitionPluginHost` 唯一插件装配；单条复用 SSE 推送端 | 凭据（只给引用）、本机 IO、调用记录；授权事实**移出**到统一权限服务 | 按文件分：`plugin-*` 的安装、账本、装配、渲染与装配根 X，`plugin-*` 里做授权判断的（页面授权、任务授权、同意设置、卸载清权）与权限碎片 P，`connector-*` 与不带前缀的连接、出网、资料文件 N（`public-https.ts` 待 T 补拒绝测试后才动），存储原语下沉到 `packages/storage`（S 写、X 换调用点），`agent-definitions/` U（提示词资产整片归 U），其余 A | 6 条内部网关合 1（`D3-04`）；删 `installed-*` 重复宿主与 `HomePluginHost`；删固定成果的跨库事务（`plugin-artifact-row-*.ts`、`pinnedJournal`）；82 个 `connector-*.ts` 收成 5～8 个模块（`D5-02`）；不再自持 MCP 授权与委托账本 |
 | `apps/workbench` | 本机产品界面外壳与页面组合；统一按需懒加载 `srcdoc` 插件帧；单一聊天底座 | 界面文字目录 | U | 吸收 `packages/im-ui`（`D6-04`）；Tab、图标、深链、侧栏改运行期动态目录；设置收 3 层；删 `?desktop=1` 穿透 |
 | `apps/desktop` | macOS 外壳、生命周期、原生桥、发布工具 | 无 | U | 保留首跑向导与二进制更新全屏确认页（`D-40` B）；补托盘速览；去 Home 数据升级等待态（`BLIND-08`） |
-| `apps/mcp` | MCP 工具形状与受众适配，经唯一动作网关 | 无 | `src/action-tools.ts` X（独立写手），其余 P（提议） | 去 3 路分流；工具名去 `__vN`，同名以 `__<uuid8>` 区分（已定，见设计稿第 9 节第 4 点） |
+| `apps/mcp` | MCP 工具形状与受众适配，经唯一动作网关 | 无 | `src/action-tools.ts` X（独立写手），其余 P | 去 3 路分流；工具名去 `__vN`，同名以 `__<uuid8>` 区分（已定，见设计稿第 9 节第 4 点） |
 | `apps/cli` | 终端参数到公开操作 | 无 | Z | 删死命令 `demo`、`home rollback`、`v1 --project`（`BLIND-28`） |
 | `apps/server` | — | — | Z | **删除**：与 Goals 硬耦合的续接服务器命令（`BLIND-25`） |
-| `server` | 共享身份、设备、项目访问、IM；`server/src/sync` 同步 | 身份、IM、`server/server.sqlite` | X 线独立写手（`server/src/sync`：波 2 去签名时去掉命名空间里的发布者字段，波 3 改 `plugin_uuid`，`BLIND-11`；统筹已登记）、Z（删 `server/src/continuity`，提议） | 删 `continuity`；同步命名空间改 `{ plugin_uuid, collection_id }`，记录键是资产 UUID；产物按摘要存在现有的 `sync_blobs` 产物仓，本批不改服务端（本机一侧由 X 线同步写手把任何主人集合的摘要列进 `attachments`，设计稿第 11.6 节）；项目成员之间的上传下载权限与清理归后续批次 |
+| `server` | 共享身份、设备、项目访问、IM；`server/src/sync` 同步 | 身份、IM、`server/server.sqlite` | X 线独立写手（`server/src/sync`：波 2 去签名时去掉命名空间里的发布者字段，波 3 改 `plugin_uuid`，`BLIND-11`；统筹已登记）、Z（删 `server/src/continuity`） | 删 `continuity`；同步命名空间改 `{ plugin_uuid, collection_id }`，记录键是资产 UUID；产物按摘要存在现有的 `sync_blobs` 产物仓，本批不改服务端（本机一侧由 X 线同步写手把任何主人集合的摘要列进 `attachments`，设计稿第 11.6 节）；项目成员之间的上传下载权限与清理归后续批次 |
 | `apps/sync-worker`（非 pnpm 包） | Cloudflare Worker 入口，转发到 `server/src/sync` | 无 | X | 不变（随同步协议改 UUID） |
 
 ### 2.2 基础包（`packages/`）与工具
@@ -61,7 +61,7 @@
 
 | 包 | 终态唯一职责 | 事实主人 | 归哪条线 | 变化 |
 | --- | --- | --- | --- | --- |
-| `horizontal/project-approvals` | **唯一 `UnifiedPermissionService`**：`(scope, subjectKey, capability)` 长期授权单表、内存失效缓存、`check`/`recordGrant`/`onRevoked`；可信本人决定 | 全部授权记录（插件、目录、MCP、浏览器、桌面应用、跨空间、修改权）与本人决定 | P | 由「项目审批」升级为全仓唯一权限服务，吸收 22 套碎片；建议改名 `horizontal/permissions`（交统筹定） |
+| `horizontal/project-approvals` | **唯一 `UnifiedPermissionService`**：`(scope, subjectKey, capability)` 长期授权单表、内存失效缓存、`check`/`recordGrant`/`onRevoked`；可信本人决定 | 全部授权记录（插件、目录、MCP、浏览器、桌面应用、跨空间、修改权）与本人决定 | P | 由「项目审批」升级为全仓唯一权限服务，吸收 22 套碎片；统筹已定在 P 线核心 PR 改名 `horizontal/permissions` |
 | `horizontal/agent-host` | 唯一模型链：唯一依赖 `@prologue/sdk` 的包；Agent 运行、审查队列；Prologue 权限 Port 的唯一薄适配器 | 运行锁、MCP 配置、写检查器 | R（换包）、P（权限适配器） | 删委托账本、精确参数记忆、审批 TTL 等适配文件；适配层压减 40%～50%；去 `OFFICIAL_CODING_PACK` 硬编码 |
 | `horizontal/connector-host` | 外部连接、凭据引用、调用回执的唯一实现 | 连接与回执 | N | 删空壳 `ConnectorHost` 类；建议把 `apps/local-host` 里收拢后的连接模块搬进来成为实包（N 线波 2 定）；去 35 家封闭名单 |
 | `horizontal/search` | 系统搜索：插件来源 + 可重建索引 | 可重建索引（`search.db`，吸收 `knowledge.db` 的 FTS5） | S（索引底座、分页与切片缓存）、N（来源与连接） | 去 `freshMs` 盲重列、32K 截断与 400 顶；两线同包，先 N 后 S（第 5 节） |
@@ -121,7 +121,7 @@
 | `horizontal/person-settings` | 建议 → `horizontal/account` | 波 5 · `113-8` | Z |
 | `plugins/official-integrations/{github,gmail,rss}` | 建议 → `plugins/official-integrations/catalog` | 波 3 · `113-5` | B（N 合审） |
 | `packages/system-skills` | 并入 `plugins/content` | 波 3 · `113-5` | X |
-| `horizontal/project-approvals` | 建议改名 `horizontal/permissions`（职责升级为唯一权限服务） | 波 2 · `113-3` ① | P（统筹定名） |
+| `horizontal/project-approvals` | 改名 `horizontal/permissions`（已定；职责升级为唯一权限服务） | 波 2 · `113-3` ① | P |
 
 `modules/` 与 `horizontal/` 两个目录本批不合并（设计稿第 9 节第 5 点）：`D3-01` 按「清边界脚本历史扫 + 并掉单使用者小包」落。
 
@@ -129,7 +129,7 @@
 
 | 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
 | --- | --- | --- | --- |
-| **权限** | `UnifiedPermissionService.check` / `recordGrant` / `onRevoked` | 实现：`horizontal/project-approvals`（拟改名 `horizontal/permissions`）；类型：`packages/contracts` 的 `platform/permissions`；装配与「权限与放行」页的 HTTP：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`/`*-policy`/`*-grants`、私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
+| **权限** | `UnifiedPermissionService.check` / `recordGrant` / `onRevoked` | 实现：`horizontal/permissions`（由 `horizontal/project-approvals` 在 P 线核心 PR 改名）；类型：`packages/contracts` 的 `platform/permissions`；装配与「权限与放行」页的 HTTP：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`/`*-policy`/`*-grants`、私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
 | **插件** | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts` | `packages/plugin-sandbox`、`installed-*` 重复宿主、`HomePluginHost`、`ProjectPluginPlatform`、`pageClient` 同源 DOM、按来源或官方标签分叉 |
 | **模型** | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；`image-api` 独立供应商孤岛（并入统一 `ModelProviderRecord`） |
 | **动作** | `ActionService` + `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外 5 条 `/api/internal/*` 网关、MCP 3 路分流、160 条哈希动作 |

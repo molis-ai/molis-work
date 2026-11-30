@@ -161,6 +161,8 @@ export interface UnifiedPermissionService {
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
    * 4. a file write or command inside a project folder follows the project's trust tier: `trust:workspace-auto` → allow, cautious → prompt (`tier_default`);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
+   * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
+   * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a Skill, a Character or a judgment rule (`asset:edit:*`) is the person alone unless a grant says otherwise; any other subject
    * without one is refused without a prompt, and a model's change is a suggestion the person adopts.
    */

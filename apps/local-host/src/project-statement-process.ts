@@ -44,7 +44,7 @@ const WORKER = fileURLToPath(new URL("./project-statement-worker.js", import.met
 type Step = Exclude<StatementCall, { readonly op: "open" } | { readonly op: HomePreparationCall["op"] }>;
 type Answered = Extract<StatementReply, { ok: true }>;
 type CommitMessage = "review" | "upgrade";
-interface Waiting { readonly id: number; readonly deadline: number; settle(reply: StatementReply): void; fail(error: unknown): void; permit?(kind: CommitMessage): void }
+interface Waiting { readonly id: number; settle(reply: StatementReply): void; fail(error: unknown): void; permit?(kind: CommitMessage): void }
 type HomePreparationResult = { readonly ok: true } | { readonly ok: false; readonly error: unknown; readonly interrupted: boolean };
 
 /** The steps of one write transaction, between its BEGIN and its COMMIT; the process is held for it. */
@@ -213,10 +213,11 @@ export class ProjectStatementProcess {
     });
     child.on("exit", (code, signal) => {
       if (this.child !== child) return;
-      // A call past its deadline is ended by the child itself, which says so only as a courtesy (project-statement-worker.ts `end`):
-      // a Host busy meanwhile can see the exit before that message and before its own timer, and the exit is still that timeout.
-      const late = this.waiting !== undefined && Date.now() >= this.waiting.deadline;
-      this.kill(late ? timedOut() : pluginProjectDatabaseErrors.process_failed(`项目库的语句进程意外退出（${signal ?? code}）`));
+      const failed = () => { if (this.child === child) this.kill(pluginProjectDatabaseErrors.process_failed(`项目库的语句进程意外退出（${signal ?? code}）`)); };
+      // A child that ends a call itself (its deadline, its memory) says why just before it exits (project-statement-worker.ts `end`), and
+      // a Host that was busy meanwhile can see the exit before that message: the call waits for the channel to close, by which time any
+      // message the child sent has been read, and only a child that said nothing failed.
+      if (this.waiting) child.once("close", failed); else failed();
     });
     child.on("error", error => {
       if (this.child !== child) return;
@@ -249,7 +250,7 @@ export class ProjectStatementProcess {
       const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); if (this.waiting?.id === id) this.waiting = undefined; };
       const kind = isDatabaseUpgrade(request) ? "upgrade" : request.op === "commit" && request.decision ? "review" : undefined;
       let permitSent = false;
-      this.waiting = { id, deadline, settle: reply => { done(); resolve(reply); }, fail: error => { done(); reject(error); },
+      this.waiting = { id, settle: reply => { done(); resolve(reply); }, fail: error => { done(); reject(error); },
         ...(authorize && kind ? { permit: AsyncLocalStorage.bind((received: CommitMessage) => {
           if (received !== kind || permitSent) { kill(pluginProjectDatabaseErrors.process_failed("提交许可与当前请求不一致")); return; }
           if (Date.now() >= deadline) { kill(timedOut()); return; }

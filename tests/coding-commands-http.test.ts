@@ -49,7 +49,7 @@ async function codingServer(t: test.TestContext) {
   });
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); releaseProjectPlugins(); store.close(); });
+  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); });
   const address = server.address(); assert.ok(address && typeof address !== "string");
   return async (suffix: string) => {
     const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/io.molis.work.coding${suffix}`);

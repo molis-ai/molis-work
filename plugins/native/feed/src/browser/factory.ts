@@ -45,7 +45,11 @@ export function feedClient(host: FeedHost): void {
     pending: cleanup => { let alive = true; const finish = () => { if (!alive) return; alive = false; pending.delete(finish); cleanup(); }; pending.add(finish); return finish; },
     api: async <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
       const check = page.guard();
-      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: reads.signal }); check(); return result;
+      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: reads.signal }); check();
+      // This page reads again after each of its own saves that succeeds: the Host does not echo a page's own commands back to it, and
+      // refreshing is the plugin's to decide (BL-131). It comes a frame later, as a notice, like a change announced from outside.
+      if (method !== "GET") scope.frame(() => { if (scope.alive && scope.visible) void page.refresh("notice").catch(page.error); });
+      return result;
     },
     refresh: async () => {}, select: () => {},
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },

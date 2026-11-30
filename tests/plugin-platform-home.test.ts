@@ -227,6 +227,10 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       const declared = existingPartitionPluginHost(home)!.plugins();
       assert.ok(declared.includes("io.molis.work.todo"));
       assert.ok(!declared.includes(SECOND));
-      assert.deepEqual(await pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), [], "a sandboxed definition is not a plugin the Host runs itself");
-    } finally { await sandbox.close(); }
+      // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
+      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);
+    } finally {
+      // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
+      await sandbox.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), /沙箱执行|项目插件/u));
+    }
   }));

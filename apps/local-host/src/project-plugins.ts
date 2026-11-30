@@ -247,11 +247,7 @@ export function declarePartitionPlugins(home: string): void {
  * state it answers reads the assembly's instances as they are now (`platform` is the group's while it runs), and closing the partition stops them.
  */
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
-  let fixtures: PluginPlatformEntry[];
-  // A fixture the Host cannot run as it runs a plugin stops this partition's plugins with its reason, never the request that opened them.
-  try { fixtures = projectFixtureEntries(ports.homeDirectory); }
-  catch (error) { return { platform: null, plugins: [], error: error instanceof Error ? error.message : "项目插件平台启动失败" }; }
-  const all = [...projectPluginEntries(), ...fixtures];
+  const all = [...projectPluginEntries(), ...projectFixtureEntries(ports.homeDirectory)];
   const partitioned = all.filter(entry => assembledPerPartition(entry.definition.manifest));
   const group = all.filter(entry => !assembledPerPartition(entry.definition.manifest));
   const record: ProjectPluginState = { platform: null, plugins: [...group, ...partitioned].map(entry => entry.definition.manifest.plugin_id) };

@@ -387,9 +387,9 @@ test("BL-schedule-view-refresh-followups a pass that set a task for its next tim
   let retry: ReturnType<typeof f.holdClear> | undefined;
   try {
     await f.archive();
-    assert.equal(f.told(), 1, "the archive, a command, told the open page");
+    assert.equal(f.told(), 0, "the archive, a command, leaves the open page to the Host (tests/plugin-ui-invalidate.test.ts)");
     f.live(); f.start();
-    await f.waitFor(async () => !(await f.health()).ok && f.told() >= 2);
+    await f.waitFor(async () => !(await f.health()).ok && f.told() >= 1);
     assert.equal((await f.health()).message, "授权清理尚未完成，稍后重试", "the clean-up was refused in the pass that told the page");
     // The clean-up is held in a later pass that has set the task for its next time; the job loses its authority meanwhile.
     retry = f.holdClear(); f.fake.state.refuse = false;
@@ -400,30 +400,18 @@ test("BL-schedule-view-refresh-followups a pass that set a task for its next tim
   } finally { retry?.release(); await f.close(); }
 });
 
-test("MR21-10 a command that succeeded keeps its result when the pages cannot be told: a plugin being stopped does not turn it into a failure", async () => {
+test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their results and leave telling the open pages to the Host, which tells them only for a caller still holding its authority (tests/plugin-ui-invalidate.test.ts)", async () => {
   const f = await reconcileHealthFixture();
   try {
     f.live(); f.stopping();
     const person = { actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {} } as never;
-    assert.deepEqual(await f.archiveAction.handle(person, { task_id: "sct_live" }), { archived: true });
-    assert.equal(f.told(), 1, "it tried to tell the page");
-  } finally { await f.close(); }
-});
-
-test("BL-schedule-view-refresh-followups a command through Schedule's actions tells the open page only while its caller still holds its authority", async () => {
-  const f = await reconcileHealthFixture();
-  try {
-    f.live();
-    const person = { actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {} } as never;
     await f.action(scheduleActions.openTask.capability_id).handle(person, { task_id: "sct_live" });
-    assert.equal(f.told(), 0, "marking a task read tells no page: the person opened it on the page that would read");
-    const call = (assert_authority_current?: () => void) => f.archiveAction.handle({ actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {},
-      ...(assert_authority_current ? { assert_authority_current } : {}) } as never, { task_id: "sct_live" });
     let revoked = false;
-    await call(() => { if (revoked) throw new Error("authority withdrawn"); });
-    assert.equal(f.told(), 1, "an archive by the Assistant or MCP tells the open page");
+    const archive = () => f.archiveAction.handle({ actor_id: "person", project_id: "p1", audience: "user", permissions: [], beforeEffect: async () => {},
+      assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } } as never, { task_id: "sct_live" });
+    assert.deepEqual(await archive(), { archived: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
     revoked = true;
-    await call(() => { if (revoked) throw new Error("authority withdrawn"); }).catch(() => undefined);
-    assert.equal(f.told(), 1, "a call whose authority is gone tells nothing");
+    await archive().catch(() => undefined);
+    assert.equal(f.told(), 0, "no command of Schedule's tells a page itself, whatever its caller holds");
   } finally { await f.close(); }
 });

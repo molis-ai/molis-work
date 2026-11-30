@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { agentDefinitionsFor } from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import { builtinRegistrations } from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import { builderInstructions, builderPrompts, handleAgentStudioHttp, releaseAgentStudio } from '../apps/local-host/dist/plugin-builder/agent-surface.js';
-import { pluginControlActions, pluginInstallActions, handleInstalledPluginHttp } from '@molis-ai/molis-work-app-local-host';
+import { pluginControlActions, pluginInstallActions, handleInstalledPluginHttp, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import { currentInstalledPluginHost, ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
 import { imagesActions, IMAGES_ACTION_PERMISSIONS } from '@molis-ai/molis-work-plugin-images';
 import { signedImageService } from './fixtures/signed-image-service.js';
@@ -1582,7 +1582,7 @@ test('through the studio surface: the studio asks Jev the question the person sa
     assert.equal(asked[0], edited, 'it asked the person\'s text, which only the studio\'s ports can bring from the register');
     assert.ok(!asked.includes(COMPONENT_WORDS), 'and not the shipped sentence');
   } finally {
-    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID);
+    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     store.close(); rmSync(home, { recursive: true, force: true });
@@ -1648,7 +1648,7 @@ test('W2-18-BUILDER-LATE-01: real Host sandbox cleanup cannot delete the resumed
     assert.deepEqual(await send('/builds/' + ready.id + '/call', { componentId: 'notes', binding: 'read', payload: {} }), preview, 'the real preview storage remains after old cleanup finishes');
   } finally {
     arm = false; release.resolve(); mock.mock.restore();
-    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID);
+    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); store.close(); rmSync(home, { recursive: true, force: true });
   }
 });
@@ -1692,7 +1692,7 @@ for (const withdrawal of ['disconnect', 'page'] as const) test('PUB-2 actual HTT
   const options = { store, projectId: DEMO_PROJECT_ID, homeDirectory: home, routePrefix: '/projects/' + DEMO_PROJECT_ID, ...agentStudioFixture(0) };
   const installed = await ensureInstalledPlugins(options);
   installed.storage.set('plugin-builder:agent-built:v1', source.storage.get('plugin-builder:agent-built:v1')!);
-  cleanups.push(() => releaseInstalledPlugins(store, DEMO_PROJECT_ID), () => releaseAgentStudio(store, DEMO_PROJECT_ID));
+  cleanups.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => releaseInstalledPlugins(store, DEMO_PROJECT_ID), () => releaseAgentStudio(store, DEMO_PROJECT_ID));
   const token = crypto.randomUUID(), mutations = new Map<string, LocalMutationState>(), pages = pluginPagesFor(home);
   const pageId = /"page_id":"([^"]+)"/.exec(isolatedStudioHarness(home, DEMO_PROJECT_ID, token))![1]!;
   cleanups.push(() => pages.close(pageId));

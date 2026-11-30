@@ -767,17 +767,30 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     host.callLog?.record(caller, action, outcome);
     // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
     // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
-    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; coordinator 2026-11-29): the
+    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
     // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
     const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller);
     if (outcome.ok && action.operation === "command" && provider) {
       host.search?.changed(provider, projectId);
       refreshAfterScheduledAction(caller, action, () => {
+        // Only a caller that still holds its authority has the pages told: one revoked or cancelled after its write tells none (C-09).
+        if (!callerStillCurrent(caller, action)) return;
         host.homePlugins?.invalidateView(provider);
         if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);
       });
     }
   } };
+}
+
+/** Whether a settled call's caller is still live and holds the authority it called with. */
+function callerStillCurrent(caller: ActionCallContext, action: ActionReference): boolean {
+  if (caller.signal?.aborted) return false;
+  try {
+    caller.assert_authority_current?.({ provider_id: action.provider_id, capability_id: action.capability_id, version: action.version });
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 /** The Host's own providers are `system` and belong to no plugin; this is not a way to hand-register a plugin's actions. */

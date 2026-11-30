@@ -39,6 +39,10 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
     delivered_sequence: event.sequence - 1, state: "quarantined" as const, retry_at: null,
     last_error_code: "plugin.subscriber_outcome_unknown", updated_at: new Date().toISOString() };
   repository.saveCursor(cursor);
+  // This installation's own position: a library a demo seed opened under a throwaway Home keeps that Home's positions, under its install
+  // generation, beside this one (an orphan nothing reads; recorded for batch 113's identity work).
+  const ownPosition = (row: { subscriber_plugin_id: string; subscriber_generation: string; event_type_id: string }) => row.subscriber_plugin_id === subscriber.plugin_id
+    && row.subscriber_generation === subscriber.installation_generation && row.event_type_id === CODING_FILE_CHANGED_EVENT;
   const denied = await fetch(origin + endpoint + "/recover", { method: "POST", headers: { origin, "content-type": "application/json" }, body: "{}" });
   assert.equal(denied.status, 403, "Runtime management requires the local control token");
   assert.deepEqual(repository.resolutions(projectId!), []);
@@ -93,7 +97,7 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
     assert.deepEqual(repository.resolutions(projectId!), []);
   }
   await click('[data-plugin-event-cancel]');
-  assert.equal(repository.listCursors(projectId!).find(row => row.subscriber_plugin_id === subscriber.plugin_id && row.event_type_id === CODING_FILE_CHANGED_EVENT)!.revision, cursor.revision);
+  assert.equal(repository.listCursors(projectId!).find(ownPosition)!.revision, cursor.revision);
 
   await click('[data-plugin-event-open]');
   repository.saveCursor({ ...cursor, revision: randomUUID() });
@@ -135,7 +139,7 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   const history = repository.resolutions(projectId!);
   assert.equal(history.length, 1); assert.equal(history[0]!.decision, "skip");
   assert.equal(history[0]!.actor_id, "web-user"); assert.equal(history[0]!.event_id, event.event_id);
-  assert.equal(repository.listCursors(projectId!).find(row => row.subscriber_plugin_id === subscriber.plugin_id && row.event_type_id === CODING_FILE_CHANGED_EVENT)!.delivered_sequence, event.sequence);
+  assert.equal(repository.listCursors(projectId!).find(ownPosition)!.delivered_sequence, event.sequence);
   assert.equal(await evaluate("document.querySelector('[data-plugin-events-history]').hidden"), false);
   assert.equal(await evaluate(`(()=>{const stamp=document.querySelector('[data-plugin-events-history-list] time');
     return stamp.textContent===new Date(${JSON.stringify(history[0]!.resolved_at)}).toLocaleString('zh-CN');})()`), true);

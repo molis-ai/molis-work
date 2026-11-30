@@ -26,7 +26,10 @@ export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unk
   const shapes = declaredShapes(schema, value, $schema);
   if (!shapes || (shapes.size === 0 && !isRecord(schema.properties))) return value;
   return Object.fromEntries(Object.entries(value).filter(([key]) => shapes.has(key))
-    .map(([key, item]) => { const shape = shapes.get(key); return [key, shape === undefined ? item : withoutUndeclared(shape, item, $schema)]; }));
+    .map(([key, item]) => {
+      const shape = shapes.get(key);
+      return [key, shape === undefined ? item : withoutUndeclared(shape, item, $schema)];
+    }));
 }
 
 /**

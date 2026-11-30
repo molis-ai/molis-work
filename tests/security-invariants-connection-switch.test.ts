@@ -102,8 +102,8 @@ test("S-108 RAC-2941 the page hears a consumer's refusal as its usage and code o
   const stub = {
     discover: async () => [consumer],
     invoke: async () => ({ switched: ["slot-1"], refused: [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared", message: "token fixture-switch-key-a" }], note: "fixture-switch-key-b" }),
-  } as unknown as ActionClient;
-  const handler = connectorAccountActionProvider(home.home, () => {}, undefined, undefined, () => stub).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
+  };
+  const handler = connectorAccountActionProvider(home.home, () => {}, undefined, undefined, () => stub as never).handlers.find(entry => entry.capability_id === connectorUsagesSwitchAction.capability_id)!;
   const report = await handler.handle({ ...user, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id }) as Report;
   assert.deepEqual(report.results.map(result => [result.switched, result.refused]), [[["slot-1"], [{ usage_id: "slot-2", code: "connector.plugin_slots.slot_undeclared" }]]]);
   assert.doesNotMatch(JSON.stringify(report), /fixture-switch-key|token/, "nothing the consumer added reaches the page");

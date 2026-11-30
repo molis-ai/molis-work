@@ -241,11 +241,15 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
   await closeAfter(r.close, async () => {
     const goal_id = "ACK-WHO", note = await r.newGoal(goal_id), read_cursor = await r.cursor(goal_id);
     const mcp = mcpRuntimeCaller(r.project_id, "runtime:claude-code", "identity-session-9");
-    for (const forged of [{ actor_id: "someone-else" }, { project_id: "foreign" }, { session_id: "borrowed" }, { actor_kind: "user" }, { by: { channel: "mcp", runtime_id: "codex", session_id: "x" } }]) {
-      await assert.rejects(r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, note.event_id, read_cursor, `forged-${Object.keys(forged)[0]}`), ...forged } as never), { code: "actions.input_invalid" }, Object.keys(forged)[0]);
-    }
     await assert.rejects(r.actions.invoke({ ...mcp, runtime_session_missing: true }, goalsActions.acknowledge, r.input(goal_id, note.event_id, read_cursor, "no-session")), { code: "kernel.runtime_identity_missing" });
     assert.deepEqual(await r.acknowledged(goal_id), []);
+    // W1-b: who is speaking written into the input is dropped before the handler, so each of these is written as the MCP client itself.
+    const own = { channel: "mcp", runtime_id: "claude-code", session_id: "identity-session-9" };
+    for (const forged of [{ actor_id: "someone-else" }, { project_id: "foreign" }, { session_id: "borrowed" }, { actor_kind: "user" }, { by: { channel: "mcp", runtime_id: "codex", session_id: "x" } }]) {
+      const said = await r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, note.event_id, read_cursor, `forged-${Object.keys(forged)[0]}`), ...forged } as never) as { event_id: string };
+      const written = (await r.events(goal_id)).find(event => event.event_id === said.event_id)!;
+      assert.deepEqual([written.actor_id, (written.payload as { by: object }).by], [mcp.audit_actor_id ?? mcp.actor_id, own], Object.keys(forged)[0]);
+    }
 
     // The channel and the session are read from the context: the assistant's session, a Coding Agent with none, an MCP client by its Runtime.
     const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent",

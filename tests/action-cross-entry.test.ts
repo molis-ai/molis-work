@@ -131,11 +131,20 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   await withCallId(directId, () => assert.rejects(home.host.client(project.reference).invoke(service.createSession, ["prologue", { title: "refused" }] as never),
     { code: "actions.forbidden" }));
   assert.deepEqual(fields(row(home, directId, service.createSession.capability_id)), ["command", "local-host", "user", false, "actions.forbidden", true]);
-  // The plugin's own call cannot name another owner: the schema refuses the forged identity.
-  const native = actions, forgedId = newCallId();
+  // The plugin's own call cannot name another owner (W1-b): the forged identity is dropped before the service, which answers exactly as it
+  // does for the same call without it, as the plugin; the row names the dropped fields and none of their values.
+  const native = actions, forgedId = newCallId(), plainId = newCallId();
   const forged = ["prologue", { project_id: "foreign", plugin_id: "com.example.other", install_id: "foreign", actor_id: "foreign", title: "refused" }] as never;
-  await withCallId(forgedId, () => assert.rejects(native.invoke(service.createSession, forged), { code: "actions.input_invalid" }));
-  assert.deepEqual(fields(row(home, forgedId, service.createSession.capability_id)), ["command", "web-user", "plugin", false, "actions.input_invalid", true]);
+  const code = (call: Promise<unknown>) => call.then(() => "ok", (error: { code?: string }) => error.code);
+  const answers = [await withCallId(forgedId, () => code(native.invoke(service.createSession, forged))),
+    await withCallId(plainId, () => code(native.invoke(service.createSession, ["prologue", { title: "refused" }] as never)))];
+  assert.equal(answers[0], answers[1], "the forged owner changes nothing");
+  assert.notEqual(answers[0], "ok");
+  const forgedRow = row(home, forgedId, service.createSession.capability_id);
+  assert.deepEqual(fields(forgedRow), fields(row(home, plainId, service.createSession.capability_id)));
+  assert.deepEqual(fields(forgedRow).slice(1, 3), ["web-user", "plugin"]);
+  assert.deepEqual([...(forgedRow as { undeclared_fields?: string[] }).undeclared_fields ?? []].sort(), ["[].actor_id", "[].install_id", "[].plugin_id", "[].project_id"]);
+  assert.doesNotMatch(JSON.stringify(home.host.callLog!.find(forgedId)), /foreign|com\.example\.other/u);
   // Without a forged owner the same call reaches the service as the plugin, whose refusal is recorded as the service's own.
   const missingId = newCallId();
   await withCallId(missingId, () => assert.rejects(native.invoke(service.createSession, ["no-such-runtime", { title: "own" }] as never), { code: "agent.runtime_unknown" }));

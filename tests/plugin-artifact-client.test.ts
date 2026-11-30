@@ -98,7 +98,8 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     assert.equal(wrongInstall.kind, "forbidden");
     await assert.rejects(actions.client.invoke({ ...caller, plugin_install_id: producer.installId }, read, { artifact_id: value.artifact_id, version: 1 }),
       (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden" && actionHttpStatus(error) === 403);
-    await assert.rejects(actions.client.invoke(caller, read, { artifact_id: value.artifact_id, version: 1, actor_id: "forged" }));
+    // W1-b: an actor beside the reference is dropped before the handler, so the read is the caller's plain one.
+    assert.deepEqual(await actions.client.invoke(caller, read, { artifact_id: value.artifact_id, version: 1, actor_id: "forged" }), first.artifact);
     assert.equal(producer.client.publish(value).replayed, true);
     producer.client.publish({ ...value, version: 2, content: { kind: "inline", payload: { title: "Second" } } });
     assert.deepEqual(consumer.client.read({ artifact_id: value.artifact_id, version: 1 })!.payload, value.content.payload);
@@ -228,9 +229,16 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       assert.throws(() => actions.client.invokeSync(noRead, unavailable, input), { code: "artifacts.plugin_denied" });
     }
     const listAction = sdk.find(value => value.capability_id === `${prefix}.list`)!;
-    for (const badFilter of [null, "com.example.producer", ["example.item"], 123, { producer_id: "com.example.producer" }, { actor_id: "forged" }, { project_id: "other" }]) {
+    for (const badFilter of [null, "com.example.producer", ["example.item"], 123]) {
       assert.throws(() => Reflect.apply(producer.client.listConsumable, null, [badFilter]), { code: "actions.input_invalid" });
       assert.throws(() => actions.client.invokeSync(caller, listAction, badFilter), { code: "actions.input_invalid" });
+    }
+    // W1-b: a field the filter does not declare (an unknown producer key, an actor, a project) is dropped before the handler, so the list
+    // is the caller's plain one in its own project.
+    const outcome = (run: () => unknown) => { try { return { value: run() }; } catch (error) { return { code: (error as { code?: string }).code }; } };
+    for (const extra of [{ producer_id: "com.example.producer" }, { actor_id: "forged" }, { project_id: "other" }]) {
+      assert.deepEqual(outcome(() => Reflect.apply(producer.client.listConsumable, null, [extra])), outcome(() => producer.client.listConsumable({})), JSON.stringify(extra));
+      assert.deepEqual(outcome(() => actions.client.invokeSync(caller, listAction, extra)), outcome(() => actions.client.invokeSync(caller, listAction, {})), JSON.stringify(extra));
     }
     const before = { artifacts: api.query.listArtifacts(DEMO_PROJECT_ID), process: processItems.query.listArtifacts(DEMO_PROJECT_ID), cursor: store.eventCursor(DEMO_PROJECT_ID) };
     for (const invalid of [

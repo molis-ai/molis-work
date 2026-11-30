@@ -21,7 +21,14 @@ export interface ActionValidator {
 export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unknown): unknown {
   if (!isRecord(schema)) return value;
   const $schema = dialect ?? schema.$schema;
-  if (Array.isArray(value)) return isRecord(schema.items) ? value.map(item => withoutUndeclared(schema.items, item, $schema)) : value;
+  if (Array.isArray(value)) {
+    // A tuple checks each place with its own schema and the rest with the remainder: draft-07 writes `items` as a list with
+    // `additionalItems`, a 2020-12 schema `prefixItems` with `items`.
+    const tuple = Array.isArray(schema.prefixItems) ? schema.prefixItems as unknown[] : Array.isArray(schema.items) ? schema.items as unknown[] : null;
+    const rest = tuple ? (Array.isArray(schema.prefixItems) ? schema.items : schema.additionalItems) : schema.items;
+    return value.map((item, index) => tuple && index < tuple.length ? withoutUndeclared(tuple[index], item, $schema)
+      : isRecord(rest) ? withoutUndeclared(rest, item, $schema) : item);
+  }
   if (!isRecord(value)) return value;
   const shapes = declaredShapes(schema, value, $schema);
   if (!shapes || (shapes.size === 0 && !isRecord(schema.properties))) return value;
@@ -47,11 +54,11 @@ function declaredShapes(schema: Record<string, unknown>, value: Record<string, u
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;
   const shapes = new Map<string, unknown>();
   if (isRecord(schema.properties)) for (const [key, shape] of Object.entries(schema.properties)) shapes.set(key, shape);
-  const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf as unknown[] : [];
+  const oneOf = Array.isArray(schema.oneOf) ? schema.oneOf as unknown[] : [], anyOf = Array.isArray(schema.anyOf) ? schema.anyOf as unknown[] : [];
   const branches = [
     ...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []),
-    ...(Array.isArray(schema.anyOf) ? (schema.anyOf as unknown[]).filter(branch => satisfies(branch, value, $schema)) : []),
-    ...exclusiveOneOf(oneOf).filter(branch => satisfies(branch, value, $schema)),
+    ...exclusiveBranches(anyOf).filter(branch => satisfies(branch, value, $schema)),
+    ...exclusiveBranches(oneOf).filter(branch => satisfies(branch, value, $schema)),
   ];
   for (const branch of branches) {
     if (!isRecord(branch)) return null;
@@ -64,10 +71,11 @@ function declaredShapes(schema: Record<string, unknown>, value: Record<string, u
 }
 
 /**
- * Objects are open (W1-b), so `oneOf` branches told apart only by which fields are present would overlap. Each object branch therefore
- * also requires the fields only a sibling declares to be absent: the same split as before, while a field no branch declares stays free.
+ * Objects are open (W1-b), so `oneOf` or `anyOf` branches told apart only by which fields are present would overlap: a half-pinned material
+ * would pass as a plain one, a state could borrow another state's fields. Each object branch therefore also requires the fields only a
+ * sibling declares to be absent: the same split as before, while a field no branch declares stays free.
  */
-function exclusiveOneOf(branches: readonly unknown[]): unknown[] {
+function exclusiveBranches(branches: readonly unknown[]): unknown[] {
   const keys = branches.map(branch => isRecord(branch) && isRecord(branch.properties) ? Object.keys(branch.properties) : null);
   return branches.map((branch, index) => {
     const own = keys[index];
@@ -77,13 +85,17 @@ function exclusiveOneOf(branches: readonly unknown[]): unknown[] {
   });
 }
 
-/** The schema as it is compiled: every `oneOf` of objects made exclusive, nothing else changed. */
+/** The schema as it is compiled: every `oneOf` and `anyOf` of objects made exclusive, nothing else changed. */
 function withExclusiveBranches(schema: unknown, key?: string): unknown {
   if (key === "const" || key === "enum" || key === "default" || key === "examples") return schema;
   if (Array.isArray(schema)) return schema.map(item => withExclusiveBranches(item));
   if (!isRecord(schema)) return schema;
   const out = Object.fromEntries(Object.entries(schema).map(([name, item]) => [name, key === "properties" ? withExclusiveBranches(item) : withExclusiveBranches(item, name)]));
-  return Array.isArray(out.oneOf) ? { ...out, oneOf: exclusiveOneOf(out.oneOf) } : out;
+  return {
+    ...out,
+    ...(Array.isArray(out.oneOf) ? { oneOf: exclusiveBranches(out.oneOf) } : {}),
+    ...(Array.isArray(out.anyOf) ? { anyOf: exclusiveBranches(out.anyOf) } : {}),
+  };
 }
 
 /** A branch that cannot be checked on its own (it refers elsewhere) counts as satisfied, so its fields are kept rather than lost. */

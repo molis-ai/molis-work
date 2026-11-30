@@ -652,4 +652,15 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
   assert.doesNotMatch(JSON.stringify([settled, observed]), /forged-/);
   await service.invoke(context, echo, { text: "plain" });
   assert.deepEqual(settled.at(-1), { ok: true }, "nothing dropped, nothing noted");
+  // A tuple input (the Agent service's `[runtime, options]`) is walked place by place, in both dialects' spellings, so an owner written
+  // into its object never reaches the handler either.
+  const tupled: unknown[] = [];
+  for (const tuple of [{ type: "array", items: [{ type: "string" }, nested], additionalItems: false },
+    { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", prefixItems: [{ type: "string" }, nested], items: false }]) {
+    const pair: ActionDefinition = { ...echo, capability_id: `judgments.pair.${"prefixItems" in tuple ? "prefix" : "items"}`, action: { ...echo.action, input_schema: tuple } };
+    service.registerProvider({ provider: { ...provider, provider_id: pair.capability_id }, definitions: [pair], handlers: [{ ...pair, handle: (_c, input) => { tupled.push(input); return { follow_up: false }; } }] });
+    await service.invoke(context, { ...pair, provider_id: pair.capability_id }, ["runtime", { text: "hi", project_id: "forged-project-value" }]);
+    assert.deepEqual(tupled.at(-1), ["runtime", { text: "hi" }], pair.capability_id);
+    assert.deepEqual(settled.at(-1), { ok: true, undeclared_fields: ["[].project_id"] }, pair.capability_id);
+  }
 });

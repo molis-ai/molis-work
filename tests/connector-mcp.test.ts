@@ -33,6 +33,7 @@ import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.j
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -829,7 +830,7 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
     const ref = directory.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "annotated"))!;
     const valid = { owner: "molis-ai", repo: "molis-life", message: "actual response", "x-mcp-header": "a literal data property" };
     for (const input of [{ repo: "molis-life", message: "missing owner" }, { ...valid, owner: 7 }, { ...valid, owner: "another-owner" },
-      { ...valid, message: "" }, { ...valid, extra: true }]) await assert.rejects(actions.invoke(caller, ref, input), { code: "actions.input_invalid" });
+      { ...valid, message: "" }]) await assert.rejects(actions.invoke(caller, ref, input), { code: "actions.input_invalid" });
     assert.equal(remote.stats().callCount, 0, "value constraints reject before the real HTTP tool handler");
     for (let i = 0; i < rejected.length; i++) {
       const refused = directory.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, `refused_${i}`))!;
@@ -838,6 +839,9 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
     assert.equal(remote.stats().callCount, 0, "unrecognized or invalid annotations cannot make a tool callable");
     assert.deepEqual(await actions.invoke(caller, ref, valid), { content: [{ type: "text", text: "actual response" }] });
     assert.equal(remote.stats().callCount, 1);
+    // W1-b: a field the tool does not declare is dropped before the call, so the tool is asked exactly what it was asked above.
+    assert.deepEqual(await actions.invoke(caller, ref, { ...valid, extra: true }), { content: [{ type: "text", text: "actual response" }] });
+    assert.equal(remote.stats().callCount, 2);
     const snapshot = JSON.parse(readFileSync(join(temp, "config/connector-mcp-tools.json"), "utf8"));
     assert.deepEqual(snapshot[started.connectionId].tools.find((tool: ConnectorMcpTool) => tool.name === "annotated").input_schema, original);
     assert.deepEqual(declared, original, "transport metadata remains on the original discovery contract");
@@ -1187,8 +1191,12 @@ test("S-37 ASC-08 ASC-14: anonymous execution does not collect credentials or re
     const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "github", method, display_name: method, expected_revision: null,
       ...(method === "mcp" ? { authentication: "bearer" } : {}) }) as { authorization_id: string }).authorization_id };
     assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, prepared), { status: "needs_person", ...prepared, url: `/capabilities/connections?setup=${prepared.authorization_id}` });
-    await assert.rejects(client.invoke(caller, connectorSetupExecuteAction, { authorization_id: prepared.authorization_id, token: "forbidden-input-value" }), { code: "actions.input_invalid" });
+    // W1-b: a token written into the input is not in the contract, so it is dropped (C-02: a secret only enters through the protected
+    // form). The anonymous call is told to hand over to the person exactly as without it, and the token is written nowhere.
+    assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, { authorization_id: prepared.authorization_id, token: "forbidden-input-value" }),
+      { status: "needs_person", ...prepared, url: `/capabilities/connections?setup=${prepared.authorization_id}` });
   }
+  assertWrittenNowhere(local.home, "forbidden-input-value");
   const prepared = { authorization_id: (await client.invoke(caller, connectorSetupAction, { service_id: "mcp-bearer", method: "mcp", display_name: "Held anonymous", expected_revision: null,
     endpoint: remote.endpoint, authentication: "none", transport: "http" }) as { authorization_id: string }).authorization_id };
   holdConnectorAuthorizationsForSession(local.home, caller.runtime_session_id!, caller.actor_id, "latest-request");

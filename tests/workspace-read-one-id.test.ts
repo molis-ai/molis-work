@@ -90,8 +90,10 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     assert.deepEqual(call.allowed_capability_ids, [readFile.capability_id, other.capability_id], "the dependency check is limited to exactly the Manifest consumption list");
     // The input schema is the action's own: a mode it does not have is refused before the handler runs.
     await assert.rejects(client.invoke(readFile, { ...query, kind: "everything" as never }));
-    await assert.rejects(client.invoke(readFile, { ...query, extra: true } as never));
-    assert.equal(reads.host, 1);
+    // W1-b: a field it does not declare is dropped before the handler, so the call is the plain one and reaches the read once more.
+    assert.deepEqual(await client.invoke(readFile, { ...query, extra: true } as never), { outcome: "directory", entries: [], truncated: false });
+    assert.equal(seen.at(-1)!.plugin_install_id, reader.install_id);
+    assert.equal(reads.host, 2);
     // What the plugin sees of the directory is its own actions, and the dependency of its action is satisfied.
     const own = await client.discover();
     assert.deepEqual(own.map(view => view.capability_id), ["reader.list"]);
@@ -106,17 +108,17 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
 
     // Not listed: refused before the Host is asked.
     await assert.rejects(contexts.get("silent")!.services!.actions!.invoke(readFile, query), { code: "actions.forbidden" });
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
     // Listed but not granted: the action is not usable, and the kernel refuses the call.
     const withoutGrant = contexts.get("ungranted")!.services!.actions!;
     await assert.rejects(withoutGrant.invoke(readFile, query), { code: "plugin.grant_denied" });
     assert.deepEqual(await withoutGrant.discover(), [], "its own action needs the read permission it was never granted");
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
 
     // A stopped instance holds nothing: outside every call (BL-411) the refusal throws nothing, and the call never answers.
     await runtime.stop(reader.install_id);
     assert.equal(await within(client.invoke(readFile, query)), PENDING);
-    assert.equal(reads.host, 1);
+    assert.equal(reads.host, 2);
 
     // The client does not depend on having an action of one's own: a plugin that only consumes the Host action reaches it,
     // sees no action in its directory, and reaches nothing else. A plugin that lists nothing under consumes and has no action
@@ -124,12 +126,12 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     await start("viewer", [readFile.capability_id], ["workspace:read"], false);
     const viewer = contexts.get("viewer")!.services!.actions!;
     assert.deepEqual(await viewer.invoke(readFile, query), { outcome: "directory", entries: [], truncated: false });
-    assert.equal(reads.host, 2);
-    assert.equal(seen[1]!.host_plugin?.plugin_id, "com.example.viewer");
+    assert.equal(reads.host, 3);
+    assert.equal(seen.at(-1)!.host_plugin?.plugin_id, "com.example.viewer");
     assert.deepEqual(await viewer.discover(), []);
     await assert.rejects(viewer.invoke(other, {}), { code: "actions.forbidden" }, "another plugin's action is not consumed here");
     await assert.rejects(viewer.invoke(readGit, { workspace_id: "w", kind: "status" }), { code: "actions.forbidden" }, "the other read is not listed either");
-    assert.equal(reads.host, 2);
+    assert.equal(reads.host, 3);
     await start("quiet", [], ["workspace:read"], false);
     assert.equal(contexts.get("quiet")!.services!.actions, undefined);
     void silent;

@@ -115,7 +115,7 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {},
+          "properties": {}
         },
         "output_schema": {
           "type": "object",
@@ -136,7 +136,7 @@
             "ok",
             "status",
             "message"
-          ],
+          ]
         }
       }
     },
@@ -159,7 +159,7 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {},
+          "properties": {}
         },
         "output_schema": {
           "type": "object",
@@ -194,14 +194,14 @@
                       "required": [
                         "title",
                         "sequence"
-                      ],
+                      ]
                     }
                   },
                   "required": [
                     "artifact_id",
                     "version",
                     "payload"
-                  ],
+                  ]
                 },
                 {
                   "type": "null"
@@ -212,7 +212,7 @@
           "required": [
             "count",
             "latest"
-          ],
+          ]
         }
       }
     },
@@ -237,7 +237,7 @@
         "subject_kinds": [],
         "input_schema": {
           "type": "object",
-          "properties": {},
+          "properties": {}
         },
         "output_schema": {
           "type": "object",
@@ -263,14 +263,14 @@
               "required": [
                 "title",
                 "sequence"
-              ],
+              ]
             }
           },
           "required": [
             "artifact_id",
             "version",
             "payload"
-          ],
+          ]
         },
         "result_view": {
           "summary": "Sample result saved",
@@ -310,7 +310,7 @@
           },
           "required": [
             "artifact"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -330,7 +330,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "revision": {
               "type": "string",
@@ -370,7 +370,7 @@
             "encoding",
             "data",
             "truncated"
-          ],
+          ]
         }
       }
     },
@@ -419,7 +419,7 @@
           },
           "required": [
             "subject_id"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -439,7 +439,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "revision": {
               "type": "string",
@@ -474,7 +474,7 @@
                 "required": [
                   "kind",
                   "id"
-                ],
+                ]
               }
             },
             "open": {
@@ -493,7 +493,7 @@
               "required": [
                 "surface",
                 "id"
-              ],
+              ]
             },
             "project_id": {
               "type": [
@@ -517,7 +517,7 @@
             "title",
             "content",
             "truncated"
-          ],
+          ]
         }
       }
     },
@@ -539,7 +539,7 @@
         ],
         "input_schema": {
           "type": "object",
-          "properties": {},
+          "properties": {}
         },
         "output_schema": {
           "type": "object",
@@ -557,12 +557,12 @@
               "required": [
                 "id",
                 "title"
-              ],
+              ]
             }
           },
           "required": [
             "note"
-          ],
+          ]
         },
         "intake": {
           "intake_id": "note",
@@ -632,7 +632,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "target": {
               "type": "object",
@@ -649,7 +649,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "read": {
               "type": "object",
@@ -670,13 +670,13 @@
               },
               "required": [
                 "title"
-              ],
+              ]
             }
           },
           "required": [
             "subject",
             "target"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -699,13 +699,13 @@
                 "required": [
                   "kind",
                   "id"
-                ],
+                ]
               }
             }
           },
           "required": [
             "targets"
-          ],
+          ]
         }
       }
     },
@@ -758,12 +758,12 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             }
           },
           "required": [
             "subject"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -786,13 +786,13 @@
                 "required": [
                   "kind",
                   "id"
-                ],
+                ]
               }
             }
           },
           "required": [
             "targets"
-          ],
+          ]
         }
       }
     },
@@ -838,7 +838,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "target": {
               "type": "object",
@@ -855,13 +855,13 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             }
           },
           "required": [
             "subject",
             "target"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -884,13 +884,13 @@
                 "required": [
                   "kind",
                   "id"
-                ],
+                ]
               }
             }
           },
           "required": [
             "targets"
-          ],
+          ]
         }
       }
     },
@@ -936,12 +936,12 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             }
           },
           "required": [
             "subject"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -967,7 +967,7 @@
                     "required": [
                       "kind",
                       "id"
-                    ],
+                    ]
                   },
                   "current": {
                     "type": "boolean"
@@ -976,13 +976,13 @@
                 "required": [
                   "subject",
                   "current"
-                ],
+                ]
               }
             }
           },
           "required": [
             "targets"
-          ],
+          ]
         }
       }
     },
@@ -1028,7 +1028,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "name": {
               "type": "string",
@@ -1059,13 +1059,13 @@
               },
               "required": [
                 "title"
-              ],
+              ]
             }
           },
           "required": [
             "subject",
             "name"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -1088,13 +1088,13 @@
                 "required": [
                   "kind",
                   "id"
-                ],
+                ]
               }
             }
           },
           "required": [
             "targets"
-          ],
+          ]
         }
       }
     },
@@ -1138,9 +1138,9 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             }
-          },
+          }
         },
         "output_schema": {
           "type": "object",
@@ -1173,7 +1173,7 @@
                       "required": [
                         "kind",
                         "id"
-                      ],
+                      ]
                     },
                     "title": {
                       "type": "string",
@@ -1204,7 +1204,7 @@
                       "required": [
                         "surface",
                         "id"
-                      ],
+                      ]
                     }
                   },
                   "required": [
@@ -1213,7 +1213,7 @@
                     "next_hint",
                     "status_label",
                     "open"
-                  ],
+                  ]
                 }
               ]
             },
@@ -1238,7 +1238,7 @@
                     "required": [
                       "kind",
                       "id"
-                    ],
+                    ]
                   },
                   "title": {
                     "type": "string",
@@ -1269,7 +1269,7 @@
                     "required": [
                       "surface",
                       "id"
-                    ],
+                    ]
                   }
                 },
                 "required": [
@@ -1278,7 +1278,7 @@
                   "next_hint",
                   "status_label",
                   "open"
-                ],
+                ]
               }
             }
           },
@@ -1286,7 +1286,7 @@
             "title",
             "focus",
             "next"
-          ],
+          ]
         }
       }
     },
@@ -1317,7 +1317,7 @@
           },
           "required": [
             "request_id"
-          ],
+          ]
         },
         "output_schema": {
           "type": [
@@ -1353,7 +1353,7 @@
         },
         "input_schema": {
           "type": "object",
-          "properties": {},
+          "properties": {}
         },
         "output_schema": {
           "type": "object",
@@ -1365,7 +1365,7 @@
           },
           "required": [
             "cleared"
-          ],
+          ]
         },
         "scope": "project",
         "scheduling": "concurrent",
@@ -1398,7 +1398,7 @@
           },
           "required": [
             "keys"
-          ],
+          ]
         },
         "scope": "project",
         "title": "Read sample settings",
@@ -1485,7 +1485,7 @@
                             ]
                           }
                         },
-                        "required": [],
+                        "required": []
                       },
                       "layer_revisions": {
                         "type": "object",
@@ -1499,7 +1499,7 @@
                             "pattern": "\\S"
                           }
                         },
-                        "required": [],
+                        "required": []
                       }
                     },
                     "required": [
@@ -1508,7 +1508,7 @@
                       "state",
                       "value",
                       "source"
-                    ],
+                    ]
                   },
                   {
                     "type": "object",
@@ -1534,7 +1534,7 @@
                       "revision",
                       "state",
                       "reason"
-                    ],
+                    ]
                   }
                 ]
               }
@@ -1542,7 +1542,7 @@
           },
           "required": [
             "values"
-          ],
+          ]
         }
       }
     },
@@ -1589,7 +1589,7 @@
                   },
                   "required": [
                     "set"
-                  ],
+                  ]
                 },
                 {
                   "type": "object",
@@ -1600,7 +1600,7 @@
                   },
                   "required": [
                     "inherit"
-                  ],
+                  ]
                 }
               ]
             },
@@ -1627,7 +1627,7 @@
                           },
                           "required": [
                             "set"
-                          ],
+                          ]
                         },
                         {
                           "type": "object",
@@ -1638,14 +1638,14 @@
                           },
                           "required": [
                             "inherit"
-                          ],
+                          ]
                         }
                       ]
                     }
                   },
                   "required": [
                     "previous"
-                  ],
+                  ]
                 },
                 {
                   "type": "object",
@@ -1657,7 +1657,7 @@
                   },
                   "required": [
                     "undo_of"
-                  ],
+                  ]
                 }
               ]
             },
@@ -1676,7 +1676,7 @@
             "change",
             "expected_revision",
             "request_id"
-          ],
+          ]
         },
         "scope": "project",
         "title": "Change a sample setting",
@@ -1763,7 +1763,7 @@
                             ]
                           }
                         },
-                        "required": [],
+                        "required": []
                       },
                       "layer_revisions": {
                         "type": "object",
@@ -1777,7 +1777,7 @@
                             "pattern": "\\S"
                           }
                         },
-                        "required": [],
+                        "required": []
                       }
                     },
                     "required": [
@@ -1786,7 +1786,7 @@
                       "state",
                       "value",
                       "source"
-                    ],
+                    ]
                   },
                   {
                     "type": "object",
@@ -1812,7 +1812,7 @@
                       "revision",
                       "state",
                       "reason"
-                    ],
+                    ]
                   }
                 ]
               }
@@ -1820,7 +1820,7 @@
           },
           "required": [
             "values"
-          ],
+          ]
         }
       }
     },
@@ -1858,7 +1858,7 @@
           },
           "required": [
             "subject_id"
-          ],
+          ]
         },
         "output_schema": {
           "type": "object",
@@ -1878,7 +1878,7 @@
               "required": [
                 "kind",
                 "id"
-              ],
+              ]
             },
             "title": {
               "type": "string",
@@ -1908,7 +1908,7 @@
             "subject",
             "title",
             "read_only"
-          ],
+          ]
         }
       }
     }

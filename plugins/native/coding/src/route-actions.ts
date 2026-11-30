@@ -21,8 +21,11 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
 const id = { type: "string", minLength: 1, maxLength: 200 };
 const session = { session_id: id };
 const round = { session_id: id, run_id: id };
-/** A session's fields, drafts and selections stay the route's own validation; the contract names the identity it acts on. */
-const open = (properties: Record<string, unknown>, required: readonly string[] = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required });
+/**
+ * A session's fields, drafts and selections stay the route's own validation; the contract names the identity it acts on. The rest is
+ * carried on whole (`additionalProperties: true`), so the action service does not drop the fields the route reads (W1-b).
+ */
+const open = (properties: Record<string, unknown>, required: readonly string[] = Object.keys(properties)): ActionSchema => ({ type: "object", properties, required, additionalProperties: true });
 const result: ActionSchema = { type: "object" };
 const READS: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
 /** Starting, steering and planning rounds change files in authorized directories: only the person at this computer does that. */

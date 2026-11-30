@@ -546,7 +546,8 @@ test("business roles are declared narrowly and the Host keeps directories, MCP a
 test("a JSON-string input is refused like any input that does not match the contract, and a contract error shows the shape to send", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply({ name: "read-capability", input: { capability_id: "fixture.notes.count", version: 1, provider_id: "fixture.notes", input: "{}" } }),
-    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "fixture.notes", input: { text: "a", extra: true } } }),
+    // W1-b: an extra field is dropped, not refused, so the change that does not match the contract is one whose declared field is wrong.
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", version: 1, provider_id: "fixture.notes", input: { text: 5 } } }),
     () => reply(undefined, "Done."),
   ]);
   try {

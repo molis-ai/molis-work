@@ -148,7 +148,8 @@ test("RC-05: agent.inputs.send is a plugin's action in the directory, and its sc
   refused({ ...input, mode: "whenever" });
   refused({ ...input, source: "model" });
   refused({ ...input, text: "   " });
-  refused({ ...input, actor_id: "someone-else" });
+  // W1-b: an actor written into the input is dropped before the handler, never read as who is asking.
+  assert.deepEqual(assertActionInput(action.input_schema, { ...input, actor_id: "someone-else" }), input);
   assertActionInput(action.input_schema, { ...input, key: "send.1", mode: "after-run", source: "host" });
   refused({ ...input, about: "" });
   assertActionInput(action.input_schema, { ...input, about: "steer-1" });
@@ -186,7 +187,7 @@ test("RCPT-315: agent.inputs.withdraw is a plugin's action, and its schema takes
   const refused = (value: unknown) => assert.throws(() => assertActionInput(action.input_schema, value), (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid");
   refused({ ...target, input_id: "" });
   refused({ runtime_id: "fixture", session_id: "own-session", input_id: "steer-1" });
-  refused({ ...target, actor_id: "someone-else" });
+  assert.deepEqual(assertActionInput(action.input_schema, { ...target, actor_id: "someone-else" }), target, "W1-b: an undeclared actor is dropped");
   assertActionInput(action.input_schema, target);
 });
 

@@ -125,7 +125,6 @@ test("Web Goals use shared actions and store a result exactly once across async 
     const decisionInput = await prepare("web-decision");
     assert.equal((await request(`/api/plugins/io.molis.work.goals/goals/${input.goal_id}/event-decision`, decisionInput)).status, 404);
     assert.equal((await request(decisionPath, decisionInput, false)).status, 403);
-    assert.equal((await request(decisionPath, { ...decisionInput, authority: { actor_id: "forged" } })).status, 400);
     gateAction = "goals.decisions.record";
     const decisionEntered = new Promise<void>(resolve => { enter = resolve; });
     gate = new Promise<void>(resolve => { release = resolve; });
@@ -138,6 +137,10 @@ test("Web Goals use shared actions and store a result exactly once across async 
     assert.equal(decision.result.decision.actor_id, "web-user"); assert.equal(decision.result.decision.authority_source, "web");
     assert.equal(decision.replayed, false);
     assert.equal(await storedCount(payload => payload.operation === "user_decision"), 1);
+    // W1-b: an authority beside the approved command is dropped, so it is the plain retry and replays the person's own decision.
+    response = await request(decisionPath, { ...decisionInput, authority: { actor_id: "forged" } });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { record: decision.record, replayed: true });
     response = await request(decisionPath, decisionInput);
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { record: decision.record, replayed: true });

@@ -2,7 +2,6 @@
 // on its own. A store at its first version has no steps, and this test still runs for it; when one goes up, the same test checks the new steps.
 // Nothing here opens a Home.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { CATALOG_BASELINE, homeStores, homeUpgradeDescriptors, PROJECT_DATABASE_BASELINE, upgradeFingerprint, upgradeTarget, type HomeUpgradeDescriptor } from "@molis-ai/molis-work-app-local-host";
@@ -48,13 +47,8 @@ test("UPG-07: the last-used language is a versioned file in the chain at version
   assert.ok(descriptor && "file" in descriptor, "config/ui-locale.json is a descriptor of the upgrade process");
   assert.equal(descriptor.file.version, 1);
   assert.deepEqual(descriptor.file.upgrades, [], "at 1 it has no steps, and the step check above runs anyway");
-  const versions = JSON.parse(readFileSync(new URL("../tooling/versions.json", import.meta.url), "utf8")) as { versions: Record<string, number> };
-  assert.equal(versions.versions["format.ui.last-locale"], 1, "the table names the format the descriptor's version carries");
 });
 
-test("UPG1-07: only the map's version of the secrets file is in the chain: the sealed envelope and the Home payload stay at 1 (user 2026-11-08)", () => {
-  const versions = JSON.parse(readFileSync(new URL("../tooling/versions.json", import.meta.url), "utf8")) as { versions: Record<string, number> };
-  assert.equal(versions.versions["format.secret-store.envelope"], 1);
-  assert.equal(versions.versions["format.secret-store.home-payload"], 1);
+test("UPG1-07: the secrets file is in the chain by its map version (user 2026-11-08)", () => {
   assert.ok(homeUpgradeDescriptors().some(descriptor => "file" in descriptor && descriptor.pattern === join("security", "secrets.json")));
 });

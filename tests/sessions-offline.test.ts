@@ -85,7 +85,6 @@ test("RAC-214 the home has no 说一句 (home talk)", () => {
   const talk = /home\.talk|home-talk|HOME_TALK|data-home-open-talk|data-home-talk/u;
   const offenders = productSources().map(path => relative(root, path)).filter(path => talk.test(text(path)));
   assert.deepEqual(offenders, []);
-  assert.doesNotMatch(text("tooling/gates/actions/host-actions.tsv"), /^home\.talk\./mu);
 });
 
 test("RAC-215 the Sessions routes are gone while workspace settings and Goal terminals keep their routes", () => {
@@ -95,12 +94,6 @@ test("RAC-215 the Sessions routes are gone while workspace settings and Goal ter
   assert.deepEqual(Object.keys(routes).filter(key => /\/api\/session-|workspaces\/[^ ]+\/sessions/u.test(key)), []);
   assert.ok(routes["GET <project>/api/plugins/io.molis.work.goals/goals/no-such-goal/terminals"], "Goal terminals keep their route (Goals', T-148)");
   assert.ok(routes["GET <project>/workspaces (page)"], "workspace pages keep answering (as a missing redirect, they have no management page)");
-});
-
-test("RAC-216 the action snapshot has no sessions.* and no home.talk rows", () => {
-  const actions = text("tooling/gates/actions/actions.tsv");
-  assert.doesNotMatch(actions, /^sessions\./mu);
-  assert.doesNotMatch(actions, /io\.molis\.work\.sessions/u);
 });
 
 const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([

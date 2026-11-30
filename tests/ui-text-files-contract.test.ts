@@ -61,7 +61,7 @@ test("FSS-46 (types): the samples compile as an author's package, and every mark
 });
 
 test("FSS-46 (types): each file has a current format version and a byte limit, and the limits are the ones the design names", () => {
-  // Not the numbers themselves: moving a format on changes tooling/versions.json and the JSON files, and nothing here.
+  // Not the numbers themselves: moving a format on changes the JSON files, and nothing here.
   assert.deepEqual(Object.keys(UI_FORMAT_VERSIONS), ["spec", "skin", "font", "locale", "languages", "registry"]);
   for (const version of Object.values(UI_FORMAT_VERSIONS)) assert.ok(Number.isInteger(version) && version > 0, `format version ${version}`);
   assert.deepEqual(UI_FILE_LIMITS, { spec: 262_144, skin: 65_536, font: 65_536, locale: 1_048_576, registry: 65_536, depth: 12 });

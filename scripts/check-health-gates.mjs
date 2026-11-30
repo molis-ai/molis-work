@@ -59,8 +59,6 @@ import { hostLineDetails, hostLineSummary, hostLinesWantText, reportHostLines } 
 import { hostEntryWidthSummary, measureHostEntryWidth } from "./gates/host-entry-exports.mjs";
 import { tableOwnerProblems } from "./gates/table-owners.mjs";
 import { pluginNameExceptionProblems, sameWordExceptionFiles } from "./gates/plugin-name-exceptions.mjs";
-import { versionOriginProblems } from "./gates/initial-versions.mjs";
-import { measureSchemaExecs, measureSchemaPatches, schemaExecsWantText, schemaPatchesWantText } from "./gates/schema-patches.mjs";
 import { specCoverageLine } from "./gates/spec-coverage.mjs";
 import { createLintMetrics, isLintFile, isOwnRepository, lintWantsText, scopedLintFiles } from "./gates/lint.mjs";
 import { createErrorMetrics } from "./gates/error-metrics.mjs";
@@ -167,7 +165,7 @@ const isVendoredSdk = (file) => /^vendor\/prologue-sdk\/.*\.tgz$/.test(file);
 // cannot hide from them in a directory of that name. `tests/`, `dist/` and `node_modules/` are still skipped.
 const FIXTURES_DIR = /(^|\/)fixtures\//;
 const isStructureSource = (file) => isSource(file) || (FIXTURES_DIR.test(file) && isSource(file.replace(FIXTURES_DIR, "$1")));
-const needsText = (file) => file === CALL_BUDGET_FILE || file.startsWith(CALL_BUDGET_ALLOWANCES) || file.startsWith(GIANT_REGISTRY) || isStructureSource(file) || oldNamesWantsText(file) || schemaPatchesWantText(file) || schemaExecsWantText(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || errorOwnersWantsText(file) || browserWantsText(file) || hostLinesWantText(file);
+const needsText = (file) => file === CALL_BUDGET_FILE || file.startsWith(CALL_BUDGET_ALLOWANCES) || file.startsWith(GIANT_REGISTRY) || isStructureSource(file) || oldNamesWantsText(file) || isTestFile(file) || structureWantsText(file) || docGateInputs(file) || lintWantsText(file) || splitsWantText(file) || errorOwnersWantsText(file) || browserWantsText(file) || hostLinesWantText(file);
 
 // A snapshot is a file list plus a reader: the working tree for the head, a commit read from the object database for the
 // merge-base (no checkout, so it cannot disturb the working tree or another session's worktree).
@@ -364,32 +362,6 @@ const vendoredSdk = {
   summary: (count) => `${count} vendored SDK`,
 };
 
-// 4. Compatibility code coming back: in-place table patching in source (scripts/gates/schema-patches.mjs).
-const schemaPatches = {
-  id: "schemaPatches",
-  measure(snapshot) {
-    return measureSchemaPatches(snapshot);
-  },
-  toBaseline: (count) => ({ schemaPatches: count }),
-  fromBaseline(json) { requireShape(Number.isInteger(json.schemaPatches), "schemaPatches"); return json.schemaPatches; },
-  grew: (head, ref) => (head > ref ? [`in-place schema patches ${ref} → ${head}; edit the v1 baseline schema directly in place`] : []),
-  lowered: (head, ref) => head < ref,
-  lines: (head, ref) => [`In-place schema patches: ${head}${ref !== undefined && ref !== head ? `, base ${ref}` : ""}`],
-  summary: (count) => `${count} schema patches`,
-};
-
-// 4b. Schema text run by hand, beside the baselines (`db.exec(X_SCHEMA_SQL)`, scripts/gates/schema-patches.mjs), counted per file.
-const schemaExecs = {
-  id: "schemaExecs",
-  measure: (snapshot) => measureSchemaExecs(snapshot),
-  toBaseline: (counts) => ({ schemaExecTotal: sumOf(counts), schemaExecs: counts }),
-  fromBaseline: (json) => perFile.fromBaseline(json, "schemaExecs"),
-  grew: perFile.grew("schema text run by hand", "put the tables in a v1 baseline's schema directly"),
-  lowered: perFile.lowered,
-  lines: (head, ref, env) => perFile.lines("Schema text run by hand", head, ref, env),
-  summary: (counts) => `${sumOf(counts)} schema execs`,
-};
-
 // 5. Compatibility code coming back (§4.1 "no compat logic"): words that keep an old shape alive, counted per source
 // file. A file may only lose them and a new file starts with none; a kept mechanism is recorded in the spec and stays in
 // the baseline. Scene "compatible" alone is ordinary vocabulary; identifiers built on it (compatibleRun) are counted.
@@ -432,7 +404,7 @@ const sourceCounts = SOURCE_COUNT_RULES.map((rule) => ({
   summary: (counts) => `${sumOf(counts)} ${rule.summary}`,
 }));
 
-const METRICS = [giantUnits, testImports, vendoredSdk, schemaPatches, schemaExecs, compatMarkers, ...sourceCounts];
+const METRICS = [giantUnits, testImports, vendoredSdk, compatMarkers, ...sourceCounts];
 // The structure gates (W1-05) live in scripts/gates/: each module says what to count, this file compares.
 METRICS.push(...structureMetrics({ isSource: isStructureSource, perFile, rekey, rekeyUnit, sumOf }));
 METRICS.push(...docGateMetrics({ perFile }));
@@ -457,8 +429,6 @@ const METRIC_BASE_INPUTS = {
   giant: isSource,
   testImports: isTestFile,
   vendored: isVendoredSdk,
-  schemaPatches: schemaPatchesWantText,
-  schemaExecs: schemaExecsWantText,
   compatMarkers: isSource,
   emptyCatchesInScripts: isSource,
   oldNames: (file) => isSource(file) || oldNamesWantsText(file),
@@ -604,11 +574,6 @@ const absolute = () => [...retiredRecordErrors(), ...METRICS.flatMap((metric) =>
 // The public API of the contracts and the plugin SDK against the snapshots in tooling/gates/api (scripts/gates/api-snapshot.mjs):
 // not a number that falls but a list that never changes silently. With a merge-base it also lists what changed against it.
 const apiSnapshots = () => checkApiSnapshots({ root, git, mergeBase });
-// Pre-development v1 guard (scripts/gates/initial-versions.mjs): every first-party store, format, action, manifest and artifact stays at v1 with zero upgrade steps.
-const versionOrigin = () => versionOriginProblems(headSnapshot, {
-  baseFiles: baseSnapshot?.files,
-  readBase: mergeBase ? (file) => gitMaybe(["cat-file", "blob", `${mergeBase}:${file}`]) : undefined,
-});
 const against = mergeBase ? `merge-base ${mergeBase.slice(0, 8)} (${options.base})` : "the local Git health baseline";
 
 // ---- --report --------------------------------------------------------------------------------------------------------
@@ -660,7 +625,7 @@ if (update) {
 
 // ---- the verdict -----------------------------------------------------------------------------------------------------
 const api = apiSnapshots();
-const errors = [...growth(), ...limitErrors(), ...callBudgetErrors(), ...absolute(), ...versionOrigin(), ...api.errors];
+const errors = [...growth(), ...limitErrors(), ...callBudgetErrors(), ...absolute(), ...api.errors];
 if (errors.length) {
   console.error(`Health gates failed against ${against}:\n- ` + errors.join("\n- "));
   // Gate self-tests capture both streams through pipes. Let Node drain them before exiting.

@@ -16,24 +16,13 @@ import path from "node:path";
  * a set or a table by its reader.
  */
 export const ARRAY_IDENTITIES = {
-  // A carrier is {file, key, pattern}; generate-versions.mjs applies every one of them, in no particular order.
-  "tooling/versions.json": { carriers: "self" },
-  // One row per exempted literal; version-declarations.mjs and initial-versions.mjs look rows up by file and name (or entry, row).
-  "tooling/gates/version-exceptions.json": { "": ["file", "name", "entry", "row"] },
   // Path lists: "the most specific path wins" (error-owners.mjs), so each list is a set.
   "tooling/gates/error-owners.json": { "owners.*.paths": "self", "platform.prefixes": "self" },
 };
 
-/**
- * What to run after a merge took or merged these files, in the order of REGENERATE_STEPS. `pnpm build` comes after
- * `versions:generate` (the build only checks the version outputs and fails while they are stale) and before the two snapshots that
- * read the built packages.
- */
+/** What to run after a merge took or merged these files, in the order of REGENERATE_STEPS. The API snapshot reads the source and needs no build. */
 export const REGENERATE_STEPS = [
-  { id: "versions", command: ["pnpm", "versions:generate"], matches: (file) => file === "tooling/versions.json" },
-  { id: "build", command: ["pnpm", "build"], needs: ["actions"] },
   { id: "api", command: ["pnpm", "api:update"], matches: (file) => file.startsWith("tooling/gates/api/") },
-  { id: "actions", command: ["pnpm", "actions:update"], matches: (file) => /^tooling\/gates\/actions\/[^/]+\.tsv$/.test(file) },
 ];
 
 /** The steps a list of merged paths needs, in order (a step with `needs` runs when any step it serves does). */

@@ -261,7 +261,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | 各包 README `## 开发要求` | `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime` 更新负责/不负责/不变量/必跑测试；被改造的插件包加不变量与测试 |
 | [cli-and-development.md](../../docs/cli-and-development.md) | `molis-work-plugin validate` 输出机器清单 |
 | `docs/platform/STATE-VOCABULARY.md`（新，生成） | 由门禁 `--table` 生成：owner、状态、家族、公开/内部、消费者；作者、评审、模型读同一份 |
-| [tooling/versions.json](../../tooling/versions.json) + `pnpm versions:generate` | 新合同 subpath 的 `contract.*` 入表；流水账模板的 `format.*` 入表；Manifest schema 是否升版按合同流程定 |
+| tooling/versions.json（已随第 113 批 `113-2` 退役） + `pnpm versions:generate` | 新合同 subpath 的 `contract.*` 入表；流水账模板的 `format.*` 入表；Manifest schema 是否升版按合同流程定 |
 
 ### 6.3 门禁、快照与测试
 
@@ -270,7 +270,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | 新 `scripts/gates/state-vocabulary.mjs` | contracts/SDK 里导出的 `*Status/*State/*Phase` 裸字符串联合按文件计数只减；新公开词汇必须走 `defineStateVocabulary`；家族必须合法 | 批 0 report-only，批 2 转强制 |
 | 新声明检查（可并入上一条） | Manifest 声明形状/上限/命名空间/终态；有代码声明的形态与兑现一致 | 批 2 |
 | [api-snapshot.mjs](../../scripts/gates/api-snapshot.mjs)（已有） | 新 contracts/SDK subpath 的公开面进 `tooling/gates/api/`；`pnpm api:update` | 批 0/1 |
-| [action-contract-snapshot.mjs](../../scripts/gates/action-contract-snapshot.mjs)（已有） | `state_machines.list@1`/`get@1` 进 `tooling/gates/actions/`；`pnpm actions:update` | 批 2 |
+| action-contract-snapshot.mjs（`scripts/gates/action-contract-snapshot.mjs`）（已随第 113 批 `113-2` 退役）（已有） | `state_machines.list@1`/`get@1` 进 `tooling/gates/actions/`；`pnpm actions:update` | 批 2 |
 | error-scan / error-owners（已有） | 新 `state_machines` 错误码家族要加 owner 条目（带理由，表只变严）；码以主人名开头；HTTP 映射只一处 | 批 1 |
 | security-invariants（已有） | 每条新不变量有拒绝测试并进 CI 集合；门禁逐行核对测试存在 | 批 2 |
 | doc-links / doc-citations（已有） | 新文档不断链；`skills/`、`AGENTS.md`、`CALL-CHAINS.md` 里的路径/命令/动作 id 必须存在 | 每批同 PR |
@@ -326,9 +326,9 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 
 - **新合同面**：contracts `./platform/state-vocabulary`、SDK `./state-machine`、Manifest `state_machines`、动作 `state_machines.list@1`/`get@1`、错误码家族 `state_machines.*`、流水账 `format.*`。按 [CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md) 阶段一在原版本改形状、阶段二（第一个装到开发机之外的版本起）升版本并设过渡期。
 - **Manifest 兼容**：字段可选；解析器当前不拒绝未知顶层字段（老宿主会忽略新字段）。第三方安装路径对外之前把字段定下来；一旦对外，按合同流程决定是否升 `manifest.schema`。
-- **子路径与描述符**：新 subpath 要有 `ContractDescriptor`（`contract.io.molis.work.platform.state-vocabulary`）、进 [tooling/versions.json](../../tooling/versions.json) 的 `contract.*`、并刷新 api 快照；`scripts/gates/contract-placeholders.mjs` 要求它不是“只有描述符、没人用”的空壳，第一个消费者与它同一个 PR。
+- **子路径与描述符**：新 subpath 要有 `ContractDescriptor`（`contract.io.molis.work.platform.state-vocabulary`）、进 tooling/versions.json（已随第 113 批 `113-2` 退役） 的 `contract.*`、并刷新 api 快照；`scripts/gates/contract-placeholders.mjs` 要求它不是“只有描述符、没人用”的空壳，第一个消费者与它同一个 PR。
 - **快照**：`pnpm api:update`、`pnpm actions:update`；PR 里写对固定引用的影响。
-- **版本表**：新合同 subpath 的 `contract.*`、流水账模板的 `format.*`、动作版本进 [tooling/versions.json](../../tooling/versions.json)；机器 `version` 是插件自己的数据，不进版本表；Manifest schema 是否升版单独拍板（建议阶段一不升）。
+- **版本表**：新合同 subpath 的 `contract.*`、流水账模板的 `format.*`、动作版本进 tooling/versions.json（已随第 113 批 `113-2` 退役）；机器 `version` 是插件自己的数据，不进版本表；Manifest schema 是否升版单独拍板（建议阶段一不升）。
 - **第三方最终强制（用户 2026-11-08）**：阶段一/过渡期提示；第三方安装正式对外开放后的阶段二，未申报不能上架/安装。合同、`validate`、安装预览与市场文档同批收紧；这项不改变阶段一的“先提示”。
 - **读取不兜底**：未知状态/未知机器版本硬拒绝，不读旧值回退；去掉状态必须带迁移步骤与 `validateUpgrade`。
 - **回滚**：每批独立可回滚；合同批次与实现批次分开合，失败不牵动数据。

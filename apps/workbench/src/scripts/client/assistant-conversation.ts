@@ -127,7 +127,11 @@ ${ASSISTANT_REVIEW_PART}
         // The next steps are the Host's: read the work again so a card that ran is no longer offered (FLOW-04).
         if (curId === work.work_id) { render(); void reload(); }
         // A card set aside leaves the list: focus moves to the next card, or back to the input when none is left.
-        if (hadFocus && curId === work.work_id) (node.isConnected ? node.querySelector("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input)?.focus();
+        // Staying in the conversation, focus is something to look at: the reread that follows adds the result under it and would
+        // pin the end into view, carrying the card's head off the top (BL-033). Let go of following and show it where it is.
+        const to = hadFocus && curId === work.work_id ? (node.isConnected ? node.querySelector("[data-ix-action], [data-ix-operation]") : (neighbour && neighbour.isConnected && neighbour.querySelector("button")) || input) : null;
+        if (to && thread.contains(to)) { scrollOwner()?.release(); to.focus({ preventScroll: true }); to.scrollIntoView({ block: "nearest" }); }
+        else to?.focus();
       } catch (error) { showWorkError(work.work_id, error); lock(false); if (hadFocus && button.isConnected) button.focus(); }
     } });
     if (node.querySelector("[data-assistant-adoption-confirm]")) host.records?.watchCard(node, work.work_id, card.card_id, card.revision);

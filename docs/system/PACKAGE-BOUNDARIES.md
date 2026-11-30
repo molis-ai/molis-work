@@ -101,11 +101,13 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
 4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件使用它，要在自己的 Manifest `capabilities.consumes` 里声明。
-5. `pnpm build` 之后跑 `pnpm actions:update`（系统动作记在 `tooling/gates/actions/host-actions.tsv`），改了公开合同再跑 `pnpm api:update`，提交 `tooling/gates/`。
+5. 改了公开合同就跑 `pnpm api:update`，提交 `tooling/gates/api/`。
 6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
 7. `pnpm boundary:check` 与 `node scripts/check-health-gates.mjs --base origin/main` 都要过。
 
 ### 不另建包的横向能力：技能目录
+
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。原 `packages/system-skills` 于 `113-5`（`D3-06`）并入 `plugins/content`。
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及第 42 批的 `skills.drafts.*`、`skills.cases.*`、`skills.trials.run`、`skills.versions.list`、`skills.lineage.dismiss`；采用在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
@@ -334,3 +336,25 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `plugins/official-integrations/rss` | 官方接入 | 9 | 1,635 | `catalog.ts` 513 | 2 | 2 | 2 | 在用 | 中 | 已审 |
 | `server` | 模块 | 18 | 1,182 | `continuity/service.ts` 185 | 1 | 3 | 2 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 8 | 359 | `sample-source.ts` 108 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
+
+## 8. 第 113 批的终态与五条主链
+
+第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
+
+**包数：** 75 个工作区包，做完后约 65 个，不新增包。
+
+- **删 5 个：** `packages/plugin-sandbox`、`packages/im-ui`、`apps/server`、`horizontal/evidence`、`horizontal/home`。
+- **并掉 5 个只有一个使用者的小包：** `modules/attention-resumption`、`modules/context-ledger`、`horizontal/automation-recommender`、`horizontal/kit`、`horizontal/person-settings`。
+- **合并：**
+  - GitHub、Gmail、RSS 三个官方集成包并成一个；
+  - `packages/system-skills` 并入 `plugins/content`。
+
+每条主链只有一个入口，不得再有第二条路：
+
+| 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
+| --- | --- | --- | --- |
+| 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/project-approvals`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
+| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
+| 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
+| 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |
+| 刷新 | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端分发：`apps/workbench`；插件接口：`packages/plugin-sdk`；类型：`packages/contracts` 的 `platform/refresh` | 分裂的 SSE；`/view-revision` 轮询；全页 `location.reload()`；野生 `setInterval`；无参全局失效广播 |

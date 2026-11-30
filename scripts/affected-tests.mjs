@@ -99,7 +99,7 @@ if (builtSource) checks.push({ command: "pnpm build", why: "sources, scripts or 
 if (changes.length) checks.push({ command: "pnpm boundary:check", why: "package boundaries, READMEs and owners" });
 if (changes.length) checks.push({ command: "node scripts/check-health-gates.mjs --base origin/main", why: "the numbers that may only fall, API snapshots, translations, doc references" });
 if (result.ui.length) checks.push({ command: "node scripts/gates/page-assets.mjs --base origin/main", why: "page resources may only shrink (after pnpm build); also the light/dark and three-width screenshots of the PR template" });
-if (touches(/(?:^|\/)package\.json$|src-tauri\/|^docs\/releases\//) || result.storage.length) checks.push({ command: "node scripts/verify-release-versions.mjs", why: "version carriers and the per-database version table" });
+if (touches(/(?:^|\/)package\.json$|src-tauri\/|^docs\/releases\/|^apps\/local-host\/src\/product-version\.ts$/)) checks.push({ command: "node scripts/verify-release-versions.mjs", why: "the product version and the files that carry it" });
 if (changes.length) checks.push({ command: "node scripts/check-secrets.mjs", why: "before you push" });
 
 // ---- output ---------------------------------------------------------------------------------------------------------------

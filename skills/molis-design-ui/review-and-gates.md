@@ -18,7 +18,7 @@
 
 ## 2. 自动化门禁速查命令（本机多会话统一加 `--jobs 1`，先 `pnpm build`）
 
-> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：`pnpm plugin-styles:check`、`pnpm page-assets:check`、`pnpm actions:update`、`tooling/versions.json` 及 `pnpm studio:replay` 仅作为过渡期必跑门禁适用至 `113-2`/`113-8` 退役或降级为按需工具前。
+> 提醒：仓库锁定 `Node 24.15.x` 与 `pnpm 11.9.0`；改完源码先跑 `pnpm build`（或单包 `pnpm --filter <包> run build`），**本机不跑全量**（全量交 CI `full-suite` 标签）。另注：`pnpm plugin-styles:check`、`pnpm page-assets:check` 仅作为过渡期门禁适用至 `113-2` GB（原 G2）退役或降级为按需工具前；旧 `pnpm studio:replay` 随 `113-5` 波 2 删旧 DSL（K 线）退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70／决定 74）；动作快照与中央版本表已在 `113-2` GA（`#2392`）退役。
 
 ### A. 设计系统、样式与边界门禁（必跑；`pnpm plugin-styles:check` 适用至 `113-2`/`113-8` 降级或退役前）
 ```bash
@@ -64,9 +64,7 @@ node scripts/run-tests.mjs \
   tests/menu-exit-motion.e2e.test.ts \
   --jobs 1
 
-# 改了 skills/molis-plugin-dev/ 或 horizontal/plugin-studio/src/agent-prompts.ts 时必跑（113-5/113-8 退役旧 380 条回放门禁前适用）
-pnpm studio:replay
-pnpm studio:replay smoke
+# 旧 380 条回放门禁（pnpm studio:replay）随 113-5 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替（决定 70 / 决定 74）
 ```
 
 ---

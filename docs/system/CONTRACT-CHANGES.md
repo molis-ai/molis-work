@@ -21,7 +21,7 @@
 | --- | --- | --- |
 | `packages/contracts` 的公开子路径 | `packages/contracts/package.json` 的 `exports` | 没有版本号；形状记在公开 API 快照 `tooling/gates/api/contracts/<子路径>.txt`，`pnpm health:check` 对照源码，有任何不同就失败，有意改用 `pnpm api:update`（第 3 节第 6 条）。新子路径不能只导出一个没人用的 `ContractDescriptor` 占位，`pnpm health:check` 的占位子路径规则（`scripts/gates/contract-placeholders.mjs`）直接失败 |
 | `packages/plugin-sdk` 的出口 | `packages/plugin-sdk/src` | 同上，快照是 `tooling/gates/api/plugin-sdk/index.txt` |
-| 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 每个能力定义的 `version`；被固定的引用写成 `capability_id@version` 加提供方。形状记在动作合同快照 `tooling/gates/actions/`，`pnpm test:contracts` 对照，有意改用 `pnpm actions:update`（第 3 节第 6 条） |
+| 动作（能力）的身份、输入输出 schema | `packages/contracts/src/platform/actions.ts`；各插件 Manifest 的动作声明；规则见 `specs/action-architecture/spec.md` §3 | 每个能力定义的 `version`；被固定的引用写成 `capability_id@version` 加提供方。变化写进 PR「公开合同与 API 影响」一栏（第 3 节第 6 条） |
 | 插件 Manifest 的格式与升级声明 | 类型在 `packages/contracts/src/platform/plugin-manifest.ts`（经 `platform/plugin` 子路径导出），校验与版本比较在 `packages/plugin-sdk/src/manifest.ts`（成果类型的声明检查在同包的 `artifact-declarations.ts`）；用法见 `docs/platform/PLUGIN-DEVELOPMENT.md`「插件版本升级」 | Manifest `version`（SemVer）；`upgrade_compatibility.compatible_from_versions` / `migratable_from_versions`。内置插件的 `version` 跟产品版本，只在发布 PR 里改（`docs/releases/POLICY.md`）；开发前阶段（阶段一）所有内置能力 `version` 与合同版本字段均保持 v1 原地修改，1.0 阶段二起再按合同升版本 |
 | MCP 工具名与参数 | `apps/mcp`；`docs/mcp.md` | 工具名即身份；手册随它改 |
 | 对外合同 id | 现在没有（Casebook 的 `molis-work.casebook.*` 已于 2026-10-10 删除；以后出现新的对外合同 id，就在这里登记） | 合同 id 里的版本 |
@@ -31,7 +31,7 @@
 
 产品只有一个版本，根包、桌面端、Tauri 和内置插件的 Manifest 同版，工作区包保持私有 0.0.0；每次发布有说明、CHANGELOG 和检查单。2026-11-02 用户定复位为 0.1.0，2026-11-06 释放旧 GoalBoard `v0.1.0` 名称后现行产品载体及内置 Manifest 统一为 0.1.0（见 [版本策略](../releases/POLICY.md)）。
 
-能力定义的 `version`、Home 库与带版本文件的结构版本、成果格式版本是各自合同的版本，不跟产品版本走。**开发前阶段（2026-11-26 定）**：这些持久化存储、文件格式、动作、Manifest 与成果格式版本一律固定为 `1`（由 `scripts/gates/initial-versions.mjs` 强制守住），原地修改 v1 基线与全部消费者，零 `upgrades` 升级段、零兼容分支；第 4 节的读取兼容与持久化升级链均暂缓至 1.0.0 首次外部安装起启用。
+能力定义的 `version`、Home 库与带版本文件的结构版本、成果格式版本是各自合同的版本，不跟产品版本走。**开发前阶段（2026-11-26 定）**：这些持久化存储、文件格式、动作、Manifest 与成果格式版本一律固定为 `1`（开发规范约定；原 v1 锁定门禁已随第 113 批 `113-2` G1 退役），原地修改 v1 基线与全部消费者，零 `upgrades` 升级段、零兼容分支；第 4 节的读取兼容与持久化升级链均暂缓至 1.0.0 首次外部安装起启用。
 
 ## 3. 阶段一：现在，不留兼容期
 
@@ -40,13 +40,13 @@
 3. **动作、Manifest、MCP 工具名和宿主 API 在阶段一按现行 v1 原地改。** 形状改动仍要刷新 API / 动作快照、说明对调用方的影响。已保存的调用按现行合同校验，版本不存在或输入不合要求时明确失败。阶段二从 1.0.0 首次外部安装开始，届时按第 4 节升版本并设过渡期。
 4. **Home 库与带版本文件在开发前阶段固定为第 1 版，原地修改基线，零升级段、零金样（2026-11-26 定）。** 无论平台库、内置插件库、分区库还是带版本 JSON 文件，改结构一律直接原地更新 v1 基线，版本号保持 `1`、`upgrades` 保持空数组 `[]`，不写 `n → n+1` 升级步骤、不维护开发金样；旧本机开发 Home 直接删除并干净重建。通用升级引擎代码（`home-upgrade.ts`、`sqlite-upgrade.ts`、`versioned-file.ts` 等）仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
 5. **外部已经在用的名字**（Runtime 用的 MCP 工具名）：改动是产品决定，先问用户，PR 里列新旧名，外部插件同步。
-6. **门禁守着**：源码里的兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）按文件计数，只许减少，新文件从零（`pnpm health:check`）；`scripts/gates/schema-patches.mjs` 全面禁止源码中的 `ALTER TABLE` 与 `ensureSqliteColumn(`。
+6. **门禁守着**：源码里的兼容标记（`legacy`、`compat`、`@deprecated`、`backfill`）按文件计数，只许减少，新文件从零（`pnpm health:check`）。开发前阶段不写 `ALTER TABLE` 或补列，表结构直接原地改 v1 基线（开发规范约定，就地补表计数门禁已随 `113-2` G1 退役）。
 
-   **开发前全量 v1 门禁（`scripts/gates/initial-versions.mjs`）。** 随 `pnpm health:check`（源码静态扫描 `versionOriginProblems`）与 `pnpm test:contracts`（`tests/initial-versions-check.test.ts`）强制执行：除 `product.release`、内容版本（提示词/角色/方法）及 `tooling/gates/version-exceptions.json` 登记的非数据版本常量外，全部持久化库、文件格式、动作、Manifest、成果格式与源码 `*VERSION` / `/* @version <entry> */` 常量必须为 `1`，且禁止任何基线、带版本文件或插件库声明包含非空 `upgrades` 升级段。开发前阶段已移除 `store-versions.mjs`、`store-schemas.mjs`、`golden-homes.mjs`、`stores.tsv`、同版/复位例外名单及开发金样。
+   **开发前全量 v1**：持久化库、文件格式与动作保持干净 v1、零 `upgrades` 升级段，由开发规范约定；原 `scripts/gates/initial-versions.mjs`、`tooling/versions.json` 与版本声明检查已随第 113 批 `113-2` G1 退役（决定 70）。
 
    **公开 API 快照门禁**（`scripts/gates/api-snapshot.mjs`，口径在 `tooling/gates/README.md`「公开 API 快照」）：`packages/contracts` 每个子路径和 `packages/plugin-sdk` 的公开 API 由编译器的声明输出生成（名字加签名，去注释），入库在 `tooling/gates/api/`。`pnpm health:check` 把源码生成的内容和入库的快照比，有任何不同就失败：加、删、改签名、新子路径没有快照、已删子路径的快照还在、快照被手改。有意改 API 的 PR：先改代码，再跑 `pnpm api:update`，提交 `tooling/gates/api/` 的变化，并在 PR「公开合同与 API 影响」一栏写这个变化对插件和调用方的影响（`.github/pull_request_template.md`）。
 
-   **动作合同快照门禁**（`scripts/gates/action-contract-snapshot.mjs`，口径在 `tooling/gates/README.md`「动作合同快照」，跑在 `pnpm test:contracts` 的 `tests/action-contract-snapshot.test.ts`）：每个内置 Manifest 声明的动作与消费场景，一行一个 `capability_id@version`，写明提供方、种类、谁能调（受众、权限）和输入、输出 schema 的哈希，入库在 `tooling/gates/actions/`；宿主登记的无 Manifest 动作与消费场景另记在同目录的 `host-actions.tsv` 与 `host-scenes.tsv`。有意改：`pnpm build` 后 `pnpm actions:update`，提交 `tooling/gates/actions/`，把命令打印的变化写进 PR「公开合同与 API 影响」一栏。
+   动作合同快照（`tooling/gates/actions/`）已随 `113-2` G1 退役：动作身份、受众与输入输出的变化写进 PR「公开合同与 API 影响」一栏，仓库内固定引用同 PR 改完。
 
 7. **非迁移类现行机制**见下节「当前保留机制」：它们仅记录不属于数据迁移/历史兼容的现行产品能力或第三方依赖路径，不是申请迁移或读时兼容的例外通道。
 8. **破坏性变更记录**：影响开发机或安装器的破坏性合同变更（如 MCP 工具名变更），在 `docs/releases/CHANGELOG.md` 的 `[Unreleased]` 与 PR 描述中写明受影响的消费者。
@@ -67,7 +67,7 @@
 
 ### 存储版本变更登记
 
-**开发前阶段已停用（2026-11-26 决定 69）。** 产品尚未对外发布，零存量用户、零旧 Home 保留、零数据迁移。全部持久化 SQLite 库与带版本文件固定为版本 `1`（由 `scripts/gates/initial-versions.mjs` 强制锁死），改结构直接原地修改 v1 基线，不再维护库版本变更登记表或 `store-versions.mjs` 门禁。历史复位记录保存在 Git 历史中；待未来 1.0.0 正式对外发布启用阶段二升级链时，再按需启用版本变更登记。现行各库与带版本文件参考清单见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)。
+**开发前阶段已停用（2026-11-26 决定 69）。** 产品尚未对外发布，零存量用户、零旧 Home 保留、零数据迁移。全部持久化 SQLite 库与带版本文件固定为版本 `1`（开发规范约定），改结构直接原地修改 v1 基线，不再维护库版本变更登记表或 `store-versions.mjs` 门禁。历史复位记录保存在 Git 历史中；待未来 1.0.0 正式对外发布启用阶段二升级链时，再按需启用版本变更登记。现行各库与带版本文件参考清单见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)。
 
 ## 4. 阶段二：起点之后，读取兼容
 
@@ -430,3 +430,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 - **2026-11-28 第 109 批：项目里的插件也能单独选模型**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)；现行规则见 [S-60](security-invariants/S-60.md)）：只放宽，版本仍是 1。签名沙箱包在项目里的实例声明 `effects.modelSettings` 不再在启动或升级预检时以 `plugin.declaration_invalid` 拒，照样得到 `sdk.model.settings`；沙箱合同里 `project_instance` 操作可以声明 `modelSettings`（`sandbox.invalid_contract` 只拒 `project_instance` 不是 `true`，原文 `A project instance cannot declare Home-only effects` 改为 `Operation project_instance must be true when declared`）。选择按安装存在 Home 一级（`<Home>/plugin-files/<安装>/.model-settings/preference.json`），各项目共用；不留数据地卸载、且哪里都不再安装着时删去。调用方影响：仓库内无消费者需要改；外部包作者可以在项目里使用 `sdk.model.settings`。
 - **2026-11-28 第 109 批：项目里的插件页面在命令完成后自动重新读取**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)）：插件的命令在一个项目里完成后，宿主让这个插件在这个项目里的页面重新读取（它的 `/view-revision` 前进），和原先 Home 级插件一样，插件不必自己调 `services.ui.invalidate`；查询、被拒或取消的命令不动它，定时唤醒回执里写 `view_changed: false` 的照旧不动。只放宽，形状与版本不变。调用方影响：仓库内无消费者需要改；已在命令里自己调 `invalidate` 的插件照常可用（多前进一次，页面照样只重读一次最新的）。
 - **2026-11-28 第 109 批：插件路由默认提交上限统一 12 MiB**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)；现行规则见 [S-03](security-invariants/S-03.md)）：Manifest 的路由没写 `max_body_bytes` 时，宿主在每个项目里都最多读 12 MiB UTF-8 字节（`apps/local-host/src/plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，原先项目里是 256,000），声明了照声明读，可以更小。`PluginRouteDeclaration.max_body_bytes` 的说明随之改；形状与版本不变。调用方影响：仓库内无消费者需要改；靠默认 256,000 拒大请求的插件要自己声明更小的上限。
+- **2026-11-30 第 113 批 `113-3A`：插件身份、统一权限服务、刷新与分页、资产引用的合同先行**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 2 节）：只新增，不改任何调用方，行为不变。
+  - **新子路径四个：**
+    - `platform/plugin-identity`：`PluginUuid`、`PLUGIN_UUID_PATTERN`、`isPluginUuid`、`pluginSubjectKey`、`pluginLibraryPath`、`PLATFORM_ID_PREFIX`；
+    - `platform/permissions`：统一权限服务的公共类型、`permissionScopeKey`、`subjectKeyOf`、能力名写法 `capability.*` 与保留前缀 `RESERVED_CAPABILITY_PREFIXES`、调用主体 `CallPrincipal` 与 `isDirectHuman`、`permissionSubjectOf`、效应 `EffectClass`；
+    - `platform/refresh`：`PluginRefreshPolicy`、统一刷新的输入输出、`InvalidateTarget`、游标分页 `PageRequest` / `Page<T>`；
+    - `platform/asset-ref`：`AssetUuid`、`AssetRef`、`AssetSnapshot`、`AssetBlobInfo`、`AssetResolution`、`isAssetUuid`。
+  - **`PLATFORM_ID_PREFIX` 搬家：** 搬到身份文件，`platform/plugin` 原处照旧转出，名字和值都不变。
+  - **Manifest 加可选 `local_access`：** 形状是 `{ files?, network?, reason_text }`。插件代码要直接读写本机文件或自行联网时声明；安装时问一次的那一问，在第 113 批后续步骤里接上。SDK 只核形状，没声明的插件不受影响。
+  - **SDK 新增：** `mintPluginUuid`、`mintAssetUuid`，并转出 `isPluginUuid`、`isAssetUuid`。
+  - **以后哪里会用：** 第 113 批后续步骤把 Manifest、内置常量、授权、分区库和路由换到 `plugin_uuid` 上，那时再按各自的 PR 记录调用方影响。
+  - **快照：** API 快照新增四份，`contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` 随之刷新。

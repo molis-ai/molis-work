@@ -123,7 +123,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
      - 中途改了开关：这条记忆从下一轮退下，这一跑不失败；真撤权仍走 `revoked`。
      - 「不记」不在 `restrictions` 里（它只管读）：Work 自己的提取器（`prologue-memory-formation.ts`）和自动采纳策略（`prologue-memory-promotion.ts`）按分类跳过；模型的提议只是候选，要本人采纳才成为记忆，由本人决定。
   4. **范围和身份层面的判断**（项目在删除中、个人记忆不给插件、整个插件不许用）：按整次操作判，新形状够用。范围读被拒时改为抛 `MEMORY_SCOPE_DENIED`，不再返回空列表，记忆管理页要按「读不到」显示，不按「没有」显示。
-- **Agent 入参与运行控制（上游 R4-01，#195 评审通过、等 CI 合入，提交号待报；全文 `agent-args.md`）。** Work 现在只往 `mount.textResources` 放东西，不往 SDK 的资料源和成果注册表登记，也不调 `sleep`。但有三处要跟着改：撤回补充调了 `withdrawSteer`，按被删的两个错误码分支；工具调用纠正认 `tool-not-declared`；Coding 时间线认 `MODEL_TOOL_NOT_DECLARED`（见最后一条）。换包时要跟的：
+- **Agent 入参与运行控制（上游 R4-01，#195，`4787852bc`；全文 `agent-args.md`）。** Work 现在只往 `mount.textResources` 放东西，不往 SDK 的资料源和成果注册表登记，也不调 `sleep`。但有三处要跟着改：撤回补充调了 `withdrawSteer`，按被删的两个错误码分支；工具调用纠正认 `tool-not-declared`；Coding 时间线认 `MODEL_TOOL_NOT_DECLARED`（见最后一条）。换包时要跟的：
   - **Work 不用 `mount: "all"`（`C-11`）。** 上游最终改为：省略 `mount` 的默认值不变（不挂资料源和成果），另加 `mount: "all"` 让 App 显式要全部。资料源和成果没有空间字段，Work 一个 Home 一台 Runtime 托多个空间，要全部就会跨空间。所以 `prologue-run.ts` 只在有文字资料时才给 `mount` 的现状不用改；以后若往 SDK 注册表登记资料源或成果，按调用方所在分区逐项点名，不用 `"all"`。子代理不点名时拿父级这一跑的 `mount`，与「默认继承父级」一致。确切写法等上游 PR 开出后再核。
   - **`mode` 每次都显式传。** 没点名的跑，默认从 `plan` 变为「沙箱可写用 `build`，否则 `read-only`」。Work 的 `PrologueStartInput.mode` 是必填，创作台 `plugin-builder.ts` 也显式给，现在没有漏传；换包时 R 再核一遍有没有新的起跑路径。
   - **`skillNames` 点了没装的名字：** 改为滤掉并记诊断，Work 不再把它当错误。`guardrailNames` 点了没装的仍报错，错误码改名，Work 按上游新码转译，不做旧码映射。

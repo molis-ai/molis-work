@@ -221,7 +221,7 @@ test('moved redirect batches stay non-claimable and batch 91/92-105 dependencies
   assert.deepEqual(nodes['105.1'].hard, ['39.1', '39.2', '100.2', '91.2', ...U66]);
   assert.ok(nodes['62.1'].hard.includes('105.1'));
   assert.deepEqual(nodes['105.2'].hard, ['100.2', ...U66]);
-  assert.ok(nodes['65.1'].hard.includes('105.1'));
+  assert.ok(nodes['115.2'].hard.includes('105.1'));
   for (const id of [
     '91.0a', '91.0b', '91.0c', '91.1', '91.2', '91.3', '91.4', '91.5', '91B.1', '91B.2', '91B.3', '91B.4',
     '92.1', '92.2', '92.3', '93.1', '93.2', '94', '95.1', '95.2', '95.3', '96.1', '96.2', '97.1', '97.2', '98', '99',
@@ -284,14 +284,16 @@ test('decision 66/70 chain 44B → 106～109 → 113 → 110～111 is a hard ser
   for (const x of seen) assert.ok(/^(44B|10[6-9]|11[0-3])\./.test(x), `111 ancestor outside chain: ${x}`);
   // 决定 66 点名的下游批次：整批或指定项等 111
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
-  ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '60.1', '60.2', '63.1', '63.2', '76', '85', '114.1', '86.1', '86.2', '54',
-    '56.3', '64.3', '67.1', '67.1b', '70d', '73.3', '75.1', '75.3', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.1', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
+  ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '63.1', '63.2', '76', '114.1',
+    '56.3', '73.3', '75.1', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.1', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
+  // 决定 73 的 115～126 专项由第 1 步等 111
+  for (let b = 115; b <= 126; b++) waits(`${b}.1`);
   // 48、68、77、78、82 与 73-A、83-A 已于 11-29 并入 114（决定 71），由 114.1 等 111
   for (const b of ['43', '45', '46', '52', '53', '55', '62', '63A', '65', '66', '69', '71', '83', '84', '89']) {
     for (const n of snapshot.batches.find(x => x.id === b).nodes) if (!n.moved) waits(n.id);
   }
   // 只有部分条目等 111 的单元用部分前置，不整项挡住
-  for (const id of ['70a', 'SRV-1', 'SRV-2', 'SRV-5', 'SRV-6', 'SRV-7']) assert.ok(nodes[id].partial.includes('111.3'), `${id} partial 111`);
+  for (const id of ['SRV-1', 'SRV-2', 'SRV-5', 'SRV-6', 'SRV-7']) assert.ok(nodes[id].partial.includes('111.3'), `${id} partial 111`);
   // 56.2、64.1 等批内没点名的项不被误挡
   for (const id of ['56.1', '64.1', '67.2', '73.1', '104.1']) assert.ok(!nodes[id].hard.includes('111.3'), `${id} should not wait for 111 directly`);
 });
@@ -358,19 +360,47 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.ok(dec70 && dec70.includes('双仓全量体验瘦身'), `missing parsed Decision 70 tooltip in batch 113: ${JSON.stringify(b113.cond)}`);
   assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68（待定）：') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
   assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70（待定）：')), 'missing parsed Decision 70 tooltip in REL-5');
-  assert.ok(template.includes('开工时间另定，01～113 不等它'), 'template.html STAGES should cover 01～113');
+  assert.ok(template.includes('开工时间另定，01～126 不等它'), 'template.html STAGES should cover 01～126');
 });
 
-test('batch 114 (decision 71) is an 8-step serial chain and the studio batches it absorbed are marked moved', () => {
+test('batch 114 (decision 71) is a serial chain and the studio batches it absorbed are marked moved', () => {
   const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
-  assert.equal(snapshot.batches.find(x => x.id === '114').items.length, 8);
-  for (const k of ['113.8', '111.3', '91B.3', '104.1', '62.3', '63.2', '64.2', '70e']) assert.ok(nodes['114.1'].hard.includes(k), `114.1 waits for ${k}`);
+  assert.equal(snapshot.batches.find(x => x.id === '114').items.length, 9);
+  // 62-1B、64-2、70-7 于 11-30 改归 124-2、121-3、123-5（决定 73）
+  for (const k of ['113.8', '111.3', '91B.3', '104.1', '124.2', '63.2', '121.3', '123.5']) assert.ok(nodes['114.1'].hard.includes(k), `114.1 waits for ${k}`);
   for (let i = 2; i <= 8; i++) assert.deepEqual(nodes[`114.${i}`].hard, [`114.${i - 1}`]);
+  assert.ok(nodes['114.9'].hard.includes('114.8'), '114.9 (old 86-B) waits for 114.8');
   for (const id of ['48.1', '48.6', '68.1', '68.5', '73.1', '77.1', '77.2', '78', '82.1', '82.2', '83.1']) {
     assert.equal(nodes[id].moved, 1, `${id} moved`);
     assert.deepEqual(nodes[id].hard, [], `${id} has no prerequisites left`);
   }
-  for (const [id, need] of [['67.2', '114.2'], ['71.2', '114.4'], ['73.3', '114.4'], ['83.3', '114.8'], ['86.2', '114.8'], ['89.2', '114.7'], ['89.3', '114.7']]) {
+  for (const [id, need] of [['115.13', '114.2'], ['126.3', '114.4'], ['73.3', '114.4'], ['121.4', '114.8'], ['120.5', '114.7'], ['89.3', '114.7']]) {
     assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
   }
+});
+
+test('decision 73 module lines 115～126 are serial chains, absorb the moved items, and cross-line step waits stay partial at batch level', () => {
+  const byId = Object.fromEntries(snapshot.batches.map(b => [b.id, b]));
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  const steps = { 115: 15, 116: 5, 117: 9, 118: 7, 119: 8, 120: 6, 121: 5, 122: 4, 123: 6, 124: 7, 125: 5, 126: 3 };
+  for (const [b, n] of Object.entries(steps)) {
+    assert.equal(byId[b].items.length, n, `item count of ${b}`);
+    for (let i = 2; i <= n; i++) assert.equal(nodes[`${b}.${i}`].hard[0], `${b}.${i - 1}`, `${b}.${i} follows ${b}.${i - 1}`);
+    for (const h of ['113.8', '111.3']) assert.ok(nodes[`${b}.1`].hard.includes(h), `${b}.1 waits for ${h}`);
+  }
+  for (const id of ['43.1', '43.2', '45.1', '46.1', '52.1', '53.2', '54', '55.1', '56.1', '56.2', '60.1', '62.3', '63A.0', '64.4', '65.1', '67.2', '69.1', '70b', '70e', '70g', '71.1', '75.3', '83.3', '84.1', '85', '86.1', '86.2', '89.1', '89.2']) {
+    assert.equal(nodes[id].moved, 1, `${id} moved`);
+    assert.deepEqual(nodes[id].hard, [], `${id} has no prerequisites left`);
+  }
+  for (const id of ['62.0', '62.1', '62.2', '63.1', '63.2', '65.0', '70a', '70f', '73.3', '75.1', '89.3', '105.1', '105.2']) assert.ok(!nodes[id].moved, `${id} stays`);
+  // 跨专项只等写明的那一步：按批的图上记作部分前置，不成批级环
+  assert.ok(!byId['114'].pre.includes('121') && byId['114'].soft.some(s => s.id === '121' && s.k === 'p'));
+  assert.ok(byId['126'].pre.includes('115'), '126-3 waits for the last step of 115');
+  assert.ok(nodes['119.6'].hard.includes('57') && nodes['57'].partial.includes('119.2'));
+  for (const id of ['116.5', '117.8', '120.4', '121.3', '122.3', '115.13', '126.2']) assert.ok(nodes['76'].hard.includes(id), `76 waits for ${id}`);
+  assert.ok(!nodes['76'].hard.includes('126.3'), '76 does not wait for 126.3');
+  assert.ok(nodes['121.4'].partial.includes('76'), '121.4 waits for 76 only for the related evidence');
+  // 起步时 115～126 都不可领（等 113、111）
+  const D = apply(snapshot, {});
+  for (const b of Object.keys(steps)) assert.equal(D.state[b], 'wait', `${b} waits`);
 });

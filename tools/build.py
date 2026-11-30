@@ -1,12 +1,16 @@
 import json,os,re,sys,collections
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
-from data import FINAL,MOVED
+from data import FINAL,MOVED,CHAINS
 DATA,TPL,OUT=sys.argv[1:4]
 d=json.load(open(DATA));N={n['id']:n for n in d['nodes']};T=d['batches']
 prog=json.load(open(sys.argv[4]))
 bid=lambda x:re.match(r'((?:SRV|REL)-\d+|\d+[A-Z]?)',x).group(1)
 B=sorted({bid(u) for u in N},key=lambda x:(2 if x.startswith('SRV') else 1 if x.startswith('REL') else 0,int(re.sub(r'\D','',x)),re.sub(r'[\d-]','',x)))
 par=collections.defaultdict(set);soft=collections.defaultdict(dict);prereq=collections.defaultdict(set);ext=collections.defaultdict(list);decs=collections.defaultdict(dict);stage={}
+last={}
+for u in N:
+    if bid(u) in CHAINS:last[bid(u)]=max(last.get(bid(u),u),u,key=lambda x:int(x.split('.')[1]))
+def step(t):return bid(t) in CHAINS and t!=last[bid(t)]
 for u,n in N.items():
     b=bid(u);stage[b]=n['stage'];prereq[b].add(json.dumps(sorted((t,k) for t,k,_ in n['deps'])))
     for x in re.split('；',n['ext']):
@@ -16,13 +20,13 @@ for u,n in N.items():
     if b==FINAL:continue
     for t,k,_ in n['deps']:
         if bid(t)==b:continue
-        if k=='h':par[b].add(bid(t))
+        if k=='h' and not step(t):par[b].add(bid(t))
 for u,n in N.items():
     b=bid(u)
     if b==FINAL:continue
     for t,k,_ in n['deps']:
         tb=bid(t)
-        if k!='h' and tb!=b and tb not in par[b]:soft[b].setdefault(tb,k)
+        if (k!='h' or step(t)) and tb!=b and tb not in par[b]:soft[b].setdefault(tb,'p' if k=='h' else k)
 def anc(u):
     s=set();st=list(par[u])
     while st:

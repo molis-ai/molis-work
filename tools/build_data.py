@@ -1,7 +1,7 @@
 import re,json,sys,collections,os
 G,R,OUT=sys.argv[1:4]
 sys.path.insert(0,G)
-from data import N,L,M1_HARD,M1_PART,FINAL,M1,MAP,MOVED
+from data import N,L,M1_HARD,M1_PART,FINAL,M1,MAP,MOVED,STAGE
 SHA=sys.argv[4] if len(sys.argv)>4 else '838dfea76c8f7d963591d5b3bc999ecf82fc851a'
 rows=[(n[0],n[1],n[2],list(n[3]),n[4]) for n in N]
 ids={r[0] for r in rows}
@@ -27,6 +27,7 @@ def load(b):
     head=t.split('\n')[0]
     title=clean(head.split('·',1)[1])
     m=re.search(r'阶段 (\d)',t[:400]); stage=m.group(1) if m else ('S' if b.startswith(('SRV','REL')) else '2')
+    stage=STAGE.get(b,stage)
     intro=re.search(r'^## 给人讲清楚\n(.*?)^## ',t,re.S|re.M).group(1).strip().replace('\n',' ')
     ask=''
     if '需要你做的' in intro:

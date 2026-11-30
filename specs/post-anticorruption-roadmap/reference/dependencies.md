@@ -700,7 +700,7 @@ flowchart LR
 | `113-3` / `113-4` / `113-7` | 均等 `113-2`，三路正交并行（上游 `molis-prologue` 源码更可提前推进）；`113-3` 建成唯一长期 `UnifiedPermissionService`（默认 `permanent` 卸载重装不清理、**域内跨能力默认放行 `via: "scope_default"`**、零 TTL、10 类行为即授权、11 跨时间模块薄三口）、目录两层模型、`CallPrincipal`/`EffectClass`/6→1 内部网关与高危越权止血；`113-4` 撤销原 `D-65` 并表改为全插件统一独立分库 WAL（6 遗留插件迁出 `molis-work.db`，留唯一 `PartitionPluginHost`，清插件间 4 层门/微权/自用围栏）、Home 69→4 存储收敛、Artifact+ProcessItem/6→1 CAS/4→1 调度/消 160 哈希动作/消 `personal-space/` 异形目录及 `B-01..16`/无限分屏懒加载；`113-7` 完成上游 12 项 P0 去分类、去版本/Schema 锁、清 `XC-P01..P28` 跨能力壁垒、默认永不过期长期授权与唯一一次 `vendor/prologue-sdk/` 换包（免除 `91-2` 重复换包） | [113-3](batches/113.md#batch-113-item-3)、[113-4](batches/113.md#batch-113-item-4)、[113-7](batches/113.md#batch-113-item-7) |
 | `113-5` / `113-6` | 均等 `113-3` 与 `113-4`，两路正交并行：`113-5` 落地插件彻底大一统（100% 删签名、统一单 `ExtensionHost` 进程［A1］、迁 `goals` 统一懒加载 `srcdoc`［A2，废原 `D-66` 双轨］、唯一 `plugin_uuid` 同名交 AI 判断、删插件版本与冗余 Schema 校验 + 可选迁移工具包 `supersedes`、**Plugin Studio 重塑为特化 Coding Agent + Advanced Settings + Isolated Test Sandbox**）及双出站 MCP/空壳 `ConnectorHost`/581L 包管理器/AnySearch/`knowledge.db`/`regenerable_demo` 清理；`113-6` 落地根治 `?desktop=1`、9→2 表面注册、双首页/5 聊天/7+ 设置/模型/`EntityRef` 收口、12 类自有资产 `D-16` 与全栈不干涉越权清零（`BP-01..364`/`BM-01..1346`），严守 `D-13` B 与 `D-40` B | [113-5](batches/113.md#batch-113-item-5)、[113-6](batches/113.md#batch-113-item-6) |
 | `113-8`（PR7） | 等 `113-3` ～ `113-7` 全部合入：Zero Dead Code 终极扫尾（22 休眠升级文件、2,270 `@version`、24 升级文档、旧 Studio 4.14MB 回放夹具、7 项新死文件、11 签名+38 伪安全 `S-*.md`、50 版本测 + 24 签名测）、482→45 黄金 E2E 革命与 `C-07`/新 `C-10` 补强，合入即解锁 `110-1` | [113-8](batches/113.md#batch-113-item-8) |
-| `110` / `111` / `91` / `90` / `REL-5` | `110-1` 硬前置更新为 `109-1..3` ＋ `113-8`（`110-2` 全员独立分库统一同步/零唤醒发现、`110-3` 接 `UnifiedPermissionService` 默认长期授权）；`111` 推送按决定 72 改为发布 + 引用（无跨库同提交）；`91-2` 零重复换包且不做 `A4` 熔断；`90` 与 `REL-5` 覆盖 `01` ～ `114` 全路线最终对账 | [110](batches/110.md)、[111](batches/111.md)、[91](batches/91.md)、[90](batches/90.md)、[REL-5](batches/rel-5.md) |
+| `110` / `111` / `91` / `90` / `REL-5` | `110-1` 硬前置更新为 `109-1..3` ＋ `113-8`（`110-2` 全员独立分库统一同步/零唤醒发现、`110-3` 接 `UnifiedPermissionService` 默认长期授权）；`111` 推送按决定 72 改为发布 + 引用（无跨库同提交）；`91-2` 零重复换包且不做 `A4` 熔断；`90` 与 `REL-5` 覆盖 `01` ～ `126` 全路线最终对账 | [110](batches/110.md)、[111](batches/111.md)、[91](batches/91.md)、[90](batches/90.md)、[REL-5](batches/rel-5.md) |
 
 <a id="deps-2026-11-29-studio-special"></a>
 
@@ -751,3 +751,110 @@ flowchart LR
 | `86-B` | 原等 `68-A`、`83-A`，改等 `114-4`、`114-8` | [86](batches/86.md) |
 | `89` | 原等 `68-A`、`82-A`、`82-B`，改等 `114-4`、`114-7` | [89](batches/89.md) |
 | `113` K 线 | 不改前置；用户 2026-11-29 已请 113 会话把 Agent 循环留成能挂子代理、Advanced Settings 能按角色分、沙箱可并发、草稿放个人层、删旧 DSL 时保留 `as-*` 动效清单 | [113](batches/113.md) |
+
+<a id="deps-2026-11-30-module-lines"></a>
+
+### 11-30 产品功能按模块合成专项：新增第 115～126 批（[决定 73](decisions.md#decision-73)）
+
+平台底座批不动；原来混在几批里的产品功能按模块收成 12 条专项，每条一个主会话从头做到尾，第一步体检与定样、末步整项验收。专项之间只等写明的那一步，下图的箭头标出是哪一步等哪一步（用户 2026-11-30 定）。
+
+```mermaid
+flowchart LR
+  BASE["平台底座：113 全部、110、111、91、91B、104、105、62-0／62-1A／62-2/3、63、65-0"]
+  L115["115 Coding 专项"]
+  L116["116 记忆专项"]
+  L117["117 个人助理专项"]
+  L118["118 引导与场景包专项"]
+  L119["119 情境与 Shelf 专项"]
+  L120["120 输入与回执专项"]
+  L121["121 智能呈现专项"]
+  L122["122 主线专项"]
+  L123["123 文稿与数据专项"]
+  L124["124 资料与外部连接专项"]
+  L125["125 日程待办与提醒专项"]
+  L126["126 外观与语言专项"]
+  S114["114 创作台专项"]
+  BASE --> L115 & L116 & L117 & L119 & L120 & L122 & L123 & L124 & L125 & L126
+  L115 -->|"115-10→119-7"| L119
+  L116 -->|"116-4→115-10"| L115
+  L116 -->|"116-4→117-5"| L117
+  L116 -->|"116-4→120-4"| L120
+  L117 -->|"117-4→115-12、117-5→115-13"| L115
+  L117 -->|"117-2→118-2、117-4→118-5"| L118
+  L117 -->|"117-6→120-4"| L120
+  L117 -->|"117-2→121-2、117-6→121-3"| L121
+  L117 -->|"117-6→122-3"| L122
+  L117 -->|"117-4→125-4"| L125
+  L118 -->|"118-2→119-2"| L119
+  L118 -->|"118-4→120-3"| L120
+  L118 -->|"118-4→123-4"| L123
+  L119 -->|"119-2→117-7"| L117
+  L119 -->|"119-2→118-4"| L118
+  L119 -->|"119-2→120-3"| L120
+  L119 -->|"119-2→123-4、119-5→123-5"| L123
+  L120 -->|"120-3→115-6"| L115
+  L120 -->|"120-3→117-5"| L117
+  L120 -->|"120-3→119-4"| L119
+  L121 -->|"121-2→115-6"| L115
+  L121 -->|"121-2→117-5"| L117
+  L121 -->|"121-2→119-4"| L119
+  L122 -->|"122-2→117-5"| L117
+  L122 -->|"122-2→119-4"| L119
+  L123 -->|"123-2→118-6"| L118
+  L123 -->|"123-2→121-2"| L121
+  L124 -->|"124-2→115-7"| L115
+  L124 -->|"124-2→119-5"| L119
+  L121 -->|"121-3（64-2）"| S114
+  L123 -->|"123-5（70-7）"| S114
+  L124 -->|"124-2（62-1B）"| S114
+  S114 -->|"114-2"| L115
+  S114 -->|"114-4、114-7"| L120
+  S114 -->|"全部"| L121
+  S114 -->|"114-4"| L126
+```
+
+原项到专项各步的对照（原项的「做什么」仍在原批那一行）：
+
+| 原项 | 现在在 | 原项 | 现在在 |
+| --- | --- | --- | --- |
+| [`86-B`](batches/86.md#batch-86-item-2) | [`114-9`](batches/114.md#batch-114-item-9) | [`69-2`](batches/69.md#batch-69-item-2) | [`119-5`](batches/119.md#batch-119-item-5) |
+| [`65-1/2`](batches/65.md#batch-65-item-1) | [`115-2`](batches/115.md#batch-115-item-2) | [`75-3`](batches/75.md#batch-75-item-3) | [`119-6`](batches/119.md#batch-119-item-6) |
+| [`65-3`](batches/65.md#batch-65-item-3) | [`115-3`](batches/115.md#batch-115-item-3) | [`89-A`](batches/89.md#batch-89-item-1) | [`119-7`](batches/119.md#batch-119-item-7) |
+| [`67-1B`](batches/67.md#batch-67-item-1b) | [`115-4`](batches/115.md#batch-115-item-4) | [`54`](batches/54.md#batch-54-item-1) | [`120-2`](batches/120.md#batch-120-item-2) |
+| [`60-1`](batches/60.md#batch-60-item-1) | [`115-5`](batches/115.md#batch-115-item-5) | [`53-1`](batches/53.md#batch-53-item-1) | [`120-3`](batches/120.md#batch-120-item-3) |
+| [`66-1`](batches/66.md#batch-66-item-1) | [`115-6`](batches/115.md#batch-115-item-6) | [`64-6`](batches/64.md#batch-64-item-6) | [`120-4`](batches/120.md#batch-120-item-4) |
+| [`67-1A`](batches/67.md#batch-67-item-1a) | [`115-7`](batches/115.md#batch-115-item-7) | [`89-B`](batches/89.md#batch-89-item-2) | [`120-5`](batches/120.md#batch-120-item-5) |
+| [`66-2`](batches/66.md#batch-66-item-2) | [`115-8`](batches/115.md#batch-115-item-8) | [`53-2`](batches/53.md#batch-53-item-2) | [`121-2`](batches/121.md#batch-121-item-2) |
+| [`84-B`](batches/84.md#batch-84-item-2) | [`115-9`](batches/115.md#batch-115-item-9) | [`64-2`](batches/64.md#batch-64-item-2) | [`121-3`](batches/121.md#batch-121-item-3) |
+| [`84-A`](batches/84.md#batch-84-item-1) | [`115-10`](batches/115.md#batch-115-item-10) | [`83-B`](batches/83.md#batch-83-item-3) | [`121-4`](batches/121.md#batch-121-item-4) |
+| [`85`](batches/85.md#batch-85-item-1) | [`115-11`](batches/115.md#batch-115-item-11) | [`53-3`](batches/53.md#batch-53-item-3) | [`122-2`](batches/122.md#batch-122-item-2) |
+| [`60-2`](batches/60.md#batch-60-item-2) | [`115-12`](batches/115.md#batch-115-item-12) | [`64-3`](batches/64.md#batch-64-item-3) | [`122-3`](batches/122.md#batch-122-item-3) |
+| [`67-2`](batches/67.md#batch-67-item-2) | [`115-13`](batches/115.md#batch-115-item-13) | [`43-2`](batches/43.md#batch-43-item-2) | [`123-2`](batches/123.md#batch-123-item-2) |
+| [`86-A`](batches/86.md#batch-86-item-1) | [`115-14`](batches/115.md#batch-115-item-14) | [`70-4`](batches/70.md#batch-70-item-4) | [`123-3`](batches/123.md#batch-123-item-3) |
+| [`63A-0`](batches/63a.md#batch-63a-item-0) | [`116-2`](batches/116.md#batch-116-item-2) | [`70-5`](batches/70.md#batch-70-item-5) | [`123-3`](batches/123.md#batch-123-item-3) |
+| [`105 ③`](batches/105.md#batch-105-item-3) | [`116-3`](batches/116.md#batch-116-item-3) | [`70-6`](batches/70.md#batch-70-item-6) | [`123-3`](batches/123.md#batch-123-item-3) |
+| [`63A-1`](batches/63a.md#batch-63a-item-1) | [`116-3`](batches/116.md#batch-116-item-3) | [`70-9`](batches/70.md#batch-70-item-9) | [`123-3`](batches/123.md#batch-123-item-3) |
+| [`63A-2`](batches/63a.md#batch-63a-item-2) | [`116-4`](batches/116.md#batch-116-item-4) | [`55-6`](batches/55.md#batch-55-item-6) | [`123-4`](batches/123.md#batch-123-item-4) |
+| [`43-1`](batches/43.md#batch-43-item-1) | [`117-2`](batches/117.md#batch-117-item-2) | [`70-7`](batches/70.md#batch-70-item-7) | [`123-5`](batches/123.md#batch-123-item-5) |
+| [`52-2`](batches/52.md#batch-52-item-2) | [`117-3`](batches/117.md#batch-117-item-3) | [`62-1B`](batches/62.md#batch-62-item-3) | [`124-2`](batches/124.md#batch-124-item-2) |
+| [`52-1`](batches/52.md#batch-52-item-1) | [`117-4`](batches/117.md#batch-117-item-4) | [`55-4`](batches/55.md#batch-55-item-4) | [`124-3`](batches/124.md#batch-124-item-3) |
+| [`64-4`](batches/64.md#batch-64-item-4) | [`117-5`](batches/117.md#batch-117-item-5) | [`55-7`](batches/55.md#batch-55-item-7) | [`124-4`](batches/124.md#batch-124-item-4) |
+| [`64-5`](batches/64.md#batch-64-item-5) | [`117-6`](batches/117.md#batch-117-item-6) | [`70-2`](batches/70.md#batch-70-item-2) | [`124-5`](batches/124.md#batch-124-item-5) |
+| [`64-1`](batches/64.md#batch-64-item-1) | [`117-7`](batches/117.md#batch-117-item-7) | [`70-3`](batches/70.md#batch-70-item-3) | [`124-5`](batches/124.md#batch-124-item-5) |
+| [`64-7`](batches/64.md#batch-64-item-7) | [`117-8`](batches/117.md#batch-117-item-8) | [`70-8`](batches/70.md#batch-70-item-8) | [`124-6`](batches/124.md#batch-124-item-6) |
+| [`45-1`](batches/45.md#batch-45-item-1) | [`118-2`](batches/118.md#batch-118-item-2) | [`55-2`](batches/55.md#batch-55-item-2) | [`125-2`](batches/125.md#batch-125-item-2) |
+| [`45-2`](batches/45.md#batch-45-item-2) | [`118-3`](batches/118.md#batch-118-item-3) | [`55-3`](batches/55.md#batch-55-item-3) | [`125-2`](batches/125.md#batch-125-item-2) |
+| [`46-2`](batches/46.md#batch-46-item-2) | [`118-4`](batches/118.md#batch-118-item-4) | [`56-1`](batches/56.md#batch-56-item-1) | [`125-3`](batches/125.md#batch-125-item-3) |
+| [`52-3`](batches/52.md#batch-52-item-3) | [`118-5`](batches/118.md#batch-118-item-5) | [`55-1`](batches/55.md#batch-55-item-1) | [`125-4`](batches/125.md#batch-125-item-4) |
+| [`55-8`](batches/55.md#batch-55-item-8) | [`118-6`](batches/118.md#batch-118-item-6) | [`71-1`](batches/71.md#batch-71-item-1) | [`126-2`](batches/126.md#batch-126-item-2) |
+| [`46-1`](batches/46.md#batch-46-item-1) | [`119-2`](batches/119.md#batch-119-item-2) | [`71-2`](batches/71.md#batch-71-item-2) | [`126-3`](batches/126.md#batch-126-item-3) |
+| [`55-5`](batches/55.md#batch-55-item-5) | [`119-3`](batches/119.md#batch-119-item-3) | [`56-2`](batches/56.md#batch-56-item-2) | [`126-3`](batches/126.md#batch-126-item-3) |
+| [`69-1`](batches/69.md#batch-69-item-1) | [`119-4`](batches/119.md#batch-119-item-4) |  |  |
+
+| 批次／子项 | 前置改成什么 | 文件 |
+| --- | --- | --- |
+| `57` | 阶段 2 各项改为等专项里对应的步：`117-2`～`117-4`、`118-2`～`118-6`、`119-2`、`119-3`、`120-2`、`120-3`、`121-2`、`122-2`、`123-2`、`123-4`、`124-3`、`124-4`、`125-2`～`125-4`；不再单等 `56-2`（三语各步自带，最后一次在 `126-3`） | [57](batches/57.md) |
+| `76` | 改等 `116` 全部、`117-4`～`117-8`、`120-4`、`121-3`、`122-3`、`115-4`、`115-6`～`115-8`、`115-13`、`126-2`（不等 `126-3`）、`63`、`75-A` | [76](batches/76.md) |
+| `114` | `62-1B` 现为 `124-2`、`64-2` 现为 `121-3`、`70-7` 现为 `123-5`，其余不变；加第 9 步 `114-9`（原 `86-B`） | [114](batches/114.md) |
+| `89-C`、`73-B`、`75-A`、`70-1`、`70-10`、`56-3` | 留在原批，前置不变（`89-C` 等的 `67-2` 现为 `115-13`） | [89](batches/89.md)、[73](batches/73.md)、[75](batches/75.md)、[70](batches/70.md)、[56](batches/56.md) |
+| `90`、`REL-5`、服务端批 | 覆盖范围改为 01～126 | [90](batches/90.md) |

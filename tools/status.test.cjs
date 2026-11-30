@@ -404,3 +404,16 @@ test('decision 73 module lines 115～126 are serial chains, absorb the moved ite
   const D = apply(snapshot, {});
   for (const b of Object.keys(steps)) assert.equal(D.state[b], 'wait', `${b} waits`);
 });
+
+test('moved or merged-away batches and items show as 无需处理 (green) and missing board rows for them are not counted as mismatches', () => {
+  const D = apply(snapshot);
+  for (const b of ['23', '48', '64', '71', '77', '43', '85']) assert.equal(D.state[b], 'skip', `${b} needs no work`);
+  const b62 = D.batches.find(b => b.id === '62');
+  assert.notEqual(D.state['62'], 'skip', '62 still has its own work');
+  assert.equal(b62.items.find(i => i.anchor === 'batch-62-item-3').s, '无需处理');
+  for (const b of D.batches) for (const i of b.items) if (i.moved) assert.ok(i.s === '无需处理' || i.s === '已合入', `${b.id}-${i.id} moved item status`);
+  // 认领板删掉了移走项的行：只缺这些行不算对不上
+  const rows = snapshot.batches.flatMap(b => b.items.filter(i => !i.moved).map(i => boardRow(b.id, i, '待认领')));
+  assert.equal(read(snapshot, rows.join('\n')).off, 0);
+  assert.ok(template.includes("skip:'无需处理'"));
+});

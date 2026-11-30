@@ -29,6 +29,16 @@ export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unk
     .map(([key, item]) => { const shape = shapes.get(key); return [key, shape === undefined ? item : withoutUndeclared(shape, item, $schema)]; }));
 }
 
+/**
+ * Where `withoutUndeclared` left fields out: each as a path of field names (`a.b`, `items[].c`), never a value. A developer reads it in the
+ * diagnostic call log to find a misspelled field; nothing refuses or shows it.
+ */
+export function undeclaredFields(given: unknown, kept: unknown, path = ""): string[] {
+  if (Array.isArray(given) && Array.isArray(kept)) return [...new Set(given.flatMap((item, index) => undeclaredFields(item, kept[index], `${path}[]`)))];
+  if (!isRecord(given) || !isRecord(kept) || given === kept) return [];
+  return Object.keys(given).flatMap(key => Object.hasOwn(kept, key) ? undeclaredFields(given[key], kept[key], path ? `${path}.${key}` : key) : [path ? `${path}.${key}` : key]);
+}
+
 /** Each declared field and its one schema (`undefined` when more than one names it); `null` when the object takes fields it does not name. */
 function declaredShapes(schema: Record<string, unknown>, value: Record<string, unknown>, $schema: unknown): Map<string, unknown> | null {
   if (schema.additionalProperties !== undefined || Object.hasOwn(schema, "patternProperties") || Object.hasOwn(schema, "$ref")) return null;

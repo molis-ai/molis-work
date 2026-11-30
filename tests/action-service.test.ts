@@ -637,3 +637,21 @@ test("F-cf-06 F-cf-11 action-usages/kit-report reject backslash cross-origin hre
     assert.equal(validate({ scope: "character" }), true, def.capability_id);
   }
 });
+
+test("W1-b: an undeclared field is dropped once, before the handler; the exits see the kept input, and the diagnostic hears only the dropped names", async () => {
+  const settled: unknown[] = [], observed: unknown[] = [], handled: unknown[] = [];
+  const service = new ActionService(undefined, {
+    settled: (_call, _action, outcome) => { settled.push(outcome); },
+    observed: (_call, _action, observation) => { observed.push(observation.input); },
+  });
+  const nested = { type: "object", properties: { text: { type: "string", minLength: 1 }, item: { type: "object", properties: { id: { type: "string" } } } }, required: ["text"] };
+  const echo: ActionDefinition = { ...judgment, capability_id: "judgments.echo", action: { ...judgment.action, input_schema: nested } };
+  service.registerProvider({ provider, definitions: [echo], handlers: [{ ...echo, handle: (_c, input) => { handled.push(input); return { follow_up: false }; } }] });
+  await service.invoke(context, echo, { text: "hi", actor_id: "forged-actor-value", item: { id: "1", owner: "forged-owner-value" } });
+  assert.deepEqual(handled, [{ text: "hi", item: { id: "1" } }], "the handler sees the declared fields only");
+  assert.deepEqual(observed, [{ text: "hi", item: { id: "1" } }], "the collection exit is told the same kept input");
+  assert.deepEqual(settled, [{ ok: true, undeclared_fields: ["actor_id", "item.owner"] }], "the diagnostic hears the names, never the values");
+  assert.doesNotMatch(JSON.stringify([settled, observed]), /forged-/);
+  await service.invoke(context, echo, { text: "plain" });
+  assert.deepEqual(settled.at(-1), { ok: true }, "nothing dropped, nothing noted");
+});

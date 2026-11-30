@@ -13,8 +13,8 @@ import {
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { CapabilityRegistry } from "./capability-registry.js";
 import { assertCallerProvenance } from "./action-authorship.js";
-import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallReports } from "./action-settlement.js";
-import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
+import { assertCurrentAuthority, bindCall, describeCall, settleCall, settleCallSync, type CallContext, type CallInput, type CallReports } from "./action-settlement.js";
+import { actionSchemaAccepts, createActionSchemaCompiler, freezeActionDeclaration, undeclaredFields, validateActionValue, withoutUndeclared, type ActionValidator } from "./action-schema.js";
 import { validateActionInput } from "./version-precondition.js";
 import { registerActionExecution, type ActionExecutionEffects } from "./action-registered-execution.js";
 import { subjectOfferCompatibilityReason } from "./subject-offer-choices.js";
@@ -47,6 +47,18 @@ function definitionForRegistration<Input, Output>(definition: ActionDefinition<I
 }
 
 /** One execution registry, shared by UI, workflows, SDK and protocol adapters. */
+/**
+ * The one place an input loses the fields its action does not declare (batch 113 W1-b), before validation and the handler. The exits are
+ * told the same kept input, so a dropped value reaches no record either, and the dropped names go to the diagnostic call log.
+ */
+function declaredOnly(definition: { readonly action?: { readonly input_schema?: unknown } }, given: CallInput): unknown {
+  const kept = withoutUndeclared(definition.action?.input_schema, given.value);
+  const dropped = undeclaredFields(given.value, kept);
+  given.value = kept;
+  if (dropped.length) given.undeclared_fields = dropped;
+  return kept;
+}
+
 export class ActionService implements ActionClient, ActionRegistryPort {
   private readonly scenes = new Map<string, RegisteredScene>();
   private sceneGeneration = 0;
@@ -231,6 +243,7 @@ export class ActionService implements ActionClient, ActionRegistryPort {
   /** Every way in is settled once, whether the handler ran or the call was turned away: host policy, lookup, authority, contract, rate limit. */
   async invoke(context: ActionCallContext, reference: ActionReference, input: unknown): Promise<unknown> {
     let resolved: HostCapabilityDescriptor | undefined;
+    const given: CallInput = { value: input };
     return settleCall(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), async call => {
       await this.effects.admit?.(call, reference);
       const definition = resolved = requireDefinition(this.actionDefinition(call, reference), reference);
@@ -240,13 +253,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
       }
       assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
-      return this.registry.invoke(call, definition, input);
-    }, { value: input });
+      return this.registry.invoke(call, definition, declaredOnly(definition, given));
+    }, given);
   }
 
   /** `entryCheck`: the caller's own synchronous checks, made inside the settled call so that what they refuse is settled too. */
   invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown, entryCheck?: () => void): unknown {
     let resolved: HostCapabilityDescriptor | undefined;
+    const given: CallInput = { value: input };
     return settleCallSync(this.effects, bindCall(context), call => describeCall(this.registry, call, reference, resolved), call => {
       entryCheck?.();
       const definition = resolved = requireDefinition(this.actionDefinition(call, reference), reference);
@@ -254,8 +268,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       requireSynchronous(call.validate_authority?.({ ...reference, provider_id: definition.action_provider?.provider_id }), "授权检查需要异步调用");
       if (registration !== this.registry.registrationToken(definition)) throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
       assertCurrentAuthority(call, { ...reference, provider_id: definition.action_provider?.provider_id }, definition.action?.permissions);
-      return this.registry.invokeSync(call, definition, input);
-    }, { value: input });
+      return this.registry.invokeSync(call, definition, declaredOnly(definition, given));
+    }, given);
   }
 
   private sceneDeclarations(context: ActionCallContext, selection?: ActionSceneSelection, reference?: SceneReference) {

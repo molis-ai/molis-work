@@ -498,3 +498,11 @@ test("A-04: a call refused while its providers are prepared leaves its call reco
   assert.equal(rows.length, 1, "the refusal reaches the shared settlement, once");
   assert.deepEqual({ ok: rows[0]!.ok, code: rows[0]!.code, refused: rows[0]!.refused, actor: rows[0]!.actor_id }, { ok: false, code: "host.closed", refused: true, actor: "web-user" });
 });
+
+test("W1-b: a row notes the names of fields the action does not declare, never their values", () => logOf("undeclared", (_home, log) => {
+  log.record(callBy(PROJECT), action("judgments.echo"), { ok: true, undeclared_fields: ["actor_id", "item.owner"] });
+  log.record(callBy(PROJECT), action("judgments.plain"), { ok: true });
+  const [plain, noted] = log.list(PROJECT);
+  assert.deepEqual(noted!.undeclared_fields, ["actor_id", "item.owner"]);
+  assert.equal(plain!.undeclared_fields, undefined);
+}));

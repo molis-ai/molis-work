@@ -598,7 +598,7 @@ flowchart LR
   B106 --> B107["107 UPP-B1 独立库 6 插件"]
   B107 --> B108["108 UPP-B2 原 Home 5 插件+总览"]
   B112["112 Jelly 瘦身"] --> B108
-  B108 --> B109["109 UPP-B3 主库去列+双实例归零+Git 迁入"]
+  B108 --> B109["109 UPP-B3 主库去列+双实例归零+Git 迁入 · 已合入 #2360/#2371"]
   B109 --> B113["113 全仓瘦身、插件大一统、长期权限层与 Zero Dead Code<br/>(决定 70 · 113-1 零等待先行)"]
   B113 --> B110["110 UPP-B4 全员独立分库统一放置/同步/搜索/MCP"]
   B110 --> B111["111 UPP-C 推送(D-12 原案·全员统一 3 库链)+界面+G1~G5+Clean v1"]
@@ -616,8 +616,8 @@ flowchart LR
 | `106`（UPP-A） | 等 `44B`：只加不删建分区根、单张安装表、`partition_plugins`/`partitions.plugins.set@1`、`person-settings`/`evidence`/到期登记/平台定格式总览表 `overview_projection`（到期提醒从中取）、materials 全分区、IM/双层 Skill 底座 | [106](batches/106.md) |
 | `107`（UPP-B1） | 等 `106`：6 个独立库插件迁 `databases.partition`，删 `databases.home.partition` 复用器（`project_rows`、`artifact_join` 归 `109`） | [107](batches/107.md) |
 | `108`（UPP-B2） | 等 `107`、`112`：原 Home 5 插件迁分区，个人空间总览上线（承接原 `64-3` 跨项目视图）+ G4，退役五插件的个人分类、隐藏及跨项目动作。Work Brief 的 `project_reach`、Home 装配与 `outsideBuild` 链归 `109` | [108](batches/108.md) |
-| `109`（UPP-B3） | 等 `108`（严守 `D-54` 不打断在途 `109-2`/`109-3`）：主库插件删 `project_id`，Workspace Git+Writers 迁 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` 隔离），沙箱开放 `databases.partition`，彻底删 `dual_instance`、`scope:"home"`、`outsideBuild` 链、`project_rows`、`artifact_join` 与旧平行装配（G2/G3） | [109](batches/109.md) |
-| `113`（全仓瘦身总批） | 按[决定 70](decisions.md#decision-70) 插入 `109` 与 `110` 之间：`113-1`（纯文档/规范与 Skill 前移）无前置零等待先行；`113-2` ～ `113-8` 等 `109-1..3` 全合，详情见下方[11-28 决定 70 依赖表](#deps-2026-11-28-slimming) | [113](batches/113.md) |
+| `109`（UPP-B3） | 已合入（`109-1` [#2360](https://github.com/molis-ai/molis-work/pull/2360) `eab28ef02d`，2026-11-28；`109-2`+`109-3` [#2371](https://github.com/molis-ai/molis-work/pull/2371) `75892d881c`，2026-11-30；收尾检查与「留给 113」见[批次文件](batches/109.md)）。原前置与范围：等 `108`（严守 `D-54` 不打断在途 `109-2`/`109-3`）：主库插件删 `project_id`，Workspace Git+Writers 迁 `plugins/native/git`（D6=B，`S-git-plugin-command-scope`，保留 `#2244` 隔离），沙箱开放 `databases.partition`，彻底删 `dual_instance`、`scope:"home"`、`outsideBuild` 链、`project_rows`、`artifact_join` 与旧平行装配（G2/G3） | [109](batches/109.md) |
+| `113`（全仓瘦身总批） | 按[决定 70](decisions.md#decision-70) 插入 `109` 与 `110` 之间：`113-1`（纯文档/规范与 Skill 前移）无前置零等待先行；`113-2` ～ `113-8` 等 `109-1..3` 全合（2026-11-30 已全合，#2371），详情见下方[11-28 决定 70 依赖表](#deps-2026-11-28-slimming) | [113](batches/113.md) |
 | `110`（UPP-B4） | 等 `109` 与 `113-8`：放置/同步（直接面向全员独立分库 `<partition>/libraries/<plugin_uuid>.db` WAL，零内置/外部双轨）/搜索/MCP（`110-3` 走 `UnifiedPermissionService` 默认长期授权，`D-22`）/记忆去双轨、V4 分区启用清单独立同步、零唤醒发现、G5 | [110](batches/110.md) |
 | `111`（UPP-C） | 等 `110`（严守 `D-12` 原案）：星型推送（V2/V3/U6/U7/U8、>256 KiB 分片、CAS GC 保护；全员有状态插件统一独立分库走同一条 3 库原子提交链，零 2 库/3 库分裂）、先定样界面、焊死 G1～G5、清退复位白名单；作为 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 共同前置 | [111](batches/111.md) |
 

@@ -279,9 +279,9 @@
 | [108](reference/batches/108.md) | [插件侧接通 `personSettings`／到期回调；Todo、瘦身分表后的 Jelly、Cognia、Images、Issues 迁分区与 `databases.partition`](reference/batches/108.md#batch-108-item-1)（PR [#2348](https://github.com/molis-ai/molis-work/pull/2348)）（2026-11-22 加，UPP 批 B2，前置 `107`［已合］与 `112`［已合］，[决定 66](reference/decisions.md#decision-66)） |
 |  | [个人空间总览上线（承接原 `64-3`，含主库 `attention_entries` 只读投影与助理跨项目授权开关）与门禁 G4](reference/batches/108.md#batch-108-item-2) |
 |  | [当波删除 `personal:true` 与 `hidden`，同步快照与安全不变量（普通插件 `runtime.scope:"home"` 与 `projects:reach` 机制留 `109-3` 删除）](reference/batches/108.md#batch-108-item-3) |
-| [109](reference/batches/109.md) | [`109-1` · 主库插件删 `project_id` 列，Feed 证据迁 `horizontal/evidence`、Work Brief 迁独立库并接个人空间总览](reference/batches/109.md#batch-109-item-1)（2026-11-22 加，UPP 批 B3，允许拆 3 个串行 PR，前置 `108`，[决定 66](reference/decisions.md#decision-66)） |
-|  | [`109-2` · Workspace Git 与 `projects.workspace.writers.*` 迁入 `plugins/native/git`（D6=B）+ Agent Host 开放审查种类与非 Git 目录降级](reference/batches/109.md#batch-109-item-2) |
-|  | [`109-3` · 第三方沙箱包开放 `databases.partition`、全部插件合流唯一每分区装配并彻底删除双实例与旧平行装配](reference/batches/109.md#batch-109-item-3) |
+| [109](reference/batches/109.md) | [`109-1` · 主库插件删 `project_id` 列，Feed 证据迁 `horizontal/evidence`、Work Brief 迁独立库并接个人空间总览](reference/batches/109.md#batch-109-item-1)（2026-11-22 加，UPP 批 B3，允许拆 3 个串行 PR，前置 `108`，[决定 66](reference/decisions.md#decision-66)；已合入 [#2360](https://github.com/molis-ai/molis-work/pull/2360)） |
+|  | [`109-2` · Workspace Git 与 `projects.workspace.writers.*` 迁入 `plugins/native/git`（D6=B）+ Agent Host 开放审查种类与非 Git 目录降级](reference/batches/109.md#batch-109-item-2)（已合入 [#2371](https://github.com/molis-ai/molis-work/pull/2371)） |
+|  | [`109-3` · 第三方沙箱包开放 `databases.partition`、全部插件合流唯一每分区装配并彻底删除双实例与旧平行装配](reference/batches/109.md#batch-109-item-3)（已合入 [#2371](https://github.com/molis-ai/molis-work/pull/2371)） |
 | [110](reference/batches/110.md) | [放置、搜索、助理个人空间上下文与记忆/角色去 `project_id: null` 业务双轨](reference/batches/110.md#batch-110-item-1)（2026-11-22 加，UPP 批 B4，前置 `109` 与 [`113-8`](reference/batches/113.md#batch-113-item-8)，[决定 66](reference/decisions.md#decision-66)、[决定 70](reference/decisions.md#decision-70)） |
 |  | [同步收敛（全插件统一独立分库 `<partition>/libraries/<plugin_uuid>.db` WAL）、分区启用清单独立同步（V4）、零唤醒发现与门禁 G5](reference/batches/110.md#batch-110-item-2) |
 |  | [MCP 个人空间首次原地授权确认（接入 `UnifiedPermissionService` 默认长期授权，对齐决定 70 `D-22`）](reference/batches/110.md#batch-110-item-3) |

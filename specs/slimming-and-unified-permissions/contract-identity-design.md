@@ -123,6 +123,12 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
      - 中途改了开关：这条记忆从下一轮退下，这一跑不失败；真撤权仍走 `revoked`。
      - 「不记」不在 `restrictions` 里（它只管读）：Work 自己的提取器（`prologue-memory-formation.ts`）和自动采纳策略（`prologue-memory-promotion.ts`）按分类跳过；模型的提议只是候选，要本人采纳才成为记忆，由本人决定。
   4. **范围和身份层面的判断**（项目在删除中、个人记忆不给插件、整个插件不许用）：按整次操作判，新形状够用。范围读被拒时改为抛 `MEMORY_SCOPE_DENIED`，不再返回空列表，记忆管理页要按「读不到」显示，不按「没有」显示。
+- **Agent 入参与运行控制（上游 R4-01，开工中，未合）。** Work 现在只往 `mount.textResources` 放东西，不往 SDK 的资料源和成果注册表登记，不用被删的错误码，也不调 `withdrawSteer`、`sleep`，所以现在没有影响。换包时要跟的：
+  - **`mount` 每次都显式传（`C-11`）。** 上游改后，省略 `mount` 等于「全部已登记的资料源和成果」。Work 一个 Runtime 托多个空间，省略就会跨空间。`prologue-run.ts` 现在只在有文字资料时才给 `mount`，换包时改成每跑都给，资料源和成果显式给空列表（以上游合入后「显式给」的字段语义为准）。以后只要往 SDK 注册表登记资料源或成果，就按调用方所在分区给。子代理不点名时拿父级这一跑的 `mount`，与「默认继承父级」一致。
+  - **`mode` 每次都显式传。** 没点名的跑，默认从 `plan` 变为「沙箱可写用 `build`，否则 `read-only`」。Work 的 `PrologueStartInput.mode` 是必填，创作台 `plugin-builder.ts` 也显式给，现在没有漏传；换包时 R 再核一遍有没有新的起跑路径。
+  - **`skillNames` 点了没装的名字：** 改为滤掉并记诊断，Work 不再把它当错误。`guardrailNames` 点了没装的仍报错，错误码改名，Work 按上游新码转译，不做旧码映射。
+  - **`AgentRunGrants.paths` 可以是根内的相对子目录：** Work 仍按 `dir_id` 整个目录授权，只给 `["."]`，不拆子目录（目录只有「只读 / 可读写」两层，第 2.3 节）。
+  - **其余只是形状变化，换包时跟着改：** `idempotencyKey` 可省；`update-todo` 的条数和字数由 `config.agent.todo` 控制，超了截断并在结果里说明；`sleep`、`withdrawSteer`、同角色 `hand-off` 改为返回结果、不抛错；新增 `config.tool.surface`；删除 `MODEL_TOOL_NOT_DECLARED`，`AGENT_TOOL_NOT_ALLOWED` 改为「这次请求没提供这个工具」。模型点了没声明的工具，由 agent 层回一条失败的工具结果，不进 Work 的执行器。`error-owners.json` 与三语错误词条随换包同 PR 删改。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 

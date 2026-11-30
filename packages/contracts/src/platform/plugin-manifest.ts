@@ -5,6 +5,9 @@ import type { PluginPortsDeclaration } from "./plugin-wiring.js";
 import type { AgentManifest } from "./plugin-agent.js";
 import type { PluginLocalesDeclaration, TextRef } from "./ui-text.js";
 export type { PluginLocalesDeclaration } from "./ui-text.js";
+import { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
+/** Moved to the identity contract (batch 113); re-exported so every caller keeps its import. */
+export { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
 
 /** The permission a Plugin declares to name the websites it uses in the side panel browser (specs/archive/side-panel D16). */
 export const SURFACE_BROWSER_PERMISSION = "surface:browser";
@@ -20,17 +23,18 @@ export const PLUGIN_ID_PATTERN = "^[a-z][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+$";
 export const HOST_PLUGIN_ID_PREFIX = "io.molis.work.";
 
 /**
- * The prefix of the platform's own providers (`system.artifacts`, `system.characters`, `system.assistant`, 第 44B 批): they are not
- * plugins, and no package of any trust, the release's own included, installs under it (S-reserved-host-prefix).
- */
-export const PLATFORM_ID_PREFIX = "system.";
-
-/**
  * Where a provider's own routes are served: `/api/plugins/<id>` for a plugin, `/api/platform/<name>` for a platform part the runtime
  * hosts (`system.shelf` → `/api/platform/shelf`, 第 44B 批).
  */
 export function pluginRouteBase(pluginId: string): string {
   return pluginId.startsWith(PLATFORM_ID_PREFIX) ? "/api/platform/" + pluginId.slice(PLATFORM_ID_PREFIX.length) : "/api/plugins/" + pluginId;
+}
+
+/** Manifest `local_access`: which of the two the plugin's own code does, and why, in the plugin's own words. */
+export interface PluginLocalAccessDeclaration {
+  readonly files?: boolean;
+  readonly network?: boolean;
+  readonly reason_text: TextRef;
 }
 
 export type PluginDeployment = "local" | "server";
@@ -297,6 +301,12 @@ export interface PluginManifest {
    * generated plugin that writes it is refused at install (`plugin.home_scope_unavailable`).
    */
   runtime?: PluginRuntimeDeclaration;
+  /**
+   * The plugin's code reads or writes this machine's files, or reaches the network by itself, outside the platform's services
+   * (batch 113, contract-identity-design §2.6). The person is asked once at install; agreeing records a lasting `local:files` /
+   * `local:network` grant under the plugin's UUID, revocable at any time. Left out, the plugin uses only the platform's services.
+   */
+  local_access?: PluginLocalAccessDeclaration;
   /** The command-line tools this plugin looks for on this machine (`services.localTools`, PG-112): names and directories declared here, found by the platform, never run by it. */
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */

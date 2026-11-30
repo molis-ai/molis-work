@@ -30,7 +30,7 @@
 
 2026-11-30 按模块重整后续批次（[决定 73](reference/decisions.md#decision-73)）：平台底座批照原排；原来一批里混着几个主人、几件不相干事的产品功能，按模块收成 12 条专项 [115](reference/batches/115.md) Coding 、[116](reference/batches/116.md) 记忆、[117](reference/batches/117.md) 个人助理、[118](reference/batches/118.md) 引导与场景包、[119](reference/batches/119.md) 情境与 Shelf 、[120](reference/batches/120.md) 输入与回执、[121](reference/batches/121.md) 智能呈现、[122](reference/batches/122.md) 主线、[123](reference/batches/123.md) 文稿与数据、[124](reference/batches/124.md) 资料与外部连接、[125](reference/batches/125.md) 日程待办与提醒、[126](reference/batches/126.md) 外观与语言，每条一个主会话从头做到尾，第一步体检与定样、末步整项验收，跨专项只等写明的那一步。原批保留编号与原文，行尾标出现在归哪一步；[57](reference/batches/57.md)、[76](reference/batches/76.md) 两次阶段验收照留；`86-B` 并入 114 作 `114-9`；第 90 批对账范围改为 01～127。对照表见[依赖图 11-30](reference/dependencies.md#deps-2026-11-30-module-lines)。
 
-2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行；`104-1` 改等 `127-1`，`114` 改等 `127` 全部，`126-3` 改等 `127-4`。
+2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行；`104-1` 与 `123` 改等 `127-1`，`114` 改等 `127` 全部，`126-3` 改等 `127-4`。
 
 | 批次 | 批次内内容 |
 | --- | --- |

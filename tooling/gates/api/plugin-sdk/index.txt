@@ -911,9 +911,11 @@ export declare function inspectRoleTemplate(value: unknown, options: RoleTemplat
 export declare function instantIn(day: string, time: string, zone: string | undefined): string | null;
 
 export { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 
 export declare function isCodedFailure(error: unknown): boolean;
 
+export { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 export { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 
 export declare function isProjectReadQuery(definition: {
@@ -948,6 +950,10 @@ export declare function matchPageRoute(routes: readonly UiPageRouteDeclaration[]
 }): PageRouteMatch | null;
 
 export declare function mergePromptCommands<Command extends PromptCommandFile>(...lists: readonly (readonly Command[])[]): Command[];
+
+export declare function mintAssetUuid(): AssetUuid;
+
+export declare function mintPluginUuid(): PluginUuid;
 
 export { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 

@@ -5186,6 +5186,12 @@ export interface PluginLifecycleReceipt {
 
 export type PluginLifecycleState = keyof typeof STATE_VOCABULARIES.pluginLifecycle.states;
 
+export interface PluginLocalAccessDeclaration {
+    readonly files?: boolean;
+    readonly network?: boolean;
+    readonly reason_text: TextRef;
+}
+
 export type PluginLocalPageRequest = Pick<MaterialExtractionOptions, "signal">;
 
 export interface PluginLocalToolsClient {
@@ -5308,6 +5314,7 @@ export interface PluginManifest {
     owner_files?: import("platform/plugin-owner-files").PluginOwnerFilesDeclaration;
     image_generation?: import("platform/plugin-image-generation").PluginImageGenerationDeclaration;
     runtime?: PluginRuntimeDeclaration;
+    local_access?: PluginLocalAccessDeclaration;
     local_tools?: import("platform/plugin-local-tools").PluginLocalToolsDeclaration;
     attention?: import("@molis-ai/molis-work-contracts/platform/plugin-attention").PluginAttentionDeclaration;
     connections?: import("@molis-ai/molis-work-contracts/platform/plugin-connections").PluginConnectionsDeclaration;

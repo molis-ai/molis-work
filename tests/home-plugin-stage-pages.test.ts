@@ -3,11 +3,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import vm from "node:vm";
-import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installedStageSection } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, builtinMarketDirectory, homePluginDirectory, installHostUiText, installedStageSection } from "@molis-ai/molis-work-app-local-host";
 import { CLIENT_SCRIPT, clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { openDualHome } from "./fixtures/dual-home.js";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): the parts of a Home package's stage that need
@@ -18,43 +16,12 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 // `renderHomePluginNavigation`: a Home package is offered by the plugin directory the Host gives every page, as every plugin is, in the
 // switcher. Projects decide which installed Home packages appear alongside their own stages.
 
-/** The Home directory's entry for a plugin, or none. */
-const homeEntry = async (host: MolisWorkLocalHost, pluginId: string) => (await homePluginDirectory(host.homePlugins)).find(entry => entry.plugin_id === pluginId);
-
-test("RAC-2682 a dual plugin is never offered as the person's own, whichever half supplies its stage and whether it runs, stopped or failed", async t => {
-  for (const mode of ["home", "project", "wrong-contribution", "wrong-target"] as const) await t.test(mode, async t => {
-    const dual = dualPlugin(`nav-${mode}`, false, mode === "project" ? "project" : "home");
-    const expected = dual.view;
-    dual.stage.descriptor.surfaces = [{ surface_id: "workbench", target_slot_id: mode === "wrong-target" ? "workbench.overlay" : "workbench.main", format: "declarative-html" }];
-    if (mode === "wrong-contribution") dual.stage.descriptor.contribution_id += ".other";
-    const manifest = { ...dual.manifest, ui: { ...dual.manifest.ui, contributions: [...new Set([expected, dual.stage.descriptor.contribution_id])],
-      views: [...dual.manifest.ui.views ?? [], ...(mode === "wrong-contribution"
-        ? [{ view_id: "other", slot: "side" as const, title: "Other", contribution_id: dual.stage.descriptor.contribution_id }] : [])] } };
-    let fail = false;
-    const originalStart = dual.home.start;
-    const home = { ...dual.home, manifest, start: (...args: Parameters<typeof originalStart>) => {
-      if (fail) throw new Error("Home navigation start failure");
-      return originalStart(...args);
-    } };
-    const h = await openDualHome(t, probe => probe.project, { ...dual, manifest, home, project: { ...dual.project, manifest } });
-    await h.page();
-    const host = h.home.host.homePlugins!, platform = await host.ready();
-    assert.equal(platform.supervisor.state(dual.id)?.status, "running", JSON.stringify(platform.supervisor.state(dual.id)));
-    // Before 07-1 S4b the titlebar offered a dual plugin's Home stage as a Home tool when that half supplied it. There is no Home tool
-    // any more: a dual plugin is reached as a project plugin, and the Home directory never marks it the person's.
-    const own = async () => { const entry = await homeEntry(h.home.host, dual.id); return entry ? "personal" in entry : false; };
-    assert.equal(await own(), false, `${mode}: running, not the person's own`);
-    await platform.runtime.stop(h.provider());
-    assert.equal(await own(), false, `${mode}: stopped, not the person's own`);
-    fail = true;
-    assert.equal((await platform.supervisor.restart(dual.id)).status, "failed");
-    assert.equal(await own(), false, `${mode}: failed, not the person's own`);
-  });
-});
 
 test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only enabled Home packages appear with their declared icon", () => {
   const pluginId = "studio.00000000-0000-4000-8000-000000000000";
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
+  // The stage's words come from the Host's text context, as a page the Host serves has it.
+  installHostUiText();
   const stage = installedStageSection({ pluginId, surface: "app-b1", label: "Notes & <Tasks>", prefix: "/projects/p", installation });
   assert.match(stage, /data-work-surface="app-b1" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"/u);
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
@@ -133,7 +100,8 @@ test("RAC-2621.5 a Home whose plugin library breaks after it started offers no p
     const away = (from: string, to: string) => library.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
     try {
       away("plugin_runtime_installs", "plugin_runtime_installs_away");
-      assert.throws(() => homePlugins.registered(), { code: "ERR_SQLITE_ERROR", message: /no such table: plugin_runtime_installs/ }, "the library really is unreadable now");
+      // `registered()` is the Home's start list since batch 109-3 and reads no table; its installations are read from the library.
+      assert.throws(() => homePlugins.installations(), { code: "ERR_SQLITE_ERROR", message: /no such table: plugin_runtime_installs/ }, "the library really is unreadable now");
       assert.deepEqual(await packages(), []);
     } finally { away("plugin_runtime_installs_away", "plugin_runtime_installs"); library.close(); }
   } finally { await host.close(); }

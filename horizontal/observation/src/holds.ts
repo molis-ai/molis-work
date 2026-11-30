@@ -43,13 +43,6 @@ interface HoldRecordJoinRow {
   readonly live_seq: number | null;
 }
 
-function openForHolds(writer: ObservationWriter): DatabaseSync {
-  writer.flush();
-  const opened = writer.database();
-  if (!opened) throw observationErrors.store_unavailable("工作记录库当前不可用");
-  return opened.db;
-}
-
 function normalizeExpiresAt(raw: string | null | undefined, now: Date): string | null {
   if (raw === null) return null;
   if (raw === undefined) {
@@ -192,7 +185,7 @@ export async function handleHoldsPut(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
 
-  const db = openForHolds(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   const now = deps.env.now();
   const nowIso = now.toISOString();
   const expiresAt = normalizeExpiresAt(input.expires_at, now);
@@ -299,7 +292,7 @@ export async function handleHoldsRelease(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
   if (!deps.writer.hasDatabase()) return { released_hold_ids: [], released_record_count: 0 };
-  const db = openForHolds(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   const where: string[] = [];
   const params: string[] = [];
   if (input.hold_id !== undefined) {
@@ -351,7 +344,7 @@ export async function handleHoldsList(
   input: ObservationHoldListInput,
 ): Promise<ObservationHoldListOutput> {
   assertPersonCaller(caller);
-  const db = openForHolds(deps.writer);
+  const db = deps.writer.databaseForAction().db;
   authorizeObservationUse(caller, "evaluation", readStoredSettings(db));
 
   const readable = await resolveLiveReadableProjects(deps.env);

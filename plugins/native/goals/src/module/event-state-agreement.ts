@@ -52,11 +52,11 @@ export class GoalEventStateAgreement {
         "约定更新需要 expected_config_version",
       );
       this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_agreement.stale_version");
-      const currentConfig = this.host.configVersion(goal.project_id, goal.goal_id);
+      const currentConfig = this.host.configVersion(goal.goal_id);
       if (expectedConfig !== currentConfig) {
         throw goalErrors["goals.event_agreement.stale_config_version"](`当前配置版本已是 ${currentConfig}，不能用期望版本 ${expectedConfig} 覆盖`, { current_version: currentConfig, expected_version: expectedConfig });
       }
-      const current = this.records.owner.latestAgreement(goal.project_id, goal.goal_id);
+      const current = this.records.owner.latestAgreement(goal.goal_id);
       const currentOutcome = current?.outcome?.trim() || goal.outcome.trim();
       const change = compactChange(normalizeAgreementChange(input.outcome != null ? { outcome: input.outcome } : {}), currentOutcome);
       if (isEmptyChange(change, currentOutcome)) {
@@ -95,8 +95,8 @@ export class GoalEventStateAgreement {
         observed_event_cursor: event.journal_seq,
         recorded: true as const,
         agreement: agreementView(
-          this.records.owner.latestAgreement(goal.project_id, goal.goal_id),
-          this.host.requirementLinks(goal.project_id, goal.goal_id).length,
+          this.records.owner.latestAgreement(goal.goal_id),
+          this.host.requirementLinks(goal.goal_id).length,
           refreshed.outcome,
         ),
       };
@@ -115,8 +115,8 @@ export class GoalEventStateAgreement {
     if (!citedId) {
       throw goalErrors["goals.event_agreement.unauthorized_change"]("替换已有结果需要引用针对这一份变化的可信用户授权");
     }
-    const existing = this.records.decisions.getAppliedDecision(goal.project_id, goal.goal_id, citedId)
-      ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.project_id, goal.goal_id, citedId);
+    const existing = this.records.decisions.getAppliedDecision(goal.goal_id, citedId)
+      ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.goal_id, citedId);
     if (!existing) {
       throw goalErrors["goals.event_decision.not_found"]("只能引用当前 Goal 已持久化的可信决定");
     }
@@ -129,7 +129,7 @@ export class GoalEventStateAgreement {
     if (!agreementChangeCommitmentCurrent(existing.commitment, currentOutcome)) {
       throw goalErrors["goals.event_decision.stale_commitment"]("原约定或受影响要求已经变化，不能把旧决定套用到新约定");
     }
-    const later = laterComparableDecision(this.records.decisions.listAppliedDecisions(goal.project_id, goal.goal_id), existing);
+    const later = laterComparableDecision(this.records.decisions.listAppliedDecisions(goal.goal_id), existing);
     if (later) {
       throw goalErrors["goals.event_decision.superseded"]("已有更新的决定覆盖了这个授权，不能把旧决定当作当前有效结果");
     }

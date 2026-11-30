@@ -1,13 +1,11 @@
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { FEED_ACTION_PERMISSIONS, feedCaptureScene, feedContentActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
@@ -15,6 +13,9 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { installRecordsOf, projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 test("RAC-2518 a late authoring create cannot revive an old source, and an explicit retry recovers that exact draft after hide/reopen", { timeout: 90000 }, async t => {
   const provider: TypeSafeProvider = { async evaluate(_key, record) { return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
@@ -65,7 +66,7 @@ test("RAC-2518 a late authoring create cannot revive an old source, and an expli
   assert.equal(feed.outRules.list(projectId).filter(rule => rule.match.source_id === a.source_id).length, 1, "one explicit save creates one binding");
 });
 
-test("RAC-2910 the actual Feed page obeys its installation's Functions switch while required collection and reading remain usable", { timeout: 90000 }, async t => {
+test("RAC-2910 the actual Feed page obeys whether its installation holds Functions management while collection and reading remain usable", { timeout: 90000 }, async t => {
   let trials = 0;
   const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; return { primitive: record.primitive, choice: null, noul: .8, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-judgment" }; } };
   const b = await openGoalBrowser(t, true, undefined, null, { env: { TYPESAFE_API_KEY: "test-only-not-a-real-key" }, provider }); if (!b) return;
@@ -78,11 +79,13 @@ test("RAC-2910 the actual Feed page obeys its installation's Functions switch wh
   const child = await pluginFrameBrowser(t, b, "feed"), owner = new LocalHostHttpClient({ origin: b.origin, controlToken: b.controlToken });
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
   await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
-  // Since batch 109-1 Feed has no Home half: Functions management is switched on its installation in the project, through the project's plugin settings.
-  const installation = new SqlitePluginRuntimeRepository(store.db).list().find(row => row.plugin_id === "io.molis.work.feed" && row.state !== "uninstalled"); assert.ok(installation);
-  // Changing the installation's grants ends the authority of its open page, so the person opens Feed again after each switch.
+  // Since batch 109-1 Feed has no Home half. Install means grant, so a person has no switch for functions:manage; the test narrows the project
+  // installation through the Runtime's own grant() to prove the page and the action directory follow what the installation holds.
+  const installation = installRecordsOf(store.db).list().find(row => row.plugin_id === "io.molis.work.feed" && row.state !== "uninstalled"); assert.ok(installation);
+  // Changing the installation's grants ends the authority of its open page, so the person opens Feed again after each change.
   const switchHome = async (granted: boolean) => {
-    await owner.post(`/projects/${encodeURIComponent(projectId)}/api/plugin-trust/permissions/set`, { install_id: installation.install_id, permission: "functions:manage", granted });
+    const { platform } = await partitionInstallation(localHost, { project_id: projectId, reference }, "io.molis.work.feed");
+    await setInstallGrant(platform.runtime, installation.install_id, "functions:manage", granted);
     await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${projectId}/?openPlugin=feed` }, sessionId));
     await child.waitFor("window.t403Host && t403Reads.total>0 && t403Reads.pending===0");
   };
@@ -142,7 +145,9 @@ test("RAC-2910 the actual Feed page obeys its installation's Functions switch wh
 });
 
 test("Feed discovers an installed plugin judgment, previews without admission, saves and really consumes it on desktop and narrow screens", { timeout: 90000 }, async t => {
-  const b = await openGoalBrowser(t, true, undefined, null); if (!b) return;
+  // Its plugin is installed by hand into the project's Runtime, which runs it only as an object it was told of (S-75 ⑥).
+  const admitted = new Set<PluginDefinition>();
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { installed: admitted }); if (!b) return;
   const { localHost, store, projectId, homeDirectory, command, sessionId, navigate, origin } = b;
   const { evaluate, waitFor, click } = await pluginFrameBrowser(t, b, "feed");
   assert.ok(localHost); assert.ok(projectId);
@@ -160,7 +165,8 @@ test("Feed discovers an installed plugin judgment, previews without admission, s
     kind: "app", publisher: { publisher_id: "example", signature: "capture-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, args) => { inputs.push((args as { content: string }).content); return { status: "ok", suggested_behavior_ids: ["inbox.admit"] }; } }] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  admitted.add(plugin);
+  const runtime = await projectPluginRuntime(localHost, reference);
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install;
   await runtime.start(install.install_id);
   const section = `[data-feed-out-rules="${source.source_id}"]`;
@@ -407,6 +413,12 @@ test("FBR-07 FSS-35 the real Feed page reaches later messages and materials and 
   await mkdir(reviewEvidenceUrl("feed-capture/"), { recursive: true });
   const screenshot = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
   await writeFile(reviewEvidenceUrl("feed-capture/bounded-pages.png"), Buffer.from(screenshot.data, "base64"));
+  // Opening an unread message on the second page saves it as read, and the page reads itself again in place (BL-131): the open item
+  // shows it is read, and the list stays on the page it was on.
+  const unread = items[1]!;
+  await child.click(`[data-feed-entry-id="${unread.item_id}"]`);
+  await child.waitFor(`document.querySelector('[data-feed-detail="${unread.item_id}"][data-feed-detail-read=read]') && pagingPending===0`);
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-feed-entry-id]').length"), 5, "a save on the second page keeps the list on it");
   // A missed due pull still writes Feed's own schedule facts, without network. That wakeup must still invalidate its views.
   const beforeChangedWake = await revision();
   const overdue = createLocalFeedSourceService(store.db, projectId, undefined, () => new Date(Date.now() - 20 * 60_000));

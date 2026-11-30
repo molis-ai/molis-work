@@ -1,5 +1,7 @@
 # 仓库系统性整理 Prompt
 
+> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：本评审 Prompt 后续必须以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与[瘦身总规范](../../specs/slimming-and-unified-permissions/spec.md)为最高准绳——只守 12 条 Bucket C 硬安全底线、严守不干涉原则、平台-插件彻底解耦（`S01..S22` Opt-In Manifest）、包/调用链/代码边界/调用关系绝对清晰零特例、零插件签名与版本号、以及 `113-2` 退役 `tooling/versions.json` / 形式主义门禁后的极简真护栏；下文涉及 `tooling/versions.json`、`WORDING_HISTORY`、运行期签名或旧门禁快照的条款仅为过渡期历史记录，评审时不得继续按旧规卡人。
+
 请对当前仓库开展一次系统性的架构、功能、实现与体验整理，完成必要修复、重构、清理、验证和开发规范沉淀。
 
 仓库已经经过多轮功能迭代。本次不仅检查“代码是否遵守现有架构”，还要判断现有架构是否合理、各功能是否完整、开发契约是否落实、测试是否仍对应当前预期，以及真实用户使用是否顺畅。
@@ -196,13 +198,13 @@
 
 检查供应商直连、旧执行器和绕过约束的 fallback；检查 Runtime 结束、权限撤销或配置变化后是否仍产生副作用。
 
-检查回复语言是否只由平台一处给（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里有没有写死回复语言或按语言分支；有界单次调用（于 `104-1` 落地后）是否按显式 `reply_language_policy` 区分人看正文与结构化抽取，且 `user` 侧不可信材料统一经 `fencedMaterials` 隔离。
+检查回复语言是否只由平台一处给（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里有没有写死回复语言或按语言分支；有界单次调用（于 `127-1` + `104-1` 落地后）是否按显式 `reply_language`（`"follow"` / `"none"`）区分人看正文与结构化抽取，且 `user` 侧不可信材料统一经 `fencedMaterials` 隔离。
 
-检查 Prompt 统一登记、受保护策略与双缓存域 KV-Cache 稳定性（见 `docs/platform/PROLOGUE-AI.md` §13.6 与路线书决定 67）：
+检查 Prompt 统一登记、内部提示词策略与双缓存域 KV-Cache 稳定性（见 `docs/platform/PROLOGUE-AI.md` §13.6 与路线书决定 67／决定 74）：
 
-- 新增或改动的指令、Agent 角色/基础/辅助提示词、判断服务题面与系统技能是否全部按四类治理（`editable`/`protected`/`platform-fixed`/`user-owned`）完成登记（`defineInstructionPrompt`、`BUILTIN_INSTRUCTIONS`、`SYSTEM_INSTRUCTION_SOURCES`、`PluginDefinition`），改默认正文同步升 `tooling/versions.json`、补中英双语并在适用时追加 `WORDING_HISTORY`；是否消除了 `modules/`、`horizontal/`、Host 中的未登记硬编码提示词、裸字符串直调与私有包装语；
-- 直接决定或评估副作用放行权的安全门控提示词是否零 DDL 声明 `override_policy: "protected"`，且保存、重置、导入与个人同步副本四路全量拒绝覆盖（`agent_definitions.prompt_override_protected`，配拒绝测试）；
-- 动态拼装是否严守双缓存域五层冷热分层：Zone 0 静态工具面无轮中 Schema 突变、无全集哈希抖动、确定性排序，且模型侧工具名/副作用标签/描述保持稳定语言（不随 UI 语言切换改写，保护 `toolsFingerprint`）；Zone 1 静态 `system`（`runtime:clock` 留 `developer` 层、`reply_language` 置尾、常驻记忆会话冻结）零 UUID/毫秒时间戳/易变状态污染；须守 `S-13` 的按轮动态宿主指令留在 Two-Zone `system` Dynamic（Zone 2，保持 `trust: "instruction"` 且双语化，绝不降级为 `data`）；热态使用态与动态召回记忆严格落 Zone 4，附件锚定在原始 `user` 任务消息且微压缩同步清理过期 `imageRef`；Anthropic 断点 ≤4（默认 `ephemeral`）；改动上下文拼装、Skill 生效或缓存遥测时是否同步更新 `OBSERVATION_COVERAGE_PLAN`。
+- 新增或改动的指令、Agent 角色/基础/辅助提示词、判断服务题面与系统技能是否全部按决定 74 统一登记为三类（`editable` / `internal` / `user-owned`，`127-1` 起迁入独立提示词横向包 horizontal/prompts），模型侧提示词与系统技能保持英文单份正文并以自动正文哈希取代版本号（中央版本表已随 `#2392` 退役，不再维护 `.en.md` 双语拷贝或 `WORDING_HISTORY`），场景方法收口到 Skill；是否消除了 `modules/`、`horizontal/`、Host 中的未登记硬编码提示词、裸字符串直调与私有包装语；
+- 不面向用户的内部与安全门控提示词（现役 `override_policy: "protected"`，`127-1` 并入 `class: "internal"`）是否不在设置页展示、不随导出输出，且保存、重置、导入与个人同步副本四路全量拒绝覆盖（`agent_definitions.prompt_override_protected`，配拒绝测试）；
+- 动态拼装是否严守双缓存域五层冷热分层：Zone 0 静态工具面无轮中 Schema 突变、无全集哈希抖动、确定性排序，且模型侧工具名/副作用标签/描述保持稳定英文（不随 UI 语言切换改写，保护 `toolsFingerprint`）；Zone 1 静态 `system`（`runtime:clock` 留 `developer` 层、`base`→`role`→Character→`project`→会话冻结常驻记忆→`reply_language` 置尾）零 UUID/毫秒时间戳/易变状态污染；须守 `S-13` 的按轮动态宿主指令留在 Two-Zone `system` Dynamic（Zone 2，保持 `trust: "instruction"` 且按决定 74 模型侧统一英文，绝不降级为 `data`）；热态使用态与动态召回记忆严格落 Zone 4，附件锚定在原始 `user` 任务消息且微压缩同步清理过期 `imageRef`；Anthropic 断点 ≤4（默认 `ephemeral`）；改动上下文拼装、Skill 生效或缓存遥测时是否同步更新 `OBSERVATION_COVERAGE_PLAN`。
 
 能力被注册成 MCP 或工具，还需验证 AI 能否理解和正确选择：
 

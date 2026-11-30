@@ -1,7 +1,7 @@
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError, actionReachesAudience, type ActionCallContext, type ActionMetadata, type ExactActionReference, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_REVIEW_PERMISSION_PREFIX, type PluginReviewKind } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, actionReachesAudience, type ActionCallContext, type ActionMetadata, type ExactActionReference, type HomePageSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { hostErrors } from "./host-errors.js";
 
 /**
@@ -59,19 +59,21 @@ export function routedPluginCaller(caller: HostPluginCaller, projectId: string |
 }
 
 /**
- * The installation starting a person-reviewed Host operation (PG-009): the plugin whose issued caller made this call. It holds
- * the operation while its caller is still issued and active and holds `review:<kind>`, asked when the review is created, when a
- * person approves and right before the operation runs. Revoking, disabling, stopping or upgrading the installation withdraws
- * the caller, so an operation it asked for is refused from then on, never run. A call no plugin made cannot start one.
+ * The installation starting a person-reviewed operation (PG-009, S-50): the plugin whose issued caller made this call. It holds the
+ * operation while its caller is still issued and active, its own Manifest declares the kind (`reviews.kinds`) and it holds
+ * `review:<kind>`, asked when the review is created, before it is published, when a person approves and right before the operation
+ * runs. Revoking, disabling, stopping or upgrading the installation withdraws the caller, so an operation it asked for is refused
+ * from then on, never run. A call no plugin made cannot start one.
  */
-export function reviewAuthority(caller: HostPluginCaller | undefined, kind: PluginReviewKind) {
+export function reviewAuthority(caller: HostPluginCaller | undefined, kind: string) {
   if (!caller) throw hostErrors.plugin_caller_invalid("需要人审查的宿主操作只能由插件发起");
   const permission = PLUGIN_REVIEW_PERMISSION_PREFIX + kind;
+  const declared = caller.declaration.manifest.reviews?.kinds.some(entry => entry.kind === kind) === true;
   // Unknown effects may still need a later settlement notification. Keeping that origin must not retain its old caller.
   const original = new WeakRef(caller);
-  return { plugin_id: caller.plugin_id, install_id: caller.install_id, holds(): boolean {
+  return { plugin_id: caller.plugin_id, install_id: caller.install_id, kind, holds(): boolean {
     const active = original.deref();
-    if (!active || !issued.get(active)?.held.has(permission)) return false;
+    if (!declared || !active || !issued.get(active)?.held.has(permission)) return false;
     try { active.assertActive(); return true; } catch { return false; }
   } };
 }
@@ -83,7 +85,9 @@ export function reviewAuthority(caller: HostPluginCaller | undefined, kind: Plug
  */
 export function dependencyCaller(projectId: string, definition: { readonly capability_id: string; readonly action?: ActionMetadata }, consumer: "plugin" | undefined): ActionCallContext {
   const action = consumer === "plugin" && definition.action && actionReachesAudience(definition.action, definition.capability_id, "plugin") ? definition.action : undefined;
-  return { actor_id: "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
+  // A project's plugins act for its person (batch 109: every plugin runs in a partition, as `LOCAL_PERSON_ACTOR_ID`), so a plugin's action
+  // that serves only its own person (`bindOwnerPluginAction`, the writer actions among them) is asked as that person, not as the Host.
+  return { actor_id: action ? LOCAL_PERSON_ACTOR_ID : "local-host", project_id: projectId, audience: action ? "plugin" : "user", permissions: action ? [...action.permissions] : [] };
 }
 
 /**

@@ -1,6 +1,6 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RECEIPT_TEXT_KEYS } from "@molis-ai/molis-work-design-system";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputModelClaim, AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantRound, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NEXT_STEP, type NextStep, type NextStepSay } from "../agent-next-steps.js";
@@ -62,7 +62,7 @@ const CHANGES: ReadonlySet<string> = new Set(["change", "file-change"]);
 function endOf(view: AssistantWorkView): DeliveryEnd | null {
   const last = view.rounds.at(-1);
   if (!last) return null;
-  if (view.rounds.some(round => round.phase !== "unknown" && round.phase !== "reconcile-required" && !isTerminalAgentPhase(round.phase))) return null;
+  if (view.rounds.some(round => round.phase !== "unknown" && !isTerminalOrReconcilingAgentPhase(round.phase))) return null;
   if (last.phase === "unknown" || last.phase === "reconcile-required") return null;
   return last.phase === "completed" ? "completed" : last.phase === "failed" ? "failed" : "stopped";
 }

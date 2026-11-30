@@ -1,5 +1,9 @@
 # Home 数据：库与文件的 owner 表
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 **开发前阶段（2026-11-26 定）：** 产品尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线（见 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)），改结构直接原地修改 v1 基线、不写 `upgrades` 升级步骤；版本或结构不符时直接拒绝打开（只有派生搜索索引清空重建），不兼容的旧本机开发 Home 直接删除并干净重建。通用升级引擎代码仅休眠保留供未来 1.0 对外发布启用（见 [升级连续性](../../specs/upgrade-continuity/spec.md)）。
 
 索引 Home 容器门：Memory ledger 基线 1 与恢复 journal schema 1，普通打开只认当前版本。`agent-runtime/records.sqlite` 是 SDK 拥有的 Memory 共享材料，原 `storage.key` 仍是密钥依赖；App 不读写其业务 SQL。普通 snapshot 源在任何 SQLite 连接前要求 standalone 且无精确 `records.sqlite-journal/-wal/-shm`；恢复 target 将这些侧车作为不透明原件保存并 reset，不对它们做 backup/recovery。SDK 清理回执可以多条记录共用同一 DB 路径，不能据单条回执删除整库。Session 恢复前后盘点保护该 DB 及三种侧车；关闭未确认、未知提交、prepared/publishing 回滚和 committed 收尾仍归原 publisher/journal，不新建恢复平台。
@@ -213,7 +217,6 @@ server 库的表：`mw_server_identity`、`mw_members`、`mw_sessions`、`mw_pro
 | `agent-runtime/leases/` | SDK（`node_modules/@prologue/sdk/dist/host/plugin/node.js:174-177`）：持有者写成 `pid-<进程号>` | 目录 · 无版本 | 临时 | purge |
 | `agent-runtime/storage.key` | SDK `node_modules/@prologue/sdk/dist/host/plugin/node-storage.js`（`KEY_FILE`，`:6`）：32 字节，首次以 `wx` 创建，0600 | 密钥文件 | 密钥：丢了 `records/` 里的加密正文读不出 | purge |
 | `agent-runtime/image-intake/` | `horizontal/agent-host/src/adapters/prologue-documents.ts:33` | 目录 | 临时 | purge |
-| `git-operation-details.json`（Home 根目录） | `apps/local-host/src/workspace-git-actions.ts:52`：Git 操作审查产生的细节文字，按项目与操作 id 存；同一进程里的保存排队写 | JSON 文件 · 无版本 | 必备份，与 `agent-runtime/` 同一时点（`molis-git-review-*` 记录里只有回执） | purge |
 | `security/secrets.json` | `packages/storage/src/adapters/file-secret-store.ts:82`；`SecretStore` 的密文，含模型 API Key、连接器凭据、Feed 证据密钥（`apps/local-host/src/project-catalog.ts:179`、`apps/local-host/src/agent-connector-ports.ts:33`） | JSON，AES-256-GCM 封条 · 文件字段 `version` = 1（`packages/storage/src/adapters/file-secret-store.ts:60`），旧格式拒绝 | 密钥。主密钥在 macOS Keychain，不在 Home 里（第 8 节） | purge |
 | `security/secrets.key` | `packages/storage/src/adapters/file-secret-store.ts:134`：没有 Keychain、没有 `MOLIS_WORK_ENCRYPTION_KEY` 时的安装密钥文件 | 密钥文件 · 0600 | 密钥；真实 Home 里不存在，用的是 Keychain | purge |
 | `security/evidence/blobs/**` | `packages/storage/src/adapters/evidence-content.ts`：Feed 证据正文，引用形如 `molis-work-evidence/sha256/<hash>` | 加密文件 · 无存储版本 | 必备份，读取要求 `secrets.json`、其原后端主密钥和唯一正文密钥引用 `system:evidence:content-key:v1`；缺钥、错钥或损坏密文拒绝，不另写副本；缺钥时目录里还有正文，就保留旧文件、暂停新写入（Feed 同步先停下说明缺钥），目录为空才在首次保存时建钥（BL-1065） | purge |
@@ -314,7 +317,7 @@ W5-16 新命令不导出 raw master、Keychain、会话/SDK/构建 run 的 `.key
 | --- | --- | --- |
 | A 目录与项目 | `projects/catalog.db`、全部 `projects/<id>/molis-work.db`，以及每个分区 `libraries/` 下的分区独立库 | 目录库（现为 v1）按 Home 与 project_id 推导项目库位置；完整Home恢复仍按原路径与原key |
 | B 会话（旧 Sessions，已下线） | `sessions/sessions.db`、`sessions/content/blobs/`、`sessions/content/content.key` | 退役目录不再登记、现行快照不读；旧Home整体搬开后保留，不改旧key、不删除 |
-| C Agent 与记忆 | `agent-runtime/`（`records/`、`checkpoints/`、`storage.key`）、`git-operation-details.json`、`memory/memory.db`、`assistant/assistant.db`、`agent-definitions/`、`agent-declarations/` | 记忆正文在 Prologue 条目，账本在 `memory.db`；Git 审查回执与细节分在两处 |
+| C Agent 与记忆 | `agent-runtime/`（`records/`、`checkpoints/`、`storage.key`）、`memory/memory.db`、`assistant/assistant.db`、`agent-definitions/`、`agent-declarations/` | 记忆正文在 Prologue 条目，账本在 `memory.db`；Git 操作的细节文字自第 109-2 批起在 Git 插件自己的私有存储里 |
 | D 凭据 | `security/secrets.json`、Keychain 里的主密钥（没有 Keychain 时是 `security/secrets.key`）、`security/evidence*/`，以及存 `credential_ref` 的 `connectors/connectors.db` 和目录库的 `model_providers` | 引用与密文必须配对；主密钥不在 Home 里 |
 | E 个人内容 | 3.3 的个人插件库、`lingguang/imports/`、`shelf/`、`plugin-builder/`、`characters/`、`mainline/`、`server/`（讨论库 `server.sqlite`，带 `-wal`、`-shm`；当前 v1 库的邀请只存哈希，仍含私人正文，见 3.4）、`placement/`、`functions/`、`context-onboarding/`、`external-sessions/` | 彼此独立；按 `project_id` 分区的行引用 A 里的项目 |
 | F 配置 | `config/` 里的 `onboarding.json`、`project-arrival.json`、`ui-locale.json`、`mcp-tools.json`、`desktop.json`，`interface/state.json`、`runtime-integrations/`、`runtime-config-backups/`、`browser/sites.json` | 很小，授权类的丢了不能凭空重建 |
@@ -346,7 +349,7 @@ W5-16 新命令不导出 raw master、Keychain、会话/SDK/构建 run 的 `.key
 测试覆盖到哪里：
 
 - `tests/uninstall.test.ts` 的 purge 用例写死 4 个目录（`images`、`jelly`、`todo`、`functions`），另放一份 `server/server.sqlite` 加 `-wal`、`-shm`。它断言：这些条目和 `runtime-config-backups/` 在 purge 计划里；确认数不对时被拒绝、项目库文件和讨论库还在；确认后讨论库没了、状态是 `purged`、Home 目录整个没了。同文件的普通卸载用例断言 `server/` 不在计划里、确认后讨论库还在。
-- 同一个 purge 用例还往本表登记的其余条目（宿主的四个库、`agent-runtime/`、`security/`、`browser/`、`plugin-builder/`、`cache/`、`directory-access/`、`git-operation-details.json`、`runtime-integration-attempts/`、`config/` 里属于人的五个文件）各放一份内容，断言它们都在计划里，并以 Home 目录整个没了证明一件不留。
+- 同一个 purge 用例还往本表登记的其余条目（宿主的四个库、`agent-runtime/`、`security/`、`browser/`、`plugin-builder/`、`cache/`、`directory-access/`、`runtime-integration-attempts/`、`config/` 里属于人的五个文件）各放一份内容，断言它们都在计划里，并以 Home 目录整个没了证明一件不留。
 - 登记的每一项由另一个文件盖到：`tests/personal-plugins-review-fixes.test.ts` 用 `deepEqual` 钉死登记的路径，再按登记往每一项写内容（库写库文件，`.json` 写文件，其余目录里放一个文件），断言每一项都在 purge 计划里、确认后都被删。新的条目只要登记，就进清除与这条用例；钉死的名单要在同一个 PR 里改。
 - 讨论库的登记另有一条用例：`tests/im-local-project.test.ts` 启动本机的讨论挂载（`apps/local-host/src/im-server.ts`），断言它在 Home 里只写出 `server/server.sqlite`，且 `server` 已登记；挂载以后改写到别的目录，这条用例会红。
 

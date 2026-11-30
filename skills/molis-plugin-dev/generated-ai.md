@@ -48,4 +48,4 @@ Host 内的单次生成复用 `hostTextGeneration`；设计和编码才使用 Bu
 
 ## 包内角色资料与方法
 
-签名 app 包可声明无权限的角色资料与方法，格式和上限见 [authoring.md](authoring.md#签名-app-包的文字资料)。它们由宿主作为有来源的不可信 JSON 数据提供给消费者，不能借正文获得 `agent:run`、目录、MCP、工具或子 Agent，也不能把正文接入 system/role prompt 或 inlineMethods。模型是否完成正常任务、恶意文字下的真实体验须另验；工具替身只证明已覆盖的传递和拒绝机制。
+插件包（决定 70 零运行期签名与信任分级，统一按 `plugin_uuid` 识别）可声明无权限的角色资料与方法，格式见 [authoring.md](authoring.md#签名-app-包的文字资料)。它们由宿主作为有来源的不可信 JSON 数据提供给消费者，不能借正文绕过 `C-05` 获得未授权能力，也不能把正文直接拼进 system/role prompt 或 inlineMethods。（`113-5` 起创作台转特化 Coding Agent + Isolated Test Sandbox，不再受旧沙箱 JSON-DSL 限制。）

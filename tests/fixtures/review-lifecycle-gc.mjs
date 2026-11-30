@@ -8,10 +8,10 @@ async function create(id, finish) {
   const caller = { id }, execution = { id };
   references.push(new WeakRef(caller), new WeakRef(execution));
   queue.request({ reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: id, version: "proposal-1" }, review_id: id, project_id: "project", plugin_id: "plugin", run: null,
-    operation: { kind: "git-worktree", operation_id: id, workspace_id: "workspace" }, kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "git-worktree-create", summary: "Test", fields: [] },
+    operation: { kind: "example-write", operation_id: id, workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
+    document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
     requested_at: new Date().toISOString(), expires_at: finish === "expire" ? new Date(Date.now() + 20).toISOString() : null,
-  }, { plugin_id: "plugin", install_id: "install", holds: () => caller.id === id });
+  }, { plugin_id: "plugin", install_id: "install", kind: "example-write", holds: () => caller.id === id });
   queue.registerDecisionHandler(id, async (input, commit) => {
     assert.equal(execution.id, id);
     return await commit();
@@ -29,10 +29,10 @@ function cancelDuringPublication() {
   references.push(new WeakRef(caller));
   const stop = queue.observe(request => queue.cancel(request.review_id, "Withdrawn by observer"));
   queue.request({ reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "observed", version: "proposal-1" }, review_id: "observed", project_id: "project", plugin_id: "plugin", run: null,
-    operation: { kind: "git-worktree", operation_id: "observed", workspace_id: "workspace" }, kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "git-worktree-create", summary: "Test", fields: [] },
+    operation: { kind: "example-write", operation_id: "observed", workspace_id: "workspace", writes_workspace: true, directory: "/workspace", plugin_text: { owner: "review-plugin", key: "review-plugin.name" } }, kind: "operation",
+    document: { kind: "operation", title_text: { owner: "review-plugin", key: "review-plugin.review.write" }, action_text: { owner: "review-plugin", key: "review-plugin.review.write.action" }, fields: [] },
     requested_at: new Date().toISOString(), expires_at: null,
-  }, { plugin_id: "plugin", install_id: "install", holds: () => caller.id === "observed" });
+  }, { plugin_id: "plugin", install_id: "install", kind: "example-write", holds: () => caller.id === "observed" });
   stop();
 }
 try {

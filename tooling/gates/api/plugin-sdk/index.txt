@@ -206,41 +206,6 @@ export type { FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platfor
 export type { FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FragmentRole } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FragmentTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-
-export interface GitChange {
-    path: readonly string[];
-    orig_path?: readonly string[];
-    code: string;
-}
-
-export type GitHead = {
-    kind: "branch";
-    name: string;
-    commit: string;
-} | {
-    kind: "detached";
-    commit: string;
-} | {
-    kind: "unborn";
-    name: string;
-};
-
-export interface GitStatus {
-    head: GitHead;
-    staged: readonly GitChange[];
-    unstaged: readonly GitChange[];
-    untracked: readonly GitChange[];
-    conflicted: readonly GitChange[];
-    upstream?: GitUpstream;
-    truncated: boolean;
-}
-
-export interface GitUpstream {
-    name: string;
-    ahead: number;
-    behind: number;
-}
-
 export type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -422,12 +387,6 @@ export type { PluginSyncSnapshot } from "@molis-ai/molis-work-contracts/platform
 export type { PluginSyncSnapshotAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 export type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 export type { PluginWakeupDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-export interface PorcelainInput {
-    stdout: string;
-    truncated?: boolean;
-}
-
 export type { PresentationOverview } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -513,7 +472,6 @@ export interface SandboxManifestInput {
     upgradesFrom?: readonly string[];
     upgradeCompatibility?: PluginManifest['upgrade_compatibility'];
     stateMachines?: PluginManifest['state_machines'];
-    runtime?: PluginManifest['runtime'];
     memoryScene?: PluginManifest['memory_scene'];
     icon?: PluginIconName;
     effects?: DerivedEffects;
@@ -525,10 +483,11 @@ export interface SandboxManifestInput {
     textDeclarations?: Pick<SandboxPackageManifest, 'plugin_id' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
     stageTitleText?: TextRef;
     permissionReasons?: Readonly<Record<string, TextRef>>;
-    homeDatabase?: Pick<HomePluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
+    partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
     projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
     connections?: PluginManifest['connections'];
     ownerFiles?: readonly PluginOwnerFileEntry[];
+    dependencies?: PluginManifest['dependencies'];
 }
 
 export type SandboxSchemaFailure = (kind: "invalid_json" | "invalid_schema" | "schema_mismatch", reason: string) => never;
@@ -952,9 +911,11 @@ export declare function inspectRoleTemplate(value: unknown, options: RoleTemplat
 export declare function instantIn(day: string, time: string, zone: string | undefined): string | null;
 
 export { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+export { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 
 export declare function isCodedFailure(error: unknown): boolean;
 
+export { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 export { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 
 export declare function isProjectReadQuery(definition: {
@@ -973,6 +934,13 @@ export declare function joinLines(lines: readonly DiffLine[]): string;
 export { linkedArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 export { linksToArtifactVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
+export declare function localizeManifestActions(definitions: readonly ActionDefinition[], keys: Readonly<Record<string, readonly [title: string, description: string]>>): ActionDefinition[];
+
+export declare function localizeManifestPermissions(permissions: readonly PluginPermissionDeclaration[], reasons: Readonly<Record<string, {
+    readonly reason: string;
+    readonly key: string;
+}>>): PluginPermissionDeclaration[];
+
 export declare function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_id" | "ui">>, pathname: string, query: {
     get(name: string): string | null;
 }): DeclaredPageRouteMatch | null;
@@ -982,6 +950,10 @@ export declare function matchPageRoute(routes: readonly UiPageRouteDeclaration[]
 }): PageRouteMatch | null;
 
 export declare function mergePromptCommands<Command extends PromptCommandFile>(...lists: readonly (readonly Command[])[]): Command[];
+
+export declare function mintAssetUuid(): AssetUuid;
+
+export declare function mintPluginUuid(): PluginUuid;
 
 export { nextPinnedVersion } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -1026,8 +998,6 @@ export declare function parsePluginManifest(input: unknown): PluginManifest;
 export declare function parsePluginPackageManifest(input: unknown): PluginPackageManifest;
 
 export declare function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration;
-
-export declare function parsePorcelainStatus(input: PorcelainInput): GitStatus;
 
 export declare function parseSandboxUi(value: unknown): SandboxUiContribution | undefined;
 
@@ -1140,7 +1110,6 @@ export declare function sandboxOperationActions(input: {
     version: number;
     title: string;
     scope: 'home' | 'project';
-    dualInstance?: boolean;
     upgradeOperation?: string;
     hasProjectDatabase?: boolean;
 }): ActionDefinition[];
@@ -1149,8 +1118,6 @@ export declare function sandboxOperationEffects(contract: SandboxPluginContract,
 
 export declare function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase?: boolean): string[];
 
-export declare function sandboxOperationSwitches(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined): string[];
-
 export declare const sandboxPackageBuildId: (pluginId: string, signature: string) => string;
 
 export declare function sandboxPluginManifest(input: SandboxManifestInput): PluginManifest;
@@ -1158,8 +1125,6 @@ export declare function sandboxPluginManifest(input: SandboxManifestInput): Plug
 export declare function sandboxProjectedPermissions(manifest: Pick<PluginManifest, 'permissions'>, effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined, permissionReasons?: Readonly<Record<string, TextRef>>): PermissionRow[];
 
 export declare function sandboxPromptId(entryId: string): string;
-
-export declare function sandboxRequestedPermissions(effects: DerivedEffects | undefined): string[];
 
 export declare function sandboxRoleIdentity(pluginId: string, name: string): {
     entry_id: string;
@@ -1271,7 +1236,7 @@ export declare function zonedParts(timeZone: string | undefined, { seconds, shor
 
 type Contract = Pick<SandboxPluginContract, "pluginId" | "operations" | "state_machines">;
 
-type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'homeDatabase' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
+type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'database' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
 
 interface DocumentConflict {
     event: SyncEvent;

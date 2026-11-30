@@ -34,7 +34,7 @@ const declaration: PluginDatabaseDeclaration = { store_name: "sbxlimit", version
 const PLUGIN_ID = "com.example.sbxlimit";
 const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: PLUGIN_ID, kind: "app",
   publisher: { publisher_id: "molis", signature: "probe-sbxlimit" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, required: true, reason: "读写自己的表" })),
+  permissions: ["storage:private", declaration.read_permission, declaration.write_permission].map(permission => ({ permission, reason: "读写自己的表" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
   databases: { project: declaration }, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
 const record: PluginProjectDatabaseRecord = { plugin_id: PLUGIN_ID, publisher_signature: "probe-sbxlimit", store_name: "sbxlimit", version: 1,

@@ -38,10 +38,10 @@ interface TerminalRequest {
 }
 
 /**
- * `services.terminal` (S-103) for a plugin the Host runs itself, Home instance or project instance, when its Manifest declares terminal:run.
- * The backend chooses the program (a platform runtime recipe, or a command); the running action is the only authority: the installation,
- * project and person are the call's, and the folder is inside the project's linked workspace or the plugin's owner files. A project
- * instance has no owner files of its own. Each terminal is recorded in the catalog under those four and its key, so the same key reopens
+ * `services.terminal` (S-103) for a plugin the Host runs itself, a platform part's Home instance or a plugin's instance in a partition, when its
+ * Manifest declares terminal:run. The backend chooses the program (a platform runtime recipe, or a command); the running action is the only
+ * authority: the installation, project and person are the call's, and the folder is inside the project's linked workspace or the plugin's
+ * owner files (a partition instance's own). Each terminal is recorded in the catalog under those four and its key, so the same key reopens
  * it (attached while it runs, started again with the same program when it does not) and nobody else lists or closes it.
  */
 export function pluginTerminalFor(options: { home: string; manifest: PluginManifest; context: PluginStartContext; ownerFiles: PluginOwnerFilesClient | undefined; assertActive: () => void }) {

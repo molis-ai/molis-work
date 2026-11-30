@@ -30,7 +30,7 @@ const A = "com.example.hostasker", B = "com.example.hostbystander", C = "com.exa
 const W = "com.example.hostwatcher", V = "com.example.hostviewer", R = "com.example.hostreader";
 const SETTLED: PluginEventSubscribeDeclaration = { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 };
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1 };
-const READ: PluginPermissionDeclaration = { permission: "workspace:read", required: false, reason: "工作区变了就重读" };
+const READ: PluginPermissionDeclaration = { permission: "workspace:read", reason: "工作区变了就重读" };
 const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", permissions: [] };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
@@ -108,17 +108,17 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   let counter = 0;
   /** A plugin operation `who` asks for now, still waiting for a person. */
-  const request = (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, expiresAt: string | null = null) => {
+  const request = (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, expiresAt: string | null = null, writes = true) => {
     const reviewId = `review-${++counter}`, pluginId = who.definition.manifest.plugin_id, asked = who.state.activation;
-    queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: pluginId, install_id: installOf(pluginId).install_id }, id: reviewId, version: "proposal-1" }, review_id: reviewId, run: null, project_id: projectId, plugin_id: pluginId, kind: "tool-operation",
-      operation: { kind: "git-operation", operation_id: `operation-${counter}`, workspace_id: "w" },
-      document: { kind: "tool-operation", tool: "git-commit", summary: "提交暂存区", fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: expiresAt },
-    { plugin_id: pluginId, install_id: installOf(pluginId).install_id, holds: () => asked.live });
+    queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: pluginId, install_id: installOf(pluginId).install_id }, id: reviewId, version: "proposal-1" }, review_id: reviewId, run: null, project_id: projectId, plugin_id: pluginId, kind: "operation",
+      operation: { kind: "git-operation", operation_id: `operation-${counter}`, workspace_id: "w", writes_workspace: writes, directory: "/repo", plugin_text: { literal: "Probe" } },
+      document: { kind: "operation", title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: expiresAt },
+    { plugin_id: pluginId, install_id: installOf(pluginId).install_id, kind: "git-operation", holds: () => asked.live });
     return reviewId;
   };
   /** A plugin operation `who` asks for now, approved by a person and handed to its execution owner. */
-  const ask = async (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID) => {
-    const reviewId = request(who, projectId);
+  const ask = async (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, writes = true) => {
+    const reviewId = request(who, projectId, null, writes);
     await queue.respond({ review_id: reviewId, version: "proposal-1", decision: "approve", actor_id: "owner" });
     queue.consumeApproval(reviewId);
     return reviewId;
@@ -282,9 +282,9 @@ test("X6-06 S-54 an Agent's own change sends no settlement to anyone, and a revi
   await queue.respond({ review_id: "agent-own", version: "proposal-1", decision: "approve", actor_id: "owner" });
   queue.consumeApproval("agent-own");
   queue.settle("agent-own", { ok: true });
-  const restored = { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: "restored", version: "proposal-1" }, review_id: "restored", run: null, project_id: DEMO_PROJECT_ID, plugin_id: A, kind: "tool-operation" as const,
-    operation: { kind: "git-operation" as const, operation_id: "operation-restored", workspace_id: "w" },
-    document: { kind: "tool-operation" as const, tool: "git-commit", summary: "提交暂存区", fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: null };
+  const restored = { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: A, install_id: "install" }, id: "restored", version: "proposal-1" }, review_id: "restored", run: null, project_id: DEMO_PROJECT_ID, plugin_id: A, kind: "operation" as const,
+    operation: { kind: "git-operation", operation_id: "operation-restored", workspace_id: "w", writes_workspace: true, directory: "/repo", plugin_text: { literal: "Probe" } },
+    document: { kind: "operation" as const, title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: null };
   queue.restoreDecision(restored, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
   queue.settle("restored", { ok: true }, { restored: true });
   queue.restoreDecision({ ...restored, review_id: "restored-later", reference: { ...restored.reference, id: "restored-later" } }, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
@@ -326,15 +326,14 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   queue.settle(await approve(agent(edit())), { ok: true });
   queue.settle(await approve(agent(command)), { ok: false, error: "失败" });
   queue.uncertain(await approve(agent(command)), "结果未确认");
-  // A subtask's root inside the project names the deepest workspace that holds it; an integration names its target.
+  // A subtask's root inside the project names the deepest workspace that holds it. (An integration is a plugin's operation since
+  // batch 109-2, announced by its kind's `writes_workspace`: X6-12.)
   queue.settle(await approve(agent(edit({ workspace_path: "/repo/docs/guide" }), { run: "run-2" })), { ok: true });
-  queue.settle(await approve(agent({ kind: "git-integration", source: { session_id: "s-1", run_id: "run-3", subagent_id: "sub", branch: "b", base_commit: "c", directory: "/elsewhere" },
-    target_directory: "/repo", files: [] }, { run: "run-3" })), { ok: true });
   await placed(); await settled();
   // Each write is placed on its own, so they may arrive in any order.
   assert.deepEqual(heard().map(payload => JSON.stringify(payload)).toSorted(), [
     { workspace_id: "w", cause: "agent-change" }, { workspace_id: "w", cause: "agent-change" }, { workspace_id: "w", cause: "agent-change" },
-    { workspace_id: "w", cause: "agent-change" }, { workspace_id: "w-docs", cause: "agent-change" },
+    { workspace_id: "w-docs", cause: "agent-change" },
   ].map(payload => JSON.stringify(payload)));
 
   // Refusals: rejected (never ran), another project's, a round whose directory is outside every workspace, a subtask's own worktree,
@@ -348,7 +347,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary: "打开", fields: [] })), { ok: true });
   queue.settle(await approve(agent({ kind: "mcp", server: "s", tool: "t", arguments_json: "{}" })), { ok: true });
   await placed(); await settled();
-  assert.equal(heard().length, 5, JSON.stringify(heard()));
+  assert.equal(heard().length, 4, JSON.stringify(heard()));
   // The payload names the workspace and the cause only; nobody is addressed a settlement for an Agent's write.
   for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_id);
 });
@@ -432,7 +431,7 @@ test("X6-05 S-54 a workspace change is not kept for a stopped, disabled or reins
 test("X6-08 S-54 a workspace change goes only to a subscriber that holds workspace:read, declared and granted", async t => {
   const watching = watcher(W), switchedOff = watcher(V);
   const { running, queue, asker, ask, settled, installOf } = await platform(t, [watching, switchedOff]);
-  // The person switched the optional permission off: still declared, no longer granted.
+  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
   const off = installOf(V).install_id;
   await running.runtime.stop(off);
   running.runtime.grant(off, []);
@@ -566,13 +565,18 @@ test("X6-12 S-54 every settled workspace operation is announced, whatever its ou
   await settled();
   assert.equal(watching.heard().length, 4);
   assert.equal(asker.heard().length, 3);
+  // S-54 (batch 109-2): a kind that does not declare `writes_workspace` changes no workspace: its asker hears it settle, nobody else does.
+  await running.runtime.start(installOf(A).install_id);
+  queue.settle(await ask(asker, DEMO_PROJECT_ID, false), { ok: true });
+  await settled();
+  assert.equal(watching.heard().length, 4);
+  assert.equal(asker.heard().length, 4);
 });
 
 test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare workspace:read", () => {
   const parse = (subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]) =>
     parsePluginManifest({ ...manifestFor(A, [], [], permissions), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([CHANGED], [READ]));
-  assert.doesNotThrow(() => parse([CHANGED], [{ ...READ, required: true }]));
   for (const permissions of [[], [{ ...READ, permission: "workspace:write" }]]) {
     assert.throws(() => parse([CHANGED], permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/ });
   }

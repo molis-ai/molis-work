@@ -44,6 +44,7 @@ const shell = () => {
 };
 
 
+// AC-04 covers the SDK character bound through both production download paths.
 test("RAC-2163 a name of millions of characters is cut without spreading more than 400 units", async t => {
   await t.test("page", () => {
     const page = shell();

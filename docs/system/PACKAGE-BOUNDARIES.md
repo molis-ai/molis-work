@@ -1,5 +1,9 @@
 # Package 边界规则
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 状态：已确认（F1）  
 包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)。
 
@@ -48,6 +52,7 @@ the published surface (contracts, plugin-sdk) is the lowest layer
 - Module 导入 Horizontal Service、App 或 Plugin（代码 import 与 `package.json` 依赖都查，`module-upward-dependency`）。
 - Plugin 导入另一个 Plugin implementation、Store 或未公开 UI 组件。
 - 项目库的同步连接只由 `packages/storage` 打开（底下是 `node:sqlite`）；测试使用 test-kit 的 `/sqlite` 子路径。没有例外：最后一个 `better-sqlite3` 用户（旧 Alchemist）随第 44B 批删除，例外名单 `sqlite-driver-owners.json` 一起删了。`project-sqlite-driver` 检查所有放代码的目录（不按工作区包名单，所以没有 `package.json` 的 `apps/sync-worker` 也在内）里的字面量 import、require、`createRequire(...)(...)`，以及交给别的东西运行的程序文本（`node -e` 及同类参数、shell 命令、`eval`、`new Function`、`vm`、`new Worker(x,{eval:true})`）；动态拼出的模块名不在此检查内。
+- Git、Coding、Diff 引入 `node:child_process`，或 Git 引入 `node:fs`、`node:fs/promises`、`node:module`（`plugin-builtin-import`，第 109-2 批，用户 2026-11-28 定，无例外）：起进程只经平台的受限执行服务，Git 写用户仓库只经审查写入，随包的页面脚本在构建时打成模块再 import。口径见 [`scripts/gates/README.md`](../../scripts/gates/README.md#改仓库的插件不碰-node-内置模块plugin-builtin-importsmjs109-2)。
 - Plugin 导入 App、Horizontal Service 或 Module implementation（`plugin-upward-dependency`）。没有在册例外（第 44B 批 Shelf 成为平台部件，原 `plugins/native/shelf → modules/shelf` 一条随包删除）。Goals 插件曾声明却从未导入 `modules/goals`，该依赖已删。
 - 生产源码导入任何插件的 `./testing` 出口，或插件自己的其他模块导入它的 `testing` 模块（`plugin-testing-entry-import`）。`./testing` 是测试在运行时之外开插件数据的入口（现在没有插件带这个出口：Pages 的 `openPagesStore` 已搬进测试夹具 `tests/fixtures/plugin-home-stores.ts`，PG-023；规则留着，不让它再长出来）；生产代码经 Plugin Runtime 取数据，不经它。同一条线上：插件包（Todo、Form、灵光、Dataset、PPT、Workflows、Jelly、Cognia、Pages、Images）的 `package.json` 不依赖私有的 `@molis-ai/molis-work-storage`，不导出 `openXStore` 一类按路径开 Home 库文件的函数；运行中的插件用 Runtime 给的 `services.database`，测试要开库就用夹具 `tests/fixtures/plugin-home-stores.ts`（`tests/plugin-storage-dependency.test.ts` 钉住）。目前已无内置插件依赖 storage。
 - Plugin SDK 导入或依赖 contracts 以外的任何工作区包（`public-sdk-private-dependency`，源码 import 与 `package.json` 依赖都查）。外部作者只装 contracts 与 SDK 两个包；SDK 依赖了私有包，打包后的示例就装不上（2026-09-30 出过一次）。所以作者和平台共用、会运行的工具放在 SDK 里，而不是私有的 kernel 或 plugin-runtime，平台各层从 SDK 取同一份。现在在 SDK 里的是执行生命周期（kernel、宿主、调度服务、Shelf 模块和沙箱从 SDK 取）、Manifest 解析与版本比较（`parsePluginManifest` 等，Plugin Runtime 与命令行从 SDK 取）动作、Agent、方法的声明检查（`inspectActionDeclarations` 等，kernel 注册时用）和逐行文本比较（`compareTexts` 等，工作台审查界面、Coding 与 Diff 从 SDK 取；结果与行的类型留在合同包）以及动作的两个绑定函数（`bindPluginActionRoute`、`bindOwnerPluginAction`，失败按错误的 kind 答，合同包里的那张状态表随之删除）；W3-03 要从合同包搬出的三样会运行的东西都已在 SDK 里；W3-02-C 又把这两个绑定函数从合同包搬了进来。
@@ -96,11 +101,13 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 2. 在 `scripts/workspace-packages.mjs` 加一条 `entry(路径, 包名, "horizontal", 合同子路径, 迁移目标, 一句话, 不负责什么, 旧来源, 状态)`。归属由 `scripts/package-owners.mjs` 的规则算出：`node scripts/package-owners.mjs --write` 刷新 SSOT 的「归属」列与 `.github/CODEOWNERS`。
 3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
 4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件使用它，要在自己的 Manifest `capabilities.consumes` 里声明。
-5. `pnpm build` 之后跑 `pnpm actions:update`（系统动作记在 `tooling/gates/actions/host-actions.tsv`），改了公开合同再跑 `pnpm api:update`，提交 `tooling/gates/`。
+5. 改了公开合同就跑 `pnpm api:update`，提交 `tooling/gates/api/`。
 6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
 7. `pnpm boundary:check` 与 `node scripts/check-health-gates.mjs --base origin/main` 都要过。
 
 ### 不另建包的横向能力：技能目录
+
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。原 `packages/system-skills` 于 `113-5`（`D3-06`）并入 `plugins/content`。
 
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及第 42 批的 `skills.drafts.*`、`skills.cases.*`、`skills.trials.run`、`skills.versions.list`、`skills.lineage.dismiss`；采用在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
@@ -178,6 +185,7 @@ Linux 先构建一次，`gates` 和 `gate-rules` 并行使用同一次构建的�
 
 - `packages/test-kit` 的根入口提供纯规则：输入“谁在 import 谁”，返回具体违规；不读取数据库，也不复制业务判断。子路径 `/browser` 是与业务无关的无头 Chrome 驱动（找 Chrome、启动与关闭、DevTools 命令、页内等待与点击），只用 Node 内置的 `WebSocket` 与 `node:child_process` 等内置模块；产品选择器与产品诊断留在 `tests/fixtures/`（`goal-browser.ts`、`plugin-builder-browser.ts`），在它之上加。子路径 `/local-host-http` 是访问本机 Host HTTP 管理接口的客户端（闸门要的请求头、被拒绝的状态与代码，授权、撤权、建项目、装插件，一组授权按声明的依赖排序），只用 Node 内置的 `fetch` 与 `node:crypto`，类型只来自合同包的 `platform/actions`；宿主装配（`serveTestHost`、`openTestHome`）留在 `tests/fixtures/test-home.ts`，在它之上加。例外名单 `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST`（`packages/test-kit/src/boundaries.ts`）按包路径记边，只许减少，`packages/test-kit/tests/boundaries.test.mjs` 把它们逐项钉死；`unusedLayerExceptions` 找出名单里没有被用到的边。
 - `scripts/check-package-boundaries.mjs` 读取 workspace manifest 与源码 import，把实际仓库信息交给纯规则，并检查依赖环和 Contract/README 清单。它记下每个 import 和 manifest 依赖实际有的边，名单里列了而仓库里没有任何 import 或依赖用到的边会报 `layer-exception-unused`：一条已经不存在的边不会留在名单里等着悄悄回来。 它里面「某个文件必须包含某段文字」的检查（Goals、Governance、Artifacts、Private Work Context、Runtime Host 几段，以及 Feed 与 Integration 段、Goals 的路由挂载检查、提案界面检查与「这个贡献登记了没有」，写法见脚本里 `hasInCode`、`hasInText`、`hasImportFrom`、`matchesStatementInCode` 的说明）先去掉注释再判断：名称与语法写法还要去掉字符串、正则和模板文字，错误码、测试标题、SQL 这类本身就是文字的只去掉注释和正则，`from "…"` 必须是一条真的 import 语句；带引号路径的 import 写法（工作台登记）要求这条语句从代码开始；内置插件目录的 `contributions` 也只在去掉注释和字符串之后读；一段注释或字符串不再能顶替代码。「不许登记」的那一处（`mentionsWorkbenchUiContribution`）仍读原文，不变松。这些检查不看那段文字是不是用在该用的位置，也不跟别名。回归：`tests/package-boundary-must-contain.test.mjs`。
+- 动作合同的公共入口 `platform/actions` 另有包内检查。若它导出的协议经静态运行时导入又回到入口，`action-contract-cycle` 打出整条回路。协议可从错误类、动作客户端等定义文件取值；纯类型依赖与延迟导入继续按原规则使用。
 
 结构数字另由 `pnpm health:check` 对照 merge-base 只许减少（模块在 `scripts/gates/`，测试 `tests/health-gates-structure.test.ts`，规则与取数口径见各模块文件头）：
 
@@ -328,3 +336,25 @@ Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public en
 | `plugins/official-integrations/rss` | 官方接入 | 9 | 1,635 | `catalog.ts` 513 | 2 | 2 | 2 | 在用 | 中 | 已审 |
 | `server` | 模块 | 18 | 1,182 | `continuity/service.ts` 185 | 1 | 3 | 2 | 在用 | 中 | 已审 |
 | `tooling/plugin-cli` | 工具 | 8 | 359 | `sample-source.ts` 108 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
+
+## 8. 第 113 批的终态与五条主链
+
+第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
+
+**包数：** 75 个工作区包，做完后约 65 个，不新增包。
+
+- **删 5 个：** `packages/plugin-sandbox`、`packages/im-ui`、`apps/server`、`horizontal/evidence`、`horizontal/home`。
+- **并掉 5 个只有一个使用者的小包：** `modules/attention-resumption`、`modules/context-ledger`、`horizontal/automation-recommender`、`horizontal/kit`、`horizontal/person-settings`。
+- **合并：**
+  - GitHub、Gmail、RSS 三个官方集成包并成一个；
+  - `packages/system-skills` 并入 `plugins/content`。
+
+每条主链只有一个入口，不得再有第二条路：
+
+| 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
+| --- | --- | --- | --- |
+| 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/project-approvals`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
+| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配：`apps/local-host`；扩展进程与安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
+| 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
+| 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |
+| 刷新 | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端分发：`apps/workbench`；插件接口：`packages/plugin-sdk`；类型：`packages/contracts` 的 `platform/refresh` | 分裂的 SSE；`/view-revision` 轮询；全页 `location.reload()`；野生 `setInterval`；无参全局失效广播 |

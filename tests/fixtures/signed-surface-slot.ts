@@ -71,7 +71,7 @@ export async function packSignedObjectSlot(t: TestContext, scope: "home" | "proj
   ]);
   const packed = await packSandboxProject(directory, join(directory, "unsigned.json"), {
     name: "Original references " + scope, version: scope === "project" ? "1.0.0" : "2.0.0",
-    publisherId: "test-author", publisherKeyId: publisher.identity, scope,
+    publisherId: "test-author", publisherKeyId: publisher.identity,
   });
   return { surface, publisher, bundle: signPluginPackage(packed, publisher.signer) };
 }

@@ -106,9 +106,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
   const readableNow = () => {
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.());
-    const scope = caller.readable_project_ids;
-    const candidates = scope === undefined ? ids : ids.filter(id => scope.includes(id));
-    const live = source.readable?.(caller, candidates) ?? candidates;
+    const live = source.readable?.(caller, ids) ?? ids;
     if (!options.readable) return live;
     const readable = new Set(options.readable());
     return live.filter(id => readable.has(id));

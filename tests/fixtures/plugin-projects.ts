@@ -19,7 +19,7 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
   const client = (): PluginProjectsClient => contexts.at(-1)?.services?.projects ?? assert.fail("no projects service");
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `projects-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "Ask whether projects exist" })),
+    permissions: permissions.map(permission => ({ permission, reason: "Ask whether projects exist" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [exist] },
     async start(context) {
       contexts.push(context);

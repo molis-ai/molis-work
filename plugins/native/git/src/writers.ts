@@ -1,0 +1,113 @@
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginVcsClient, PluginVcsSourceRun } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { gitWriterErrors, writerSourceRefusal } from "./errors.js";
+import { prepareWriterIntegration, readWriterIntegration } from "./integration.js";
+import { gitText } from "./review-text.js";
+import { GIT_OPERATION_META_KEY, proposalFingerprint, type GitPlatform, type OperationMeta } from "./reviewed-actions.js";
+import type { PreparedWriterDirectory, WriterIntegrationResult, WriterIntegrationSource } from "./types.js";
+import { createGitWorktreePort, writerId } from "./worktrees.js";
+
+/**
+ * Parallel writers as Git's plugin-only actions (moved from the Host's `projects.workspace.writers.*`, batch 109-2): a writer's worktree
+ * and bringing a child's result back each start a review a person approves (kinds `git-worktree`, `git-integration`); the reads list the
+ * writers' directories and what a child's would bring back. Whose session a source is, whether its run and the session's latest run have
+ * ended and whether a child still runs are the platform's checks of `source_run`, from the call's own plugin and installation (B3);
+ * Git never reads them from input, and Coding never names a worktree.
+ */
+
+/** The project's output: the only folder a worktree is made beside or a child's result comes back to (SSC-15). */
+async function outputFolder(platform: GitPlatform) {
+  const output = (await platform.directories()).directories.find(item => item.roles.includes("output"));
+  if (!output) throw gitWriterErrors.workspace_unavailable("这个项目还没有输出目录，请在项目设置的「输入与输出」里指定");
+  return output;
+}
+
+const sourceRun = (source: WriterIntegrationSource): PluginVcsSourceRun => ({ session_id: source.session_id, run_id: source.run_id, ...(source.subagent_id === undefined ? {} : { subagent_id: source.subagent_id }) });
+
+/** A step that names a source, with the platform's `source_run` refusals in Git's words (`writerSourceRefusal`). */
+async function fromSource<T>(source: WriterIntegrationSource, step: () => Promise<T>): Promise<T> {
+  try { return await step(); } catch (error) { throw writerSourceRefusal(error, source); }
+}
+
+/** The writers' directories of a folder; a folder that is not made yet or not a repository has none. */
+export async function listWriters(platform: GitPlatform, workspaceId: string): Promise<PreparedWriterDirectory[]> {
+  const row = await platform.folderOf(workspaceId);
+  if (!row) throw gitWriterErrors.workspace_unavailable("主工作区已取消授权，不能准备或读取子目录");
+  const vcs = platform.vcs();
+  if (row.state !== "ok" || !vcs || !await vcs.available("git")) return [];
+  const port = createGitWorktreePort(vcs, workspaceId);
+  if (!await port.supported()) return [];
+  const { owned, unavailable } = await port.inspect();
+  return [...owned.map(tree => ({ worktree_id: tree.worktree_id, branch: tree.branch, base_commit: tree.base_commit, canonical_path: tree.directory })),
+    ...unavailable.map(entry => ({ worktree_id: entry.directory.split("/").filter(Boolean).at(-1) ?? entry.directory, branch: entry.branch ?? "", base_commit: "", canonical_path: entry.directory, problem: entry.reason }))];
+}
+
+/** A writer's worktree: a review of kind `git-worktree`; the derived directory is allocated and the worktree made only in its execution. */
+export async function prepareWriter(platform: GitPlatform, input: { workspace_id: string; operation_id: string }, beforeWrite: () => Promise<void>) {
+  if (!/^[a-zA-Z0-9-]{8,80}$/.test(input.operation_id)) throw new ActionError("actions.input_invalid", "工作树操作标识无效");
+  const { row, client } = await platform.writableOutput(input.workspace_id);
+  const port = createGitWorktreePort(client, input.workspace_id), id = writerId(input.operation_id);
+  const preview = await port.preview(id);
+  const check = async (given?: PluginVcsClient) => {
+    const current = await platform.writableOutput(input.workspace_id, given);
+    if (JSON.stringify(await createGitWorktreePort(current.client, input.workspace_id).preview(id)) !== JSON.stringify(preview)) throw gitWriterErrors.changed("主仓库或授权已改变，请重新预览独立目录");
+  };
+  await beforeWrite();
+  const ticket = await platform.reviews().prepare({ kind: "git-worktree", operation_id: input.operation_id, workspace_id: input.workspace_id,
+    proposal_fingerprint: proposalFingerprint([input, preview]),
+    document: { shape: "operation", action_text: gitText("git.review.worktree.action"), boundary_text: gitText("git.review.worktree-boundary"),
+      fields: [{ label_text: gitText("git.review.field.output"), value: row.display_name }, { label_text: gitText("git.review.field.new-branch"), value: preview.branch },
+        { label_text: gitText("git.review.field.base-commit"), value: preview.base_commit }] } }, {
+    check: ({ vcs }) => check(vcs),
+    async execute({ vcs }) {
+      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      await check(vcs);
+      await createGitWorktreePort(vcs, input.workspace_id).create(vcs, id, preview.base_commit);
+    },
+  });
+  return { review_id: ticket.review_id, directory: preview };
+}
+
+/** What a finished run's worktree would bring back to the output, read as it is now. */
+export async function readIntegration(platform: GitPlatform, source: WriterIntegrationSource) {
+  const output = await outputFolder(platform), vcs = platform.vcs();
+  if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+  return fromSource(source, () => readWriterIntegration(platform.readContext(vcs), { workspace_id: output.workspace_id, source_run: sourceRun(source) }));
+}
+
+/** Bringing the chosen files back: a review of kind `git-integration`, written only in its execution, through `writeReviewedFiles`. */
+export async function prepareIntegration(platform: GitPlatform, input: WriterIntegrationSource & { operation_id: string; files: readonly { path: readonly string[]; revision: string; resolution?: string }[] },
+  beforeWrite: () => Promise<void>, caller: ActionExecutionContext) {
+  const output = await outputFolder(platform);
+  const { client } = await platform.writableOutput(output.workspace_id);
+  const prepared = await fromSource(input, () => prepareWriterIntegration(platform.readContext(client), { workspace_id: output.workspace_id, source_run: sourceRun(input), files: input.files }));
+  await beforeWrite();
+  const source = sourceRun(input);
+  platform.remember(GIT_OPERATION_META_KEY, input.operation_id, { tool: "git-integration",
+    ...(caller.calling_install_id ? { caller_install_id: caller.calling_install_id } : {}), source } satisfies OperationMeta);
+  return fromSource(input, () => platform.reviews().prepare({ kind: "git-integration", operation_id: input.operation_id, workspace_id: output.workspace_id, document: prepared.document,
+    proposal_fingerprint: proposalFingerprint([input, prepared.view.target_path, prepared.view.source_path, prepared.view.branch, prepared.view.base_commit, prepared.files]),
+    // The output and the run's worktree stay quiet while it runs: the platform holds the review's folder and the `source_run`'s place itself
+    // (`quiet_directories` names other folders of the project, by id).
+    source_run: source }, {
+    async check({ vcs }) {
+      const { client } = await platform.writableOutput(output.workspace_id, vcs);
+      await prepared.check(client);
+    },
+    async execute({ vcs }) {
+      if (!vcs) throw new ActionError("actions.connection_required", "执行服务尚未接通");
+      await platform.writableOutput(output.workspace_id);
+      await prepared.execute(vcs);
+    },
+  }));
+}
+
+/** What became of the integrations the calling installation asked for (replaces the platform's integration special case, 109-2). */
+export async function readIntegrationResults(platform: GitPlatform, workspaceId: string | undefined, caller: ActionExecutionContext): Promise<WriterIntegrationResult[]> {
+  const meta = platform.readJson<OperationMeta>(GIT_OPERATION_META_KEY);
+  const records = await platform.reviews().list({ kind: "git-integration", ...(workspaceId ? { workspace_id: workspaceId } : {}) });
+  return records.filter(record => meta[record.operation_id]?.caller_install_id === caller.calling_install_id).map(record => ({
+    operation_id: record.operation_id, review_id: record.review_id, source: meta[record.operation_id]?.source ?? null, outcome: record.outcome,
+    files: record.document.shape === "file-changes" ? record.document.files.map(file => ({ path: file.path, before_text: file.before_text, after_text: file.after_text })) : [],
+    ...(record.failure_reason ? { failure_reason: record.failure_reason } : {}), requested_at: record.requested_at, decided_by: record.decided_by, decided_at: record.decided_at }));
+}

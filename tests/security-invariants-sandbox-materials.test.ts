@@ -25,7 +25,7 @@ const ALL_METHODS_MANIFEST_PERMISSIONS = ["storage:private", "materials:read", "
 const manifest: PluginManifest = {
   schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox materials probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxmaterials" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: ALL_METHODS_MANIFEST_PERMISSIONS.map(permission => ({ permission, required: true, reason: "probe" })),
+  permissions: ALL_METHODS_MANIFEST_PERMISSIONS.map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 

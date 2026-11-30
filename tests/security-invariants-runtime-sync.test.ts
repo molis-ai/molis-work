@@ -10,7 +10,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
+import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { homeProbe } from './fixtures/home-runtime.js';
 import { ISOLATED_HOST_IDS } from './fixtures/isolated-host.js';
 
@@ -101,17 +103,23 @@ test('S-136 PCSYNC-25 undeclared, duplicate and malformed sync implementations f
   assert.equal(await bindRuntimeSyncCollection(f.supervisor, f.manifest.plugin_id, 'undeclared', { authorize() {}, record: id => f.runtime.get(id) }), null);
 });
 
-test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownership, and revokes old sync context on stop', async t => {
+// Batch 109-3: no Home runtime runs an ordinary plugin, and the personal space is the partition `personal`; the probe runs there, as every
+// plugin does in each partition it is in, and the Host gives its instance the personal Home's sync ownership there and nothing on a local Home.
+test('S-136 PCSYNC-01/25 real Host injects only immutable personal Home ownership, and revokes old sync context on stop', async () => {
   for (const kind of ['local', 'personal'] as const) {
-    const home = mkdtempSync(join(tmpdir(), 'runtime-sync-scope-')), probe = homeProbe('sync-' + kind);
+    const home = mkdtempSync(join(tmpdir(), 'runtime-sync-scope-')), probe = homeProbe('sync-' + kind, '1.0.0', 'project');
     const space = kind === 'personal' ? personalStorageSpace('https://auth.example.test', 'work', 'alice') : undefined;
     ensureStorageSpace(home, space);
     const definition = { ...probe.definition, manifest: { ...probe.definition.manifest, sync: { protocol_version: 1 as const,
       collections: [{ id: 'notes', title: '笔记', schema_version: 1, requires: [] }] } } };
-    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [definition] } });
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [definition] } });
     try {
-      const platform = await host.homePlugins!.ready(), context = probe.contexts.at(-1)!;
-      assert.ok(context);
+      const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+      const personal = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+      const reference = molisWorkHostProjectReference({ databasePath: personal.database_path, projectId: personal.project_id });
+      const platform = await host.withProject(reference, runtime => runningPluginPlatform(runtime.store, personal.project_id, definition.manifest.plugin_id), { activatePlugins: true });
+      const context = probe.contexts.at(-1)!;
+      assert.ok(platform); assert.ok(context);
       if (kind === 'local') assert.equal(context.sync, undefined);
       else {
         assert.equal(context.sync!.spaceId, space!.spaceId); assert.ok(Object.isFrozen(context.sync)); context.sync!.assertActive();

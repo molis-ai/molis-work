@@ -1,5 +1,7 @@
 # 多会话并行开发
 
+> **2026-11-28 决定 70 口径切换声明（将于 `113-2` / `113-8` 随代码全文重写）**：`113-2` 将退役 `tooling/versions.json`、`scripts/merge-drivers/`、135 份形式主义门禁快照与 `visual-audit.yml`（改为按需工具与 `<30s` 6 项真护栏 `health:check`）。下文中涉及 `tooling/versions.json`、合并驱动与 `verify-release-versions.mjs` 的说明仅为 `113-2` 合入前的过渡期现役记录。
+
 状态：现行规范（2026-10-08 入库）。同一台机器上常有几个会话（人和 Agent）、很多个工作树、几个在途 PR 同时在改这个仓库。这份文档写它们怎样不互相踩：开工、改枢纽文件、构建与测试排时段、合并、清理。每条规则后面写了依据；还没做、还开着的在最后一节「还没做、还开着」。`AGENTS.md`「协作」一节指到这里。
 
 文中的「路线图」是 `specs/archive/repository-anti-corruption/roadmap-2026-10-07.md`，`W1-13` 这样的编号是它排出的切片，进度以 `specs/archive/repository-anti-corruption/spec.md` §10 为准；「spec」指该目录的 `spec.md`。
@@ -55,7 +57,7 @@ git log origin/main --first-parent --since=2026-09-28 --format=%H | while read m
    ```
 
 2. 只加自己的几行，写在自己的位置上。不顺手重排、重命名、换格式；那类改动单独一个 PR，不夹逻辑改动。
-3. 解冲突时两边的条目都要留，不整块取「我的」或「对方的」。解完重跑 `pnpm boundary:check` 和健康门禁。健康快查只在工作树的 Git 元数据里，不提交；需要刷新时运行 `node scripts/check-health-gates.mjs --update --base origin/main`。页面资源许可、安全不变量、待办和巨大单元例外按任务或源文件分别登记，改独立事项无需碰共享总表。`tooling/gates/api/` 与 `tooling/gates/actions/` 这几份生成的快照不手工合并，几份 JSON 词表和登记表也不必逐行合，由合并驱动处理，见第 2.1 节；合完跑 `pnpm merge:regenerate`，再看 diff 里是否只剩自己的 API 与动作变化。
+3. 解冲突时两边的条目都要留，不整块取「我的」或「对方的」。解完重跑 `pnpm boundary:check` 和健康门禁。健康快查只在工作树的 Git 元数据里，不提交；需要刷新时运行 `node scripts/check-health-gates.mjs --update --base origin/main`。页面资源许可、安全不变量、待办和巨大单元例外按任务或源文件分别登记，改独立事项无需碰共享总表。`tooling/gates/api/` 生成的快照不手工合并，几份 JSON 词表和登记表也不必逐行合，由合并驱动处理，见第 2.1 节；合完跑 `pnpm merge:regenerate`，再看 diff 里是否只剩自己的 API 变化。
 4. 两个 PR 动同一个枢纽：先准备好的先合；后一个合入 main 再重跑相关用例。文字上没有冲突也一样，合并队列的 `Verify` 替代不了这一步。
 5. 门禁脚本、`tooling/gates/`、`limits.json`、CI 工作流的改动单独一个 PR：它们是唯一能放宽数字的地方（`AGENTS.md` 的健康门禁一条）。这几处在 `.github/CODEOWNERS` 里只请求 @yijunw0212 评审；这是请求，不是强制（必需批准数是 0，见第 3 节）。放宽数字的 PR 在描述里写清放宽哪一项、为什么。
 
@@ -63,17 +65,17 @@ git log origin/main --first-parent --since=2026-09-28 --format=%H | while read m
 
 ### 2.1 自动合并的生成文件与 JSON 词表（2026-11-14）
 
-一周内 149 个合入 main 的 PR 里，冲突最多的是生成文件和只往里加条目的 JSON（`tooling/versions.json` 31 个、`tooling/gates/api/` 的快照 15～21 个、`tooling/gates/actions/*.tsv` 16～17 个、版本例外 18 个、Goals 页面金样 18 个、工作台语言文件 14 个）。根目录的 `.gitattributes` 给它们指了两个合并驱动（用户 2026-11-14 批准），实现在 `scripts/merge-drivers/`：
+一周内 149 个合入 main 的 PR 里，冲突最多的是生成文件和只往里加条目的 JSON（当时的中央版本表、`tooling/gates/api/` 的快照、动作快照、版本例外、Goals 页面金样、工作台语言文件；版本表、版本例外与动作快照已随 `113-2` G1 退役）。根目录的 `.gitattributes` 给它们指了两个合并驱动（用户 2026-11-14 批准），实现在 `scripts/merge-drivers/`：
 
 | 驱动 | 文件 | 怎么合 |
 | --- | --- | --- |
-| `molis-json` | `tooling/versions.json`、`tooling/gates/version-exceptions.json`、`tooling/gates/error-owners.json`、所有 `locales/*.json`、`tests/fixtures/goals-page-golden/golden.json` | 按键三方合并：两边改的是不同的键就干净合入，同一个键两边改成不同的值才算冲突，这时退回 git 的逐行合并、照常留冲突标记。数组默认两边都改就冲突；`scripts/merge-drivers/rules.mjs` 的 `ARRAY_IDENTITIES` 写明了哪几个数组按什么认元素（版本例外按 file、name、entry、row，`carriers` 和错误主人的路径按元素本身），这几处两边各加各的也能合。没有重新排版：整块取自一边的值原样照抄，两边都动过的对象只按原来的空白重写，`JSON.stringify` 写的文件合完仍和它写的一样 |
-| `molis-snapshot` | `tooling/gates/api/**`、`tooling/gates/actions/*.tsv` | 取进来的一边让合并走完，把路径记进本工作树的待生成清单（`git rev-parse --git-path molis-merge-regenerate`，每个工作树一份），并打印一行提示。这时文件是旧的，要重新生成 |
+| `molis-json` | `tooling/gates/error-owners.json`、所有 `locales/*.json`、`tests/fixtures/goals-page-golden/golden.json` | 按键三方合并：两边改的是不同的键就干净合入，同一个键两边改成不同的值才算冲突，这时退回 git 的逐行合并、照常留冲突标记。数组默认两边都改就冲突；`scripts/merge-drivers/rules.mjs` 的 `ARRAY_IDENTITIES` 写明了哪几个数组按什么认元素（错误主人的路径按元素本身），这几处两边各加各的也能合。没有重新排版：整块取自一边的值原样照抄，两边都动过的对象只按原来的空白重写，`JSON.stringify` 写的文件合完仍和它写的一样 |
+| `molis-snapshot` | `tooling/gates/api/**` | 取进来的一边让合并走完，把路径记进本工作树的待生成清单（`git rev-parse --git-path molis-merge-regenerate`，每个工作树一份），并打印一行提示。这时文件是旧的，要重新生成 |
 
 合完 main（或变基）之后跑：
 
 ```sh
-pnpm merge:regenerate        # 按清单依次跑 versions:generate → build → api:update → actions:update 里需要的几步，成功后清空清单
+pnpm merge:regenerate        # 按清单跑需要的 api:update，成功后清空清单
 node scripts/regenerate-after-merge.mjs --dry-run   # 只看要跑什么
 node scripts/regenerate-after-merge.mjs --all       # 不看清单全跑一遍（变基之后、拿不准时）
 ```
@@ -186,7 +188,7 @@ node scripts/affected-tests.mjs --list [--unit-only|--browser-only]   # 只列�
   - 第 2 节枢纽表里把东西接在一起的 7 个，两个 README 没按文件名点到：local-host 的 `web-request`（路由分发）、`web-catalog`、`project-plugins`（项目插件监督装配入口，新增内置插件不改它，第 2 节按枢纽对待）；workbench 的 `renderer`（README 只在“一次典型调用”里把它叫作“Workbench renderer”）、`immersive-shell`、`page-assets`，以及浏览器端的客户端程序 `scripts/client/plugin-workbench`。
   - `apps/workbench/src/document-shell.ts`：README 和枢纽表都没点名，是实现时按判断加的，因为它出整页外壳文档和 `WORKBENCH_UI_SLOTS` 这五个挂载位。
   - 明确不在名单上的：`apps/desktop/src/web-host.ts`（local-host README 在同一句“阅读装配方式”里指到它，但它是 desktop 包的文件，不属于 local-host 的装配或 workbench 外壳；测试固定这一点）；`index.ts` 出口；`apps/workbench` 的其余文件（`src` 下 214 个，包里共 217 个，大多是某个插件的一页或一块界面，见第 12 节第 1 点）。
-- 改了存储：`packages/storage` 的任何源码；改动行调用或写了 `PRAGMA user_version`、`user_version`、`applySqliteBaseline`；或者一个产品源码文件持有的结构变了。后一种不看哪几行变了，而是把这个文件在合并基点和现在的两个版本各读一遍，比较它持有的结构：所有含 `CREATE`、`ALTER`、`DROP` 表、索引、视图、触发器或 `PRAGMA user_version` 的字符串与模板字符串的全文，和每个 `SqliteBaseline = { version, schema }` 声明的整个内容。所以改基线结构（开发前阶段固定 v1）、在多行 `CREATE TABLE` 中间加一列、删一张表都算，注释里的 DDL 不算；名字里带 baseline 但不存数据的文件（`proposal-baselines.ts`）不算。点名文件（没有基点可比）时，持有结构的文件按整个文件改了算。此时还会提示 `node scripts/verify-release-versions.mjs`（核对 `tooling/versions.json` 与代码一致）。
+- 改了存储：`packages/storage` 的任何源码；改动行调用或写了 `PRAGMA user_version`、`user_version`、`applySqliteBaseline`；或者一个产品源码文件持有的结构变了。后一种不看哪几行变了，而是把这个文件在合并基点和现在的两个版本各读一遍，比较它持有的结构：所有含 `CREATE`、`ALTER`、`DROP` 表、索引、视图、触发器或 `PRAGMA user_version` 的字符串与模板字符串的全文，和每个 `SqliteBaseline = { version, schema }` 声明的整个内容。所以改基线结构（开发前阶段固定 v1）、在多行 `CREATE TABLE` 中间加一列、删一张表都算，注释里的 DDL 不算；名字里带 baseline 但不存数据的文件（`proposal-baselines.ts`）不算。点名文件（没有基点可比）时，持有结构的文件按整个文件改了算。
 - 动了三个或更多包的非文档文件。
 - 删了整块旧代码：三个或更多源文件被删除（已暂存或已提交的改名不算删除；没暂存的 `mv` 见下面的局限）；或者产品源码里取走的代码行（不算注释和空行）合计 300 行或更多，按文件算“删去的减去加上的”，所以重写一个文件不算、别处新增一个文件也盖不住。300 取自 2026-09-28 以来合入的 245 个 PR：合计取走 300 行以上的有 17 个（7%），其中有 #164（旧表单）、#176（独立页面）、#198（旧构建器）、#260（库基线）、#263、#268（事件前历史）、#269、#272、#275、#285 这些删旧路径的 PR；取 200 是 26 个，取 500 是 13 个。
 - `--full`：阶段收尾，或合入后相关用例意外失败；这两条看 diff 看不出来，要人说。

@@ -1,3 +1,4 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * How one round reads in the conversation: each tool call is a row that says what it touched and how it
@@ -252,7 +253,6 @@ export function editedPaths(run: Pick<TimelineRun, "activity">): string[] {
 export type CodingChangeTally = (runId: string) => { readonly added: number; readonly removed: number } | null;
 
 export function createCodingTimeline(words: TimelineWords, changeTally: CodingChangeTally = () => null) {
-  const TERMINAL = ["completed", "failed", "stopped", "cancelled", "reconcile-required"];
   const { KIND, FAILURES, toolHint: hintFor, named, tally } = words;
   const kindOf = (item: TimelineActivity) => KIND[item.name] ?? named(item.name);
   /**
@@ -363,7 +363,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
   };
   /** Render a run of consecutive calls into `detail`: one summary line, the steps behind it, each node kept across polls. */
   const renderGroup = (detail: Element, items: TimelineActivity[], run: TimelineRun, latest: boolean) => {
-    const ended = TERMINAL.includes(run.phase), waiting = latest && run.phase === "awaiting-review";
+    const ended = isTerminalOrReconcilingAgentPhase(run.phase), waiting = latest && run.phase === "awaiting-review";
     if (!detail.dataset.bound) { detail.dataset.bound = "true"; remember(detail, detail.dataset.codingActivity ?? ""); }
     const signature = JSON.stringify([activeUiLocale(), run.phase, latest, items.map(item => [item.call_id, item.state, item.target, (item.output ?? "").length, item.output_hidden_lines ?? 0, checkOf(item, run.write_checks)])]);
     if (detail.dataset.signature === signature) return; detail.dataset.signature = signature;
@@ -402,7 +402,7 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     if (!footer) { footer = document.createElement("div"); footer.className = "coding-run-footer"; }
     // Re-inserting a node restarts its entrance animation, so it only moves when something follows it.
     if (block.lastElementChild !== footer) block.append(footer);
-    const ended = TERMINAL.includes(run.phase);
+    const ended = isTerminalOrReconcilingAgentPhase(run.phase);
     if (!ended) {
       footer.dataset.state = ["awaiting-review", "awaiting-input", "paused"].includes(run.phase) ? "waiting" : "live";
       footer.dataset.started = run.started_at ?? "";

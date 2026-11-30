@@ -7,7 +7,7 @@ import { rowText, type GoalsSqliteDatabase } from "./repository.js";
 
 type Row = Record<string, unknown>;
 
-export function goalHasEventStateOwner(db: GoalsSqliteDatabase, _projectId: string, goalId: string): boolean {
+export function goalHasEventStateOwner(db: GoalsSqliteDatabase, goalId: string): boolean {
   return Boolean(db.prepare(
     "SELECT 1 FROM goal_event_state_owners WHERE goal_id = ? LIMIT 1",
   ).get(goalId));
@@ -17,11 +17,11 @@ export function goalHasEventStateOwner(db: GoalsSqliteDatabase, _projectId: stri
 export class GoalEventOwnerRecords {
   constructor(private readonly db: GoalsSqliteDatabase) {}
 
-  isOwner(projectId: string, goalId: string): boolean {
-    return goalHasEventStateOwner(this.db, projectId, goalId);
+  isOwner(goalId: string): boolean {
+    return goalHasEventStateOwner(this.db, goalId);
   }
 
-  readOwner(_projectId: string, goalId: string): GoalEventStateOwnerView | null {
+  readOwner(goalId: string): GoalEventStateOwnerView | null {
     const row = this.db.prepare(
       "SELECT * FROM goal_event_state_owners WHERE goal_id = ?",
     ).get(goalId) as Row | undefined;
@@ -52,14 +52,14 @@ export class GoalEventOwnerRecords {
     `).run(input.goalId, input.at);
   }
 
-  workStatus(_projectId: string, goalId: string): GoalEventWorkStatus {
+  workStatus(goalId: string): GoalEventWorkStatus {
     const row = this.db.prepare(
       "SELECT work_status FROM goal_event_work_status WHERE goal_id = ?",
     ).get(goalId) as Row | undefined;
     return row ? rowText(row.work_status) as GoalEventWorkStatus : "open";
   }
 
-  setWorkStatus(_projectId: string, goalId: string, status: GoalEventWorkStatus, at: string): void {
+  setWorkStatus(goalId: string, status: GoalEventWorkStatus, at: string): void {
     this.db.prepare(`
       INSERT INTO goal_event_work_status (goal_id, work_status, updated_at)
       VALUES (?, ?, ?)
@@ -67,7 +67,7 @@ export class GoalEventOwnerRecords {
     `).run(goalId, status, at);
   }
 
-  latestAgreement(_projectId: string, goalId: string): { version: number; outcome: string; actor_id: string; created_at: string } | null {
+  latestAgreement(goalId: string): { version: number; outcome: string; actor_id: string; created_at: string } | null {
     const row = this.db.prepare(`
       SELECT * FROM goal_event_agreements
       WHERE goal_id = ?

@@ -7,8 +7,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT, CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
+import { DatabaseSync } from "node:sqlite";
+import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 
 const ORIGIN = "http://127.0.0.1:4173";
 const PAIR = "\u{1F7E2}"; // two UTF-16 units: U+D83D U+DFE2
@@ -206,3 +210,202 @@ for (const { name, title, expected } of HEADINGS.slice(0, 2)) {
     assert.deepEqual(page(frameCopy(), "frame").select(SAYS, [title])?.surroundings?.heading_path, [expected]);
   });
 }
+
+// BL-976: the person selects a passage in an object with a long title and hands it to the Assistant. The workbench names the material
+// 「选中的内容 · <object title>」; the Host's card check takes a material title of at most 200 units, and the Assistant's page messages cut
+// what is in hand at 200 units. Followed through the real entries, on the workbench page and from a side pane's own document: the card the
+// page places goes to the real AssistantService (offerFromPage), what is in hand goes through the Assistant's own page-message script. What
+// the Assistant then holds is read back: the title shown, the passage, and the object the entry named.
+/** The workbench page's script as it is served; the Assistant's page-message part is joined into it. */
+const ISLAND = CLIENT_SCRIPT;
+const PREFIX = "选中的内容 · ";
+const TITLES = [
+  { name: "a short title", title: "计划" },
+  // The object's title just fits the Host's 200 units on its own (contextual-request.ts keeps it); with the prefix it is over.
+  { name: "a title of exactly 200 units, over with the prefix", title: "题".repeat(200) },
+  // Prefix (8 units) + 191 units, then a two-unit character across unit 200 of the material's title.
+  { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
+];
+const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
+const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "io.molis.work.pages" };
+const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
+  title: "Update document", description: "Write into a document", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
+  input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
+  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"], additionalProperties: false } } };
+
+/** The Assistant on the Host as it runs: what a page's card becomes once placed, or the Host's refusal. */
+async function assistantHost(t: { after(fn: () => unknown): void }) {
+  const db = new DatabaseSync(":memory:"), local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  t.after(async () => { await local.close(); db.close(); });
+  const host = new AgentHost(), project = { project_id: "p", storage_key: "memory:bl-976" };
+  local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
+    handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
+  const store = new AssistantStore(db);
+  const assistant = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
+    authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
+  return async (body: Record<string, unknown>) => {
+    const placed = await assistant.offers.offerFromPage(body as never, { project_ref: project });
+    return { work_id: placed.work_id, card: store.card(placed.work_id, placed.card.card_id) };
+  };
+}
+
+/** The Assistant's own handling of `molis:assistant-open` (assistant-page-messages.ts, as it is joined into the island): the strip's items. */
+function assistantStrip() {
+  const begin = ISLAND.indexOf("  const heard = new Set();"), end = ISLAND.indexOf('  window.addEventListener("molis:assistant-message"', begin);
+  assert.ok(begin > 0 && end > begin, "the island still joins in the page-message part");
+  const listeners: Record<string, (event: unknown) => Promise<void>> = {};
+  const files: Array<Record<string, unknown>> = [];
+  const run = new Function("document", "files", `let works=[],curId=null,sel=null,background=null,view=null;
+    const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},startFresh=async()=>{},loadWorks=async()=>{},switchTo=async()=>{},
+      reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{};
+    ${ISLAND.slice(begin, end)}`);
+  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files);
+  return { files, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }) };
+}
+
+/**
+ * The workbench page and, beside it, a side pane's own document, each running the shipped context script. A surface on the left (`main`)
+ * or in the pane reports the passage in an object titled `title`; the person picks the bar's one choice (a write the page turns into a
+ * card, `record`, or one the page around the surface may take, `deliver`), or brings what is in hand to the Assistant. `/api/assistant/cards`
+ * goes to `host`; `prepare` fails when `prepareFails` (no card can be made: the Assistant then gets what is in hand).
+ */
+function workbench(title: string, host: (body: Record<string, unknown>) => Promise<unknown>, options: { apply?: "record"; prepareFails?: boolean } = {}) {
+  const opened: unknown[] = [], placed: unknown[] = [], refused: string[] = [], timers: Array<() => void> = [];
+  const element = (extra: Record<string, unknown> = {}): Record<string, unknown> => {
+    const self: Record<string, unknown> = {
+      hidden: true, textContent: "", className: "", dataset: {}, style: { setProperty() {} }, children: [], isConnected: true,
+      classList: { toggle() {}, add() {}, remove() {}, contains: () => false }, setAttribute() {}, getAttribute: () => null, removeAttribute() {},
+      toggleAttribute() {}, hasAttribute: () => false, matches: () => false, closest: () => null, contains: () => false, remove() {}, focus() {},
+      append(...nodes: unknown[]) { (self.children as unknown[]).push(...nodes); }, replaceChildren(...nodes: unknown[]) { self.children = nodes; },
+      querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+      getBoundingClientRect: () => ({ left: 0, right: 10, top: 0, bottom: 10, width: 10, height: 10 }), getClientRects: () => [{}], ...extra,
+    };
+    return self;
+  };
+  const candidate = { key: "k", title: "记下这段", hint: "", available: true, ...(options.apply ? { apply: options.apply } : {}), action: pagesAction, source: { provider_id: "io.molis.work.pages" } };
+  const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [candidate] };
+  const request = (path: string, body: Record<string, unknown>) => {
+    if (path.endsWith("/candidates") || path.endsWith("/judge")) return Promise.resolve({ plan, receipt: {} });
+    if (path.endsWith("/prepare")) return options.prepareFails ? Promise.reject(new Error("no card")) : Promise.resolve({ summary: "记下这段", action: pagesAction, input: { text: "x" } });
+    if (path.endsWith("/api/assistant/cards")) return host(body).then(out => { placed.push(out); return { work_id: (out as { work_id: string }).work_id }; },
+      (error: unknown) => { refused.push(error instanceof Error ? error.message : String(error)); throw error; });
+    return Promise.resolve({});
+  };
+  const doc = (listeners: Record<string, Array<(event: unknown) => void>>, extra: Record<string, unknown>) => ({
+    body: element({ append() {}, ...extra }), documentElement: element(), activeElement: null, createElement: () => element(), querySelector: () => null, getElementById: () => null,
+    dispatchEvent: (event: { type: string; init: { detail: unknown } }) => { if (event.type === "molis:assistant-open") opened.push(JSON.parse(JSON.stringify(event.init.detail))); return true; },
+    addEventListener: (type: string, fn: (event: unknown) => void) => { (listeners[type] ||= []).push(fn); },
+  });
+  const realm = (win: Record<string, unknown>, document: unknown, href: string) => vm.createContext({
+    window: win, document, location: { origin: ORIGIN, href }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
+    matchMedia: () => ({ matches: false }), getSelection: () => null, addEventListener() {}, MutationObserver: class { observe() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
+    CustomEvent: class { type: string; init: { detail?: unknown }; detail: unknown; defaultPrevented = false; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.init = init; this.detail = init?.detail; } },
+    parent: win.parent, crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" }, AbortController, URL, queueMicrotask, HTMLIFrameElement: class {}, Element: class {}, t: { text: pageText("zh") },
+    molisWorkRequest: (path: string, init: { body?: Record<string, unknown> } = {}) => request(path, JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>),
+  });
+  // The workbench page, with the side pane's frame in its side panel.
+  const mainDoc: Record<string, Array<(event: unknown) => void>> = {}, mainWin: Array<(event: unknown) => void> = [];
+  const paneWin: Array<(event: unknown) => void> = [], paneDoc: Record<string, Array<(event: unknown) => void>> = {};
+  const top: Record<string, unknown> = { addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") mainWin.push(fn); }, dispatchEvent: () => true };
+  top.parent = top;
+  const paneParent = { postMessage: (data: unknown) => queueMicrotask(() => mainWin.forEach(fn => fn({ origin: ORIGIN, source: frame.contentWindow, data: JSON.parse(JSON.stringify(data)) }))) };
+  const frame: Record<string, unknown> & { contentWindow: unknown } = element({ dataset: { paneOwner: "side" },
+    contentWindow: { postMessage: (data: unknown) => queueMicrotask(() => paneWin.forEach(fn => fn({ origin: ORIGIN, source: paneParent, data: JSON.parse(JSON.stringify(data)) }))) },
+    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody: "pane-1" } } : null }) as never;
+  const mainDocument = { ...doc(mainDoc, {}), querySelectorAll: (selector: string) => selector === PANE_SELECTOR ? [frame] : [] };
+  const mainRealm = realm(top, mainDocument, ORIGIN + "/projects/p/");
+  (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, mainRealm) as (host: unknown) => unknown)(
+    { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, mainRealm) });
+  // The side pane's own document: embedded, its parent is the page.
+  const paneWindow: Record<string, unknown> = { parent: paneParent, addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") paneWin.push(fn); }, dispatchEvent: () => true };
+  const paneDocument = { ...doc(paneDoc, { matches: (selector: string) => selector === "[data-pane-embedded],[data-side-view]" }), querySelectorAll: () => [] };
+  const paneRealm = realm(paneWindow, paneDocument, ORIGIN + "/projects/p/?workbenchPane=pane-1");
+  (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
+    { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, paneRealm) });
+  const settle = async () => { for (let round = 0; round < 10; round += 1) { await new Promise(resolve => setImmediate(resolve)); timers.splice(0).forEach(fn => fn()); } };
+  const focus = { context_id: "ctx-1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+    object: { kind: "pages_document", id: "doc-1", title }, targets: [{ kind: "text_range", role: "paragraph", text: SAYS }] };
+  const report = async (where: "main" | "pane") => {
+    const listeners = where === "main" ? mainDoc : paneDoc;
+    (listeners["molis:surface-focus"] ?? []).forEach(fn => fn({ target: element(), detail: focus }));
+    await settle();
+  };
+  return {
+    opened, placed, refused,
+    /** The person picks the bar's choice for what the surface `where` has in hand. */
+    async choose(where: "main" | "pane") {
+      await report(where);
+      (mainDoc["molis:assistant-starter-choose"] ?? []).forEach(fn => fn({ detail: { object_key: "ctx-1", key: "k" } }));
+      await settle();
+    },
+    /** The person brings what the pane has in hand to the Assistant (the pane's bar button). */
+    async bring() {
+      await report("pane");
+      mainWin.forEach(fn => fn({ origin: ORIGIN, source: frame.contentWindow, data: { type: "workbench-context-assistant", context_id: "ctx-1" } }));
+      await settle();
+    },
+  };
+}
+
+/** What the person sees and the Assistant reads, checked the same way for a card and for what is in hand. */
+const checkMaterial = (held: { title: string; text?: string }, title: string) => {
+  assert.equal(held.text, SAYS, "the passage is whole");
+  assert.equal(lone(held.title), false, "no half of a character in the title shown");
+  assert.ok(held.title.length <= 200, `the title shown fits the Assistant's 200 units (${held.title.length})`);
+  assert.ok(held.title.startsWith(PREFIX), "it still says it is the selection");
+  if ((PREFIX + title).length <= 200) assert.equal(held.title, PREFIX + title, "a title that fits is shown as it is");
+  else assert.ok(held.title.endsWith("…") && (PREFIX + title).startsWith(held.title.slice(0, -1)), "a shortened title says it is shortened, and is the start of the whole one");
+};
+
+for (const { name, title } of TITLES) {
+  for (const where of ["main", "pane"] as const) {
+    for (const apply of ["record", undefined] as const) {
+      test(`BL-976 a selection handed to the Assistant from the ${where === "main" ? "workbench page" : "side pane"} (${apply ?? "deliver"}) is placed as a card, ${name}`, async t => {
+        const page = workbench(title, await assistantHost(t), apply ? { apply } : {});
+        await page.choose(where);
+        assert.deepEqual(page.refused, [], "the Host did not refuse the card");
+        assert.equal(page.placed.length, 1, "one card is placed");
+        const { card } = page.placed[0] as { card: { materials?: Array<{ title: string; text: string }>; source_object?: Record<string, unknown>; from?: Record<string, unknown> } };
+        assert.equal(card.materials?.length, 1);
+        checkMaterial(card.materials![0]!, title);
+        assert.deepEqual(card.source_object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
+        assert.equal(card.from?.surface, "io.molis.work.pages");
+      });
+    }
+    test(`BL-976 a selection the Assistant gets as it is in hand (no card can be made, ${where === "main" ? "workbench page" : "side pane"}) shows a readable title, ${name}`, async t => {
+      const page = workbench(title, await assistantHost(t), { prepareFails: true });
+      await page.choose(where);
+      assert.equal(page.opened.length, 1, "the Assistant is opened with what is in hand");
+      const strip = assistantStrip();
+      await strip.open(page.opened[0]);
+      assert.equal(strip.files.length, 1);
+      const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown>; source?: Record<string, unknown> };
+      checkMaterial(held, title);
+      assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
+    });
+  }
+  test(`BL-976 the pane's 「交给助理」 brings the selection in with a readable title, ${name}`, async t => {
+    const page = workbench(title, await assistantHost(t));
+    await page.bring();
+    assert.equal(page.opened.length, 1);
+    const strip = assistantStrip();
+    await strip.open(page.opened[0]);
+    const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown> };
+    checkMaterial(held, title);
+    assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title });
+  });
+}
+
+test("BL-976 the Assistant's page messages cut each title and the passage on a whole character", async () => {
+  const strip = assistantStrip();
+  const long = "题".repeat(199) + PAIR + "题";
+  await strip.open({ source: { surface: "io.molis.work.pages", title: "页".repeat(79) + PAIR }, object: { kind: "pages_document", id: "doc-1", title: long },
+    materials: [{ title: long, text: "字".repeat(19999) + PAIR }, { title: long, subject: { kind: "pages_document", id: "doc-2" } }] });
+  for (const file of strip.files as Array<Record<string, unknown>>) {
+    for (const value of [file.title, (file.object as { title?: string } | undefined)?.title, (file.source as { title?: string } | undefined)?.title, file.text]) {
+      if (typeof value === "string") assert.equal(lone(value), false, `no half of a character in ${JSON.stringify(value.slice(-4))}`);
+    }
+  }
+  assert.equal((strip.files[0] as { text: string }).text, "字".repeat(19999), "the passage is cut before the pair at unit 20000");
+});

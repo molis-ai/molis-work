@@ -1,5 +1,9 @@
 # 术语表
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 `WorkDelegationStore` 有限委托、输入只读/唯一输出项目目录、双实例插件、发布者签名、`consumes` 二次白名单、升级失败诊断号 / `home rollback` / `upgrade_compatibility` 与 `packages/im-ui` 的词条仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。
+
 状态：现行（2026-10-08，按 main `bf99c8cb` 的代码核对，并按同日全部 27 项用户决定修订；2026-11-15 补 §2.9 记忆四项；2026-11-17 补有限委托、人审、可信决定、受保护入口、批准来源与提交意向，并经用户批准落定 §4 U1～U7 界面统一用词及内部黑话禁用规范）。第 5 节的代码改名尚未全部执行。
 
 这份表回答「同一个东西在仓库里该叫什么」。依据是用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「术语表收敛范围」）：文档里一个概念一个名字、一个定义；代码内部标识符随之改名；用户看得见的用词变化先列清单、经用户批准再发。任务来源是 `docs/prompts/repository-anti-corruption.md` §4.15。
@@ -21,6 +25,10 @@
 | 动作目录 | 动作服务按调用者算出的、当下可发现的动作清单 | 能力库 | 共同目录、能力目录、能力板、动作库 |
 | 动作服务 | 注册、发现、授权、调用动作的共用服务 | 能力服务 | 统一动作服务（全称，可用） |
 | 有限委托（工作委托） | 本人对一项工作或持续工作选定的权限方式、范围和有效期；跨轮、等待和重启复用，越界、撤权、停止或内容变化后不再沿用；事实归 `horizontal/agent-host` 的 `WorkDelegationStore` | 授权与审批 | 持续授权（只说方式时）、工作权限（笼统时）、delegation grant（代码） |
+| 统一权限服务 | 全仓唯一的授权判断与记账服务（`UnifiedPermissionService`，合同 `platform/permissions`，实现归 `horizontal/project-approvals`）：授权按（作用域、主体键、能力）长期有效，只有本人手动撤销才失效并即时中止在途写入 | 权限与放行 | 各自的 `*-authority`、`*-policy`、`*-grants`、有限委托（第 113 批起收口到它） |
+| 调用主体（`CallPrincipal`） | 宿主签进调用上下文的「谁在调」：本人、助理、子代理、定时任务、工作流、插件（插件发起的 AI 工作也算这个插件）、外部 MCP 客户端或平台自身；永不从输入读。「是不是本人直接操作」只用 `isDirectHuman` 判 | 无（内部） | `isPerson`（各处口径不一的旧判断） |
+| 效应（`EffectClass`） | 一次调用对外界的影响档：`read`、`local_write`、`exec`、`external_send`、`destructive`；只有后两档（`C-08`）默认要问 | 无（内部） | 动作的三值 `effect`（第 113 批原地换成五档） |
+| 资产 UUID 与资产引用（`AssetRef`） | 每个对象、固定版本、文件一个 UUID，事实只在主人库里；别处只存「主人 ＋ 资产 UUID ＋ 当时的信息」，现况向主人读（合同 `platform/asset-ref`） | 引用、原对象已不在 | 跨库同提交、在别处复制一份事实 |
 | 人审（显式人审） | 某个动作在生效前必须由有权限的真人，按当前对象与版本作出决定；AI 代批、bot、插件自报都不算 | 待审批、人工确认 | 审批（泛称）、approval（混用）、确认（指一般确认时） |
 | 可信决定 | 本人经受保护入口提交、由平台记录到项目库 `project_review_decisions` 的不可变决定；记录决定、对象版本、选项、原入口与本人出处 | 审批来源里的本人决定 | 审批记录（指一般审查时）、平台批准（不准确） |
 | 受保护入口 | Host 为可信决定签发的唯一入口：Web `/api/project-approvals/*`、CLI `review-request`／`review-decide`、管理 MCP `molis_work_v1_review_request`／`molis_work_v1_review_decide`、验收卡 `/api/acceptance/decide`；身份与 `ActionUserAction` 只从入口上下文取，代码统一到 `decideProjectReview` | 无（内部） | 审批页（页面不是入口本身）、管理入口（只说传输时） |
@@ -67,7 +75,7 @@
 | 处理说明（acknowledge） | AI 对一条补充、笔记、要求或本人的决定说「我读到了，我这样处理」；是 AI 的自称，不证明已经照做，Molis 没有核对。落点分两处：`acknowledge-inputs` 是运行时的系统工具，说明落在运行账里，说的是对话里的补充；`goals.events.acknowledge` 是 Goals 的动作，说明落在 Goal 时间线上，说的是 `gevt-` 记录（笔记、要求、本人的决定），只给 MCP 与助理、Agent 调用（`specs/ai-input-receipts/spec.md` §8.4、RCPT-376～383） | 处理说明（时间线上的类型名同；英文 How it will be handled） | 回执（读到状态才叫读到回执）、确认 |
 | 常开插件 | 已删除（第 44B 批，决定 66）：没有哪项声明能让插件每个项目都有、删不掉。原来唯一的常开插件 Shelf 现在是 Runtime 托管的平台部件（`system.shelf`），不进插件列表与项目成员；`openPlugin=shelf` 一类的链接按声明打开它的侧栏格（`docs/system/EXTENSION-POINTS.md` §3.7；`docs/system/SECURITY-INVARIANTS.md` S-34） | 无（界面上它就是右栏的一格） | 平台自带（指 Shelf 时）、常驻插件 |
 | 平台部件名 | 平台自己的地方与部件在代码里的名字（`home`、`attention`、`shelf`、`search` 一类的呈现位置、页面事件的 `owner`、`system.` 开头的提供方）；和插件 id 同字也不是插件名。判据：它指的是壳上固定的一处或平台的一个服务，撤掉任何插件它都还在（例：置物架 2026-11-24 起是平台部件，`SURFACE_SLOT_KINDS` 的 `shelf` 与页面事件 `owner: "shelf"` 指的是这个部件）。反过来，平台代码为了某个插件的内容去认它的 id，不算部件名 | 按各自的显示名 | 用它给插件特判找理由 |
-| 双实例插件 | 同一个 `plugin_id`、同一份 Manifest，既作 Home 实例由 Home 监督器装配，又作项目实例由项目监督器在每个项目里装配；两半的 `install_id` 与提供方相同，动作、路由各归一半，记录各在自己的库里。内置插件由目录条目或 Manifest `runtime.dual_instance: true` 声明，第 44 批（PEQ-06）起对签名第三方插件开放同等声明，沿用相同的安装信任、授权与沙箱边界（`docs/system/SECURITY-INVARIANTS.md` S-15，`docs/platform/PLUGIN-DEVELOPMENT.md`「双实例插件」）。Home 实例、项目实例分别指它的两半 | 无（用户看到的是一个插件） | 拆插件、两个插件（它不拆 id）；部分兑现、`partial`（那是 Runtime 对一次启动放宽的范围，`RedemptionScope`，不是这个标记） |
+| 双实例插件 | 已退役（第 109-3 批）：一个插件在每个分区各跑一份完整实例，不再分 Home 一半与项目一半；见[统一装配设计](../../specs/unified-partition-plugins/unified-assembly-design.md) | 无 | 双实例、Home 一半、项目一半（均已删除） |
 | 随激活作业 | 插件这次激活保留、Manifest `background.jobs` 声明过的后台作业（`services.background.keep`）：属于安装，不属于登记它的调用，只有安装自己的授权；单次调用取消、撤权不停它，插件停止、项目关闭或删除、Home 关闭就停，不落盘、不重放（`docs/system/SECURITY-INVARIANTS.md` S-52，`docs/platform/PLUGIN-DEVELOPMENT.md`「随激活存活的后台作业」） | 无 | 后台作业（裸写，见 2.5）、activations 表（Coding 旧写法） |
 | 宿主事件 | 宿主自己发出、插件按 Manifest 声明订阅的事件（X-6），`host.` 前缀；投递方式由类型表固定：定向的只投给事件上记着的那个安装，广播的投给持有登记权限的每个订阅安装；即时、不落库、不重投，订阅不写来源插件（S-54） | 无（用户看不见） | 插件事件（指它时；插件事件由运行中的插件发、落项目库）、领域事件（X-6 的另一种来源，还没有订阅口） |
 | 插件的名字 | `project_plugin_id`、`manifest.plugin_id`、`manifest.name`、界面显示名、目录与包名，五样各有用处 | 显示名中英文混用 | 见第 3 节 |
@@ -176,7 +184,7 @@
 **宿主能力（typed capability）与 Capability**
 
 - 定义：`HostCapabilityDescriptor`（`packages/contracts/src/platform/app-host.ts`）是注册表条目的引用，有 `capability_id`、`version`、`operation`（`query`、`command`、`wait`）。动作是带 `action` 元数据的 capability（`ActionDefinition extends HostCapabilityDescriptor`，`packages/contracts/src/platform/actions.ts`）；R8 删掉了不带 `action` 的 typed 宿主能力（`HostCapabilityDefinition`、`registerCapability`、插件的 `services.capabilities`），注册表里现在只有动作。
-- 现状：宿主只有 `LocalHost.registerAction()`（`apps/local-host/src/local-host.ts`）一个登记口，进动作服务；`CapabilityRegistry`（`packages/kernel/src/index.ts`）只收带 `action` 的定义。Manifest 的 `capabilities.provides` / `consumes` 列的是动作 id，插件经 `services.actions` 只能调用自己声明消费的（`apps/local-host/src/plugin-actions-client.ts`）；动作写在 Manifest 的 `actions`。
+- 现状：宿主只有 `LocalHost.registerAction()`（`apps/local-host/src/local-host.ts`）一个登记口，进动作服务；`CapabilityRegistry`（`packages/kernel/src/capability-registry.ts`）只收带 `action` 的定义。Manifest 的 `capabilities.provides` / `consumes` 列的是动作 id，插件经 `services.actions` 只能调用自己声明消费的（`apps/local-host/src/plugin-actions-client.ts`）；动作写在 Manifest 的 `actions`。
 - 调用：`LocalHost.invoke()` 只走 `ActionService.invoke`（宿主策略、授权复查、输入输出合同、一次结算都与动作客户端相同）；没有注册的 id 答 `actions.missing`。
 - 方向（2026-10-07 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「两套能力机制收敛」）：对外的只走动作。Goals 的十四个 typed 桥、隔离开发入口与 Agent、调度、工作区的宿主能力先后转成动作，R8「删 typed 通道」把定义类型、注册口和插件的 `services.capabilities` 一起删掉；注册表里没有 typed 条目由 `tests/typed-registry-inventory.test.ts` 核对。
 - 写法：文档写「动作」；只有讲注册表类型时写 capability；讲已删除的旧通道写「宿主能力（typed）」。`docs/system/ARCHITECTURE.md` §4 与 `docs/platform/PLUGIN-PLATFORM.md` §3 里的 Capability 指宿主能力这一层。
@@ -279,8 +287,8 @@
 
 **项目（Project）**
 
-- 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目、项目数据库和库里 Goals 的根记录都用它（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个项目一个 SQLite 库；部分个人插件的 Home 级库按 `project_id` 区分本项目与个人。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
-- 项目插件和个人插件的分法见 `PRODUCT.md`「Platform and Plugins」。
+- 定义：唯一的工作边界。`project_id` 是它唯一的身份：目录条目用它标识项目，宿主据此选择分区数据库（`docs/system/ARCHITECTURE.md` §2、`docs/modules/projects.md`）。每个分区有一个 SQLite 主库，插件按声明使用主库或持有分区独立库。「个人空间」是保留身份的项目分区，不列为项目，不能改名或删除。
+- 内置插件在个人空间与项目的启用方式见 `PRODUCT.md`「Platform and Plugins」。
 
 **项目的目录（输入目录 / 输出目录）**
 
@@ -410,6 +418,7 @@
 | --- | --- | --- |
 | `project_plugin_id` | 项目里启用与隐藏、插件切换器、工作面都用的短 id（`ProjectPluginId`） | `goals`、`form`、`plugin-builder` |
 | `manifest.plugin_id` | 插件的身份键，安装记录、事件订阅、发行物留存、提示词覆盖（`owner_id`）等都以它为键；签名变了同样视为另一个插件，旧授权、存储和绑定不继承（`docs/platform/PLUGIN-PLATFORM.md` §2） | `io.molis.work.todo` |
+| `plugin_uuid` | 插件唯一身份（第 113 批起，合同 `platform/plugin-identity`）：新建、打包、创作台生成时铸造的 UUID，内置插件各持固定值；授权主体键 `plugin:<uuid>`、分区库 `libraries/<uuid>.db` 都按它。允许同名，不认名字、版本、安装号或签名。`113-3A` 只定写法，Manifest 与各处换上去在后续步骤，换完后取代 `manifest.plugin_id` 与 `project_plugin_id` | `3f6c…-4…`（UUIDv4） |
 | `manifest.name` | Manifest 里的名字。它不只是导航标题缺省时的显示名：成果类型声明、「继续」与「被谁引用」入口（含按声明链接的插件分组的小标题）里的 `plugin_title` 取它（`apps/local-host/src/artifact-type-registry.ts:180,155,163,199`），成果预览里的「在 X 打开原对象」用它（`apps/local-host/src/artifact-library-http.ts:78`），动作提供方的标题也取它（`packages/plugin-runtime/src/action-provider.ts:34`），所以会出现在界面上 | `Forms`、`待办` |
 | 界面显示名 | `manifest.ui.views[].title`，插件切换器和标签页标题用它 | `Forms`、`角色` |
 | 目录与包名 | `plugins/native/<目录>`，`@molis-ai/molis-work-plugin-<目录>` | `plugins/native/todo` |

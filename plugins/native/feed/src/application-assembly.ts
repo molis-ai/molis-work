@@ -20,7 +20,7 @@ import {
 
 /** The two questions a host-side Attention Module asks about a subject before it writes an entry for it. */
 export interface FeedSubjects {
-  feedItemExists(projectId: string, itemId: string): boolean;
+  feedItemExists(itemId: string): boolean;
   sourceExists(projectId: string, sourceId: string): boolean;
 }
 
@@ -45,7 +45,7 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
   const sources = new SourcesModule(sql);
   let feed!: FeedModule;
   const attention = ports.attention({
-    feedItemExists: (projectId, itemId) => feed.query.exists(projectId, itemId),
+    feedItemExists: (itemId) => feed.query.exists(itemId),
     sourceExists: (projectId, sourceId) => {
       try {
         sources.query.get(projectId, sourceId);
@@ -75,10 +75,10 @@ export function assembleFeedApplication(ports: FeedAssemblyPorts): FeedApplicati
       listRuns: (projectId, page) => listListenerRuns(sql, projectId, page),
       getRunByOperationId: (projectId, operationId) => getListenerRunByOperationId(sql, projectId, operationId),
       saveRun: run => saveListenerRun(sql, run),
-      recoverInterruptedRuns: projectId => recoverInterruptedListenerRuns(sql, projectId),
+      recoverInterruptedRuns: () => recoverInterruptedListenerRuns(sql),
       checkpoint: (projectId, sourceId, at) => readListenerCheckpoint(sql, projectId, sourceId, at),
       writeCursor: (projectId, sourceId, cursor, at) => writeListenerCursor(sql, projectId, sourceId, cursor, at),
-      deleteSourceState: (_projectId, sourceId) => deleteListenerSourceState(sql, sourceId),
+      deleteSourceState: (sourceId) => deleteListenerSourceState(sql, sourceId),
     },
   });
 }

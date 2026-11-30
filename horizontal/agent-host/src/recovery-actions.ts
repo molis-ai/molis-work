@@ -119,12 +119,10 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       const view = await requireRun(context, session, run);
       const queue = ports.agentHost(context).reviews, projectId = ports.projectId(context);
       await queue.refresh(projectId);
-      // The round's own reviews, and the reviewed integrations that brought this round's result back to the main
-      // workspace: those name the round as their source, not as their run, since a person starts them afterwards.
-      const ofRound = (request: AgentReviewRequest) => request.run
-        ? request.run.session_id === run.session_id && request.run.run_id === run.run_id
-        : request.kind === "git-integration" && request.document.kind === "git-integration"
-          && request.document.source.session_id === run.session_id && request.document.source.run_id === run.run_id;
+      // The round's own reviews. A plugin's reviewed operation that takes this round as its source is that plugin's to read
+      // (through that plugin's own read of its integration results, batch 109-2), never this round's: the platform names no plugin kind here.
+      const ofRound = (request: AgentReviewRequest) => request.run !== null
+        && request.run.session_id === run.session_id && request.run.run_id === run.run_id;
       return queue.list(projectId).filter(request => ofRound(request)
         && request.plugin_id === view.owner.plugin_id && request.reference.owner.install_id === view.owner.install_id)
         .map(request => ({ request, receipt: queue.receipt(request.review_id) }));

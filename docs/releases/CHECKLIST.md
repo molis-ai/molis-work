@@ -1,15 +1,19 @@
 # 发布前检查清单
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 每次发布把这份清单复制进发布 PR 的描述，逐项勾选；做不到的项写明原因，不删项。规则出处是 [POLICY.md](POLICY.md)。
 
 当前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0（未公开发布），零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线，结构调整直接原地修改基线；旧本机开发 Home 直接删除并干净重建。原 [0.3.0 候选](v0.3.0.md)只作历史记录。
 
 ## 1. 定版本，写材料
 
-- [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。自有版本变动看 `git diff <上个 tag> -- tooling/versions.json`；各库与带版本文件清单见第 3 节。
+- [ ] 对照上个 tag 以来的变化选次版本或补丁（[POLICY.md](POLICY.md) 第 2 节）。各库与带版本文件清单见第 3 节。
 - [ ] 这个版本是 1.0.0 或之后、并且会装到开发机之外吗？用户 2026-10-08 的决定 #15：「不留兼容」到第一个装到开发机之外的版本为止；用户 2026-10-29 又定「1.0.0 之前都是开发版本」，2026-11-26 进一步明确开发前阶段零存量、零迁移、全量 v1。两样都是的话，发布 PR 把版本号、日期和提交写进 [docs/system/CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 顶部的「起点日期」，把第 3 节标为已结束，并启用第 4 节的读取兼容与持久化升级链（第 5 节的前置须在发版前就位）。有一样不是的话，在这一项写明「不是外部版本」，所有合同与持久化库继续保持干净 v1、不写升级段。
-- [ ] 改版本号：只改 `tooling/versions.json` 的 `product.release`，再跑 `pnpm versions:generate`。它会把新值写进根 `package.json`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop`，以及代码里所有标了 `@version product.release` 的地方：`apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）、各内置插件的 Manifest 和成果库的生产者身份（[POLICY.md](POLICY.md) 第 1 节）。这些地方都不要手改：`pnpm build` 发现生成结果过期就失败。
-- [ ] 内置插件清单的版本与摘要：`BUILTIN_PLUGIN_CATALOG` 中现行的内置 Manifest（不在这里写死个数）均等于产品版本；`verify-release-versions.mjs` 核对源码，`tests/plugin-declaration-rules.test.ts` 核对构建后的目录。官方集成、示例与第三方插件独立编号。跑 `tests/plugin-release-artifact.test.ts` 验证 `bundled` 清单降版及同版本摘要变化仍跟随宿主。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
+- [ ] 改版本号：同一个 PR 里改根 `package.json` 的 `version`、`apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`（Feed、搜索运行时、MCP 客户端、Codex 会话传输的版本都从它取）。`node scripts/verify-release-versions.mjs` 核对这五处一致（[POLICY.md](POLICY.md) 第 1 节）。
+- [ ] 内置插件清单的版本与摘要：`BUILTIN_PLUGIN_CATALOG` 中现行的内置 Manifest（不在这里写死个数）均等于产品版本，`tests/plugin-declaration-rules.test.ts` 核对构建后的目录（插件版本号随第 113 批 `113-5` 取消）。官方集成、示例与第三方插件独立编号。跑 `tests/plugin-release-artifact.test.ts` 验证 `bundled` 清单降版及同版本摘要变化仍跟随宿主。按第 4.5 节方法取得实际清单摘要并写入发布说明；表应覆盖整个目录，不只覆盖早期 7 个项目 Runtime 插件。
 - [ ] [CHANGELOG.md](CHANGELOG.md)：`[Unreleased]` 改成 `[<版本>] - <日期>`，上面另起一个空的 `[Unreleased]`，页尾比较链接（若有）跟着改。
 - [ ] 写 `docs/releases/v<版本>.md`，包含「兼容与升级」（开发前阶段说明干净 v1 与需手动重接的 Runtime；1.0 起列库版本变更与升级说明）和「发布范围与验证」（真实的回归数字、已知失败、没验证的东西）。
 - [ ] `node scripts/verify-release-versions.mjs` 通过（打 tag 时再加 `--tag v<版本>`）。
@@ -25,7 +29,7 @@
 
 ## 3. 各库版本表
 
-开发前阶段（2026-11-26 定）：所有持久化 SQLite 库与带版本 JSON 文件一律固定为干净版本 `1`，零 `upgrades` 升级步骤、零读时兼容、零开发金样。自有版本统一由 `tooling/versions.json` 维护，并由 `scripts/gates/initial-versions.mjs` 与 `scripts/verify-release-versions.mjs` 核对代码与版本表一致；本表作各库与带版本文件的现行参考清单（不再作为门禁自动解析表）。每个库的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。位置都相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
+开发前阶段（2026-11-26 定）：所有持久化 SQLite 库与带版本 JSON 文件一律固定为干净版本 `1`，零 `upgrades` 升级步骤、零读时兼容、零开发金样。版本号直接写在各库的基线里（中央版本表与 v1 锁定检查已随第 113 批 `113-2` G1 退役）；本表作各库与带版本文件的现行参考清单（不再作为门禁自动解析表）。每个库的 owner、表、备份与卸载规则见 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。位置都相对 Home（默认 `~/.molis-work`，`MOLIS_WORK_HOME` 可改）。
 
 创作台在空 Home 新建 v1 草稿后，重启须保留配图使用的安装及连接。角色模板发布、安装并由用户采用后，从 Characters 读回作者的正文。
 
@@ -121,7 +125,7 @@ for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
 }'
 ```
 
-在只读拷贝中，分别对各分区主库与 `plugin-runtime/plugin-runtime.db` 执行：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.version'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的版本、摘要一致，`state` 和监督器报告没有启动失败。
+在只读拷贝中，对 Home 唯一的安装表 `plugin-runtime/plugin-runtime.db` 执行（第 109-3 批起各分区的库里没有安装表，每个分区读的都是这一张）：`SELECT json_extract(record_json,'$.plugin_id'), json_extract(record_json,'$.version'), json_extract(record_json,'$.manifest_digest'), json_extract(record_json,'$.state') FROM plugin_runtime_installs;`。只打开拷贝里的路径，不沿用目录库里指向真实 Home 的路径；逐条确认实际启动的内置插件记录与上面构建清单的版本、摘要一致，`state` 和监督器报告没有启动失败。
 
 ## 5. 发布后
 

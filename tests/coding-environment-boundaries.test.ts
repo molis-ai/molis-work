@@ -5,7 +5,8 @@ import { ServerResponse } from "node:http";
 import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { workspaceReadActions, writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -13,7 +14,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 type State = { environment_readiness: { status: string; is_git_repo?: boolean; head_commit?: string | null; worktrees?: { active: number } } };
 const pathOf = (project: string) => `/projects/${project}/api/plugins/io.molis.work.coding/state`;
 
-for (const action of [workspaceReadActions.git, workspaceReadActions.file, writerDirectoryCapabilities.list]) {
+for (const action of [gitActions.inspect, workspaceReadActions.file, gitActions.writersList]) {
   test(`QEA-55 · actual ${action.capability_id} refusal stays unavailable, and the next permitted read recovers`, { timeout: 60_000 }, async t => {
     let refuse = true;
     const home = await openTestHome(t, { host: { actionAvailability: (_caller, definition) => refuse && definition.capability_id === action.capability_id

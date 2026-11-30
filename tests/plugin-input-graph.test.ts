@@ -70,8 +70,8 @@ function portPlugin(input: {
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // Ports imply these declarations; the Manifest validator refuses a Plugin without them.
     permissions: [
-      ...(inputs.length > 0 ? [{ permission: "artifact:read", required: true, reason: "读取绑定的上游产出" }] : []),
-      ...(outputs.length > 0 ? [{ permission: "artifact:write", required: true, reason: "发布端口产出" }] : []),
+      ...(inputs.length > 0 ? [{ permission: "artifact:read", reason: "读取绑定的上游产出" }] : []),
+      ...(outputs.length > 0 ? [{ permission: "artifact:write", reason: "发布端口产出" }] : []),
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },

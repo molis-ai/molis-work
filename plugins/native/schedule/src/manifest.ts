@@ -8,10 +8,10 @@ import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
 import { SCHEDULE_PROJECT_DATABASE } from "./database.js";
 import { REMINDER_ACTIONS } from "./reminder-actions.js";
 import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
-import { SCHEDULE_RECONCILE_JOB, scheduleWakeupActions } from "./background-actions.js";
+import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
 import { SCHEDULE_TASK_GRANT_ACTIONS } from "./task-grants.js";
-import { scheduleRunsActions } from "./missed-runs.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
 export const SCHEDULE_PLUGIN_ID = "io.molis.work.schedule";
@@ -29,21 +29,21 @@ export const scheduleManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-schedule-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    { permission: "storage:private", required: true, reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
-    { permission: "schedule:read", required: true, reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },
-    { permission: "schedule:write", required: true, reason: "新建、修改、暂停和归档定时任务", reason_text: { key: "schedule.permission.schedule-write.reason" } },
-    { permission: "agent:run", required: true, reason: "到点按只读权限运行这个项目的定时对话任务", reason_text: { key: "schedule.permission.agent-run.reason" } },
-    { permission: "model:read", required: true, reason: "检查定时任务是否已配好可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
-    { permission: "plugins:read", required: true, reason: "核对提醒和定时操作所属的插件安装", reason_text: { key: "schedule.permission.plugins-read.reason" } },
-    { permission: "actions:invoke", required: true, reason: "在当前项目里运行插件登记好的定时操作", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
-    { permission: "notifications:write", required: true, reason: "把到点的提醒和任务结果放进收件箱", reason_text: { key: "schedule.permission.notifications-write.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
+    { permission: "schedule:read", reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },
+    { permission: "schedule:write", reason: "新建、修改、暂停和归档定时任务", reason_text: { key: "schedule.permission.schedule-write.reason" } },
+    { permission: "agent:run", reason: "到点按只读权限运行这个项目的定时对话任务", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "model:read", reason: "检查定时任务是否已配好可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
+    { permission: "plugins:read", reason: "核对提醒和定时操作所属的插件安装", reason_text: { key: "schedule.permission.plugins-read.reason" } },
+    { permission: "actions:invoke", reason: "在当前项目里运行插件登记好的定时操作", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
+    { permission: "notifications:write", reason: "把到点的提醒和任务结果放进收件箱", reason_text: { key: "schedule.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
     // The platform's grants of this installation's tasks: listed to pick a round's role and mark the page, cleared when a task ends.
     consumes: [observationActions.report.capability_id, projectDirectoryActions.get.capability_id, ...SCHEDULE_TASK_GRANT_ACTIONS.map(action => action.capability_id)],
   },
-  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)]),
+  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   // Reminders alone are one group (日程 = Jelly's calendar and these, user decision); the task list carries them together with other
   // plugins' scheduled operations and their original input, so it is a group of its own, off unless the person turns it on.

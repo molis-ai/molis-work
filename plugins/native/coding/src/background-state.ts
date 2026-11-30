@@ -13,12 +13,12 @@ export async function codingBackgroundState(actions: PluginActionClient, records
       const running = tasks.filter(task => task.session_id === record.runtime_session_id && task.state === "running")
         .map(({ task_id, summary, started_at_ms }) => ({ task_id, summary, started_at_ms }));
       const now = running.length ? running : null;
-      if (beforeEffect && JSON.stringify(now) !== JSON.stringify(sessions.backgroundOf(projectId, record.session_id))) {
+      if (beforeEffect && JSON.stringify(now) !== JSON.stringify(sessions.backgroundOf(record.session_id))) {
         await sessions.setBackground(async () => {
           await beforeEffect();
           const current = sessions.get(projectId, record.session_id);
           if (current.runtime_session_id !== record.runtime_session_id || current.updated_at !== record.updated_at) throw new Error("Session changed during observation");
-        }, projectId, record.session_id, now);
+        }, record.session_id, now);
       }
     }
   }

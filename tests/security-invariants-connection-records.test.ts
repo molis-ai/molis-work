@@ -13,7 +13,8 @@ import { ProjectDeletionService, connectorPluginSlotActions, createPluginConnect
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
-import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
+import { connectionsProbe } from "./fixtures/connections-runtime.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
@@ -30,7 +31,7 @@ const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\ther
 const manifest = {
   schema_version: 1, host_api_version: 1, plugin_id: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
   publisher: { publisher_id: "example", signature: "connection-records" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [{ permission: "connections:use", required: false, reason: "连接服务测试声明" }],
+  permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;
@@ -233,9 +234,11 @@ test("S-71 RAC-347 release of an installation slot reports unsupported and prese
 
 test("S-71 RAC-348 only the person binds a record's account, in the project they call from, on a slot the installation declares per_record", { timeout: 60_000 }, async t => {
   const records = connectionsProbe("connectionrecordsbind", { binding: "per_record" }), plain = connectionsProbe("connectionrecordsplain");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [records.definition, plain.definition] } });
-  const { install } = await grantConnections(f.host, records), { install: plainInstall } = await grantConnections(f.host, plain);
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [records.definition, plain.definition] } });
   const one = await f.project("Records one"), two = await f.project("Records two");
+  // One installation in the Home's install table, running in each partition (batch 109-3).
+  const { install } = await grantPartitionFixture(f.host, one, records.id, records.permissions), { install: plainInstall } = await grantPartitionFixture(f.host, one, plain.id, plain.permissions);
+  await grantPartitionFixture(f.host, two, records.id, records.permissions);
   const connection = withConnectorConnections(f.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
   const input = { install_id: install.install_id, plugin_id: records.id, slot_id: "github", record_key: "src-1", service_id: "github", connection_id: connection.connection_id };
   const client = f.host.actionClient(one.reference), inOne = person(MANAGEMENT, one.project_id);

@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
@@ -27,10 +28,6 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
   return { session, records };
 }
 
-function isEnded(phase: string): boolean {
-  return phase === "completed" || phase === "failed" || phase === "cancelled" || phase === "stopped";
-}
-
 /** One interpretation of persisted progress for both the directory and full history. */
 export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1]) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved);
@@ -45,19 +42,19 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
-    if (isEnded(state.phase) && typeof atMs === "number") endedAt = at;
+    if (isTerminalAgentPhase(state.phase) && typeof atMs === "number") endedAt = at;
   }
   if (saved.timing) {
     const turns = new Map(saved.timing.turns.map(item => [item.turn_id, item.at]));
     const activity = new Map(saved.timing.activity.map(item => [item.call_id, item.at]));
     state.turns = state.turns.map(item => turns.has(item.turn_id) ? { ...item, at: turns.get(item.turn_id)! } : item);
     state.activity = state.activity.map(item => activity.has(item.call_id) ? { ...item, at: activity.get(item.call_id)! } : item);
-    if (isEnded(state.phase)) endedAt = saved.timing.ended_at;
+    if (isTerminalAgentPhase(state.phase)) endedAt = saved.timing.ended_at;
   }
   for (const question of saved.original_questions ?? []) {
     if (!state.awaiting_input.some(held => held.pending_id === question.pending_id)) state.awaiting_input.push({ ...question, sequence: state.next_sequence++ });
   }
-  if (!saved.events || !isEnded(state.phase)) {
+  if (!saved.events || !isTerminalAgentPhase(state.phase)) {
     closeInterruptedPrologueStream(state, readCall);
     if (saved.terminal) {
       // The run is sealed. Whether its effects still need checking comes from the original effect ledger.

@@ -4,10 +4,11 @@ import { createConsumerModelConfiguration, modelConfigurationInvalid, type Consu
 import type { PluginPlatformHome } from "./home-side.js";
 import { sandboxProviderId } from "./sandbox-home-names.js";
 
-// A Home package's own model settings (`sdk.model.settings`, PG-017 BL-491, S-60). No Manifest declares these settings: the
+// A signed package's own model settings (`sdk.model.settings`, PG-017 BL-491, S-60), in a project as well since batch 109 (user decision 2026-11-28). No Manifest declares these settings: the
 // package asks with `effects.modelSettings` and the Host derives the rest. The choice is kept where the installation's own files are, next to (not inside) the
 // folder the package's declared files live in, so the package cannot write it as a file: <Home>/plugin-files/<installation>/.model-settings/preference.json,
-// which an uninstall that keeps no data removes with the installation's folder (`removeSandboxOwnerFiles`). The Home upgrade process enumerates the existing choice files by installation.
+// one per installation however many partitions run it, which an uninstall that keeps no data removes with the installation's Home folder
+// (`removeSandboxOwnerFiles`; for a package in a project once it is installed nowhere, `forgetSandboxHomeChoicesOf`). The Home upgrade process enumerates the existing choice files by installation.
 // A package may only choose among the providers and
 // models the person enabled: it names no address, account or format, and the provider id the Host reserves for a consumer's own provider is never created.
 
@@ -21,7 +22,7 @@ export function sandboxModelDeclaration(installId: string): ConsumerModelConfigu
 }
 
 /**
- * `model` for a Home package with its settings: the Host's model client plus a `configuration` that is not the runtime's (that one needs Manifest actions a
+ * `model` for a signed package with its settings (in the Home or a project): the Host's model client plus a `configuration` that is not the runtime's (that one needs Manifest actions a
  * sandboxed Manifest does not have). Reading asks `model:read`, choosing asks `model:invoke` (the choice decides what the person's models are spent on); both
  * ask that the installation is live and that the person approved the row each time.
  */

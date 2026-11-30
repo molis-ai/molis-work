@@ -54,8 +54,7 @@ function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
   const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
     installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_id}`); },
-    installInHome: async release => { installed.push(`home ${release.packaged!.manifest.plugin_id}`); },
-    installed: async () => [], homeInstalled: async () => [], control: async () => "disabled" });
+    installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {
     assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
     assert.equal(existsSync(join(home, "plugin-packages")), false, "no package was kept");
@@ -71,7 +70,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed i
     const list = await s.install.bundled();
     assert.deepEqual(list.refused, []);
     assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.version, item.name, item.runtime_scope, item.publisher.publisher_id, item.publisher.key_id, item.publisher.pinned_label, item.publisher.revoked]),
-      [[PLUGIN_ID, "1.0.0", "设计与无障碍", "home", "molis-work", b.publisher.identity, null, false]]);
+      [[PLUGIN_ID, "1.0.0", "设计与无障碍", "project", "molis-work", b.publisher.identity, null, false]], "a signed package is installed in a partition (batch 109-3)");
     assert.ok(list.plugins[0]!.summary);
     installHostUiText();
     const english = await runWithLocale("en", () => s.install.bundled());
@@ -80,7 +79,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed i
     s.nothingWritten();
 
     const preview = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who);
-    assert.deepEqual([preview.runtime_scope, preview.preview.trust, preview.preview.publisher_pinned, preview.publisher.pinned_label], ["home", "pinned", false, null],
+    assert.deepEqual([preview.runtime_scope, preview.preview.trust, preview.preview.publisher_pinned, preview.publisher.pinned_label], ["project", "pinned", false, null],
       "the same trust as any signed package; the release pins nobody");
     assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.state]), SKILLS.map(id => [id, "off"]), "installing enables nothing");
     const englishPreview = await runWithLocale("en", () => s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who));
@@ -96,7 +95,7 @@ test("08-10 SKP-01 S-bundled-packages a bundled pack is listed with who signed i
     const again = await s.install.preview({ bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }, who);
     assert.deepEqual(await s.install.confirm({ preview_id: again.preview_id, consent: true, pin_label: "Molis Work（测试密钥）" }, who),
       { plugin_id: PLUGIN_ID, version: "1.0.0", publisher_key_id: b.publisher.identity });
-    assert.deepEqual(s.installed, [`home ${PLUGIN_ID}`]);
+    assert.deepEqual(s.installed, [`project ${PLUGIN_ID}`]);
     assert.deepEqual((await s.install.bundled()).plugins.map(item => item.publisher.pinned_label), ["Molis Work（测试密钥）"]);
   } finally { await b.done(); }
 });
@@ -193,7 +192,8 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "08-10:install", message_ref: "08-10:confirm" } };
     const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
     const ours = () => homeAgentDefinitions(b.home).methods().filter(item => item.owner_id === PLUGIN_ID).map(item => item.name).sort();
-    const homeInstalled = async () => (await client.invoke(person, ref(pluginInstallActions.homeInstalled), {}) as { plugins: Array<{ plugin_id: string; state: string }> })
+    // Installed in the project the person installs it from (batch 109-3: no signed package is installed in the Home).
+    const projectInstalled = async () => (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; state: string }> })
       .plugins.filter(item => item.plugin_id === PLUGIN_ID).map(item => item.state);
 
     await assert.rejects(client.invoke({ ...person, audience: "agent" }, ref(pluginInstallActions.bundled), {}), { code: "actions.forbidden" }, "not offered to an Agent");
@@ -201,13 +201,13 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
     const list = await client.invoke(person, ref(pluginInstallActions.bundled), {}) as BundledPluginList;
     assert.deepEqual(list.plugins.map(item => [item.plugin_id, item.publisher.pinned_label]), [[PLUGIN_ID, null]]);
     assert.deepEqual(ours(), [], "before it is installed: no method registered, so not in the Skill catalog");
-    assert.deepEqual(await homeInstalled(), [], "and not installed");
+    assert.deepEqual(await projectInstalled(), [], "and not installed");
 
     const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string; runtime_scope: string };
-    assert.equal(preview.runtime_scope, "home");
+    assert.equal(preview.runtime_scope, "project");
     assert.deepEqual(ours(), [], "a preview registers nothing either");
     await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Molis Work（测试密钥）" });
-    assert.deepEqual(await homeInstalled(), ["running"]);
+    assert.deepEqual(await projectInstalled(), ["running"]);
     assert.deepEqual(ours(), SKILLS, "installed and enabled: its Skills are registered from the verified package");
     const catalog = await client.invoke({ ...person, locale: "en", permissions: SKILLS_PERMISSIONS }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] };
     const installedReview = catalog.skills.find(skill => skill.pack.plugin_id === PLUGIN_ID && skill.ref.skill_id === "accessibility-review");
@@ -224,8 +224,9 @@ test("08-10 SKP-01 SKC-02 S-bundled-packages in a real Host the bundled design a
   } finally { await host.close(); await b.done(); }
 });
 
+// A Home-scope release is refused at install since batch 109-3 (`plugin.home_scope_unavailable`), so only the project's is walked.
 test("44C P-13: Home and project retain the prior signed release across restart until the person confirms the replacement", mac, async t => {
-  for (const scope of ["home", "project"] as const) {
+  for (const scope of ["project"] as const) {
     const base = await mkdtemp(join(tmpdir(), "molis-release-" + scope + "-"));
     const home = join(base, "home"), folder = join(base, "bundled-plugins");
     await mkdir(home); await mkdir(folder);
@@ -361,7 +362,7 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
   const otherPublisher = newPublisher();
   try {
     // AP-02: a custom bundled directory carries an ID not in the default release folder, and installs under its verified signer only.
-    await writeFile(join(folder, `${customSignedId}.json`), JSON.stringify(signedContentPackage(publisher, { pluginId: customSignedId, scope: "home" })));
+    await writeFile(join(folder, `${customSignedId}.json`), JSON.stringify(signedContentPackage(publisher, { pluginId: customSignedId })));
     await packBundledDraft(PACK, folder);
     const host1 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
     const databasePath = join(home, "project.sqlite");
@@ -387,12 +388,16 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
     await writeFile(join(folder, `${PLUGIN_ID}.json`), "{corrupt-json");
     const host2 = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, bundledPluginsDirectory: folder });
     try {
-      await host2.homePlugins!.ready();
-      assert.match(host2.homePlugins!.packageError(PLUGIN_ID) ?? "", /只认随包那份的签名/u, "corrupt signed release file fails closed on signer binding instead of falling back to localKey");
-      assert.equal(host2.homePlugins!.packageError(PLUGIN_ID, "code"), "actions.plugin_unavailable");
+      // Both packs were installed in the project (batch 109-3); what its installed list says of each is the person's view of the refusal.
+      const client = host2.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: DEMO_PROJECT_ID }));
+      await client.discover(person);
+      const rows = (await client.invoke(person, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; state: string; recovery_error: string | null }> }).plugins;
+      const row = (pluginId: string) => rows.find(item => item.plugin_id === pluginId);
+      assert.notEqual(row(PLUGIN_ID)?.state, "running", "corrupt signed release file fails closed on signer binding instead of falling back to localKey");
+      assert.equal(row(PLUGIN_ID)?.recovery_error, "actions.plugin_unavailable");
       assert.deepEqual(homeAgentDefinitions(home).methods().filter(item => item.owner_id === PLUGIN_ID), [], "refused corrupt release package exposes no active methods");
-      assert.equal(host2.homePlugins!.packageError(customSignedId), undefined, "valid custom-directory signed pack starts without error");
-      assert.equal(host2.homePlugins!.installation(customSignedId)?.state, "running", "valid custom-directory signed pack still starts cleanly");
+      assert.equal(row(customSignedId)?.recovery_error, null, "valid custom-directory signed pack starts without error");
+      assert.equal(row(customSignedId)?.state, "running", "valid custom-directory signed pack still starts cleanly");
     } finally {
       await host2.close();
     }

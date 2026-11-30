@@ -22,7 +22,7 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   const earlier = c.releaseFor(pluginId), earlierApproval = c.approvedFor(pluginId), approval = c.storage.get(APPROVED_KEY + pluginId), next = c.definition(release, nextApproval);
   const epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
-  const changes = inputs.length ? c.secrets.stage?.(pluginId, inputs) : undefined;
+  const changes = inputs.length ? c.secrets.stage?.(record.install_id, inputs) : undefined;
   if (inputs.length && !changes) throw new Error('密钥存储尚未接通版本切换');
   const same = (expected: PluginInstanceRecord, requireState = true) => {
     const current = c.recordFor(pluginId);
@@ -33,15 +33,29 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   const previousManifest = earlier?.packaged?.manifest;
   const key = APPROVED_KEY + pluginId;
   const persistApproval = { installId: studioStorageInstallation(c.project_id ?? HOME_INSTALL_SCOPE), key, value: JSON.stringify(nextApproval) };
-  const databaseVersionChanged = (["project", "home"] as const).some(scope => {
+  const libraryVersionChanged = (scope: 'project' | 'home' | 'partition') => {
     const previous = previousManifest?.databases?.[scope], nextDatabase = next.manifest.databases?.[scope];
-    return previous && nextDatabase && previous.version !== nextDatabase.version;
-  });
+    return !!previous && !!nextDatabase && previous.version !== nextDatabase.version;
+  };
+  const partitionLibrariesMove = libraryVersionChanged('partition');
+  const databaseVersionChanged = partitionLibrariesMove || libraryVersionChanged('project') || libraryVersionChanged('home');
   const assertScope = () => {
     assertStanding();
     if (databaseVersionChanged && !ownsScope()) throw new ActionError('actions.provider_replaced', '原插件的启用状态已变更，请重新查看');
   };
   const assertCurrent = () => { control?.assertCurrent?.(); assertScope(); };
+  // A partition library that changes version moves in every partition that has one at the Runtime's commit point (ruling (a): the executor's
+  // `commitDatabaseUpgrade`), all or nothing. The package's instances in the other partitions hold their libraries open, so they stop first, and
+  // start again afterwards: on the new version when the switch went through, on the earlier one when it was refused.
+  const previousPartition = previousManifest?.databases?.partition, nextPartition = next.manifest.databases?.partition;
+  if (previousPartition && nextPartition && previousPartition.store_name !== nextPartition.store_name) throw pluginErrors.upgrade_validation_failed('新版本换了插件库，不能直接升级');
+  // The switch is the Home's one installation's, whichever partition asks for it (batch 109-3): with or without a library to move, the package's
+  // instances in the other partitions stop first and follow it afterwards, so none of them keeps offering the earlier version.
+  await c.beforeInstallationChange?.(pluginId);
+  try { await switchVersion(); }
+  finally { await c.afterInstallationChange?.(pluginId); }
+
+  async function switchVersion(): Promise<void> {
   let moved: PluginInstanceRecord | undefined;
   try {
     const state = await c.platform.upgrade(pluginId, next, { assertCurrent, previousManifest, persistApproval,
@@ -118,4 +132,5 @@ export async function changeInstalledVersion(c: InstalledLifecycleContext, relea
   }
   // A committed database upgrade is already active. Check who can receive its result outside activation recovery.
   if (databaseVersionChanged) control?.assertCurrent?.();
+  }
 }

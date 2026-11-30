@@ -1,17 +1,4 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginPermissionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const PERMISSION_REASONS: Readonly<Record<string, { readonly reason: string; readonly key: string }>> = {
-  "storage:private": { reason: "在这台电脑上保存当前项目的问卷与答卷", key: "form.permission.storage-private.reason" },
-  "artifact:write": { reason: "把问卷保存为成果库里的固定版本", key: "form.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的问卷版本，用于版本编号或恢复未完成的保存", key: "form.permission.artifact-read.reason" },
-  "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
-  "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
-  "form:submit": { reason: "向当前项目的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
-};
-
-const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
+export const ACTION_TEXT = {
   "form.artifacts.preview": ["form.cap.artifacts-preview.title", "form.cap.artifacts-preview.description"],
   "form.artifacts.pin": ["form.cap.artifacts-pin.title", "form.cap.artifacts-pin.description"],
   "form.artifacts.compare": ["form.cap.artifacts-compare.title", "form.cap.artifacts-compare.description"],
@@ -40,28 +27,14 @@ const ACTION_TEXT: Readonly<Record<string, readonly [string, string]>> = {
   "form.content.read": ["form.cap.content-read.title", "form.cap.content-read.description"],
   "form.content.receive": ["form.cap.content-receive.title", "form.cap.content-receive.description"],
   "form.content.create": ["form.cap.content-create.title", "form.cap.content-create.description"],
-};
+} as const;
 
-export function localizePermission(item: PluginPermissionDeclaration): PluginPermissionDeclaration {
-  const entry = PERMISSION_REASONS[item.permission];
-  if (!entry) return item;
-  return {
-    ...item,
-    reason: entry.reason,
-    reason_text: { key: entry.key },
-  };
-}
-
-export function localizeAction(definition: ActionDefinition): ActionDefinition {
-  const pair = ACTION_TEXT[definition.capability_id];
-  if (!pair) return definition;
-  return {
-    ...definition,
-    action: {
-      ...definition.action,
-      title_text: { key: pair[0] },
-      description_text: { key: pair[1] },
-    },
-  };
-}
-
+export const PERMISSION_REASONS = {
+  "storage:private": { reason: "在这台电脑上保存当前项目的问卷与答卷", key: "form.permission.storage-private.reason" },
+  "artifact:write": { reason: "把问卷保存为成果库里的固定版本", key: "form.permission.artifact-write.reason" },
+  "artifact:read": { reason: "读取已固定的问卷版本，用于版本编号或恢复未完成的保存", key: "form.permission.artifact-read.reason" },
+  "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
+  "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
+  "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
+  "form:submit": { reason: "向当前项目的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
+} as const;

@@ -1,5 +1,9 @@
 # 第三方插件：安装方案
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
+
 状态：本地侧载安装、发布者密钥固定与撤销、沙箱执行及设置页安装入口**均已实现**（见第 4.1 节 T1–T7 落地记录与 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) §3.2）；仅远程目录索引、官方审核（BL-058）与非 macOS 跨平台沙箱仍在规划中。信任模型由用户 2026-10-08 拍板（`specs/archive/repository-anti-corruption/spec.md` §1）：本地签名包安装、首次安装确认并固定发布者公钥、在独立沙箱进程运行；2026-10-25 补充第 4.1 节信任等级与声明同意模型并按其落地。下文已按现行代码区分已实现能力与规划中能力。
 
 任务来源：`docs/prompts/repository-anti-corruption.md` §4.6「第三方插件」：用户自行安装插件的路径目前不存在，给出方案（安装命令、签名信任、市场入口、沙箱边界），不在本步实现。扩展点清单见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md) 3.2，内置插件的迁移计划见 [RUNTIME-MIGRATION.md](RUNTIME-MIGRATION.md)。
@@ -71,7 +75,7 @@ molis-work plugin trust list | revoke <publisher_identity>
 | 验签 | 不需要 | 每次安装、升级都验，每次启动重验包与入口代码（用户主动回滚不支持，见 [插件开发](../platform/PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)） | 不适用 |
 | 首次确认 | 不弹窗；宿主按声明代为同意并记账（`granted_by: "host_build"`） | 发布者首次出现：显示指纹，人固定后才继续；同一发布者之后的包不再重复固定，权限提升与需要同意的声明仍要确认 | 每次安装都确认，权限逐项给，没有「全部允许」 |
 | 执行 | 宿主进程（`execution: "host"`） | 沙箱（`execution: "sandbox"`） | 沙箱；唯一的进程内例外是 `plugin dev` 刚加载出的那一个定义对象（`inProcess.admit`，S-75 ⑥） |
-| 权限 | 必需的总有，可选的按人留下的给，全新安装可选的默认全开（`docs/releases/POLICY.md` 第 7.8 节） | 必需的，加人确认的可选权限 | 同 `pinned` |
+| 权限 | 安装即授权：声明的全部（`docs/releases/POLICY.md` 第 7.8 节） | 安装即授权：本人同意安装时给出声明的全部 | 同 `pinned` |
 | 默认连线、默认输入组 | 默认同意 | 必须显式同意 | 必须显式同意 |
 | 动作提供方身份 | `plugin_id` | `plugin-install-<sha256(plugin_id, publisher.signature) 前 32 位>`（`installIdentity`） | 同 `pinned` |
 | 升级与版本 | 一律跟宿主构建（`recordToFollow`，`docs/releases/POLICY.md` 第 7.9 节） | 同发布者、版本更高、授权不扩 | 同 `pinned` |

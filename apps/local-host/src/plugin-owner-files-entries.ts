@@ -1,17 +1,12 @@
 import { homeDefinitionEntries } from "./plugin-registry.js";
 import { type PluginDefinition, type PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { fixtureDeclarationsFor, type PluginPlatformHome } from "./home-side.js";
+import type { PluginPlatformHome } from "./home-side.js";
 import { PLUGIN_LIBRARY_NAME } from "./plugin-database-entries.js";
 import { assertHomeOnlyDeclarations, givenService } from "./plugin-declared-services.js";
 import { ownerFileSegments } from "./plugin-owner-files-paths.js";
 
 export interface PluginOwnerFilesEntry {
   readonly definition: PluginDefinition;
-  /**
-   * On a Home fixture: this is the Home half of a dual-instance plugin, and the project fixture of the same plugin_id is its other
-   * half (`PluginRegistration.runtime.dual_instance` for a shipped plugin). A project entry never says it; the scope check does.
-   */
-  readonly dual_instance?: true;
 }
 export interface PluginOwnerFilesBinding {
   readonly declaration: PluginOwnerFilesDeclaration;
@@ -27,13 +22,10 @@ export function ownerFilesGiven(definition: PluginDefinition, given: PluginOwner
 }
 
 /**
- * The same catalog and bound fixtures used by the Home supervisor, without starting any instance. A platform with no Home still
- * knows which shipped plugins are dual-instance (that is the catalog's), so it can tell their project half from a project plugin
- * that declares files it is not given.
+ * The same catalog used by the Home supervisor, without starting any instance. Fixtures run per partition, never in the Home.
  */
-export function homeOwnerFilesEntries(home: string | null): PluginOwnerFilesEntry[] {
-  return [...homeDefinitionEntries(),
-    ...home === null ? [] : fixtureDeclarationsFor(home, "home")];
+export function homeOwnerFilesEntries(): PluginOwnerFilesEntry[] {
+  return homeDefinitionEntries();
 }
 
 /** Whether a name in a store's root is its library's: the library file and its journals. */
@@ -41,11 +33,10 @@ const libraryHolds = (store: string, name: string) => name === `${store}.db` || 
 
 /**
  * Both scopes are checked together before any managed owner IO or initializer. A definition's files are what its Manifest declares
- * (`owner_files`); a project's half of a dual-instance plugin shares that Manifest and is given none, while any other project
- * plugin that declares them is refused.
+ * (`owner_files`); a project plugin that declares them is refused.
  */
 export function assertOwnerFilesEntries(homeEntries: readonly PluginOwnerFilesEntry[], projectEntries: readonly PluginOwnerFilesEntry[], home: Pick<PluginPlatformHome, "stores"> | null): void {
-  assertHomeOnlyDeclarations(homeEntries, projectEntries);
+  assertHomeOnlyDeclarations(projectEntries);
   // Without a Home no Home instance starts, so only the project list has anything to check.
   const all = [...home ? homeEntries : [], ...projectEntries], taken = new Set<string>();
   for (const entry of all) {

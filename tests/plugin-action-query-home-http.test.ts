@@ -6,22 +6,19 @@ import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
 for (const mode of ["allowed", "source-missing", "pages-removed", "controlled owner unavailable", "removed", "disabled"] as const) test(`AQD-04 Home plugin on a real project HTTP path: ${mode}`, async t => {
-  const probe = queryProbe(`queryhome-${mode.replaceAll(" ", "-")}`, "home", mode !== "source-missing");
-  // No built-in plugin runs only in the Home since batch 108 (Issues and the others moved into partitions): the probe is a Home plugin of its own.
+  // No Home runtime runs an ordinary plugin since batch 109-3: the probe is a Host fixture plugin that runs in the project's partition.
+  const probe = queryProbe(`queryhome-${mode.replaceAll(" ", "-")}`, "project", mode !== "source-missing");
   const pluginId = probe.definition.manifest.plugin_id;
-  const s = await openTestHome(t, { host: { pluginFixtures: { home: [probe.definition] }, ...mode === "controlled owner unavailable" ? { actionAvailability: (_caller: unknown, action: { capability_id: string }) =>
+  const s = await openTestHome(t, { host: { pluginFixtures: { project: [probe.definition] }, ...mode === "controlled owner unavailable" ? { actionAvailability: (_caller: unknown, action: { capability_id: string }) =>
     action.capability_id === pagesContentActions.read.capability_id
       ? { available: false as const, code: "actions.plugin_disabled", reason: "Controlled owner unavailable" } : { available: true as const } } : {} } }), project = await s.createProject("Home project query", ["pages"]), client = s.host.actionClient(project.reference);
-  // The person grants the probe what it asks for (a built-in plugin's permissions are granted with it; a fixture's optional ones are not).
-  const platform = await s.host.homePlugins!.ready(), install = s.host.homePlugins!.installation(pluginId)!;
-  await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, probe.definition.manifest.permissions.map(row => row.permission)); await platform.supervisor.restart(pluginId);
   const request = (path: string, body: unknown, method = "POST", signal?: AbortSignal) => fetch(s.origin + path, { method, signal, headers: { origin: s.origin, "content-type": "application/json",
     "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
-  const enabled = await request(`/api/settings/projects/${project.project_id}/plugins`,
-    { plugin_id: pluginId, expected_revision: await projectPluginRevisionAt(s.origin, project.project_id) });
-  assert.equal(enabled.status, 200, await enabled.clone().text());
+  // A Host fixture runs in every partition without being added (batch 109-3); installed, it holds what it declares (install means grant).
+  const { platform, install } = await grantPartitionFixture(s.host, project, pluginId, probe.definition.manifest.permissions.map(row => row.permission));
   const page = await client.invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "Home query material", markdown: "Native Pages through Home" }) as { document: { id: string } };
   if (mode === "pages-removed") {
@@ -60,17 +57,16 @@ for (const mode of ["allowed", "source-missing", "pages-removed", "controlled ow
   const pending = request(path, { item_id: page.document.id });
   try {
     await Promise.race([entered.promise, pending.then(async response => { throw new Error(`Missed query wait: ${response.status} ${await response.text()}`); })]);
-    if (mode === "removed") {
-      const expected_revision = await projectPluginRevisionAt(s.origin, project.project_id);
-      const response = await request(`/api/settings/projects/${project.project_id}/plugins`, { plugin_id: pluginId, expected_revision }, "DELETE", AbortSignal.timeout(20_000));
-      assert.equal(response.status, 200, await response.clone().text());
-      assert.equal((await response.json()).plugins.includes(pluginId), false);
-    } else {
-      const response = await request(`/api/plugins/${pluginId}/disable`, {});
-      assert.equal(response.status, 200, await response.clone().text());
-    }
+    // A Host fixture has no person's door in a project (the plugin settings add and remove catalog plugins, the trust door signed packages):
+    // the Host takes it out the way those doors do, uninstalling it (keeping its data) or switching its instance off.
+    if (mode === "removed") await platform.runtime.uninstall(install.install_id, { retain_private_data: true });
+    else { platform.supervisor.revoke(pluginId); await platform.runtime.stop(install.install_id); }
   } finally { release.resolve(); }
   assert.notEqual((await pending).status, 200);
-  if (mode === "disabled") await (await s.host.homePlugins!.ready()).supervisor.enable(pluginId);
+  if (mode === "disabled") await platform.supervisor.enable(pluginId);
+  if (mode === "removed") {
+    const again = platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.definition, deployment: "local", grants: ["storage:private"] }).install;
+    await platform.runtime.start(again.install_id);
+  }
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
 });

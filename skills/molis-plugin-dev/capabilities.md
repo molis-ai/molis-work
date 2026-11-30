@@ -24,7 +24,8 @@
 - 可信身份（actor、项目、安装）从上下文来，不从输入里读。
 - 写入要算在某个 Runtime 会话名下的，声明 `authorship: "session"`：经 MCP 调用必须带稳定会话，作者从 `caller.audit_actor_id` 读。
 - 处理器里等模型或外部服务的，声明 `scheduling: "concurrent"`，并在返回后 `await caller.beforeEffect()`、按读取时的版本提交。
-- 结果合同读写都按严格合同校验，只认现行取值；开发前阶段直接修改 v1 现状与所有读写消费者，不做旧数据迁移，schema 里不留历史取值。结果不合合同时，查询报 `actions.output_invalid`；写动作此时已提交，报 `actions.output_invalid_after_effect`，调用方刷新而不重试。
+- **决定 70 口径（`113-3`/`113-5` 落地）**：同一分区内已启用插件引用其他已启用插件、工具、平台服务或已连 MCP 时，除 Bucket C 安全底线（`C-01..C-12`，含 `C-08` 外部/破坏写）外默认以当前插件权限直接放行（`via: "scope_default"`），不再要求 `consumes` 或微权限二次白名单；授权按稳定 `plugin:<plugin_uuid>` 长期持久有效（卸载重装不清理），移除运行期 `output_invalid_after_effect` 强校验与 `additionalProperties: false` 闭集锁，不再以插件版本或 Manifest 指纹作废授权。
+- 结果合同在 `113-5` 前现役测试仍按当前合同校验；开发前阶段直接修改 v1 现状与所有读写消费者，不做旧数据迁移，schema 里不留历史取值。
 
 ## 声明有限委托范围
 
@@ -44,9 +45,9 @@
 
 ## 调用身份与限额
 
-生成插件调用时，身份是它自己（`plugin:<插件 id>`），历史里显示为"插件「名称」"；每次调用前宿主都会重查安装是否仍有效、授权是否被撤回。调用有次数和时长上限，调用模型另有每分钟上限。
+生成插件调用时，身份是它自己（`plugin:<plugin_uuid>`），历史里显示为"插件「名称」"；授权长期持久化（仅手动撤权即时生效守 `C-09`，卸载重装不清理），无平台越权微限额或版本指纹作废。
 
-生成插件的公开操作从已发布 `contract.operations` 自动登记，不另写 MCP/Action 清单。Host 在发现和调用前，根据 operation 的 effects 与当前实际依赖刷新公共 `execution.cost`，包括经其他生成插件间接调用的费用；未知网络/依赖和无法解析的循环不能写成免费。费用声明不代表实际用量，也不授予执行权限。沙箱排队、安装级频率与公共 Action 的调用者级限额语义不同，不直接互抄。旧动作 provider/version 与安装 Manifest 指纹保留，升级到新版本仍需要相应的外部授权。
+生成插件的公开操作从已发布 `contract.operations` 自动登记，不另写 MCP/Action 清单。Host 按实际依赖如实反映 `execution.cost`；费用声明不代表实际用量，也不授予执行权限。同分区内读/本地写默认以插件权限放行（仅 Bucket C 外部/破坏写触发确认），不按插件版本号或 Manifest 指纹重索授权。
 # 有界模型调用与取消
 
 插件模型能力按 [Prologue AI Skill](../molis-prologue-ai/SKILL.md) 接入。业务只拿 Host 注入的函数端口；需结构、进度与回执时由 Host 使用 `hostTextGeneration`。Coding 的短草稿与 Cognia 的知识生成都复用 Home Runtime，不能复制测试中创建 adapter 的做法到按钮处理器。

@@ -37,7 +37,7 @@ export class FeedReads {
     }
   }
 
-  *history(_projectId: string, sourceId: string, kind: "refs" | "operations") {
+  *history(sourceId: string, kind: "refs" | "operations") {
     let after = "";
     for (;;) {
       const page = this.ports.historyReads[kind](sourceId, after);
@@ -47,7 +47,7 @@ export class FeedReads {
     }
   }
 
-  *projectBodyRefs(_projectId: string) {
+  *projectBodyRefs() {
     let afterSourceId = "";
     let afterRef = "";
     for (;;) {
@@ -60,9 +60,9 @@ export class FeedReads {
     }
   }
 
-  facets(projectId: string) { return this.ports.feed.query.facets(projectId); }
+  facets() { return this.ports.feed.query.facets(); }
 
-  hasPackage(projectId: string, sourceId: string, externalId: string, hash: string) {
-    return this.ports.feed.query.hasPackage(projectId, sourceId, externalId, hash);
+  hasPackage(sourceId: string, externalId: string, hash: string) {
+    return this.ports.feed.query.hasPackage(sourceId, externalId, hash);
   }
 }

@@ -54,7 +54,7 @@ async function codingServer() {
       method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     }); return { status: result.status, body: await result.json() as Record<string, unknown> };
   };
-  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); releaseProjectPlugins(); store.close(); rmSync(root, { recursive: true, force: true }); };
+  const close = async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); };
   return { request, starts, close, blobDirectory: join(root, "conversation-attachments", "blobs") };
 }
 

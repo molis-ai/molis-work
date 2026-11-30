@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { getScheduleReminder, reminderActions, scheduleActions, SCHEDULE_ACTION_PERMISSIONS, scheduledOperationActions, getScheduledOperation } from "@molis-ai/molis-work-plugin-schedule";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { runningProjectPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
@@ -71,7 +70,7 @@ test("a reused installation id cannot cancel or deliver a previous generation's 
   const f = await scheduleRuntimeFixture(t), at = next(), original = await f.record(), store = await f.store();
   const old = await f.sdk.invoke(reminderActions.add, { at, text: "original owner" });
   // Simulate an interrupted reinstall retaining an old domain row; this is the production repository's current generation.
-  new SqlitePluginRuntimeRepository(store.db).save({ ...original, installation_generation: "confirmed-reinstall" });
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: "confirmed-reinstall" });
   assert.deepEqual(await f.sdk.invoke(reminderActions.cancel, old), { cancelled: false });
   assert.equal((await f.tick(at)).failed, 1); assert.equal((await f.inbox()).length, 0);
   assert.equal(getScheduleReminder(store.db, old.reminderId)?.installationGeneration, original.installation_generation);

@@ -103,7 +103,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const goals = new Set(known);
   return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.goals", name: "Goals (test)", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture-goals" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, required: true, reason: "The Goal contract and the promotion" })), capabilities: { provides: [], consumes: [] },
+    permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
   async start() {
     const bind = (definition: ActionDefinition, handle: (input: Record<string, unknown>) => unknown) => ({ capability_id: definition.capability_id, version: definition.version,
@@ -1130,9 +1130,8 @@ test("RAC-1038 Feed's Manifest declares what its actions, jobs and services use,
   const declared = feedManifest.permissions.map(item => item.permission);
   assert.equal(new Set(declared).size, declared.length, "no permission is listed twice");
   assert.deepEqual([...used].filter(permission => !declared.includes(permission)), [], "a permission an action, job or scene asks for is declared");
-  const optional = ["goals:read", "goals:write", "functions:manage"];
-  assert.deepEqual(feedManifest.permissions.filter(item => !item.required).map(item => item.permission), optional);
-  assert.ok(feedManifest.permissions.filter(item => !optional.includes(item.permission)).every(item => item.required === true), "all collection, reading and ledger permissions remain required");
+  for (const permission of ["goals:read", "goals:write", "functions:manage"]) assert.ok(declared.includes(permission), `${permission} is declared, so installing grants it`);
+  assert.ok(feedManifest.permissions.every(item => !("required" in item)), "a permission declaration carries no required flag");
   // Batch 109: the evidence holds are the platform's (`services.evidence`), so Feed has one instance per partition and only its project library.
   assert.equal(feedManifest.runtime, undefined);
   assert.deepEqual(Object.keys(feedManifest.databases ?? {}).sort(), ["project"]);
@@ -1144,8 +1143,7 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
   const slots = feedManifest.connections!.slots;
   assert.deepEqual(slots.map(slot => slot.slot_id).sort(), Object.keys(CONNECTOR_REQUEST_SERVICES).sort());
   assert.ok(slots.every(slot => slot.binding === "per_record" && slot.slot_id === slot.service_id), "an account is bound to a source, never to the installation");
-  // U1/T406 keeps Functions management optional; both account permissions remain required.
-  for (const permission of ["connections:use", "sources:pull_connector"]) assert.equal(feedManifest.permissions.find(declared => declared.permission === permission)?.required, true, `${permission} is required`);
+  for (const permission of ["connections:use", "sources:pull_connector"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), `${permission} is declared`);
   const declared = (definition: ActionDefinition) => feedManifest.actions!.find(action => action.capability_id === definition.capability_id)!.action.permissions;
   for (const permission of ["connections:use", "sources:pull_connector", "attention:write"]) assert.ok(declared(feedSourceActions.sync).includes(permission), `a sync declares ${permission}`);
   for (const releases of [feedSourceActions.disconnect, feedSourceActions.delete]) assert.ok(declared(releases).includes("connections:use"), `${releases.capability_id} releases the binding`);
@@ -1161,7 +1159,7 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
   for (const definition of [feedSourceActions.sync, feedSourceActions.tick, feedContentActions.receive, feedRuleActions.evaluate, feedNotificationActions.receive]) assert.equal(scheduling(definition), "concurrent", definition.capability_id);
   assert.deepEqual(feedManifest.action_scenes!.map(scene => `${scene.scene_id}@${scene.version}`), ["feed.capture@1"]);
   assert.ok(feedManifest.action_scenes![0]!.permissions.includes("attention:write"), "the scene's callbacks write Inbox entries");
-  for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.equal(feedManifest.permissions.find(declared => declared.permission === permission)?.required, true, permission);
+  for (const permission of ["scenes:use", "judgments:read", "judgments:write", "actions:delegate"]) assert.ok(feedManifest.permissions.some(declared => declared.permission === permission), permission);
   assert.ok(declared(feedQueryActions.connections).includes("sources:pull_connector"));
   assert.ok(!declared(feedQueryActions.connections).includes("connections:use"), "the status names no source and nothing of an account");
   // 4e-2e: the platform finds the receiver by its action's declaration (an intake of notifications, batch 44), and the action is for the platform's own delivery only.
@@ -1981,12 +1979,12 @@ test("FBR-01 FBR-02 FBR-04 FBR-05 owner pages include later data, facets and ded
   const refs = Array.from({ length: 405 }, (_, n) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`);
   // A single large receipt is expanded and deduplicated inside the owner database, never loaded as a JS snapshot.
   f.store.db.prepare("UPDATE feed_source_runs SET receipt_json = ? WHERE source_id = ?").run(JSON.stringify({ content_refs: [...refs, ...refs] }), source.source_id);
-  const refPages = [...feed.reads.history(DEMO_PROJECT_ID, source.source_id, "refs")];
+  const refPages = [...feed.reads.history(source.source_id, "refs")];
   assert.ok(refPages.every(page => page.length <= 200));
   const expected = [...new Set([...refs, ...f.holds().map(row => row.content_ref)])].sort();
   assert.deepEqual(refPages.flat(), expected);
   // Since batch 109-1 a partition's library holds one project, so there is no other project in it to keep these references from.
-  assert.deepEqual([...feed.reads.history(DEMO_PROJECT_ID, "foreign-source", "refs")], []);
+  assert.deepEqual([...feed.reads.history("foreign-source", "refs")], []);
 });
 
 // QEA-74: the source owner must recheck after its actual Home hold reply, before the platform stores the body.

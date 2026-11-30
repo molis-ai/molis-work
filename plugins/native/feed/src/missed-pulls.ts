@@ -33,9 +33,9 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
         due_at: source.schedule.next_pull_at, project_id: projectId, open: { surface: FEED_SURFACE, id: source.source_id }, needs: ["network" as const] }] : [])
     .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at)).slice(0, RUNS_UPCOMING_LIMIT);
   const bounds = runsExpiryBounds(window);
-  const missed = feed.sources.missed.list(projectId, RUNS_MISSED_LIMIT, bounds.listed_after).map(entry => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
+  const missed = feed.sources.missed.list(RUNS_MISSED_LIMIT, bounds.listed_after).map(entry => ({ run_id: entry.run_id, title: entry.title, due_at: entry.due_at,
     project_id: projectId, open: { surface: FEED_SURFACE, id: entry.source_id }, needs: ["network" as const], missed_at: entry.missed_at }));
-  const expired = feed.sources.missed.expired(projectId, bounds);
+  const expired = feed.sources.missed.expired(bounds);
   // The host page shows this label; the plugin's own words follow the action caller's language, with the old Chinese as a fallback for
   // direct calls that install no text context.
   let title = "Feed 来源";
@@ -48,7 +48,7 @@ export function feedRunsOverview(feed: FeedApplication, projectId: string, windo
  * `gone`, and so is a pull whose seven days ran out before the click: it was already skipped on its own, and stays counted as that.
  */
 export function decideMissedPull(feed: FeedApplication, projectId: string, input: RunDecision, now: Date): RunDecided {
-  const missed = feed.sources.missed.get(projectId, input.run_id);
+  const missed = feed.sources.missed.get(input.run_id);
   if (!missed || missed.decision || runHasExpired(missed.due_at, now.getTime())) return { state: "gone" };
   const at = now.toISOString();
   let source: ReturnType<FeedApplication["sources"]["get"]> | null = null;
@@ -57,12 +57,12 @@ export function decideMissedPull(feed: FeedApplication, projectId: string, input
   const schedule = source?.schedule;
   if (!source || sourceDeletedAt(source) || !source.enabled || source.status === "paused" || source.status === "disconnected"
     || schedule?.mode !== "interval" || !schedule.enabled) {
-    feed.sources.missed.decide(projectId, input.run_id, "skip", at);
+    feed.sources.missed.decide(input.run_id, "skip", at);
     return { state: "gone" };
   }
-  if (input.decision === "skip") { feed.sources.missed.decide(projectId, input.run_id, "skip", at); return { state: "skipped" }; }
+  if (input.decision === "skip") { feed.sources.missed.decide(input.run_id, "skip", at); return { state: "skipped" }; }
   feed.sources.upsert({ ...source, schedule: { ...schedule, next_pull_at: missed.due_at }, updated_at: at });
-  feed.sources.missed.decide(projectId, input.run_id, "run_now", at);
+  feed.sources.missed.decide(input.run_id, "run_now", at);
   return { state: "started" };
 }
 
@@ -96,7 +96,7 @@ export function writeFeedRunRows(rows: PluginOverviewRows, feed: FeedApplication
     rows.upsert("scheduled_run", { row_id: missedPullRunId(source.source_id, due), title: title(source.name, source.source_id), due_at: due, updated_at: at,
       needs: ["network"], ...open(source.source_id) });
   }
-  for (const entry of feed.sources.missed.list(projectId, OVERVIEW_MISSED_ROWS, "")) {
+  for (const entry of feed.sources.missed.list(OVERVIEW_MISSED_ROWS, "")) {
     rows.upsert("scheduled_run", { row_id: entry.run_id, title: title(entry.title, entry.source_id), due_at: entry.due_at, missed_at: entry.missed_at,
       updated_at: entry.missed_at, needs: ["network"], ...open(entry.source_id) });
   }

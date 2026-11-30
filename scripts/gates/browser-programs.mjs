@@ -1,7 +1,7 @@
 // Expand browser program syntax and keep each piece's source owner. No repository function is executed.
 import ts from "typescript";
 import { createBrowserGraph, unwrapBrowserNode as unwrap, browserName } from "./browser-graph.mjs";
-import { bundleEntry } from "./browser-bundles.mjs";
+import { bundleEntry, bundleModuleEntry } from "./browser-bundles.mjs";
 
 const SCRIPT_NAME = /(?:^|_)(?:SCRIPT|CLIENT)(?:$|_FACTORY$)|^CLIENT$/;
 const MAX_ALTERNATIVES = 256;
@@ -151,6 +151,9 @@ export function browserPrograms(snapshot, isSource) {
       try {
         if (binding.value) return evaluate(binding.value, env);
         if (binding.property) return evaluateProperty(binding.property, node, env);
+        // A built bundle imported as a string module (109-2) holds its place like a bundle read.
+        const moduleBundle = bundleModuleEntry(graph, binding, bundleScriptCache);
+        if (moduleBundle) { bundled.add(moduleBundle); return [[piece(node, "null")]]; }
         return fail(node, `dynamic ${node.text}`);
       } finally { evaluating.delete(binding.node); }
     }

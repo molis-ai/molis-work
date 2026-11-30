@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // Rewrite what a merge left stale (docs/system/PARALLEL-DEVELOPMENT.md §2.1). The snapshot merge driver takes the incoming side of a
-// generated file and lists its path; the JSON driver lists tooling/versions.json when it merged it. This reads the worktree's list
+// generated file and lists its path. This reads the worktree's list
 // (scripts/merge-drivers/rules.mjs), runs each generator the listed paths need, in order, and clears the list when all of them pass.
 //
 //   pnpm merge:regenerate                        run what the list needs (nothing listed: nothing to do)
 //   node scripts/regenerate-after-merge.mjs --dry-run   print the listed paths and the commands, run nothing
 //   node scripts/regenerate-after-merge.mjs --all       run every generator, list or not (after a rebase, or when unsure)
 //
-// Forgetting it is caught: the health gate and the contract tests fail while a snapshot differs from the source, and `pnpm build`
-// fails while the version outputs are stale. The rewritten files are left for you to look at and commit.
+// Forgetting it is caught: the health gate fails while a snapshot differs from the source. The rewritten files are left for you to
+// look at and commit.
 import { spawnSync } from "node:child_process";
 import { REGENERATE_STEPS, clearRegenerationList, readRegenerationList, regenerationList, stepsFor } from "./merge-drivers/rules.mjs";
 

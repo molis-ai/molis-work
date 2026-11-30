@@ -1,5 +1,6 @@
 export { rollbackPreservingError } from "./transaction-errors.js";
 export { PLUGIN_ID } from "./plugin-id.js";
+export { isAssetUuid, isPluginUuid, mintAssetUuid, mintPluginUuid } from "./plugin-uuid.js";
 export { fillPromptCommand, mergePromptCommands, promptCommandName, readPromptCommand } from "./prompt-commands.js";
 /** The page runtime installs this helper; its shape is owned by the UI contract. */
 declare global {
@@ -13,7 +14,7 @@ export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetime
 import { parsePluginManifest } from "./manifest.js";
 
 export { SANDBOX_VALIDATE_UPGRADE, assertSandboxUpgradeValidator, sandboxUpgradeOperation } from "./sandbox-actions.js";
-export { sandboxPluginManifest, sandboxIntegrationManifest, sandboxDerivedPermissions, sandboxRequestedPermissions, sandboxOperationPermissions, sandboxProjectedPermissions, sandboxOperationSwitches, SANDBOX_IMAGE_PERMISSIONS, effectsFromContract, type SandboxManifestInput, type SandboxIntegrationManifestInput } from "./sandbox-manifest.js";
+export { sandboxPluginManifest, sandboxIntegrationManifest, sandboxDerivedPermissions, sandboxOperationPermissions, sandboxProjectedPermissions, SANDBOX_IMAGE_PERMISSIONS, effectsFromContract, type SandboxManifestInput, type SandboxIntegrationManifestInput } from "./sandbox-manifest.js";
 export { parseConnectionSlots } from "./connection-declarations.js";
 export { parseSandboxUi, sandboxUiContribution, sandboxUiDeclaration, type SandboxUiContribution } from "./sandbox-ui.js";
 export { sandboxScenes, sandboxSceneId } from "./sandbox-scenes.js";
@@ -49,8 +50,6 @@ export { extractActionDelegation } from "./action-delegation.js";
 export { inspectActionCrossReferences } from "./action-cross-references.js";
 /** Bounded line comparison. Its result and row types are in the contracts (modules/workspace-artifacts). */
 export { DIFF_STEP_BUDGET, splitLines, joinLines, reconstructSides, compareTexts, textDiffRow, alignSplitRows } from "./text-diff.js";
-/** `git status --porcelain=v1 -z --branch` read into a working-tree status; the Host's workspace Git service and the Git plugin read it with this one parse. */
-export { parsePorcelainStatus, type GitStatus, type GitChange, type GitHead, type GitUpstream, type PorcelainInput } from "./git-porcelain.js";
 /** A message's `{name}` values filled in, with `{count|one|other}` for a word that agrees with a number. */
 export { fillMessage } from "./message-text.js";
 export { sandboxLocaleProblems } from "./locale-declarations.js";
@@ -66,6 +65,7 @@ export { cardInputValues, instantIn, isTimeZone, wallClockIn, zonedParts } from 
 /** The rules of a question set and its answer, for a plugin that asks without an Agent run; the same verdicts as the Agent runtime's. */
 export { QUESTION_LIMITS, questionProblems, questionSetFlaw } from "./question-rules.js";
 export { sceneConfigurationActions } from "@molis-ai/molis-work-contracts/platform/actions";
+export { localizeManifestActions, localizeManifestPermissions } from "./manifest-text.js";
 export { createActionDefinition, defineAction, hostBoundSession } from "./actions.js";
 export { bindActionHandler, inputSchemaFor, type FlatUnion, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The two binders: an HTTP route over an action, and an action over the local owner's personal state. A route answers a failure by its kind. */

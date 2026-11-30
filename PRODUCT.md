@@ -2,6 +2,10 @@
 
 <!-- impeccable:product-schema 1 -->
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](AGENTS.md)、[决定 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及「项目插件 vs 个人插件（Home 级库）」「Work Brief 双实例」「项目输入只读/唯一输出目录」「旧签名与沙箱双轨」的现役描述将于 `108`～`113` 随代码同步收口。
+
 ## Platform
 
 adaptive
@@ -18,7 +22,7 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 
 - **Agent OS**：提供一个 Home 的常驻宿主、统一动作目录与授权护栏、插件运行时、同一个 Prologue AI 运行时（内置个人助理、子代理、后台任务、记忆、工作记录与评测、技能与能力包），以及外部 AI 开发工具会话的接入与治理。
 - **协作工作台**：工作台外壳围绕项目、主线与事项线组织人机持续协作（明确交办、结果回流、项目指导、平台可信用户决定与审批规则、要求/证据/逐项认可、对象工作终端、项目讨论 IM），并向个人同步与多人实时团队协作演进（当前以单 Home 本机协作为主，团队共享项目与团队记忆仍在演进中）。
-- **多插件基座**：业务内容与事实归插件或 Module，每项事实只有一个主人（完整归属见 `docs/SSOT-MATRIX.md`）。项目插件（Goals、Inbox、Feed、Schedule 和 Coding 一族）在项目里按需添加或移除（新项目不默认安装 Goals，移除后数据保留、重新添加恢复）；个人插件（日历与笔记、待办、文档、知识库等）在所有项目里可用，项目可以隐藏；置物架 Shelf 是平台部件，不算插件。
+- **多插件基座**：业务内容与事实归插件或 Module，每项事实只有一个主人（完整归属见 `docs/SSOT-MATRIX.md`）。项目按需启用插件，新项目可以单独添加 Goals。个人空间和项目可以分别启用日历、待办、文档和知识库，各自保存内容。置物架 Shelf 由平台提供。
 
 成功意味着：人与多个 AI 在同一个工作台里找得到、读得懂、推进并核对得了自己的工作，清楚每项内容的归属与授权边界；新增一个插件不必改平台，它的能力经同一个动作目录、同一套授权被页面、助理、工作流和外部 MCP 客户端使用。
 
@@ -28,15 +32,15 @@ Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**�
 
 - **一个 Home，一个常驻宿主。** `~/.molis-work` 下只有一个执行进程，管项目数据库、插件、动作目录和 AI 运行时。浏览器和 macOS App 打开同一个 loopback 工作台；CLI 与 MCP 入口不自己执行，转发给常驻宿主。
 - **项目按插件组织。** 当前随产品交付的插件由各包登记并生成[内置插件目录](apps/local-host/src/plugin-registry.generated.ts)。安装范围和数据归属见[事实归属表](docs/SSOT-MATRIX.md)。
-  - 项目插件在项目里按需添加或移除（移除后数据保留，重新添加恢复）：Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险、Work Brief（双实例：项目一半在项目里，个人简报那一半由 Home 装配），以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
-  - 个人插件在各项目可用，项目可以隐藏：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流程。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。
-- **每项事实一个主人。** 项目指导归平台项目服务（`modules/projects`），可信用户决定与项目审批规则归平台审批服务（`horizontal/project-approvals`），要求/证据/逐项认可归平台认可模块（`modules/acceptance`），对象工作终端服务归宿主装配（`apps/local-host/src/work-terminal-service.ts`，底层 PTY 宿主归 `horizontal/runtime-host`）；Goal、关系和工作事件历史归 Goals，来源配置归来源（Sources）、信息流条目归 Feed、需要用户介入的事项归 Inbox，固定版本的成果归成果库；个人插件各管自己的内容（日历与笔记归 Jelly，待办归待办插件，知识库归 Cognia，文档归 Pages，演示稿归 PPT，等等），内容放在 Home 级的库里。其他插件不复制这些事实；完整归属与成熟度以 `docs/SSOT-MATRIX.md` 为准。
+  - 每个分区从同一目录选择内置插件，初始启用 Schedule。插件移除后保留数据，重新启用后恢复。协作类插件包括Goals（拥有 Goal 的事实；新项目不默认装，与其余项目插件同等地位）、Inbox、Feed、Schedule、风险，以及 Coding 一族（Coding、Git、Diff）。原来的参考插件 Text stats 已退役删除，插件作者的样板是 `examples/plugin-sample`，平台端口连线的测试用 `tests/fixtures/` 下的夹具。项目文件夹的浏览、阅读和固定快照、选区是平台的资料服务（侧栏与主区的「资料」），不是插件；原来的 Files 插件第 06 批退役。
+  - 个人空间和项目可以分别启用这些插件，各自保存内容：Cognia、图片、Jelly、灵光、待办、Issue、Pages、Forms、Dataset、PPT、工作流程与 Work Brief。Work Brief 将本分区的简报摘要提供给平台总览。成果库、插件创作台与置物架 Shelf 是平台能力（Shelf 第 44B 批起是平台部件，入口在右栏）；角色（Character）是设置里的一节。
+- **每项事实一个主人。** 项目指导归平台项目服务（`modules/projects`），可信用户决定与项目审批规则归平台审批服务（`horizontal/project-approvals`），要求/证据/逐项认可归平台认可模块（`modules/acceptance`），对象工作终端服务归宿主装配（`apps/local-host/src/work-terminal-service.ts`，底层 PTY 宿主归 `horizontal/runtime-host`）；Goal、关系和工作事件历史归 Goals，来源配置归来源（Sources）、信息流条目归 Feed、需要用户介入的事项归 Inbox，固定版本的成果归成果库；内容插件各管自己的内容（日历与笔记归 Jelly，待办归待办插件，知识库归 Cognia，文档归 Pages，演示稿归 PPT，等等），内容保存在启用它的分区里。其他插件不复制这些事实；完整归属与成熟度以 `docs/SSOT-MATRIX.md` 为准。
 - **能力注册一次，到处可用。** 插件把查询和操作登记到动作目录；页面、工作流、Agent 和外部 MCP 客户端从同一目录发现并调用，权限按调用方和每个 MCP 客户端的授予裁决，执行过的调用留下记录。被取消或撤权的调用不再产生任何写入。
 - **AI 经同一运行时。** 文字、结构化判断、图片与 Agent 运行都经 Home 的 Prologue Runtime；模型、凭据与预算在同一处设置。Agent 的副作用进入审查队列，由人决定。
 - **平台产品服务。** 记忆、放置、系统搜索、项目资料、呈现组合、能力包目录与 Home 外观等跨插件的产品策略由平台产品服务持有，但不拥有业务事实；对象的内容总向它的主人读取。清单与分类以 `docs/system/ARCHITECTURE.md` §3 为准；情境排序在内核里，是只有一个消费者的例外。
 - **Coding 是参照应用。** 围绕代码的讨论、执行、委派与审查保留连续的任务记录，能在沙箱仓库里开真实 PR。
 - **一处搜索全部内容。** 工作台 ⌘K、个人助理、工作流和外部 MCP 客户端都用同一个 `search.query`，按“本项目与个人 / 仅本项目 / 仅个人”搜索已接入插件的真实内容（包括没打开过的对象），只返回调用者当前能读的来源；点击结果先由原插件核对再打开并定位命中。索引是可重建的本地缓存，不是任何事实的来源（`specs/archive/system-search/spec.md`）。
-- **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 82 批](specs/post-anticorruption-roadmap/reference/batches/82.md)重新建设。
+- **用户可以做自己的插件。** 插件创作台是平台能力，已有自然语言设计与沙箱构建入口。完整的试用、修正、安装及独立使用体验仍待端到端验收。旧炼金术士已在[第 44B 批](https://github.com/molis-ai/molis-work/pull/2279)删除，原 BL-377 所涉及的研究场景按[第 114 批创作台专项](specs/post-anticorruption-roadmap/reference/batches/114.md)重新建设。
 - **界面**：纯色扁平，没有左侧栏；统一底栏承载助手与插件选择、Shelf 与灵光、项目入口（`specs/craft-finish/spec.md`）。
 
 ## Positioning
@@ -50,7 +54,7 @@ Molis Work 不是另一个 Kanban，也不是替人分派工作的 Agent 调度�
 
 ## Operating Context
 
-V1 在本机一个 Home（`~/.molis-work`）中运行：每个项目一个 SQLite 库，个人插件的内容放在 Home 级的库里，每项事实只由它的主人写入；CLI、MCP 和 Web UI 经同一个常驻宿主使用同一套动作。
+V1 在本机一个 Home（`~/.molis-work`）中运行：每个分区有一个 SQLite 主库，插件按声明使用主库或本分区的独立库，每项事实只由它的主人写入；CLI、MCP 和 Web UI 经同一个常驻宿主使用同一套动作。
 
 安装默认只把自包含程序、开发用 Skill 与稳定启动器写入 `~/.molis-work`，不会修改项目或 Runtime 配置，也不会创建项目、关联 Session 或启动服务。Runtime 接入、项目管理和 Session 关联是安装后的独立显式流程，不能再用一个“安装后启用/启动项目”的总动作混在一起。Runtime 接入统一使用 adapter 的 `detect → plan → confirm → apply → validate → remove` 链路；当前配置 adapter 支持 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build；MCP 会话协议本身仍支持其他 Runtime。Pi 的 MCP 写入 `~/.pi/agent/mcp.json`，供官方推荐的 pi-mcp-adapter 读取。预览不返回用户配置全文，写入只管理 MCP 配置（第 44 批删除了 `goal-advance` Skill，不再往外部 Runtime 写 Skill 链接，接入收据随发布前 v1 清理回归干净 v1），失败自动回滚，移除只撤销 Molis Work ownership receipt 证明仍属于自己的字段和链接。macOS 常驻 Web 同样先预览再确认，使用 LaunchAgent 的 RunAtLoad/KeepAlive 和可诊断日志，并显式提供安装时 Node 的 PATH；“已加载”和“进程正在运行”必须分别判断。用户在外部 Runtime 经 MCP 连接后，Molis Work 优先读取单次 MCP 调用元数据中的 Session ID，其次使用 Claude Code 等 adapter 的稳定 Session 信号；工作目录作为独立 workspace 用于查找用户以前明确关联过的项目，不伪装成 Session ID，也不是项目身份。当前已实现的 MCP 项目连接中，普通选择只记录 workspace 历史；每个新 Session 仍须确认 Project，即使只有一个候选，Molis Work 不保存 workspace default。用户明确拒绝一个建议时，只在能识别该 Session 时记录本 Session 的拒绝；选择、切换、解绑和删除仍各自需要明确确认。每个 Molis Work 项目有自己的 SQLite DB，并按 `user`、`regenerable_demo` 分类；Web、CLI 和开发脚本共用同一 demo 生命周期。普通卸载先预览，只撤销 ownership receipt 仍能证明属于 Molis Work 的接入和程序，清理可再生 demo，保留用户项目、catalog、备份与日志；永久清除用户数据必须再确认精确 home 和用户项目数量。Web 可选；Runtime 不因为 Web 未打开而停止推进工作。服务或项目连接不可用时，Runtime 报告事实，不自行创建另一个真相源、猜测项目或改写配置。
 
@@ -146,7 +150,7 @@ Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询
 ## Capabilities and Constraints
 
 - V1 是单设备、单 Home、本地优先产品：一个 Home 里有个人空间和多个项目。
-- SQLite 是权威存储（每个项目一个库，个人插件的内容在 Home 级库里）；JSON/Markdown 只用于导入、导出和可读快照。
+- SQLite 是权威存储（各分区持有主库，声明独立库的插件在启用它的分区各有一份库）；JSON/Markdown 只用于导入、导出和可读快照。
 - Runtime-neutral。网页和 App 都可以托管用户显式打开的本地 TUI 视口，仍不派单、不选择谁来做。打开页面不等于启动 Runtime，也不自动绑定 Session。
 - Molis Work 是 pull-based 平台：Runtime 自己读取和回传，不由 Molis Work 分发任务；所有 Goal 都走事件入口。
 - 项目默认工作规则属于项目设置，不混在单条 Goal 的完整记录里；单条 Goal 只能增加自己的额外要求。全局设置默认先进入项目，不把 AI Runtime 或 coding 工具当成所有项目的默认语境。

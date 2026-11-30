@@ -23,9 +23,9 @@ export const probeManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-probe-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    { permission: "storage:private", required: true, reason: "保存探针的笔记" },
-    { permission: PROBE_READ, required: true, reason: "读取探针的笔记" },
-    { permission: PROBE_WRITE, required: true, reason: "记下或删掉探针的笔记" },
+    { permission: "storage:private", reason: "保存探针的笔记" },
+    { permission: PROBE_READ, reason: "读取探针的笔记" },
+    { permission: PROBE_WRITE, reason: "记下或删掉探针的笔记" },
   ],
   capabilities: { provides: [], consumes: [] },
   actions: PROBE_ACTIONS,

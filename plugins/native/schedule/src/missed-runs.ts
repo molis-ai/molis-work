@@ -1,12 +1,12 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  ActionError, assertRunsWindow, bindActionHandler, defineRunDecisionAction, defineRunsOverviewAction, runHasExpired, runIsMissed, runsExpiryBounds,
+  ActionError, assertRunsWindow, bindActionHandler, runHasExpired, runIsMissed, runsExpiryBounds,
   withinRunsWindow, RUN_MISSED_KEPT_MS, RUNS_MISSED_LIMIT, RUNS_UPCOMING_LIMIT,
   type ActionExecutionContext, type ActionHandlerBinding, type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { OVERVIEW_TEXT_LIMITS, type OverviewScheduledRunRow, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
+import { scheduleRunsActions, SCHEDULE_OPERATION_WAKEUP, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 import { scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_PLUGIN_ID } from "./manifest.js";
 import { getScheduledOperation, saveScheduledOperation, scheduledOperationForJob } from "./operations.js";
@@ -27,11 +27,6 @@ interface MissedRow { run_id: string; kind: MissedKind; ref: string; title: stri
 
 /** Rows are kept a month past their end so a second click finds them decided: a month after the decision, or after their seven days ran out. */
 const ENDED_KEPT_MS = 30 * 86_400_000;
-
-export const scheduleRunsActions = {
-  overview: defineRunsOverviewAction("schedule.runs.overview", /* @version action.schedule.runs.overview */ 1, "定时任务的运行概况", ["schedule:read"], "project"),
-  decide: defineRunDecisionAction("schedule.runs.decide", /* @version action.schedule.runs.decide */ 1, "处理错过的定时任务", ["schedule:read", "schedule:write"], "project"),
-};
 
 export const missedRunId = (kind: MissedKind, ref: string, dueAt: string) => `${kind}:${ref}:${dueAt}`;
 const KIND_BY_CAPABILITY: Readonly<Record<string, MissedKind>> = {

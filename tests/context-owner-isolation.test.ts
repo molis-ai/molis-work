@@ -22,7 +22,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     installProducers(store.db, { plugin_id: "io.example.writer", artifact_types: ["io.example.report"] });
     const ledger = createContextLedger(store.db, { authorize: () => true });
     let feed: FeedModule;
-    const attention = new AttentionModule(store.db, { exists: (projectId, _type, id) => feed.query.exists(projectId, id) });
+    const attention = new AttentionModule(store.db, { exists: (_projectId, _type, id) => feed.query.exists(id) });
     feed = new FeedModule(fromProjectConnection(store.db), unassignedFeedAttention(attention), { ledger: feedLedgerPort(ledger) });
     return { coordinator, library, ledger, feed, attention };
   };

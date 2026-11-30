@@ -68,9 +68,16 @@ test('PCSYNC-14/15/16 document conflicts preserve both bodies, validate CAS choi
   assert.equal(other.doc.replica.inspectConflict!('item')!.revision, 2);
 });
 
+// AC-12 keeps the public replica's diagnostic and the original storage bytes on a malformed read.
 test('PCSYNC-14 document isolates unavailable reads, waits for dependencies and keeps malformed source byte intact', () => {
   const f = fixture(); f.edit('one', 'unique'); const source = f.raw(); f.bad();
-  assert.throws(() => f.doc.replica.next(), error => !!error && typeof error === 'object' && 'details' in error && JSON.stringify(error.details).includes('one') && !String(error).includes('PRIVATE_DOCUMENT'));
+  assert.throws(() => f.doc.replica.next(), error => {
+    assert.ok(error instanceof Error && 'details' in error);
+    assert.equal(error.message, '同步内容格式无效，原内容已保留');
+    assert.ok(JSON.stringify(error.details).includes('one'));
+    assert.doesNotMatch(String(error), /PRIVATE_DOCUMENT/);
+    return true;
+  });
   assert.equal(f.raw(), source);
   const waiting = fixture(); waiting.missing(true);
   const event = { operationId: 'remote:1', key: 'one', base: 0, revision: 1, value: 'saved' };
@@ -108,7 +115,7 @@ test('S-135 PCSYNC-15/16 JSON comparison rejects newer local text even when the 
 test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects revoked and contended writes without replay', () => {
   const db = new DatabaseSync(':memory:'); db.exec(PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL);
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: 'example.notes', name: 'Notes', version: '1.0.0', kind: 'app',
-    publisher: { publisher_id: 'example', signature: 'signed-notes' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', required: true, reason: 'notes' }] };
+    publisher: { publisher_id: 'example', signature: 'signed-notes' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }] };
   let active = true;
   const context = { plugin_id: manifest.plugin_id, version: manifest.version, install_id: 'notes-install', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
   try {
@@ -165,6 +172,7 @@ test('an SDK document at any version but the current one is refused without rewr
  const bytes=JSON.stringify({...JSON.parse(current),version:2});const f=fixture();f.setRaw(bytes);assert.throws(()=>f.doc.read(),{code:'plugin.sync_invalid'});assert.equal(f.raw(),bytes);
 });
 
+// AC-12 also covers key authority on retained recovery entries.
 test('S-137 SDK documents require explicit pure key authority and retain historical project scope',()=>{
  type Row={project:string;body:string};type Scoped={items:Record<string,Row>};
  let raw:string|null=null,active=true,hidden=false,reads=0,failDuringKey=false,unknownFailure=false;

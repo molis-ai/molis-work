@@ -1,4 +1,4 @@
-import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
+import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -31,15 +31,15 @@ const PLUGIN_ID = "io.molis.work.release-fixture";
 const SIGNATURE = "release-fixture-publisher";
 
 // Permissions the fixtures declare: two required ones, an optional one a build may drop, one that stays optional, one only a newer build declares, and one for private storage.
-const READ = { permission: "artifact:read", required: true, reason: "读取绑定的文本快照" } as const;
-const WRITE = { permission: "artifact:write", required: true, reason: "写入结果" } as const;
-const KEPT = { permission: "feature:kept", required: false, reason: "两个构建都声明的可选能力" } as const;
-const RETIRED = { permission: "feature:retired", required: false, reason: "只有旧构建声明的可选能力" } as const;
-const NEWER = { permission: "feature:newer", required: false, reason: "只有新构建声明的可选能力" } as const;
-const NOTE = { permission: "storage:private", required: true, reason: "保存一条私人记录" } as const;
+const READ = { permission: "artifact:read", reason: "读取绑定的文本快照" } as const;
+const WRITE = { permission: "artifact:write", reason: "写入结果" } as const;
+const KEPT = { permission: "feature:kept", reason: "两个构建都声明的可选能力" } as const;
+const RETIRED = { permission: "feature:retired", reason: "只有旧构建声明的可选能力" } as const;
+const NEWER = { permission: "feature:newer", reason: "只有新构建声明的可选能力" } as const;
+const NOTE = { permission: "storage:private", reason: "保存一条私人记录" } as const;
 
 test("SQLite release artifacts restore an installed Native version after Host restart and keep updates manual", async () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const runtimeRepository = new SqlitePluginRuntimeRepository(db);
     const releaseRepository = new SqlitePluginRuntimeReleaseArtifactRepository(db);
@@ -130,7 +130,7 @@ test("FSS-74 native factory archives restore the same released prompts and metho
 });
 
 test("an archived compatible Native release remains usable when a later candidate is incompatible", async () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const started: string[] = [];
     const old = definition("1.0.0", started);
@@ -173,7 +173,7 @@ test("an archived compatible Native release remains usable when a later candidat
 // A plugin that ships with the Host follows the Host's version (repository-anti-corruption §1, 2026-10-04): an older install
 // moves up on start without any per-version declaration and runs the new code; it does not fall back to its old release.
 test("a bundled Native plugin's older install moves up to the Host's version on start, without per-version declarations", async () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const started: string[] = [];
     const oldDefinition = definition("1.0.0", started);
@@ -213,7 +213,7 @@ test("a bundled Native plugin's older install moves up to the Host's version on 
 // did not start); the old bodies live on further down for a plugin that is not bundled, whose rules did not change.
 test("a bundled Manifest below the installed version is followed: the record moves down to it and the Host's code runs, with the stored release or without", async () => {
   for (const storedRelease of [true, false]) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const started: string[] = [], seen: Array<string | null> = [];
       const owner = new SqlitePluginPrivateStorage(db);
@@ -248,7 +248,7 @@ test("a bundled Manifest below the installed version is followed: the record mov
 
 test("a bundled Manifest changed without a new version is followed: the record takes the new digest and the new build runs, with the stored build or without", async () => {
   for (const storedRelease of [true, false]) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const started: string[] = [], seen: Array<string | null> = [];
       const owner = new SqlitePluginPrivateStorage(db);
@@ -280,7 +280,7 @@ test("a bundled Manifest changed without a new version is followed: the record t
 });
 
 test("a bundled plugin follows the build in both directions, and the stored release of a version it comes back to is no more restored than any other", async () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const started: string[] = [];
     const processes: HostProcess[] = [];
@@ -299,14 +299,12 @@ test("a bundled plugin follows the build in both directions, and the stored rele
   }
 });
 
-// The grants a followed record ends with, in every direction (user decision 2026-10-18, docs/releases/POLICY.md section 7.8;
-// `hostBuildGrants`): the new Manifest's required permissions, the optional ones the record held that it still declares, and an
-// optional one the installed build never declared (NEWER, read against the installed build's stored release), which starts
-// switched on as on a fresh install; none it no longer declares (RETIRED). tests/bundled-plugin-grants.test.ts has the rule's
-// other cases (first install, a permission the person switched off).
+// The grants a followed record ends with, in every direction (docs/releases/POLICY.md section 7.8, install means grant, user decision
+// 2026-11-28; `hostBuildGrants`): every permission the new Manifest declares, and none it no longer declares (RETIRED).
+// tests/bundled-plugin-grants.test.ts has the rule's other cases.
 for (const [target, installedVersion, hostVersion] of [["a higher version", "0.2.0", "0.3.0"], ["a lower version", "1.44.0", "0.3.0"], ["the same version with another Manifest", "0.3.0", "0.3.0"]] as const) {
   test(`a bundled follow to ${target} ends holding every permission the new Manifest declares, and none it no longer declares`, async () => {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const started: string[] = [], held: string[][] = [];
       const record = (context: PluginStartContext) => { held.push([...context.grants]); };
@@ -331,14 +329,14 @@ for (const [target, installedVersion, hostVersion] of [["a higher version", "0.2
   });
 }
 
-// What the person switched off before the follow stays off; and without the installed build's stored release there is no telling
-// a permission new to the plugin from one the person switched off, so no optional permission is switched on.
-for (const [label, narrowed, storedRelease, expected] of [
-  ["an optional permission the person switched off stays off, and one new to the plugin is switched on", true, true, ["artifact:read", "artifact:write", "feature:newer"]],
-  ["with the installed build's stored release gone, no optional permission is switched on", false, false, ["artifact:read", "artifact:write", "feature:kept"]],
+// Whatever the record held before the follow, and whether or not the installed build's stored release is kept, the followed record
+// holds every permission the Host build declares.
+for (const [label, narrowed, storedRelease] of [
+  ["a record that lost a permission is given it back", true, true],
+  ["with the installed build's stored release gone", false, false],
 ] as const) {
-  test(`a bundled follow to a higher version: ${label}`, async () => {
-    const db = openPluginTestDatabase(":memory:");
+  test(`a bundled follow to a higher version holds every declared permission: ${label}`, async () => {
+    const db = openInstallTestDatabase(":memory:");
     try {
       const installed = definition("0.2.0", [], undefined, undefined, { permissions: [READ, KEPT, RETIRED] });
       const host = definition("0.3.0", [], undefined, undefined, { permissions: [READ, WRITE, KEPT, NEWER] });
@@ -349,16 +347,16 @@ for (const [label, narrowed, storedRelease, expected] of [
       if (!storedRelease) db.exec("DELETE FROM plugin_runtime_release_artifacts");
       const second = await startProcess(db, host, { bundled: true, archive: [installed] });
       assert.deepEqual(second.report.running, [PLUGIN_ID]);
-      assert.deepEqual(second.runtime.get(installId).grants, expected);
+      assert.deepEqual(second.runtime.get(installId).grants, ["artifact:read", "artifact:write", "feature:kept", "feature:newer"]);
     } finally {
       db.close();
     }
   });
 }
 
-test("a bundled plugin whose new Manifest asks for another required permission is granted it, as when the Host's version is higher, with a same-version declaration or without", async () => {
+test("a bundled plugin whose new Manifest declares another permission is granted it, as when the Host's version is higher, with a same-version declaration or without", async () => {
   const outcome = async (version: string, declaration?: PluginManifest["upgrade_compatibility"]) => {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const installed = definition("0.3.0", [], undefined, undefined, { build: "A", permissions: [READ] });
       const widened = definition(version, [], undefined, declaration, { build: "B", permissions: [READ, WRITE] });
@@ -376,7 +374,7 @@ test("a bundled plugin whose new Manifest asks for another required permission i
 
 test("PluginRuntime.install with bundled moves the record to the build whatever its version, and keeps what is the installation's rather than the build's", async () => {
   for (const [direction, installedVersion, hostVersion] of [["lower", "1.44.0", "0.3.0"], ["higher", "0.2.0", "0.3.0"], ["the same version", "0.3.0", "0.3.0"]] as const) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const installed = definition(installedVersion, [], undefined, undefined, { build: "before", publisherId: "molis-before", entrypoint: "./before.js" });
       const host = definition(hostVersion, [], undefined, undefined, { build: "after" });
@@ -413,7 +411,7 @@ test("PluginRuntime.install with bundled moves the record to the build whatever 
 });
 
 test("following a bundled build never changes the deployment of an installation", () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const entrypoints: PluginManifest["entrypoints"] = [{ deployment: "local", entrypoint: "./index.js" }, { deployment: "server", entrypoint: "./server.js" }];
     const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
@@ -428,7 +426,7 @@ test("following a bundled build never changes the deployment of an installation"
 
 test("a bundled plugin that could not start on the new build still has no market update pending, while a plugin that is not bundled keeps the update it is offered", async () => {
   for (const bundled of [true, false]) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const installed = definition("1.0.0", []);
       const absent = [{ capability_id: "io.molis.work.absent.v1", version: 1, reason: "nobody provides it" }];
@@ -455,7 +453,7 @@ test("a bundled plugin that could not start on the new build still has no market
 // pin the same behaviour for bundled entries, with the entries no longer marked bundled.
 test("a Manifest below the installed version is not followed for a plugin that is not bundled: the stored release keeps running, or the plugin does not start", async () => {
   for (const storedRelease of [true, false]) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const started: string[] = [];
       const installedDefinition = definition("1.44.0", started);
@@ -493,7 +491,7 @@ test("a Manifest below the installed version is not followed for a plugin that i
 
 test("BRC-06 · a changed same-version Manifest can only restore an intact stored release for a plugin that is not bundled", async () => {
   for (const storedRelease of ["intact", "missing", "tampered"] as const) {
-    const db = openPluginTestDatabase(":memory:");
+    const db = openInstallTestDatabase(":memory:");
     try {
       const started: string[] = [];
       const buildA = definition("0.3.0", started, undefined, undefined, { build: "A" });
@@ -541,7 +539,7 @@ test("BRC-06 · a changed same-version Manifest can only restore an intact store
 });
 
 test("PluginRuntime.install without bundled refuses a lower version, a higher version without a declaration, and the same version with another Manifest", () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const refusal = (candidate: PluginDefinition) => {
@@ -560,7 +558,7 @@ test("PluginRuntime.install without bundled refuses a lower version, a higher ve
 });
 
 test("PluginRuntime.install refuses the same version with another Manifest, and only a same-version declaration lets it through", () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const buildA = definition("0.3.0", [], undefined, undefined, { build: "A" });
@@ -576,10 +574,10 @@ test("PluginRuntime.install refuses the same version with another Manifest, and 
 });
 
 test("a same-version declaration lets the changed build run without touching the record for a plugin that is not bundled, but only while the grants stay the same", async () => {
-  const db = openPluginTestDatabase(":memory:");
+  const db = openInstallTestDatabase(":memory:");
   try {
     const started: string[] = [];
-    const permission = { permission: "artifact:read", required: true, reason: "读取绑定的文本快照" } as const;
+    const permission = { permission: "artifact:read", reason: "读取绑定的文本快照" } as const;
     const buildA = definition("0.3.0", started, undefined, undefined, { build: "A", permissions: [permission] });
     const firstRuntime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), new NativePluginExecutor(), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const first = new PluginSupervisor(firstRuntime, { releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(db) });
@@ -612,7 +610,7 @@ test("a same-version declaration lets the changed build run without touching the
     assert.equal(started.at(-1), "0.3.0 C");
     assert.equal(again.record.manifest_digest, pluginManifestDigest(buildA.manifest), "the stored digest is never updated, so it cannot say which build runs");
 
-    const extraPermission = { permission: "artifact:write", required: true, reason: "写入结果" } as const;
+    const extraPermission = { permission: "artifact:write", reason: "写入结果" } as const;
     const widened = await startWith(definition("0.3.0", started, undefined, declaration, { build: "D", permissions: [permission, extraPermission] }), "native-D");
     assert.deepEqual(widened.report.running, [], "a Manifest that needs another grant does not start without a version bump");
     assert.equal(widened.report.failed[0]?.code, "plugin.state_invalid");

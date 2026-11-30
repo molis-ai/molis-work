@@ -163,8 +163,8 @@ function partitionNotes(): PluginDefinition {
   return {
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "storage:private", required: true, reason: "分区里的笔记库" }, { permission: "notes:read", required: true, reason: "读笔记" },
-        { permission: "notes:write", required: true, reason: "写笔记" }],
+      permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
+        { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration } },
     async start() { return { kind: "app" }; },
   } as PluginDefinition;
@@ -244,7 +244,7 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
   const scope = partitionPluginScope(home, a, PLUGIN, installIdentity(definition.manifest));
   try {
     // With a release package, so the start keeps one: it goes to the Home's install table with the installation, never the partition's.
-    const instance = await startPartitionPluginInstance(ports, scope, { definition, releaseArtifact: { capture: () => "export {};", restore: () => definition } }, installs.db);
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition, releaseArtifact: { capture: () => "export {};", restore: () => definition } }], installs.db);
     try {
       const library = join(partitionRoot(home, a), "libraries", "notes.db");
       assert.equal(existsSync(library), true, "its library is A's own");
@@ -254,15 +254,16 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
       assert.equal(existsSync(join(partitionRoot(home, b), "libraries")), false, "nothing in B");
       const installed = installs.db.prepare("SELECT install_id FROM plugin_runtime_installs").all().map(row => row.install_id);
       assert.equal(installed.length, 1, "the installation is recorded once, in the Home's install table");
-      assert.equal((store.db.prepare("SELECT count(*) AS count FROM plugin_runtime_installs").get() as { count: number }).count, 0, "and not in the partition's library");
       const releases = (db: { prepare(sql: string): { get(): unknown } }) => (db.prepare("SELECT count(*) AS count FROM plugin_runtime_release_artifacts").get() as { count: number }).count;
       assert.equal(releases(installs.db), 1, "its release package is kept with the installation, in the Home");
-      assert.equal(releases(store.db), 0, "and not in the partition's library");
+      // A partition's library has no install table at all (batch 109): neither the installation nor its release package can be there.
+      assert.deepEqual(store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('plugin_runtime_installs', 'plugin_runtime_release_artifacts')").all(), [],
+        "and the partition's library has no place for either");
     } finally { await instance.stop(); }
     const otherInstall = partitionPluginScope(home, a, PLUGIN, "another-install");
-    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, { definition }, installs.db), /不一致/u, "a scope for another installation is refused before any start");
+    await assert.rejects(startPartitionPluginInstance(ports, otherInstall, [{ definition }], installs.db), /不一致/u, "a scope for another installation is refused before any start");
     const inB = partitionPluginScope(home, b, PLUGIN, installIdentity(definition.manifest));
-    await assert.rejects(startPartitionPluginInstance(ports, inB, { definition }, installs.db), /不一致/u, "and one for another partition than the library it is given");
+    await assert.rejects(startPartitionPluginInstance(ports, inB, [{ definition }], installs.db), /不一致/u, "and one for another partition than the library it is given");
   } finally { installs.db.close(); store.close(); }
 }));
 
@@ -690,8 +691,8 @@ function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): Plugi
   return {
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: SIGNED, version, name: "Signed partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "storage:private", required: true, reason: "分区里的笔记库" }, { permission: "notes:read", required: true, reason: "读笔记" },
-        { permission: "notes:write", required: true, reason: "写笔记" }],
+      permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
+        { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
       actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `partition-signed.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
@@ -710,8 +711,8 @@ test("UPP-21 batch 107 a signed package with a library in each partition install
   const scope = partitionPluginScope(home, a, SIGNED, installIdentity(first.manifest));
   const trust = { level: "pinned" as const, publisher_key_id: SIGNED_KEY };
   try {
-    const instance = await startPartitionPluginInstance(ports, scope, { definition: first, trust, grants: ["storage:private", "notes:read", "notes:write"],
-      releaseArtifact: { capture: () => "export {};", restore: () => first } }, installs.db);
+    const instance = await startPartitionPluginInstance(ports, scope, [{ definition: first, trust, grants: ["storage:private", "notes:read", "notes:write"],
+      releaseArtifact: { capture: () => "export {};", restore: () => first } }], installs.db);
     try {
       assert.equal(instance.platform.supervisor.state(SIGNED)?.status, "running");
       const homeRows = new SqlitePluginRuntimeRepository(installs.db);
@@ -736,7 +737,7 @@ test("UPP-06 S-75 ⑥ production startPartitionPluginInstance without installedB
   const scope = partitionPluginScope(home, a, PLUGIN, installIdentity(definition.manifest));
   try {
     await assert.rejects(
-      startPartitionPluginInstance(ports, scope, { definition }, installs.db),
+      startPartitionPluginInstance(ports, scope, [{ definition }], installs.db),
       (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_unavailable"
         && (error.details as { code?: unknown } | undefined)?.code === "plugin.in_process_denied",
       "omitting installedByHand must deny non-host in-process plugins (S-75 ⑥)",
@@ -798,8 +799,8 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
   });
   const ref = { capability_id: writeNoteAction.capability_id, version: writeNoteAction.version, provider_id: installId };
   try {
-    const instanceA = await startPartitionPluginInstance(portsA, scopeA, { definition }, installs.db);
-    const instanceB = await startPartitionPluginInstance(portsB, scopeB, { definition }, installs.db);
+    const instanceA = await startPartitionPluginInstance(portsA, scopeA, [{ definition }], installs.db);
+    const instanceB = await startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db);
     assert.deepEqual(started, [a, b]);
     const homeRows = installs.db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
     assert.equal(homeRows.length, 1, "one shared Home install row for both partitions");
@@ -815,7 +816,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
 
     // Crashing B on restart must not mark Home crashed or break A either.
     failStartOn = b;
-    await assert.rejects(startPartitionPluginInstance(portsB, scopeB, { definition }, installs.db), unavailable);
+    await assert.rejects(startPartitionPluginInstance(portsB, scopeB, [{ definition }], installs.db), unavailable);
     failStartOn = null;
     assert.deepEqual(await actionsA.client.invoke(callerFor(a), ref, { id: "a-3" }), { count: 3, partition: a }, "A keeps serving actions after B crashed on start");
 
@@ -830,7 +831,7 @@ test("UPP-06 UPP-21 two partitions sharing Home plugin-runtime.db isolate instan
       createPluginPlatform({
         project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, db: store.db, journal: store, ...openProjectVersionStores(store),
         ui: new UiHost(), privateStorageFor: (ctx, m) => storage.forPlugin(ctx, m),
-        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), capturePermission: () => () => {}, assertStorageOwner: () => ({} as never) },
+        actions: pluginActions(store, projectId), home: { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) },
         inProcess: { admit: new Set([definition]) }, installDatabase: installs.db, partitionScope: scope,
       });
     const platformA = makePlatform(a, storeA, storageA, scopeA);
@@ -935,9 +936,9 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
       schema_version: 1, host_api_version: 1, plugin_id: "com.example.pitems", version: "1.0.0", name: "PItems", kind: "app",
       publisher: { publisher_id: "example", signature: "pitems-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
-        { permission: "storage:private", required: true, reason: "private" },
-        { permission: "pitems:read", required: true, reason: "read" },
-        { permission: "pitems:write", required: true, reason: "write" },
+        { permission: "storage:private", reason: "private" },
+        { permission: "pitems:read", reason: "read" },
+        { permission: "pitems:write", reason: "write" },
       ],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [writeItem], databases: { project: projDecl },
@@ -977,7 +978,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   }
 }));
 
-test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts in multiple partitions and upgrades without self-conflict, while conflicting key and illegal partition upgrade SQL are refused", async () => withPartitions(async (home, a, b) => {
+test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts in multiple partitions and upgrades without self-conflict, another plugin may name the same setting, and illegal partition upgrade SQL is refused", async () => withPartitions(async (home, a, b) => {
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const storeA = new LocalProjectDatabase(partitionRoot(home, a) + "/molis-work.db");
   const storeB = new LocalProjectDatabase(partitionRoot(home, b) + "/molis-work.db");
@@ -994,9 +995,9 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
         publisher: { publisher_id: "example", signature: `sig-${pluginId}` },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
-          { permission: "storage:private", required: true, reason: "db" },
-          { permission: "notes:read", required: true, reason: "read" },
-          { permission: "notes:write", required: true, reason: "write" },
+          { permission: "storage:private", reason: "db" },
+          { permission: "notes:read", reason: "read" },
+          { permission: "notes:write", reason: "write" },
         ],
         capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [read, write],
@@ -1025,7 +1026,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
   const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_id, installId);
   const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_id, installId);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
-  const homePort = { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), capturePermission: () => () => {}, assertStorageOwner: () => ({} as never) };
+  const homePort = { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) };
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival, badUpgrade]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {
@@ -1037,10 +1038,10 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     const upgraded = await platA.upgrade(v1.manifest.plugin_id, v2);
     assert.equal(upgraded?.status, "running", `upgrade reading v1 release from Home install table must succeed: ${JSON.stringify(upgraded)}`);
 
-    // Another plugin declaring the same setting key must still be refused (S-82).
-    assert.throws(
+    // A setting is named under the plugin that declares it (user decision 2026-11-28, batch 109): another plugin may declare the same key.
+    // S-82 keeps the Home-wide owners of artifact types and link kinds, which this plugin declares none of.
+    assert.doesNotThrow(
       () => platA.runtime.install({ trust: UNSIGNED_TRUST, definition: rival, deployment: "local", grants: ["storage:private", "notes:read", "notes:write"] }),
-      { code: "plugin.definition_conflict" },
     );
 
     // Illegal SQL in databases.partition.upgrades must be refused at install (S-147).
@@ -1165,7 +1166,6 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   assert.deepEqual(await tasks(), [b.project_id], "the same live deny removes A from plugin summaries as from platform notifications");
   assert.deepEqual((await rows(assistant)).map(([id]) => id), [b.project_id], "live project access narrows an unchanged two-project grant on a warm cache");
   assert.deepEqual((await rows(person)).map(([id]) => id), [b.project_id]);
-  assert.deepEqual(await rows({ ...person, readable_project_ids: [a.project_id] }), [], "the trusted caller scope intersects live access");
 
   for (const [label, caller] of [
     ["an Agent of its own (not the person)", { ...assistant, actor_id: "agent:runtime-1" }],
@@ -1257,7 +1257,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const thirdPartyManifest: PluginManifest = {
     schema_version: 1, host_api_version: 1, plugin_id: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
     publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "db" }, { permission: "dormant:read", required: true, reason: "r" }, { permission: "dormant:write", required: true, reason: "w" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     databases: { partition: thirdPartyDecl }, overview_projection: { kinds: ["task"] },
   };

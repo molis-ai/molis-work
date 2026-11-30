@@ -1,7 +1,7 @@
 import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
-import { pluginErrors, type PluginDefinition, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeStoreRegistry, type HomeStore, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { homeStores } from "./home-stores.js";
@@ -13,7 +13,6 @@ import type { PluginPlatformEntry } from "./plugin-platform.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions } from "./project-host.js";
 import { ensureSystemAgentService, releaseSystemAgentService } from "./system-agent-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import type { SettingsVersionClaims } from "./declaration-owners.js";
 
 /**
  * What a plugin platform is given of the Home it runs in. A platform that reaches no Home in this process is given `null`
@@ -33,11 +32,6 @@ export interface PluginPlatformHome {
   readonly stores: HomeStoreRegistry;
   /** What a person agreed to for the plugins of this Home, and the publishers they pinned (ac-trust): one answer for every project. */
   readonly consents: PluginConsentLedger;
-  readonly settingsVersionClaims?: SettingsVersionClaims;
-  /** Captures the matching Home activation's permission, never exposes that activation to a project. */
-  capturePermission(project: PluginInstanceRecord, permission: string): () => void;
-  /** Whether a dual-instance plugin's matching Home half is currently running (S-48, PEQ-06). */
-  dualHomeRunning?(project: PluginInstanceRecord): boolean;
   assertStorageOwner(): StorageOwner;
 }
 
@@ -47,7 +41,7 @@ type HomeSideOptions = Pick<MolisWorkLocalHostOptions, "completeText" | "pluginF
  * What each Home's Host was built with, by resolved path. A Home has one open Host at a time (its Agent service binds the
  * Home's inference once), so there is one entry per Home, and it leaves with its Host.
  */
-const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; settingsVersionClaims: SettingsVersionClaims; startedAt: string; catalog?: LocalWebCatalogRunner }>();
+const sides = new Map<string, { host: MolisWorkLocalHost; options: HomeSideOptions; startedAt: string; catalog?: LocalWebCatalogRunner }>();
 
 /** Project activations read the same catalog owner that settings commit to. */
 export function bindPluginCatalog(host: MolisWorkLocalHost, home: string, catalog: LocalWebCatalogRunner): void {
@@ -63,9 +57,9 @@ export function pluginCatalogFor(home: string): LocalWebCatalogRunner | undefine
  * Binds a Host to its Home when it is built: the Home's Agent service, as before, and what a plugin platform reads of this Host
  * (its model injection, the fixtures it was given). Platforms read it when they start or when a call needs it, not here.
  */
-export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions, settingsVersionClaims: SettingsVersionClaims): void {
+export function bindHomeSide(host: MolisWorkLocalHost, homeDirectory: string, options: HomeSideOptions): void {
   ensureSystemAgentService(host, homeDirectory, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
-  sides.set(path.resolve(homeDirectory), { host, options, settingsVersionClaims, startedAt: new Date().toISOString() });
+  sides.set(path.resolve(homeDirectory), { host, options, startedAt: new Date().toISOString() });
 }
 
 /** A closing Host stops offering its Home's inference at once (its successor can bind before teardown finishes) and leaves the Home side. */
@@ -79,20 +73,8 @@ export function releaseHomeSide(host: MolisWorkLocalHost): void {
 export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const directory = path.resolve(homeDirectory);
   const side = sides.get(directory);
-  const settingsVersionClaims = side?.settingsVersionClaims;
-  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), ...(settingsVersionClaims ? { settingsVersionClaims } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
-    consents: new HomeConsentLedger(directory), capturePermission(project, permission) {
-      const owner = sides.get(directory)?.host.homePlugins;
-      if (!owner) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-      const check = owner.capturePermission(project, permission);
-      return () => {
-        if (sides.get(directory)?.host.homePlugins !== owner) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-        check();
-      };
-    }, dualHomeRunning(project) {
-      const owner = sides.get(directory)?.host.homePlugins;
-      return owner ? owner.dualHomeRunning(project) : false;
-    }, assertStorageOwner: homeStorageAssertion(directory) };
+  return { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText, stores: storesWithFixtures(sides.get(directory)?.options.pluginFixtures),
+    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory) };
 }
 
 function homeStorageAssertion(directory: string): () => StorageOwner {
@@ -116,7 +98,7 @@ export function pluginAgentRuntime(home: PluginPlatformHome) {
  */
 export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]): HomeStoreRegistry {
   const registry = homeStores(), own = new Map<string, HomeStore>();
-  for (const fixture of [...fixtures?.project ?? [], ...fixtures?.home ?? []]) {
+  for (const fixture of fixtures?.project ?? []) {
     const entry = "manifest" in fixture ? { definition: fixture } : fixture, database = entry.definition.manifest.databases?.home;
     const names = new Set([database?.store_name, entry.definition.manifest.owner_files?.store_name]);
     for (const name of names) {
@@ -129,8 +111,8 @@ export function storesWithFixtures(fixtures: HomeSideOptions["pluginFixtures"]):
 }
 
 /**
- * A plugin a Host is given for a test or a probe: a definition, or a definition with the half of a dual-instance plugin it is (what a
- * start-list entry does for a shipped plugin). Its library in the Home is the one its Manifest declares (`databases.home`).
+ * A plugin a Host is given for a test or a probe: a definition, or a start-list entry holding one. Its library in the Home is the one its
+ * Manifest declares (`databases.home`).
  */
 export type PluginFixture = PluginDefinition | PluginOwnerFilesEntry;
 
@@ -166,8 +148,9 @@ export function bundledDirectoryFor(homeDirectory: string | undefined): string |
   return homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.bundledPluginsDirectory : undefined;
 }
 
+/** A Host's test fixtures run in each partition beside the built-ins (batch 109-3): there is no Home start list for them. */
 export function fixtureDeclarationsFor(homeDirectory: string | undefined, scope: "home" | "project"): PluginPlatformEntry[] {
-  return pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.[scope] ?? [] : []);
+  return scope === "home" ? [] : pluginFixtureDeclarations(homeDirectory ? sides.get(path.resolve(homeDirectory))?.options.pluginFixtures?.project ?? [] : []);
 }
 
 /** Both scopes use the same in-process fixture, without `host` trust, declarations. */

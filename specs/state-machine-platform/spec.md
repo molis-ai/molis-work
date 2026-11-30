@@ -261,7 +261,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | 各包 README `## 开发要求` | `packages/contracts`、`packages/plugin-sdk`、`packages/plugin-runtime` 更新负责/不负责/不变量/必跑测试；被改造的插件包加不变量与测试 |
 | [cli-and-development.md](../../docs/cli-and-development.md) | `molis-work-plugin validate` 输出机器清单 |
 | `docs/platform/STATE-VOCABULARY.md`（新，生成） | 由门禁 `--table` 生成：owner、状态、家族、公开/内部、消费者；作者、评审、模型读同一份 |
-| [tooling/versions.json](../../tooling/versions.json) + `pnpm versions:generate` | 新合同 subpath 的 `contract.*` 入表；流水账模板的 `format.*` 入表；Manifest schema 是否升版按合同流程定 |
+| tooling/versions.json（已随第 113 批 `113-2` 退役） + `pnpm versions:generate` | 新合同 subpath 的 `contract.*` 入表；流水账模板的 `format.*` 入表；Manifest schema 是否升版按合同流程定 |
 
 ### 6.3 门禁、快照与测试
 
@@ -270,7 +270,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 | 新 `scripts/gates/state-vocabulary.mjs` | contracts/SDK 里导出的 `*Status/*State/*Phase` 裸字符串联合按文件计数只减；新公开词汇必须走 `defineStateVocabulary`；家族必须合法 | 批 0 report-only，批 2 转强制 |
 | 新声明检查（可并入上一条） | Manifest 声明形状/上限/命名空间/终态；有代码声明的形态与兑现一致 | 批 2 |
 | [api-snapshot.mjs](../../scripts/gates/api-snapshot.mjs)（已有） | 新 contracts/SDK subpath 的公开面进 `tooling/gates/api/`；`pnpm api:update` | 批 0/1 |
-| [action-contract-snapshot.mjs](../../scripts/gates/action-contract-snapshot.mjs)（已有） | `state_machines.list@1`/`get@1` 进 `tooling/gates/actions/`；`pnpm actions:update` | 批 2 |
+| action-contract-snapshot.mjs（`scripts/gates/action-contract-snapshot.mjs`）（已随第 113 批 `113-2` 退役）（已有） | `state_machines.list@1`/`get@1` 进 `tooling/gates/actions/`；`pnpm actions:update` | 批 2 |
 | error-scan / error-owners（已有） | 新 `state_machines` 错误码家族要加 owner 条目（带理由，表只变严）；码以主人名开头；HTTP 映射只一处 | 批 1 |
 | security-invariants（已有） | 每条新不变量有拒绝测试并进 CI 集合；门禁逐行核对测试存在 | 批 2 |
 | doc-links / doc-citations（已有） | 新文档不断链；`skills/`、`AGENTS.md`、`CALL-CHAINS.md` 里的路径/命令/动作 id 必须存在 | 每批同 PR |
@@ -326,9 +326,9 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 
 - **新合同面**：contracts `./platform/state-vocabulary`、SDK `./state-machine`、Manifest `state_machines`、动作 `state_machines.list@1`/`get@1`、错误码家族 `state_machines.*`、流水账 `format.*`。按 [CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md) 阶段一在原版本改形状、阶段二（第一个装到开发机之外的版本起）升版本并设过渡期。
 - **Manifest 兼容**：字段可选；解析器当前不拒绝未知顶层字段（老宿主会忽略新字段）。第三方安装路径对外之前把字段定下来；一旦对外，按合同流程决定是否升 `manifest.schema`。
-- **子路径与描述符**：新 subpath 要有 `ContractDescriptor`（`contract.io.molis.work.platform.state-vocabulary`）、进 [tooling/versions.json](../../tooling/versions.json) 的 `contract.*`、并刷新 api 快照；`scripts/gates/contract-placeholders.mjs` 要求它不是“只有描述符、没人用”的空壳，第一个消费者与它同一个 PR。
+- **子路径与描述符**：新 subpath 要有 `ContractDescriptor`（`contract.io.molis.work.platform.state-vocabulary`）、进 tooling/versions.json（已随第 113 批 `113-2` 退役） 的 `contract.*`、并刷新 api 快照；`scripts/gates/contract-placeholders.mjs` 要求它不是“只有描述符、没人用”的空壳，第一个消费者与它同一个 PR。
 - **快照**：`pnpm api:update`、`pnpm actions:update`；PR 里写对固定引用的影响。
-- **版本表**：新合同 subpath 的 `contract.*`、流水账模板的 `format.*`、动作版本进 [tooling/versions.json](../../tooling/versions.json)；机器 `version` 是插件自己的数据，不进版本表；Manifest schema 是否升版单独拍板（建议阶段一不升）。
+- **版本表**：新合同 subpath 的 `contract.*`、流水账模板的 `format.*`、动作版本进 tooling/versions.json（已随第 113 批 `113-2` 退役）；机器 `version` 是插件自己的数据，不进版本表；Manifest schema 是否升版单独拍板（建议阶段一不升）。
 - **第三方最终强制（用户 2026-11-08）**：阶段一/过渡期提示；第三方安装正式对外开放后的阶段二，未申报不能上架/安装。合同、`validate`、安装预览与市场文档同批收紧；这项不改变阶段一的“先提示”。
 - **读取不兜底**：未知状态/未知机器版本硬拒绝，不读旧值回退；去掉状态必须带迁移步骤与 `validateUpgrade`。
 - **回滚**：每批独立可回滚；合同批次与实现批次分开合，失败不牵动数据。
@@ -388,14 +388,14 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 
 ## 13. 路线书去处与影响（2026-11-08 已并入路线书）
 
-交付排在既有批次（26-7、26-8、47-2、48-5）。第 47 批同时等第 26 和 27 批；第 48 批消费第 47 批的登记。迁移走 `BL-state-machine-migration`，第三方最终强制随市场开放。
+交付排在既有批次（26-7、26-8、47-2、48-5；48-5 于 2026-11-29 并入 114-3）。第 47 批同时等第 26 和 27 批；114-3 消费第 47 批的登记。迁移走 `BL-state-machine-migration`，第三方最终强制随市场开放。
 
 | 去处 | 加什么 | 为什么在这里 |
 | --- | --- | --- |
 | **第 26 批第 7 项（26-7）** | Manifest `state_machines` 字段、SDK 状态机子路径、contracts 公开词表首片、错误码、API 与版本快照；直接用 #1979 合入的 21 类状态环 | 26-5 的 U4 与这项共用 Manifest 快照；第 47 批用它登记与兑现；发行合同过渡由 REL-4 接续 |
 | **第 26 批第 8 项（26-8，原 27-6）** | 只报告的门禁、生成的 `STATE-VOCABULARY.md`、审计基线、插件开发 Skill 新章、`AGENTS.md`、手册、术语表与包 README | 用户于 2026-11-11 定跟在 26-7 之后；第 47 批消费同一份词表与声明检查 |
 | **第 47 批第 2 项（47-2）**（正式插件交付的平台前置） | Runtime 兑现与登记投影、`system.state-machines` 只读动作的**定义、注册与动作快照**、平台样板选**插件生命周期**（plugin-runtime；Run 相位属 agent-host，不在这批，留独立片）、生成插件设计合同与校验、3 条安全不变量与拒绝测试 | 47 是把创作台与生成插件搬上普通插件通路；48 紧接着安装预演；状态声明是“安装前看得见”的前置，正好在这一批消费 |
-| **第 48 批第 5 项（48-5）**（新插件创作试用路径） | 安装预演与插件目录里的状态展示、交互定样（**D 轨独占文件，由 D 轨落**；市场展示不在本路径） | 48-1／48-3 消费 47 的登记；界面排在 16 的一次切换之后，避开窗口冻结 |
+| **第 48 批第 5 项（48-5，现 [114-3](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-3)）**（新插件创作试用路径） | 安装预演与插件目录里的状态展示、交互定样（**D 轨独占文件，由 D 轨落**；市场展示不在本路径） | 48-1／48-3 消费 47 的登记；界面排在 16 的一次切换之后，避开窗口冻结 |
 | **统一待办清单（独立工作流）** | 144 条迁移**只挂在第 26 批合入之后**的批次或独立迁移片：33／66／84 Coding（T2-12）、55-1 Schedule（T3-01）、55-3 待办（T3-02、T3-06）、61／48 连接与授权（T4-21、T5-09、T7-02、T7-03）、66 Goals（T1-01、T1-02）、70 固定版（T3-04）、47 插件生命周期（T6-01）；Run 相位（T5-01）与没有合适批次的升级／删除／跨分区（T4-01、T4-03、T5-21）开独立片 | 迁移不是能力前置；按 N22（决定 29）的先例拆独立需求、进度只减、32 条高风险优先；不让它挡其他批次 |
 | **暂缓与条件项**（`deferred.md`） | “第三方市场开放后，未申报不能上架／安装”的条件 | 插件市场与审核流水线（BL-058、BL-167）不在 01～90 内；合同先预留，市场开放时启用 |
 
@@ -403,7 +403,7 @@ SDK 提供 `defineOperation` / `createStateLedger` 模板：状态事件 + 当�
 
 - **第 26 批**：增加合同范围与快照排队——Manifest 是最热文件，与 08／20 等已有改动排队；与 26-5 的 U4 用同一份合同快照（U5 2026-11-14 移到发行批 REL-4）。若 26 排不下，按决定 31 用“只改合同的小 PR”在 47 前单独合，范围只合同、不写实现。**迁移不能提前到 26 之前的批次**（06、12、13、18、25 等）：那时合同和工具还没有，硬挂会二次返工；它们原本的整理照做，状态机采用放到 26 之后或独立迁移片。
 - **第 47 批**：与 C1／C3／D／E 协作；改 `project-host.ts` 等热文件按轨道规则 4 一起落；创作台章节与提示词改动要跑 `pnpm studio:replay` 和隔离冒烟；新增只读动作的定义、注册与快照都在这批，避免在 26 就出现“声明了动作但没人注册”的半截快照。47 是 C1 轨道且原本只有一条大交付、全批一个 PR，再加登记／只读会明显变重；**只加最小片**。若 47 排不下，按用户 2026-11-08 定：登记片拆成独立片放到 47 之后，不并进 48。
-- **第 48 批**：新增“安装预演显示状态”的界面要求，组件板先定样。
+- **第 48 批（现 114-3）**：新增“安装预演显示状态”的界面要求，组件板先定样。
 - **第 16／71 批**：界面家族与未知回退排在 16 的一次切换之后；家族沿用现有 21 类、不新增文案，语言按 16 后的格式。
 - **D 轨状态环取值下沉（已合入）**：21 类状态环取值已随 #1979 合入 main，落在 `packages/contracts/src/platform/ui-state-rings.ts`，并由 `platform/ui.ts` 转出；SDK 的 `/ui` 从 contracts 取。26-7 直接引用这份 `StateRingFamily`/取值，不再在 `platform/state-vocabulary.ts` 另抄一份 21 类，否则 16 切换后会出现两份词表。原先的硬前置已解除，只剩与 26-5 的 U5 同快照这个时点要求。
 - **26 与 U5（2026-11-14 起在发行批 [REL-4](../post-anticorruption-roadmap/reference/batches/rel-4.md#rel-4-item-1)）**：U5「合同过渡与保存引用改写」在 M1 当天生效；`state_machines` 必须和 U5 放在同一份 M1 前合同形状里一起定，不能等 26 之后另开一次合同变更——否则它会变成 U5 过渡之后的新增合同面，按阶段二规则处理。

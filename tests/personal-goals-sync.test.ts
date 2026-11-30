@@ -35,7 +35,7 @@ test('GSYNC-01 GSYNC-02 GSYNC-03 GSYNC-04 restore completed Goals, graph, histor
     const applied = app.goalEvents.readState(p, 'goal-main').applied_decisions[0]!;
     assert.equal(projectReviewDecisions(db.db, p).findCommitted(applied.governance_decision_id)?.actor_id, 'alice');
     assert.equal(projectApprovalRules(db.db, p).read().rules[0]?.requires_person, true);
-    assert.equal(app.goalInputs.list(p)[0]!.source_ref, 'feed-item:missing-feed');
+    assert.equal(app.goalInputs.list()[0]!.source_ref, 'feed-item:missing-feed');
     assert.equal(boardSnapshot(db,p).goals.some(g => g.goal_id === 'proposed'), false, 'receiving a proposal does not execute it');
     assert.equal(db.readEventsDescending(p).some(e => e.event_id === 'local-only-source'), false);
     const ledger = createContextLedger(db.db, { authorize: () => true, initializeSchema: false });

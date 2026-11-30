@@ -7,7 +7,7 @@ import { createActionDefinition, isRecord as object } from "@molis-ai/molis-work
  *
  * This layer adds stand-ins for checks and trials and consent text; execution policy belongs to each provider.
  */
-import type { ActionAvailability, ActionCallContext, ActionClient, ActionExecutionPolicy, ActionDefinition, ActionHandlerBinding, ActionRegistryPort, ActionSchema, ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
+import type { ActionCallContext, ActionClient, ActionExecutionPolicy, ActionDefinition, ActionHandlerBinding, ActionRegistryPort, ActionSchema, ActionView } from '@molis-ai/molis-work-contracts/platform/actions';
 import { actionEffect } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { SandboxIdentity, SandboxJson } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { HostPluginCaller } from '@molis-ai/molis-work-contracts/platform/app-host';
@@ -16,7 +16,6 @@ import { MODEL_STAND_IN_PREFIX, studioCapability, type AgentBuilderPorts } from 
 import { isMcpToolCapability } from './mcp-tool-actions.js';
 import { issuePluginCaller } from './plugin-callers.js';
 import { latestCapability, type ModelGenerateInput, type CapabilityImplementations } from './installed-plugin-capabilities.js';
-import { projectReachSubject } from './plugin-project-reach-subject.js';
 import { activeLocale, runBackgroundWork } from './web-locale.js';
 import { lastUsedLocale } from './ui-locale-memory.js';
 import { outsidePluginAction } from '@molis-ai/molis-work-plugin-runtime';
@@ -25,18 +24,9 @@ import { resolveActionLibraryWords } from './web-capabilities.js';
 /** The catalog version a design records: designs call real actions with their real schemas. */
 export const CATALOG_VERSION = /* @version format.plugin-builder.action-catalog "actions/{version}" */ "actions/1";
 export const PLATFORM_PROVIDER_ID = 'plugin-platform';
-/** The Home's instance of the platform capabilities has a provider of its own: it has no project, the project's provider is the project's. */
-export const HOME_PLATFORM_PROVIDER_ID = 'plugin-platform.home';
-/**
- * The id plugins call the model by, and the one the Home's instance is registered under. The registry holds one entry per id and version
- * (a project's entries and an entry without a project cannot share them), so the Home's instance has an id of its own. The registry and
- * the action directory show it by that id. The Home instance's own catalog (`capabilityCatalog` with no project) gives it to the packages
- * installed there under the name they call (`CatalogCapability.registered_id`), so a package never knows there are two; a project's
- * catalog does not list it at all, and its action answers only a caller that has no project.
- */
+/** The id plugins call the model by: every partition's instance registers it under its own project (batch 109-3: the Home runs no package's code). */
 export const MODEL_GENERATE_ID = 'model.generate';
-export const HOME_MODEL_GENERATE_ID = 'model.generate.home';
-export const isPlatformProvider = (providerId: string): boolean => providerId === PLATFORM_PROVIDER_ID || providerId === HOME_PLATFORM_PROVIDER_ID;
+export const isPlatformProvider = (providerId: string): boolean => providerId === PLATFORM_PROVIDER_ID;
 /** The project's action service; `inspect` is the host's metadata-only directory (it prepares the project's plugins first). */
 export interface ProjectActions { registry: ActionRegistryPort; client: ActionClient; /** `null` for the Home's (BL-628): its actions are the Home's, not a project's. */ project_id: string | null; inspect?(caller: ActionCallContext): Promise<readonly ActionView[]> | readonly ActionView[] }
 
@@ -61,30 +51,22 @@ export interface CatalogCapability {
 
 const pluginOf = (context: ActionCallContext) => context.actor_id.startsWith('plugin:') ? context.actor_id.slice('plugin:'.length) : '';
 
-/**
- * The studio's own capabilities, as actions of the platform provider: only plugins may call them. A project registers them as its own
- * (`scope: 'project'`); the Home's instance, which has no project, registers the same definition under the Home's provider and its own id
- * (`scope: 'home'`, `HOME_MODEL_GENERATE_ID`).
- */
+/** The studio's own capabilities, as actions of the platform provider: only plugins may call them. A partition registers them as its own. */
 export function registerPlatformCapabilities(actions: ProjectActions, implementations: Pick<CapabilityImplementations, 'generate'>): () => void {
-  const home = actions.project_id === null, providerId = home ? HOME_PLATFORM_PROVIDER_ID : PLATFORM_PROVIDER_ID;
-  const registeredId = home ? HOME_MODEL_GENERATE_ID : MODEL_GENERATE_ID;
+  const providerId = PLATFORM_PROVIDER_ID, registeredId = MODEL_GENERATE_ID;
   const define = (effect: 'read' | 'write', scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition => {
     const known = studioCapability(MODEL_GENERATE_ID)!;
     return { ...createActionDefinition(registeredId, 'command', {
-      ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: home ? 'home' : 'project', effect, audiences: ['plugin'], permissions: [], subject_kinds: [],
+      ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: 'project', effect, audiences: ['plugin'], permissions: [], subject_kinds: [],
       input_schema: known.input as unknown as ActionSchema, output_schema: known.output as unknown as ActionSchema,
-    }, home ? /* @version action.model.generate.home */ 1 : /* @version action.model.generate */ 1), provider_id: providerId };
+    }, /* @version action.model.generate */ 1), provider_id: providerId };
   };
   const definitions = [define('read', 'concurrent')];
   const handlers: ActionHandlerBinding[] = [
     { capability_id: registeredId, version: definitions[0]!.version, handle: async (context, input) => implementations.generate(pluginOf(context), input as ModelGenerateInput, context.signal ?? new AbortController().signal,
-      () => context.beforeEffect(), { project_id: context.project_id, plugin_install_id: context.plugin_install_id }),
-      // Visible to every project's callers (an entry without a project is), answered only for the Home's own: a project's package asks the project's.
-      ...home ? { availability: (context: ActionCallContext): ActionAvailability => context.project_id === null ? { available: true }
-        : { available: false, code: 'actions.scope_mismatch', reason: '个人空间的模型入口只对装在个人空间里的插件开放' } } : {} },
+      () => context.beforeEffect(), { project_id: context.project_id, plugin_install_id: context.plugin_install_id }) },
   ];
-  return actions.registry.registerProvider({ provider: { provider_id: providerId, title: home ? '插件平台（个人空间）' : '插件平台', kind: 'system', ...(home ? {} : { project_id: actions.project_id! }) }, definitions, handlers });
+  return actions.registry.registerProvider({ provider: { provider_id: providerId, title: '插件平台', kind: 'system', project_id: actions.project_id! }, definitions, handlers });
 }
 
 /** Everything a generated plugin may be granted in this project, and the agent-facing actions it may not, with the reason. */
@@ -98,13 +80,11 @@ export async function capabilityCatalog(actions: ProjectActions, actorId: string
   // unavailable says why for real: its plugin is not enabled here, or it only answers its own installation.
   const list = async (audience: 'plugin' | 'agent') => { const first = await ask(audience, []), needed = [...new Set(first.flatMap(view => view.action.permissions))];
     return needed.length ? ask(audience, needed) : first; };
-  // An entry without a project is in every project's directory: the Home instance's model entry is not a project's to be offered.
-  const here = (views: ActionView[]) => actions.project_id === null ? views : views.filter(view => view.provider.provider_id !== HOME_PLATFORM_PROVIDER_ID);
-  const [offered, agents] = await Promise.all([list('plugin').then(here), list('agent').then(here)]), key = (view: ActionView) => view.capability_id + '@' + view.version + '@' + view.provider.provider_id;
+  const [offered, agents] = await Promise.all([list('plugin'), list('agent')]), key = (view: ActionView) => view.capability_id + '@' + view.version + '@' + view.provider.provider_id;
   const offeredKeys = new Set(offered.map(key));
   const words = resolveActionLibraryWords([...offered, ...agents], { locale, libraryKeyTitles: false });
   const entry = (view: ActionView, reachable: boolean): CatalogCapability => {
-    const platform = isPlatformProvider(view.provider.provider_id), calledAs = actions.project_id === null && platform && view.capability_id === HOME_MODEL_GENERATE_ID ? MODEL_GENERATE_ID : view.capability_id;
+    const platform = isPlatformProvider(view.provider.provider_id), calledAs = view.capability_id;
     const effect = actionEffect(view.action, calledAs), known = studioCapability(calledAs);
     const title = words.titles.get(view) ?? view.action.title;
     const description = words.descriptions.get(view) ?? view.action.description;
@@ -243,7 +223,6 @@ function sandboxCaller(options: Pick<Parameters<typeof catalogCapabilities>[0], 
   const assertScope = () => {
     assertCurrent?.();
     if (identity.projectId === options.actions.project_id) return;
-    if (identity.projectId === null && context.projectReach && projectReachSubject(context.projectReach, identity).project_id === options.actions.project_id) return;
     throw new SandboxError('plugin.capability_denied', '插件的执行身份不属于这个项目');
   };
   assertScope();

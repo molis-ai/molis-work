@@ -27,7 +27,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     denied && view.capability_id === goalsActions.inputsConfirm.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), bound = bindActionClient(actions, () => caller);
-  const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list(project.project_id).filter(receipt => receipt.goal_id === goal_id));
+  const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
   const digest = `sha256:${"a".repeat(64)}`;
   const input = { goal_id: "INPUT-GOAL", source: { kind: "feed_item" as const, id: "item-1" }, name: "Feed Item 输入", snapshot_digest: digest, reason: "用户确认该输入" };
   try {
@@ -107,7 +107,7 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   const agent: ActionCallContext = { actor_id: "runtime:proposer", audit_actor_id: "runtime:proposer:session", runtime_session_id: "session", actor_kind: "runtime",
     audience: "agent", project_id: project.project_id, permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const actions = host.actionClient(ref), asPerson = bindActionClient(actions, () => person);
-  const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list(project.project_id).filter(receipt => receipt.goal_id === goal_id));
+  const receipts = (goal_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goal_id));
   const digest = `sha256:${"b".repeat(64)}`;
   const input = (id: string) => ({ goal_id: "ACCEPT-GOAL", source: { kind: "feed_item" as const, id }, name: "Feed Item 输入", snapshot_digest: digest, reason: "从 Feed Item 提议该输入" });
   const propose = async (id: string, by: ActionCallContext = agent) =>
@@ -181,7 +181,7 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: ["goals:read", "goals:write", "context-ledger:write"] };
   const bound = bindActionClient(host.actionClient(ref), () => person);
-  const stored = (binding_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list(project.project_id).find(item => item.binding_id === binding_id)?.input_name);
+  const stored = (binding_id: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalInputs.list().find(item => item.binding_id === binding_id)?.input_name);
   try {
     await bound.invoke(goalsActions.create, { goal_id: "NAME-GOAL", title: "接收名字", idempotency_key: "create" });
     for (const [index, c] of NAMES.entries()) {
@@ -220,7 +220,7 @@ test("AC-T4-01 AC-T4-02 AC-T4-03 AC-T4-04 AC-T4-05 a Goal's source change is dec
   const original = await write("First version");
   const { binding } = await user.invoke(goalsActions.inputsBind, { goal_id: goalId, subject: { kind: "workspace_file", id: `${workspace_id}:source.txt` },
     title: "source.txt", read_revision: original });
-  const stored = () => host.withProject(project.reference, runtime => goalApplicationOf(runtime).goalInputs.list(project.project_id).find(row => row.binding_id === binding.binding_id)!);
+  const stored = () => host.withProject(project.reference, runtime => goalApplicationOf(runtime).goalInputs.list().find(row => row.binding_id === binding.binding_id)!);
   const projectApprovals = `/projects/${project.project_id}/api/project-approvals`;
   const review = (old: string, observed: string, note?: string) => served.web.post<ReviewRequest>(`${projectApprovals}/request`, {
     action: { capability_id: goalsActions.inputsReviewChange.capability_id, version: goalsActions.inputsReviewChange.version, provider_id: GOALS_PLUGIN_ID },

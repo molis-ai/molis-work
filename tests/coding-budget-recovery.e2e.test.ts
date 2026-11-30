@@ -66,7 +66,11 @@ test("QEA-48 · real exhausted subagents extend only their own budget from both 
     await untilSetup(async () => dispatched >= index ? true : undefined, "coordinator requests child dispatch");
     await b.waitFor(`document.querySelector(${JSON.stringify(approve)})`);
     const reviewId = await b.evaluate<string>(`document.querySelector(${JSON.stringify(approve)}).dataset.agentReviewApprove`);
-    await b.click(approve); await b.click("[data-page-dialog=confirm] [type=submit]");
+    // Press only once the page has stopped moving (a click measured mid-motion lands on a neighbour), then wait for the confirm dialog it
+    // opens rather than pressing at once: main's run 46197774124 failed here too.
+    await b.waitFor("document.getAnimations().every(motion => motion.playState !== 'running' || motion.effect?.getComputedTiming().endTime === Infinity)");
+    await b.click(approve); await b.waitFor("document.querySelector('[data-page-dialog=confirm] [type=submit]')");
+    await b.click("[data-page-dialog=confirm] [type=submit]");
     await b.waitFor(`!document.querySelector('[data-agent-review-approve="${reviewId}"]')`);
   }
   await frame.waitFor("document.querySelector('[data-coding-workbench]').textContent.includes('两个子任务已派出')", 30_000);

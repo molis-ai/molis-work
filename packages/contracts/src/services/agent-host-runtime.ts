@@ -111,8 +111,13 @@ const TERMINAL_AGENT_PHASES: readonly AgentRunPhase[] = [
 ];
 
 /** `reconcile-required` is not terminal: an unsettled effect still needs a decision. */
-export function isTerminalAgentPhase(phase: AgentRunPhase): boolean {
-  return TERMINAL_AGENT_PHASES.includes(phase);
+export function isTerminalAgentPhase(phase: string): boolean {
+  return TERMINAL_AGENT_PHASES.some(terminal => terminal === phase);
+}
+
+/** The round has stopped progressing, including when a previous effect still needs a decision. */
+export function isTerminalOrReconcilingAgentPhase(phase: string): boolean {
+  return isTerminalAgentPhase(phase) || phase === "reconcile-required";
 }
 
 /**

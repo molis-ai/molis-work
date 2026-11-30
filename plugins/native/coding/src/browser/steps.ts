@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
 import { insertedAcceptance } from "../inserted-step.js";
@@ -17,8 +18,6 @@ export interface StepReports {
   open(id: string, run: string, step: string): Promise<void>;
 }
 
-const ENDED = ["completed", "failed", "stopped", "cancelled"];
-
 /** User assessments stay separate from original SDK reports and never mutate the graph. */
 export function stepReports(ports: StepPorts): StepReports {
   const { lifetime, translate: readText, q, api, current, status, refresh, prepareRework, receipts } = ports;
@@ -36,7 +35,7 @@ export function stepReports(ports: StepPorts): StepReports {
     try { sessionStorage.setItem(key(), notes.value); } catch { /* storage closed: the notes stay in the box */ }
   };
   const update = () => {
-    const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && ENDED.includes(run.phase);
+    const run = data?.runs.find(item => item.ref.run_id === runId), ended = run && isTerminalAgentPhase(run.phase);
     const available = Boolean(ended && node?.reports.length && !entry?.board_error && !data?.recovery_required && !data?.checkpoint_busy);
     accept.disabled = busy || !available || node?.state !== "succeeded";
     reject.disabled = busy || !available;
@@ -86,7 +85,7 @@ export function stepReports(ports: StepPorts): StepReports {
       if (!node || !entry) throw new Error(uiText.text("coding.step.unreadable"));
       describe(entry, node);
       const run = value.runs.find(item => item.ref.run_id === runId);
-      message.textContent = run && ENDED.includes(run.phase) ? uiText.text("coding.step.run-ended") : uiText.text("coding.step.run-running");
+      message.textContent = run && isTerminalAgentPhase(run.phase) ? uiText.text("coding.step.run-ended") : uiText.text("coding.step.run-running");
     } catch (error) {
       if (!lifetime.alive) return;
       if (at === ticket) { entry = null; node = null; verdict = null; message.textContent = errorMessage(error); }

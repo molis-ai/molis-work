@@ -6,20 +6,10 @@ import { pluginSceneHandler } from "./scene-provider.js";
 import { pluginCallbackContext, withoutIssuedIdentity } from "./callback-context.js";
 import { tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/** The permission that lets a Home-level plugin's action be given the projects the person may reach (PG-014); the Manifest declares it, the person grants it. */
-export const PROJECT_REACH_PERMISSION = "projects:reach";
-
-/**
- * The Host's answer to "which projects may the person reach through this plugin", asked right before an action that declares `project_reach`
- * runs for the installation (PG-014). It reads the catalog each time. `undefined` means the Host does not give a list to this caller.
- */
-export type PluginProjectReach = (manifest: PluginManifest, context: ActionCallContext) => Promise<readonly string[] | undefined>;
-
 /** Host policy for fully redeemed actions; Runtime owns registration withdrawal on every lifecycle path. */
 export interface PluginRuntimeActions {
   registry: ActionRegistryPort;
   project_id?: string;
-  projectReach?: PluginProjectReach;
   register?(definition: PluginDefinition, contribution: PluginContribution, record: PluginInstanceRecord, registration: ActionProviderRegistration): (() => void) | undefined;
 }
 
@@ -31,7 +21,7 @@ export interface PluginRuntimeActions {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; bounded: boolean; checkGrant(permission: string): void; capturePermissions(permissions: readonly string[]): void }, projectReach?: PluginProjectReach): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, manifest.plugin_id);
@@ -52,8 +42,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       return { ...h, handle: (context, input) => {
         const begun = reservePluginInvocationPlace();
         const checked = { passed: false }, source = entrySource(context, definition, providerId);
-        const run = (readable?: readonly string[]) => {
-          state.capturePermissions(definition.action.permissions);
+        const run = () => {
           const provideSubjectState = context.provideSubjectState ? (current: Parameters<NonNullable<ActionExecutionContext["provideSubjectState"]>>[0]) => {
             const authority = context.retainAuthority!([context.current_action!]);
             context.provideSubjectState!(() => pluginReadOnlyCallback(instance, definition,
@@ -61,33 +50,23 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
           } : undefined;
           const view = pluginCallbackContext(context, copy => ({
             ...copy, provideSubjectState,
-            ...(readable ? { readable_project_ids: readable } : {}),
-            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id } : {}),
+            ...(context.audience === "plugin" && context.host_plugin ? { calling_plugin_id: context.host_plugin.plugin_id, calling_install_id: context.host_plugin.install_id } : {}),
             ...(source?.direct_person_entry ? { direct_person_entry: true as const } : {}),
             ...(copy.beforeEffect ? { beforeEffect: pluginActionBeforeEffect(copy.beforeEffect, checked) } : {}),
           }));
           return h.handle(view, input);
         };
-        // The list is the Host's, read now, for the person only, and only for an action that declares it and an installation that holds the grant (S-74).
-        const reaches = projectReach && definition.action.project_reach === "person" && context.audience === "user"
-          && state.record()?.grants.includes(PROJECT_REACH_PERMISSION) === true;
-        return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: context, checked, begun, ...(source ? { source } : {}) }, () => {
-          state.capturePermissions(definition.action.permissions);
-          return reaches ? projectReach(manifest, context).then(run) : run();
-        });
+        return runInPluginAction({ install_id: installId, installation_generation, activation: instance, definition, caller: context, checked, begun, ...(source ? { source } : {}) }, run);
       }, availability: grantAvailability(definition.action.permissions, h.availability ? caller => pluginActionAvailability(instance, definition, caller, h.availability!) : undefined) };
     }),
     scenes: manifest.action_scenes ?? [], scene_handlers: (contribution.action_scenes ?? []).map(h => {
       const declaration = manifest.action_scenes!.find(d => d.scene_id === h.scene_id && d.version === h.version)!;
-      return pluginSceneHandler(declaration, h, instance, grantAvailability, state.capturePermissions, state.bounded);
+      return pluginSceneHandler(declaration, h, instance, grantAvailability);
     }),
     availability: () => {
       const current = state.record();
       if (!current || current.state !== "running" || !state.live()) {
         return { available: false, code: "actions.plugin_unavailable", reason: "插件未运行或已停用" };
-      }
-      if (manifest.permissions.some(p => p.required && !current.grants.includes(p.permission))) {
-        return { available: false, code: "actions.plugin_permission", reason: "插件所需授权已撤销" };
       }
       return { available: true };
     },

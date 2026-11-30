@@ -160,7 +160,7 @@ jobs:
           base="$(node scripts/ci-health-base.mjs)"
           node scripts/check-health-gates.mjs --base "$base"
 
-      # One product version (docs/releases/POLICY.md): root package, Tauri shell, version constants, release notes and DB version table.
+      # One product version (docs/releases/POLICY.md): root package, Tauri shell, Cargo package, the Host's constant and release notes.
       - name: Release versions agree
         run: node scripts/verify-release-versions.mjs
 
@@ -345,10 +345,10 @@ jobs:
           SELECTED_GATE_TESTS: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.gate_rules_mode == 'some' && needs.test-selection.outputs.gate_rule_files || '' }}
         run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS" --gate-rule-group budgets
 
-      # These prove S-19 and S-48 on every code build.
+      # This proves S-19 on every code build.
       - name: Security invariant gate regressions
         if: ${{ matrix.slice == 'contracts' }}
-        run: node scripts/run-tests.mjs tests/secret-scan.test.ts tests/health-gates-dual-instance.test.ts
+        run: node scripts/run-tests.mjs tests/secret-scan.test.ts
 
       - name: Studio Skill replay rules reject what they claim to
         if: ${{ matrix.slice == 'contracts' && !((github.event_name == 'pull_request' || github.event_name == 'merge_group') && needs.test-selection.result == 'success' && needs.test-selection.outputs.studio_replay_mode == 'none') }}

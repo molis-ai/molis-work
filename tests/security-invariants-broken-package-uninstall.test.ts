@@ -7,21 +7,23 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginInstalledView, PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { HomeConsentLedger, MolisWorkLocalHost, pluginControlActions, pluginInstallActions, SandboxPackageStore } from "@molis-ai/molis-work-app-local-host";
 import { sandboxPackageBuildId } from "@molis-ai/molis-work-plugin-sdk";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
-import { fixture, homePackage, mac, operate, operationsOf, person, ref, valuesOf } from "./fixtures/home-sandbox.js";
+import { homePackage, mac, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { installedPackageHost, readsAndWrites } from "./fixtures/signed-package-host.js";
+import { installedPackageHost, projectInstallation, readsAndWrites } from "./fixtures/signed-package-host.js";
 
 // BL-915, S-94: a signed sandbox installation comes off from its trusted row alone. Its package is not read, so one that is gone or altered is
-// taken off from the Home's and the project's settings doors like any other (B27-UN-01); the request names the row's installation and nothing
-// newer is touched on its account (B27-UN-03); a clean-up that did not finish keeps the row listed, stopped, with its first data choice, until the
-// person retries it, and a finished one asked again answers as it is (B27-UN-04).
+// taken off from the project's settings door like any other (B27-UN-01); the request names the row's installation and nothing newer is touched
+// on its account (B27-UN-03); a clean-up that did not finish keeps the row listed, stopped, with its first data choice, until the person retries
+// it, and a finished one asked again answers as it is (B27-UN-04). A signed package with code is installed into a project's partition only
+// (batch 109-3): the cases that took one off at the Home's door take it off at the project's, from the Home's one install table.
 
 type Failure = { code?: string; status?: number };
 const failsWith = (code: string) => (error: Failure) => error.code === code;
@@ -35,59 +37,85 @@ const alterEntrypoint = (home: string) => {
   chmodSync(entry, 0o600); writeFileSync(entry, "export const operations = {};\n");
 };
 
-async function homeRig(t: TestContext) {
-  const h = await fixture(t);
-  let served = await serveTestHost(null, { home: h.home, host: h.host });
-  t.after(() => served.close());
-  const row = async () => (await served.web.post<{ plugins: PluginInstalledView[] }>("/api/settings/plugin-permissions/list", {})).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
+/** A Host with one project served as the person's browser reaches it; packages go in and come off at that project's settings door. */
+async function projectRig(t: TestContext) {
+  // Registered before the Test Home's own clean-up, which removes the Home: a reopened Host is closed while its Home is still there.
+  let closeLive = async () => {};
+  t.after(() => closeLive());
+  const root = await openTestHome(t);
+  const project = await root.createProject("Package removal");
+  let host: MolisWorkLocalHost = root.host;
+  let served: { web: typeof root.web; origin: string; controlToken: string; close(): Promise<void> } = root;
+  closeLive = async () => {
+    await served.close();
+    await host.close();
+  };
+  const door = `/projects/${project.project_id}/api/plugin-trust`, caller = person(project.project_id), client = () => host.actionClient(project.reference);
+  const install = async (bundle: PluginPackageBundle) => {
+    const preview = await client().invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+    return client().invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
+  };
+  const row = async () => (await served.web.get<{ plugins: ProjectPluginInstalledView[] }>(door + "/overview")).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const uninstall = (body: { keep_data?: boolean; target?: PluginUninstallTarget | undefined }) =>
-    served.web.post<{ plugin_id: string; state: string }>("/api/settings/plugin-permissions/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, ...body });
-  const add = async (text: string) => operate(h.projectClient(), h.projectCaller(), await operationsOf(h.projectClient(), h.projectCaller()), "notes.add", { text });
-  const offered = async () => (await operationsOf(h.projectClient(), h.projectCaller())).length;
+    served.web.post<{ plugin_id: string; state: string }>(door + "/installed/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, ...body });
+  const enable = async () => {
+    const listed = await row();
+    return served.web.post(door + "/installed/enable", { plugin_id: PACKAGE_PLUGIN_ID, ...listed ? { expected_installation: projectInstallation(listed) } : {} });
+  };
+  const add = async (text: string) => operate(client(), caller, await operationsOf(client(), caller), "notes.add", { text });
+  const offered = async () => (await operationsOf(client(), caller)).length;
+  /** The installation's private data in the project. */
+  const data = (installId: string) => host.withProject(project.reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(installId));
+  /** The installation's row in the Home's one install table. */
+  const record = (installId: string) => runtimeStore(root.home, db => new SqlitePluginRuntimeRepository(db).get(installId)!);
   /** A POST as the page sends it, with headers of the caller's choosing. */
   const raw = (path: string, body: unknown, headers: Record<string, string> = {}) => fetch(served.origin + path, { method: "POST", body: JSON.stringify(body),
     headers: { origin: served.origin, "content-type": "application/json", "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
-  return { h, row, uninstall, add, offered, raw, get web() { return served.web; },
-    async reopen() { await served.close(); await h.reopen(); served = await serveTestHost(null, { home: h.home, host: h.host }); } };
+  return { home: root.home, door, install, row, uninstall, enable, add, offered, data, record, raw, get web() { return served.web; },
+    async reopen() {
+      await served.close();
+      await host.close();
+      host = new MolisWorkLocalHost({ homeDirectory: root.home, completeText: null });
+      served = await serveTestHost(null, { home: root.home, host });
+    } };
 }
 
 for (const damage of ["missing", "altered"] as const) {
-  test(`B27-UN-01 S-94 a Home package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, mac, async t => {
-    const r = await homeRig(t);
-    await r.h.install(homePackage(newPublisher()));
+  test(`B27-UN-01 S-94 a package whose kept package is ${damage} is listed with its code and comes off from its trusted row`, mac, async t => {
+    const r = await projectRig(t);
+    await r.install(signedPackage(newPublisher(), readsAndWrites));
     await r.add("before the damage");
-    const installId = r.h.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!.install_id;
-    assert.ok(valuesOf(r.h.home, installId).length > 0);
-    if (damage === "missing") rmSync(join(r.h.home, "plugin-packages"), { recursive: true, force: true }); else alterEntrypoint(r.h.home);
+    const installId = (await r.row())!.install_id;
+    assert.notDeepEqual(await r.data(installId), []);
+    if (damage === "missing") rmSync(join(r.home, "plugin-packages"), { recursive: true, force: true }); else alterEntrypoint(r.home);
     await r.reopen();
 
     const listed = await r.row();
     assert.ok(listed, "still listed");
     assert.equal(listed.recovery_error, damage === "missing" ? "plugin.package_missing" : "plugin.package_invalid");
     assert.equal(await r.offered(), 0, "nothing of it is offered");
-    await assert.rejects(r.web.post("/api/settings/plugin-permissions/enable", { plugin_id: PACKAGE_PLUGIN_ID }), (error: Failure) => typeof error.code === "string" && error.status !== 500);
+    await assert.rejects(r.enable(), (error: Failure) => typeof error.code === "string" && error.status !== 500);
     const target = listed.uninstall_target;
     assert.ok(target);
-    assert.deepEqual([target.install_id, target.installation_generation], [installId, r.h.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!.installation_generation]);
+    assert.deepEqual([target.install_id, target.installation_generation], [installId, r.record(installId).installation_generation]);
 
     // B27-UN-03: a request naming another installation of the row is refused, and nothing is withdrawn or cleaned.
     await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, installation_generation: "an-earlier-one" } }), failsWith("plugin.install_replaced"));
     await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, version: "0.9.0" } }), failsWith("plugin.install_replaced"));
-    assert.ok(valuesOf(r.h.home, installId).length > 0, "the refused requests deleted nothing");
+    assert.notDeepEqual(await r.data(installId), [], "the refused requests deleted nothing");
     assert.equal((await r.row())?.state, listed.state);
 
     const removed = await r.uninstall({ keep_data: false, target });
     assert.deepEqual(removed, { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" }, "it has no library or binding to keep, so nothing is reported");
     assert.equal(await r.row(), undefined, "gone from the list");
-    assert.deepEqual(valuesOf(r.h.home, installId), [], "its private data went as the person chose");
-    assert.equal(r.h.host.homePlugins!.hasPackage(PACKAGE_PLUGIN_ID), false);
-    const tombstone = (await r.h.host.homePlugins!.ready()).runtime.get(installId);
+    assert.deepEqual(await r.data(installId), [], "its private data went as the person chose");
+    const tombstone = r.record(installId);
     assert.deepEqual([tombstone.state, tombstone.last_error_code, tombstone.retain_private_data], ["uninstalled", null, false]);
 
     // B27-UN-04: the same request again answers as it is: the tombstone is not written again.
     const again = await r.uninstall({ keep_data: false, target });
     assert.equal(again.state, "uninstalled");
-    assert.deepEqual((await r.h.host.homePlugins!.ready()).runtime.get(installId), tombstone, "replayed, nothing changed");
+    assert.deepEqual(r.record(installId), tombstone, "replayed, nothing changed");
     await assert.rejects(r.uninstall({ keep_data: false, target: { ...target, install_id: "another-installation" } }), failsWith("plugin.state_invalid"));
   });
 }
@@ -117,11 +145,11 @@ test("B27-UN-01 S-94 a project package whose kept package is gone is listed with
 });
 
 test("B27-UN-03 S-94 an old request does not take off the installation that replaced it, and a plugin's page cannot take one off", mac, async t => {
-  const r = await homeRig(t), publisher = newPublisher();
-  await r.h.install(homePackage(publisher));
+  const r = await projectRig(t), publisher = newPublisher();
+  await r.install(signedPackage(publisher, readsAndWrites));
   const first = (await r.row())!.uninstall_target!;
   await r.uninstall({ keep_data: true, target: first });
-  await r.h.install(homePackage(publisher));
+  await r.install(signedPackage(publisher, readsAndWrites));
   await r.add("the new installation's");
   const second = (await r.row())!.uninstall_target!;
   assert.equal(second.install_id, first.install_id, "kept data: the same install id");
@@ -129,26 +157,26 @@ test("B27-UN-03 S-94 an old request does not take off the installation that repl
   await assert.rejects(r.uninstall({ keep_data: false, target: first }), failsWith("plugin.install_replaced"));
   assert.equal((await r.row())?.state, "running", "the new installation is running");
   assert.ok(await r.offered() > 0, "and its actions were not withdrawn");
-  assert.ok(valuesOf(r.h.home, second.install_id).length > 0, "nor its data deleted");
+  assert.notDeepEqual(await r.data(second.install_id), [], "nor its data deleted");
   // A plugin's own page is not the person (S-94).
   // A page of a plugin in the personal space (Cognia runs there once added, batch 108).
   await addProjectPlugin(r.web, PERSONAL_SPACE_PROJECT_ID, "cognia");
   const opened = await r.raw(`/projects/${PERSONAL_SPACE_PROJECT_ID}/api/host/plugin-pages`, { plugin_id: "io.molis.work.cognia" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const page = { "x-molis-plugin-page": (await opened.json() as { page_id: string }).page_id };
-  const refused = await r.raw("/api/settings/plugin-permissions/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, target: second }, page);
+  const refused = await r.raw(r.door + "/installed/uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, target: second }, page);
   assert.equal(refused.status, 403, await refused.clone().text());
   assert.equal((await refused.json() as Failure).code, "actions.forbidden");
   assert.equal((await r.row())?.state, "running", "still running");
 });
 
 test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with its first choice; the other choice, a reinstall and an enable are refused; the retry finishes it", mac, async t => {
-  const r = await homeRig(t), publisher = newPublisher();
-  await r.h.install(homePackage(publisher));
+  const r = await projectRig(t), publisher = newPublisher();
+  await r.install(signedPackage(publisher, readsAndWrites));
   await r.add("to be deleted");
   const target = (await r.row())!.uninstall_target!, installId = target.install_id;
   // The installation's owner-file folder resolves outside the Home: the clean-up refuses it and stops there.
-  const external = mkdtempSync(join(tmpdir(), "bl915-outside-")), parent = join(r.h.home, "plugin-files"), held = parent + "-held";
+  const external = mkdtempSync(join(tmpdir(), "bl915-outside-")), parent = join(r.home, "plugin-files"), held = parent + "-held";
   t.after(() => rmSync(external, { recursive: true, force: true }));
   mkdirSync(join(external, installId));
   const moved = existsSync(parent);
@@ -159,14 +187,14 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   assert.ok(pending, "still listed");
   assert.equal(pending.pending_keep_data, false, "with the first data choice");
   assert.equal(await r.offered(), 0, "and stopped");
-  const record = (await r.h.host.homePlugins!.ready()).runtime.get(installId);
+  const record = r.record(installId);
   assert.deepEqual([record.state, record.last_error_code], ["uninstalled", "plugin.uninstall_cleanup_pending"]);
 
   await assert.rejects(r.uninstall({ keep_data: true, target: pending.uninstall_target }), failsWith("plugin.state_invalid"), "the other choice is not a retry");
-  await assert.rejects(r.web.post("/api/settings/plugin-permissions/enable", { plugin_id: PACKAGE_PLUGIN_ID }), (error: Failure) => error.status !== 500 && error.code !== undefined);
-  await assert.rejects(r.h.install(homePackage(publisher)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
-  await assert.rejects(r.h.install(homePackage(publisher, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
-  assert.deepEqual((await r.h.host.homePlugins!.ready()).runtime.get(installId), record, "none of those changed the row");
+  await assert.rejects(r.enable(), (error: Failure) => error.status !== 500 && error.code !== undefined);
+  await assert.rejects(r.install(signedPackage(publisher, readsAndWrites)), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor a reinstall");
+  await assert.rejects(r.install(signedPackage(publisher, readsAndWrites, { version: "1.1.0" })), (error: Failure) => error.code === "plugin.uninstall_cleanup_pending", "nor an upgrade");
+  assert.deepEqual(r.record(installId), record, "none of those changed the row");
 
   unlinkSync(parent); if (moved) renameSync(held, parent);
   await r.reopen();
@@ -175,13 +203,14 @@ test("B27-UN-04 S-94 a clean-up that did not finish keeps the row listed with it
   const finished = await r.uninstall({ keep_data: false, target: after!.uninstall_target });
   assert.equal(finished.state, "uninstalled");
   assert.equal(await r.row(), undefined);
-  assert.deepEqual(valuesOf(r.h.home, installId), [], "the retry deleted its data");
-  assert.equal((await r.h.host.homePlugins!.ready()).runtime.get(installId).last_error_code, null);
-  await r.h.install(homePackage(publisher));
+  assert.deepEqual(await r.data(installId), [], "the retry deleted its data");
+  assert.equal(r.record(installId).last_error_code, null);
+  await r.install(signedPackage(publisher, readsAndWrites));
   assert.equal((await r.row())?.state, "running", "and it can be installed again");
 });
 
-for (const scope of ["home", "project"] as const) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, mac, async t => {
+// A signed package with code is installed into a project's partition only (batch 109-3): the Home door's repair has no such package to repair.
+for (const scope of ["project"] as Array<"home" | "project">) test(`B47-F3 S-94 ${scope} package repair keeps the exact installation and its data`, mac, async t => {
   const root = await openTestHome(t), publisher = newPublisher();
   const project = await root.createProject("Package recovery");
   let host = root.host, served = root;

@@ -5,6 +5,9 @@ import type { PluginPortsDeclaration } from "./plugin-wiring.js";
 import type { AgentManifest } from "./plugin-agent.js";
 import type { PluginLocalesDeclaration, TextRef } from "./ui-text.js";
 export type { PluginLocalesDeclaration } from "./ui-text.js";
+import { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
+/** Moved to the identity contract (batch 113); re-exported so every caller keeps its import. */
+export { PLATFORM_ID_PREFIX } from "./plugin-identity.js";
 
 /** The permission a Plugin declares to name the websites it uses in the side panel browser (specs/archive/side-panel D16). */
 export const SURFACE_BROWSER_PERMISSION = "surface:browser";
@@ -20,17 +23,18 @@ export const PLUGIN_ID_PATTERN = "^[a-z][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)+$";
 export const HOST_PLUGIN_ID_PREFIX = "io.molis.work.";
 
 /**
- * The prefix of the platform's own providers (`system.artifacts`, `system.characters`, `system.assistant`, 第 44B 批): they are not
- * plugins, and no package of any trust, the release's own included, installs under it (S-reserved-host-prefix).
- */
-export const PLATFORM_ID_PREFIX = "system.";
-
-/**
  * Where a provider's own routes are served: `/api/plugins/<id>` for a plugin, `/api/platform/<name>` for a platform part the runtime
  * hosts (`system.shelf` → `/api/platform/shelf`, 第 44B 批).
  */
 export function pluginRouteBase(pluginId: string): string {
   return pluginId.startsWith(PLATFORM_ID_PREFIX) ? "/api/platform/" + pluginId.slice(PLATFORM_ID_PREFIX.length) : "/api/plugins/" + pluginId;
+}
+
+/** Manifest `local_access`: which of the two the plugin's own code does, and why, in the plugin's own words. */
+export interface PluginLocalAccessDeclaration {
+  readonly files?: boolean;
+  readonly network?: boolean;
+  readonly reason_text: TextRef;
 }
 
 export type PluginDeployment = "local" | "server";
@@ -45,9 +49,12 @@ export type PluginDeployment = "local" | "server";
  */
 export type PluginKind = "native" | "integration" | "app" | "content";
 
+/**
+ * One permission a Plugin declares. Install means grant (user decision 2026-11-28): the person's one consent when adding the Plugin
+ * covers every declared permission, and each is in effect while the installation is enabled; there is no switch per permission.
+ */
 export interface PluginPermissionDeclaration {
   permission: string;
-  required: boolean;
   reason: string;
   /** Localized display reason (single-line, no arguments/plurals, max 200 chars). Falls back to `reason` when omitted. */
   reason_text?: TextRef;
@@ -101,8 +108,8 @@ export interface PluginRouteDeclaration {
   /** Permission the caller's session must hold. Omitted means the Plugin's own grants suffice. */
   permission?: string;
   /**
-   * The largest request body, in bytes, the Host reads for this route (at most 96 MiB, including JSON/base64 overhead). Omitted, the Host's own default: 256 000
-   * bytes on a project instance's route, 12 MiB on a Home instance's.
+   * The largest request body, in bytes, the Host reads for this route (at most 96 MiB, including JSON/base64 overhead). Omitted, the Host's default for every
+   * plugin route: 12 MiB (batch 109, user 2026-11-28); a route may declare a smaller or a larger one.
    */
   max_body_bytes?: number;
   /**
@@ -134,13 +141,11 @@ export interface ArtifactLinkDeclaration {
 }
 
 /**
- * Where a plugin runs (PG-011, PEQ-06). `scope: "home"` runs a Home instance shared across projects; adding
- * `dual_instance: true` runs both a Home half and a project half. Only Host-build plugins or signed pinned
- * sandbox packages may run with `scope: "home"` or `dual_instance: true` (S-48, S-80).
+ * Where a plugin runs (PG-011). Absent: once in each partition that enables it. `scope: "home"` is for a hosted platform surface and a
+ * signed integration package, whose registry is the Home's (BL-530, S-80); no catalog plugin says it (batch 109-3).
  */
 export interface PluginRuntimeDeclaration {
   readonly scope: "home";
-  readonly dual_instance?: true;
 }
 /** A bad list costs one message per entry, and a language is a file in the package: far more than any plugin translates into, so the author's mistake, not a real need. */
 export const PLUGIN_LOCALE_LIMITS = { available: 32 } as const;
@@ -278,6 +283,10 @@ export interface PluginManifest {
   market?: import("./plugin-partition.js").PluginMarketDeclaration;
   /** Other plugins this one relies on in the same partition; `enable_with` turns one on with it (V9). */
   dependencies?: readonly import("./plugin-partition.js").PluginDependencyDeclaration[];
+  /** The programs of the platform's restricted version-control executor this plugin runs (`services.vcs`, with `vcs:run`; batch 109-2). */
+  vcs?: import("./plugin-vcs.js").PluginVcsDeclaration;
+  /** The person-reviewed operations this plugin starts, each with its permission `review:<kind>` (`services.reviews`; batch 109-2). */
+  reviews?: import("./plugin-reviews.js").PluginReviewsDeclaration;
   /** Settings that follow the person, not a partition (`services.personSettings`); only a `preference` may be `portable`. */
   person_settings?: import("./plugin-partition.js").PluginPersonSettingsDeclaration;
   /** Bounded state metadata. Transitions are defined in implementation code. */
@@ -292,6 +301,12 @@ export interface PluginManifest {
    * generated plugin that writes it is refused at install (`plugin.home_scope_unavailable`).
    */
   runtime?: PluginRuntimeDeclaration;
+  /**
+   * The plugin's code reads or writes this machine's files, or reaches the network by itself, outside the platform's services
+   * (batch 113, contract-identity-design §2.6). The person is asked once at install; agreeing records a lasting `local:files` /
+   * `local:network` grant under the plugin's UUID, revocable at any time. Left out, the plugin uses only the platform's services.
+   */
+  local_access?: PluginLocalAccessDeclaration;
   /** The command-line tools this plugin looks for on this machine (`services.localTools`, PG-112): names and directories declared here, found by the platform, never run by it. */
   local_tools?: import("./plugin-local-tools.js").PluginLocalToolsDeclaration;
   /** the kinds of subject its objects are for Attention, with `attention:write` (`services.attention`, PG-087). */

@@ -1,8 +1,7 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentRunView, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
-import type { CodingSessionState } from "./projection.js";
 import { codingRouteEntry } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
@@ -65,15 +64,6 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
   return activation;
 }
 
-export function sessionState(run: Pick<AgentRunView, "phase">): CodingSessionState {
-  if (run.phase === "completed") return "done";
-  if (run.phase === "awaiting-input") return "waiting-answer";
-  if (run.phase === "awaiting-review") return "waiting-approval";
-  if (run.phase === "paused") return "paused";
-  if (["failed", "stopped", "cancelled", "reconcile-required"].includes(run.phase)) return run.phase as CodingSessionState;
-  return "running";
-}
-
 /** The session a route names (`:sessionId`). */
 export const selected = (a: CodingActivation, request: PluginRouteRequest, execution: CodingExecution) =>
   execution.sessions.get(a.projectId, request.params.sessionId ?? "");
@@ -91,12 +81,6 @@ export const delegationView = (a: CodingActivation, execution: CodingExecution, 
 export const savedBudget = (a: CodingActivation, sessionId: string): { tokens: number } | null => {
   const saved = a.context.services?.storage?.get(`budget:${sessionId}`);
   return typeof saved === "string" ? JSON.parse(saved) as { tokens: number } : null;
-};
-
-/** What the model calls that wrote this session's digests used: the session's cost, though not a round of it. */
-export const savedDigestUsage = (a: CodingActivation, sessionId: string): { calls: number; tokens: { input: number; output: number } } | null => {
-  const saved = a.context.services?.storage?.get(`digest-usage:${sessionId}`);
-  return typeof saved === "string" ? JSON.parse(saved) as { calls: number; tokens: { input: number; output: number } } : null;
 };
 
 /** Marked the priority by the person (kept with the plugin: a mark on the directory, not an execution state). */

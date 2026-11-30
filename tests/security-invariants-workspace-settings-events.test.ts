@@ -216,10 +216,11 @@ test("RAC-463 BL-521 R-47 the opening read leaves no call row: a platform's firs
   const f = await fixture(t);
   // The first plugin route of the project opens its platform; its body is over the route's limit, so the route refuses it after the
   // opening announcement, whose read succeeded inside the Host. No other call of this request left a row, so the refusal carries no
-  // call number, in the body or the header.
+  // call number, in the body or the header. Git's diff route declares no limit of its own, so it has every route's default (12 MiB since
+  // batch 109, `PLUGIN_ROUTE_DEFAULT_BODY_BYTES` in apps/local-host/src/plugin-route-operations.ts); the body is over it.
   const response = await fetch(`${f.origin()}/projects/${encodeURIComponent(f.first)}/api/plugins/${GIT}/diff`, { method: "POST",
     headers: { origin: f.origin(), "x-molis-work-control-token": TOKEN, "x-molis-work-idempotency-key": "settings-events-oversized", "content-type": "application/json" },
-    body: JSON.stringify({ padding: "x".repeat(300_000) }) });
+    body: JSON.stringify({ padding: "x".repeat(12 * 1024 * 1024) }) });
   const body = await response.json() as Record<string, unknown>;
   assert.equal(response.status, 413, JSON.stringify(body));
   assert.equal(body.code, "actions.input_too_large");

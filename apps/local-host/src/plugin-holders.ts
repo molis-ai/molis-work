@@ -1,12 +1,7 @@
-import { existsSync } from "node:fs";
-import { join, resolve } from "node:path";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { listCatalogProjectsForUninstall, partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { readPluginReleaseManifest, readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
-import { LocalCatalogMetadata, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { openReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { isOwnedCatalogOwner } from "./project-catalog-contract.js";
 
 // What the Home's shared data (a plugin's default rules) asks before it goes: does another installation of the plugin still depend on it?
 // Read-only and synchronous (cleanup runs inside the install boundary), over the Home's install records as they are on disk.
@@ -69,8 +64,8 @@ export function installedIdentities(home: string, without?: InstallRef): Set<str
 export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a.kind === b.kind && (a.kind === "home" || (b.kind === "project" && a.project_id === b.project_id));
 
 /**
- * Every installation that holds a claim anywhere in the Home, with the scope it lives in (the Home's plugin store, or a project's id):
- * the Home's own plugin store and each project's, read as they are on disk. This is where a plugin's names are kept one owner for
+ * Every installation that holds a claim anywhere in the Home, with the scope it lives in: the Home's one install table (every partition's
+ * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where a plugin's names are kept one owner for
  * (S-82) and where the last holder of a plugin's rules is told, so what cannot be read is not guessed at: it throws, and the caller
  * refuses (or counts the plugin as held). `current` is the database of the installation scope asking, read as it is open.
  * The selection limits which libraries are opened. The optional filter runs before any release Manifest is read.
@@ -86,22 +81,7 @@ export function heldInstalls(home: string | null, current?: { readonly db: Runti
     const store = openReadOnlyHomePluginStore(home);
     if (store) try { found.push(...heldIn(store, { kind: "home" }, include)); } finally { store.close(); }
   }
-  if (projects !== "all" && [...projects].every(id => current?.scope.kind === "project" && id === current.scope.project_id)) return found;
-  const catalogPath = join(home, "projects", "catalog.db");
-  if (!existsSync(catalogPath)) return found;
-  const catalog = new LocalSqliteStorage(catalogPath, { readonly: true });
-  try {
-    if (!isOwnedCatalogOwner(new LocalCatalogMetadata(catalog.db).owner())) throw new Error("项目目录不是本 Home 建的，读不了其中的安装");
-    for (const project of listCatalogProjectsForUninstall(catalog.db, join(home, "projects"))) {
-      if (!wantsProject(project.project_id) || current?.scope.kind === "project" && current.scope.project_id === project.project_id) continue;
-      // The path is worked out from the id under this Home (`partitionRoot`), never read from the catalog.
-      const file = resolve(partitionDatabasePath(home, project.project_id));
-      const db = new LocalSqliteStorage(file, { readonly: true });
-      try {
-        // A project that never ran a Plugin Runtime has no table, and so holds nothing.
-        if (db.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_installs'").get()) found.push(...heldIn(db.db, { kind: "project", project_id: project.project_id }, include));
-      } finally { db.close(); }
-    }
-  } finally { catalog.close(); }
+  // A partition's library holds no installation since batch 109-3 (every one is in the Home's one install table above), so none is opened:
+  // a partition library that cannot be read must not stop every install that declares a setting, artifact or rule across the Home.
   return found;
 }

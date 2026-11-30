@@ -51,15 +51,6 @@ export function safeErrorMessage(error: unknown): string {
   return error instanceof Error && error.message.trim() ? error.message : "数据无法读取";
 }
 
-export function assertRequiredGrants(manifest: PluginManifest, grants: readonly string[]): void {
-  const missing = manifest.permissions
-    .filter((permission) => permission.required && !grants.includes(permission.permission))
-    .map((permission) => permission.permission);
-  if (missing.length > 0) {
-    throw pluginErrors.grant_denied(`Plugin 缺少必需 grant：${missing.join(", ")}`);
-  }
-}
-
 /** Normal recovery never releases quarantine; only the explicit lifecycle operation admits that state. */
 export function assertRecoverableState(record: PluginInstanceRecord, releaseQuarantine: boolean): void {
   if (record.state !== (releaseQuarantine ? "quarantined" : "crashed")) {

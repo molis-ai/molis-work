@@ -549,45 +549,6 @@ export interface AgentFrozenSubagentRole {
     host_tools: string[];
 }
 
-export interface AgentGitIndexObservation {
-    revision: string;
-    observed_at: string;
-    files: Array<{
-        path: string;
-        text: string | null;
-        mode: "100644" | "100755" | null;
-    }>;
-    matches_before: boolean;
-    matches_after: boolean;
-}
-
-export interface AgentGitIndexReviewDocument {
-    kind: "git-index";
-    action: "stage" | "unstage";
-    workspace_name: string;
-    files: Array<{
-        path: string;
-        before_text: string | null;
-        after_text: string | null;
-        before_mode: "100644" | "100755" | null;
-        after_mode: "100644" | "100755" | null;
-    }>;
-}
-
-export interface AgentGitIntegrationReviewDocument {
-    kind: "git-integration";
-    source: {
-        session_id: string;
-        run_id: string;
-        subagent_id?: string;
-        branch: string;
-        base_commit: string;
-        directory: string;
-    };
-    target_directory: string;
-    files: AgentGitIndexReviewDocument["files"];
-}
-
 export interface AgentHostApi {
     register(adapter: AgentRuntimeAdapter): void;
     descriptors(): AgentRuntimeDescriptor[];
@@ -1543,6 +1504,27 @@ export interface AgentPinnedMemory {
     version?: number;
 }
 
+export interface AgentPluginOperation {
+    operation_id: string;
+    workspace_id: string;
+    kind: string;
+    session_id?: never;
+    writes_workspace: boolean;
+    directory: string;
+    plugin_text: OwnedTextRef;
+    quiet_directories?: string[];
+    reconcile_action?: ActionReference;
+    source_run?: PluginVcsSourceRun;
+}
+
+export type AgentPluginReviewDocument = (Omit<PluginFileChangesReviewDocument, "shape"> & {
+    kind: "file-changes";
+    title_text: OwnedTextRef;
+}) | (Omit<PluginOperationReviewDocument, "shape"> & {
+    kind: "operation";
+    title_text: OwnedTextRef;
+});
+
 export interface AgentProjectWork {
     work_id: string;
     session_id: string;
@@ -1670,9 +1652,16 @@ export interface AgentReviewDecisions {
     readonly reject: AgentReviewDecisionAvailability;
 }
 
-export type AgentReviewDocument = AgentTextReviewDocument | AgentCommandReviewDocument | AgentToolOperationReviewDocument | AgentMcpReviewDocument | AgentGitIndexReviewDocument | AgentGitIntegrationReviewDocument | AgentRewindReviewDocument;
+export type AgentReviewDocument = AgentTextReviewDocument | AgentCommandReviewDocument | AgentToolOperationReviewDocument | AgentMcpReviewDocument | AgentPluginReviewDocument | AgentRewindReviewDocument;
 
-export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "git-index" | "git-integration";
+export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "file-changes" | "operation";
+
+export interface AgentReviewObservation {
+    revision: string;
+    observed_at: string;
+    matches_before: boolean;
+    matches_after: boolean;
+}
 
 export interface AgentReviewQueueApi {
     list(projectId: string, status?: AgentReviewStatus): AgentReviewRequest[];
@@ -1718,7 +1707,7 @@ export interface AgentReviewRecoveryInput {
 export interface AgentReviewRecoveryView {
     review_id: string;
     receipt: AgentReviewReceipt;
-    observation: AgentGitIndexObservation | null;
+    observation: AgentReviewObservation | null;
     can_confirm_not_happened: boolean;
     message: OwnedTextRef | string;
 }
@@ -1732,12 +1721,7 @@ export interface AgentReviewRequest {
         session_id: string;
         kind: "checkpoint-rewind";
         workspace_id?: never;
-    } | {
-        operation_id: string;
-        workspace_id: string;
-        kind: PluginReviewKind;
-        session_id?: never;
-    };
+    } | AgentPluginOperation;
     project_id: string;
     plugin_id: string;
     kind: AgentReviewKind;
@@ -2765,12 +2749,6 @@ export interface InferenceTokenCount {
 
 export type InferenceUsageSource = "reported" | "estimated" | "unknown";
 
-export declare const PLUGIN_REVIEW_KINDS: readonly ["git-index", "git-operation", "git-worktree", "git-integration"];
-
-export declare const PLUGIN_REVIEW_PERMISSION_PREFIX = "review:";
-
-export type PluginReviewKind = (typeof PLUGIN_REVIEW_KINDS)[number];
-
 export type ProjectRuntimeResolution = {
     readonly runtime: AgentRuntimeDescriptor;
     readonly picked: boolean;
@@ -3228,7 +3206,9 @@ export declare const defaultAgentRuntime: (runtimes: readonly AgentRuntimeDescri
 
 export declare const hostsAgentSessions: (runtime: AgentRuntimeDescriptor) => boolean;
 
-export declare function isTerminalAgentPhase(phase: AgentRunPhase): boolean;
+export declare function isTerminalAgentPhase(phase: string): boolean;
+
+export declare function isTerminalOrReconcilingAgentPhase(phase: string): boolean;
 
 export declare function isValidFibonacciStoryPoints(value: unknown): value is AgentStoryPoints;
 

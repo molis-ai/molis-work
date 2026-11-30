@@ -18,15 +18,8 @@ import type {
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  PluginEventBus,
-  PluginInputGraph,
-  PluginRuntime,
-  PluginSupervisor,
-  SqlitePluginEventsRepository,
-  SqlitePluginRuntimeRepository,
-  SqlitePluginWiringRepository,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-durable";
 const PROJECTS = "io.molis.work.projects";
@@ -101,7 +94,7 @@ function process(file: string, options: {
   onReady?: (inputs: PluginUpstreamReadyInputs) => void;
 }) {
   const db = openPluginTestDatabase(file);
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({
     projectId: BOARD,
@@ -119,7 +112,7 @@ function process(file: string, options: {
     manifest: {
       ...baseManifest(PROJECTS),
       // Ports imply these declarations; the Manifest validator refuses a Plugin without them.
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布当前项目" }],
+      permissions: [{ permission: "artifact:write", reason: "发布当前项目" }],
       // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
       artifacts: { produces: [], consumes: [] },
       process_items: { produces: [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }], consumes: [] },
@@ -146,7 +139,7 @@ function process(file: string, options: {
   const coding: PluginDefinition = {
     manifest: {
       ...baseManifest(CODING),
-      permissions: [{ permission: "artifact:read", required: true, reason: "读取当前项目" }],
+      permissions: [{ permission: "artifact:read", reason: "读取当前项目" }],
       artifacts: { produces: [], consumes: [] },
       process_items: { produces: [], consumes: [{ artifact_type_id: PROJECT_TYPE, schema_version: 1 }] },
       ports: {

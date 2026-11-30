@@ -1,5 +1,9 @@
 # Prologue AI 开发手册
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：模型供应商整合 `image-api`/`typesafe` 为统一 `ModelProviderRecord`（补 Ollama/LM Studio/Gemini 模板、显式透传企业代理/CA、对齐 `max_completion_tokens`/`budget_tokens` 与 HTTP 200 0 字节断流可重试，`BLIND-17`～`19`），`services.model` 窗口改由所选模型动态派生（取消硬顶 `5K/12K/8192`），`find-capabilities` 完整返回全部候选按 `plugin_uuid` 交 AI 消歧（`S12`），`horizontal/agent-host` 域内跨能力与子代理默认继承父权（`via: "scope_default"`，`XC-P01..P28`），Plugin Studio 放弃旧 `adapters/plugin-builder.ts` 与 `studio:replay` 并重塑为特化 Coding Agent。
+> 本文中涉及 `tooling/versions.json`、旧 `plugin-builder` 适配器、`studio:replay`、独立 `typesafe`/`image-api` 与静态 `services.model` 硬顶的旧述仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码与 `113-7` 唯一一次 `vendor/prologue-sdk/` 换包同步更新。
+
 状态：2026-09-27 按 main（8b609527）之后的代码整理，此后随功能改动逐段更新（含 2026-10-10 的提示词登记 W3-04、2026-10-12 Runtime 插件 `services.model` 与时限表 W3-06 E、2026-10-16 第二部分「AI 行为设计与质量」[`specs/ai-development-handbook`](../../specs/ai-development-handbook/spec.md)，以及 2026-11-23/24 随第 44B 批 `#2294`［Shelf 纯平台化、旧 Alchemist 删除、`packages/system-skills`］与决定 67 `#2301`［四类 Prompt 统一治理、逐调用点 AST 门禁、`s1..sN` 全量技能句柄、`instruction_prompt_id` 解析与 `fencedMaterials` 迁移］的同步校准；其中第 13.6 节明确区分「已落地现役代码」与「待 `91-2`/`104-1`/`62-1` 换包落地的规划设计」）。除明确标注「规划/需求」的段落外，示例与文件位置均为实际代码。执行时的步骤清单在 Skill：[`skills/molis-prologue-ai/SKILL.md`](../../skills/molis-prologue-ai/SKILL.md)；本文解释架构、调用链和为什么。插件的通用写法仍以 [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) 为准。
 
 用户口径（不要扩大）：「AI 能力都用 Prologue」指**模型调用经过同一 Home 的 Prologue Runtime**，不是把模型搬到本地、也不是让 Prologue 管所有进程。Host 本机 OCR（`molis-material`）、外部 CLI Runtime 暂不纳入。
@@ -432,7 +436,7 @@ prompt 和执行机制「好」，是看得见的：
 
 这只是写法示意，没有评测过，不能直接替换现有正文。真要改，归项目上手的主人，按第 16 节做前后对比。
 
-**改了提示词之后。** 默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改创作台挂载的 Skill 章节或 `agent-prompts.ts` 跑 `pnpm studio:replay`；其余用第 16 节的真实模型小评测。
+**改了提示词之后。** （注：按[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)，中央版本表与内容版本门禁已随 `113-2` GA（`#2392`）退役，`113-5` 波 2 退役 `pnpm studio:replay` 改由 Isolated Test Sandbox 冒烟接替，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；下文为现役代码过渡说明。）默认正文的含义变了就升 `version`：用户改过这段的，设置里会看到「默认已更新」（`InstructionPrompt.version` 的注释；判断依据是登记处的 `default_updated`）。Agent 提示词在 Manifest 的 `prompts` 声明和正文两处都写版本，两处一起升。判断题面（`system:contextual/*` 与创作台的 `choose.*`）、`io.molis.work.coding/coding-background` 以及所有声明 `override_policy: "protected"` 的受保护提示词，还要在 `tests/prompt-registration.test.ts` 的 `WORDING_HISTORY` 加一行（SHA-256 指纹锁）；其余普通可编辑提示词没有这张表。改创作台挂载的 Skill 章节或 `agent-prompts.ts` 在旧 DSL 退役前跑 `pnpm studio:replay`；其余用第 16 节的真实模型小评测。
 
 **改了角色拿到的工具之后。** 角色实际拿到的工具集变了就升角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算（统筹 2026-10-19 裁定）：改常量的同一个改动里，展开它的每个角色都升一版，PR 里写出哪些角色多了或少了什么。冻结记录（第 16.4 节）里有角色版本也有 `host_tools`，版本不动而工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。`BUSINESS_HOST_TOOLS` 先后加过 `board-wait`（#661，业务角色从此能登记等外面的结果，只认 App 登记的只读检查器）和 `acknowledge-inputs`（#713），两次都没升角色版本，按这条补升。
 
@@ -530,20 +534,23 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
 
 **不要这样做。** 把这一次的具体值（某个客户名、某个日期）写进正文；每个判断点都加一道「请确认」；为这个 Skill 在宿主里加一条专属流水线。
 
-### 13.6 四类统一 Prompt 治理、双缓存域五层动态拼装与单次双通道（决定 67）
+### 13.6 统一 Prompt 治理、双缓存域五层动态拼装与单次双通道（决定 67；2026-11-30 由决定 74 修订）
 
-> **现役已落地 vs 规划待换包拆分**：
-> - **已落地现役代码（`#2301`）**：下文四类治理模型（`editable` / `protected` / `platform-fixed` / `user-owned`）、`override_policy: "protected"` 与 `agent_definitions.prompt_override_protected`（`S-protected-prompt-override`）、`WORDING_HISTORY` 锁与逐调用点 AST 检查、`AgentTextMaterial.instruction_prompt_id` 解析、`coding.auto-skill-catalog`、助理 `s1..sN` 短句柄全量技能目录以及主要单次推理的 `fencedMaterials` 迁移。
-> - **规划待换包（`91-2` / `104-1` / `62-1`，尚未随当前 vendored `@prologue/sdk` 落地）**：Coding 动作工具去全集 `scope` 哈希改为 `act__<cap>`、Two-Zone `system` Dynamic 区（Zone 2）与 `heldStepNote`、阶梯分批微压缩 `microCompactObservations`、单次调用 `system`/`user` 双通道拆离与 `reply_language_policy` / `prompt_cache: "best-effort"`。下文对应设计条款请勿当成当前树中已存在的运行时字段。
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) 与[瘦身总规范 §5.9 第 3 条](../../specs/slimming-and-unified-permissions/spec.md)口径修订**：
+> - **四类合三类，`internal`（原 `protected` 与 `platform-fixed`）不在设置页展示、不导出**：原「受保护提示词在设置页只读透明可见」已废止；`113` U 线先按行为从设置页与导出中隐藏 `override_policy: "protected"` 并保留四路写入拒绝（不引入临时布尔字段 `internal?: true`），`127-1` 一次性切为 `class: "editable" | "internal" | "user-owned"` 与独立包 `horizontal/prompts`。
+> - **英文单份正文 ＋ 正文哈希去版本 ＋ 场景方法收口 Skill**：`127` 起模型侧提示词与系统技能改为英文单份正文，不再维护 `.en.md` 双语拷贝、提示词 `version` 或 `WORDING_HISTORY`（中央版本表已随 `#2392` 退役）；单次调用回复语言字段统一为 `reply_language: "follow" | "none"`（取代原规划的 `reply_language_policy`）。
+> - **现役已落地 vs 规划待换包拆分**：
+>   - **已落地现役代码（`#2301`）**：下文现役 `override_policy: "protected"` 与 `agent_definitions.prompt_override_protected`（`S-protected-prompt-override`）、逐调用点 AST 检查、`AgentTextMaterial.instruction_prompt_id` 解析、`coding.auto-skill-catalog`、助理 `s1..sN` 短句柄全量技能目录以及主要单次推理的 `fencedMaterials` 迁移。
+>   - **规划待落地（`113` / `127` / `104-1` / `62-1`）**：独立提示词横向包（规划路径 horizontal/prompts）三类模型与正文哈希（`127-1`）、单次调用 `system`/`user` 双通道与 `reply_language: "follow" | "none"` / `prompt_cache: "best-effort"`（`127-1` + `104-1`）、Coding 动作工具去全集 `scope` 哈希改为 `act__<cap>`、Two-Zone `system` Dynamic 区（Zone 2）与 `heldStepNote`、阶梯分批微压缩 `microCompactObservations`。下文对应设计条款请勿当成当前树中已存在的运行时字段。
 
-所有送入模型的提示与指导文本按[决定 67](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-67)归入四类封闭治理模型，不再留游离硬编码或灰色旁路：
+所有送入模型的提示与指导文本按[决定 67](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-67)及[决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批起合并为三类 `editable` / `internal` / `user-owned`）统一登记治理，不再留游离硬编码或灰色旁路：
 
-| 类别 | 范围 | 登记、版本与 `override_policy` | 安全与同步边界 |
+| 类别 | 范围 | 登记与 `override_policy`（`127-1` 升级为 `class` + 正文哈希） | 安全与同步边界 |
 | --- | --- | --- | --- |
-| **`editable`**（业务与角色提示词） | 插件 `PluginDefinition.instructions`/`agent_prompts`/`methods`、`BUILTIN_INSTRUCTIONS`（含 `system:*` 与平台创作台）、`packages/system-skills` | `AgentDefinitions` + `tooling/versions.json` + `.md`/`.en.md` 双语同步 + 适用项进 `WORDING_HISTORY`；`override_policy` 缺省 `"editable"` | `tests/prompt-registration.test.ts` 覆盖 `apps/local-host`、`plugins/native`、`modules`、`horizontal` 的逐调用点 AST 检查；`scripts/gates/content-versions.mjs` 同步守住三类目录与系统技能；停用插件保留 `body_by_locale`（`agent-declarations.ts` 零 DDL）；个人覆盖仅走 `home-store` 个人同步，**永不静默注入团队共享分区（`SRV-6`）** |
-| **`protected`**（安全门控与权威裁定提示词） | 直接决定或评估副作用放行权的提示词（如 `65-2` AI 低风险命令自动放行） | 零 DDL 声明 `override_policy: "protected"`，强制双语并进 `WORDING_HISTORY` SHA-256 锁 | 设置页只读透明可见；`AgentDefinitions.save`/`reset`、提示词导入导出（`prompt-overrides.ts`）与个人同步副本（`prompt-overrides-replica.ts`）一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖，读/生效路径忽略磁盘篡改行（见 [S-protected-prompt-override](../system/security-invariants/S-protected-prompt-override.md)） |
-| **`platform-fixed`**（平台机制与安全边界文案） | `reply-language`、`UNTRUSTED_MATERIALS_NOTICE`（`fencedMaterials`）、`<MOLIS_WORK_PROJECT_GUIDANCE>` 包装壳、`SURFACE/DESKTOP_GUIDANCE`、`stepBoards`、`checkpoints`、`UNMARKED_IMAGES_NOTE`、`announce-guard` | 不进用户覆盖表（防止改坏安全边界或回复语言），但须全部双语化并纳入 `frozen.prompts` 与 `OBSERVATION_COVERAGE_PLAN` | 仅 `reply-language` 在 `AgentDefinitions.effective()` 有显式登记例外；`AgentDefinitions.effective()` 与 `resolveModelPrompt()` 对其他未登记或裸字符串调用一律拒绝 |
-| **`user-owned`**（用户业务内容） | `modules/characters`、项目长期指导正文、`modules/judgment-rules` 用户规则、`my-skills.{home,project}`、生成插件 `prompts` | 归各自业务主人管理与版本冻结（`S-character-role-scope`、`S-skill-authoring`），不重复入 `BUILTIN_INSTRUCTIONS` | `109` 按调用分区的已启用插件集过滤内置插件 `methods`/`roles`，防止跨分区泄漏 |
+| **`editable`**（业务与角色提示词） | 插件 `PluginDefinition.instructions`/`agent_prompts`/`methods`、`BUILTIN_INSTRUCTIONS`（含 `system:*`）、系统技能（`113-5` 起归 `plugins/content`） | 现役经 `AgentDefinitions` 登记、`override_policy` 缺省 `"editable"`（中央版本表与内容版本门禁已随 `#2392` 退役）；`127` 切为独立提示词横向包（规划路径 horizontal/prompts）英文单份正文 ＋ 自动正文哈希（删 `WORDING_HISTORY` 与 `.en.md` 双语同步） | `tests/prompt-registration.test.ts` 覆盖逐调用点 AST 检查；停用或卸载插件保留用户改写；个人覆盖仅走 `home-store` 个人同步，**永不静默注入团队共享分区（`SRV-6`）** |
+| **`protected`（`127-1` 并入 `internal`）** | 不面向用户的内部与安全门控提示词（如 `65-2` AI 低风险命令自动放行） | 现役零 DDL 声明 `override_policy: "protected"`；`127-1` 与 `platform-fixed` 合并为 `class: "internal"`（英文单份 + 正文哈希，删 `WORDING_HISTORY`） | **不在设置页展示、不导出**（按总规范 §5.9 第 3 条与决定 74 废止旧「只读透明可见」，测试随 `113` U 线与 `127-1` 调整）；`AgentDefinitions.save`/`reset`、提示词导入导出（`prompt-overrides.ts`）与个人同步副本（`prompt-overrides-replica.ts`）一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖，读/生效路径忽略磁盘篡改行（见 [S-protected-prompt-override](../system/security-invariants/S-protected-prompt-override.md)） |
+| **`platform-fixed`（`127-1` 并入 `internal`）** | `reply-language`、`UNTRUSTED_MATERIALS_NOTICE`（`fencedMaterials`）、`<MOLIS_WORK_PROJECT_GUIDANCE>` 包装壳、`SURFACE/DESKTOP_GUIDANCE`、`stepBoards`、`checkpoints`、`UNMARKED_IMAGES_NOTE`、`announce-guard` | 不进用户覆盖表（防止改坏安全边界或回复语言），纳入 `frozen.prompts` 与 `OBSERVATION_COVERAGE_PLAN`；`127-1` 统一在独立提示词横向包登记为 `internal`（英文单份） | 仅 `reply-language` 在 `AgentDefinitions.effective()` 有显式登记例外；`AgentDefinitions.effective()` 与 `resolveModelPrompt()` 对其他未登记或裸字符串调用一律拒绝 |
+| **`user-owned`**（用户业务内容） | `modules/characters`（指令正文 `127-1` 迁入独立提示词横向包）、项目长期指导正文、`modules/judgment-rules` 用户规则、`my-skills.{home,project}`、生成插件 `prompts` | 归各自业务主人管理（`113-5` 起 Character/Skill/判断规则无版本号只留用最新版，修改权归 `UnifiedPermissionService`），不重复入 `BUILTIN_INSTRUCTIONS` | 按调用分区的已启用插件集过滤内置插件 `methods`/`roles`，防止跨分区泄漏 |
 
 **双缓存域 × 五层冷热动态拼装（决定 58 与 S-13；其中 `s1..sN` 短句柄与 `situation` 锚定已落地，Zone 0 `act__<cap>`、Zone 2 Two-Zone `system` Dynamic / `heldStepNote` 与阶梯微压缩为待 `91-2` 换包规划）。** 跨轮续聊（`history: "session"`）仅 `tools[] + Static system` 能命中缓存；单轮多步循环（Turn 1→60）才可复用 `opening + turns`。动态拼装按变更频率严格分层、只追加不回改：
 
@@ -555,7 +562,7 @@ Molis 里叫 Skill（方法）的东西有几种，先分清写的是哪一种�
    - **Zone 3（半静态开场数据区，`opening` 前部，`trust: "data"`）**：紧凑短句柄化全量技能目录（`s1..sN`，仅在轮级 Host/Gateway 边界还原 8 字段严格 `SkillRef` 守 `S-skill-catalog`）、能力目录与项目资料索引摘要；长开场可按预算设条件断点 #2。
    - **Zone 4（热态实时上下文 & 追加式对话尾，`opening` 尾部 + `turns`）**：分钟级时间/时区 `situation`（排在半静态目录之后并锚定防 30 条裁切）、当前页面/选区/所有者重读对象、一次性增量事件卡、动态召回记忆（`memory-recaller`，严禁混入 Zone 1）、永久锚定于原始 `userTask` 的 `start.attachments`（修复首轮错挂与轮中跳动），以及阶梯分批微压缩（同步清理过期 `imageRef`）。Anthropic 滚动断点 #3/#4 仅在 `messages.length >= 2` 时启用，总断点数硬上限 **≤ 4** 且默认 `{ type: "ephemeral" }`（禁默认发 `ttl: "1h"`）；OpenAI 协议保持 `supportsPromptCache: false` 靠字节级前缀稳定与 opt-in `stream_options.include_usage` 回收缓存指标。
 
-**有界单次调用双通道规范（规划待 `104-1` 落地，当前尚未合入现役代码）。** 单次推理计划统一拆成 `system`（`[optionalSystemInstruction, primaryInstruction, optionalReplyLanguage].filter(Boolean).join("\n\n")` 再经 `withUnmarkedImagesNote`）与 `user`（统一经 `fencedMaterials(data)` 封装；`data` 为空时提供安全非空占位）。指令将显式声明 `reply_language_policy`（`"follow_locale"` 给用户可读正文 vs `"fixed_schema"` 给结构化 JSON/枚举抽取器，严禁向结构化抽取器盲灌回复语言）；有 Schema 的 JSON 指令优先使用 SDK `structured`（协议支持优先 `native`、否则显式 `local` + 领域校验），并按需启用 `prompt_cache: "best-effort"`；切换时同步更新 `S-13`/`S-66` 断言、`pnpm api:update` 与 `OBSERVATION_COVERAGE_PLAN`。
+**有界单次调用双通道规范（规划待 `127-1` + `104-1` 落地，当前尚未合入现役代码）。** 单次推理计划统一拆成 `system`（`[optionalSystemInstruction, primaryInstruction, optionalReplyLanguage].filter(Boolean).join("\n\n")` 再经 `withUnmarkedImagesNote`）与 `user`（统一经 `fencedMaterials(data)` 封装；`data` 为空时提供安全非空占位）。指令由 `127-1` 显式声明 `reply_language`（`"follow"` 给用户可读正文 vs `"none"` 给结构化 JSON/枚举抽取器，取代原规划的 `reply_language_policy`，严禁向结构化抽取器盲灌回复语言）；有 Schema 的 JSON 指令优先使用 SDK `structured`（协议支持优先 `native`、否则显式 `local` + 领域校验），并按需启用 `prompt_cache: "best-effort"`；切换时同步更新 `S-13`/`S-66` 断言、`pnpm api:update` 与 `OBSERVATION_COVERAGE_PLAN`。
 
 ## 14. 基础实现索引
 

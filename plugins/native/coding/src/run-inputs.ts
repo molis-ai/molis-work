@@ -1,5 +1,6 @@
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_REASONING_EFFORTS, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REASONING_EFFORTS, type AgentImageMaterial, type AgentReasoningEffort, type AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentInputSource, type AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { QUESTION_LIMITS, questionAnswer as cardAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { codingWriterAssignments } from "./writers.js";
@@ -187,4 +188,22 @@ export async function runControl(body: Record<string, unknown>, models: () => Pr
     return { kind: "switch-model", provider_id: model.provider_id, model_id: model.model_id };
   }
   throw codingFailure("coding.server.control");
+}
+
+const ROUND_IMAGES_MAX = CONVERSATION_ATTACHMENT_LIMITS.round_images;
+
+/** A round's pictures as the page sends them: references the upload gave, checked again by the Agent Host as this installation's own. */
+export function roundImages(value: unknown): AgentImageMaterial[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > ROUND_IMAGES_MAX) throw codingFailure("coding.server.images-too-many", { n: ROUND_IMAGES_MAX });
+  return value.map(item => {
+    const one = item && typeof item === "object" ? item as Record<string, unknown> : {};
+    const attachment = one.attachment as AgentImageMaterial["attachment"] | undefined;
+    if (!attachment || typeof attachment !== "object" || typeof attachment.subject?.kind !== "string" || typeof attachment.subject?.id !== "string" || attachment.pin?.mode !== "current")
+      throw codingFailure("coding.server.image-reference");
+    const media_type = text(one.media_type, "coding.field.image", 100);
+    if (!(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(media_type)) throw codingFailure("coding.server.image-only");
+    return { material_id: text(one.material_id, "coding.field.image", 200), title: text(one.title, "coding.field.image", 300), media_type,
+      attachment: { subject: { kind: attachment.subject.kind, id: attachment.subject.id }, pin: { mode: "current", read_revision: String(attachment.pin.read_revision) } } };
+  });
 }

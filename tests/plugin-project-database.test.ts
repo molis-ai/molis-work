@@ -26,9 +26,9 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 // (`databaseFor` in apps/local-host/src/plugin-entry-identity.ts). Nothing the plugin holds gets it a library on its own: not
 // its Manifest, not its id, not an action argument.
 
-const STORAGE = { permission: "storage:private", required: true, reason: "插件把自己的数据存进 Home 里它自己的库" } as const;
-const READ = { permission: "dataprobe:read", required: true, reason: "读自己的库" } as const;
-const WRITE = { permission: "dataprobe:write", required: true, reason: "写自己的库" } as const;
+const STORAGE = { permission: "storage:private", reason: "插件把自己的数据存进 Home 里它自己的库" } as const;
+const READ = { permission: "dataprobe:read", reason: "读自己的库" } as const;
+const WRITE = { permission: "dataprobe:write", reason: "写自己的库" } as const;
 /**
  * The probe's library. A plugin is given only a library the Home's store registry (W4-11) lists as its own, so each platform
  * here registers it to the probe that uses it (`platformIn`); no shipped owner has this name. The Home is a temporary directory.
@@ -233,8 +233,8 @@ test("a start list that declares a library wrongly does not start at all, and no
     const beside = probe({ name: "besideprobe" });
     await refuse("sandboxed", [{ definition: withLibrary(probe({ name: "sandboxed", execution: "sandbox" }).definition, DECLARATION), grants: [STORAGE.permission, READ.permission, WRITE.permission] },
       { definition: beside.definition }], /沙箱/);
-    // PG094-CLI-02: even the Host's dual mark cannot redeem an in-process Home library for sandboxed code without Home.
-    await refuse("sandboxed dual without Home", [{ definition: withLibrary(probe({ name: "sandboxdual", execution: "sandbox" }).definition, DECLARATION), dual_instance: true },
+    // PG094-CLI-02: sandboxed code without a Home gets no in-process Home library either.
+    await refuse("sandboxed without Home", [{ definition: withLibrary(probe({ name: "sandboxnohome", execution: "sandbox" }).definition, DECLARATION) },
       { definition: beside.definition }], /沙箱/, null);
     await refuse("no Home", [{ definition: withLibrary(probe().definition, DECLARATION), trust: { level: "host" } }, { definition: beside.definition }], /Home/, null);
     await refuse("permissions not listed", [{ definition: withLibrary(probe({ permissions: [STORAGE] }).definition, DECLARATION), trust: { level: "host" } }, { definition: beside.definition }], /权限/);
@@ -351,17 +351,17 @@ test("RAC-302 every shipped plugin's Home library is registered to that plugin, 
 test("the library needs the grants the entry's declaration names: without storage:private the plugin does not start, without the read or the write permission every call of that kind is refused, with them it works",
   withDirectory(async directory => {
     const all = [STORAGE.permission, READ.permission, WRITE.permission];
-    const optionalStorage = platformIn(directory, directory, { [LIBRARY]: idOf("nostorage") }), unstorable = probe({ name: "nostorage", permissions: [{ ...STORAGE, required: false }, READ, WRITE] });
+    const optionalStorage = platformIn(directory, directory, { [LIBRARY]: idOf("nostorage") }), unstorable = probe({ name: "nostorage", permissions: [STORAGE, READ, WRITE] });
     try {
-      const refused = await optionalStorage.platform.start([{ definition: withLibrary(unstorable.definition, DECLARATION) }]);
+      const refused = await optionalStorage.platform.start([{ definition: withLibrary(unstorable.definition, DECLARATION), grants: [READ.permission, WRITE.permission] }]);
       assert.deepEqual(refused.running, []);
       assert.deepEqual(refused.failed.map(entry => entry.code), ["plugin.grant_denied"]);
       assert.equal(unstorable.started.length, 0, "the plugin was never given the chance to start without its library");
     } finally { optionalStorage.store.close(); }
 
-    const narrow = platformIn(directory, directory, { [LIBRARY]: idOf("heldback") }), held = probe({ name: "heldback", permissions: [STORAGE, { ...READ, required: false }, { ...WRITE, required: false }] });
+    const narrow = platformIn(directory, directory, { [LIBRARY]: idOf("heldback") }), held = probe({ name: "heldback", permissions: [STORAGE, READ, WRITE] });
     try {
-      assert.deepEqual((await narrow.platform.start([{ definition: withLibrary(held.definition, DECLARATION) }])).running, [held.id], "the required permission is enough to start");
+      assert.deepEqual((await narrow.platform.start([{ definition: withLibrary(held.definition, DECLARATION), grants: [STORAGE.permission] }])).running, [held.id], "storage alone is enough to start");
       const database = held.database();
       assert.throws(() => database.get("SELECT 1"), { code: "plugin.grant_denied" });
       assert.throws(() => database.all("SELECT 1"), { code: "plugin.grant_denied" });
@@ -369,7 +369,7 @@ test("the library needs the grants the entry's declaration names: without storag
       assert.deepEqual(rows(directory, LIBRARY), [], "the write that was refused left nothing");
     } finally { narrow.store.close(); }
 
-    const granted = platformIn(directory, directory, { [LIBRARY]: idOf("grantedprobe") }), again = probe({ name: "grantedprobe", permissions: [STORAGE, { ...READ, required: false }, { ...WRITE, required: false }] });
+    const granted = platformIn(directory, directory, { [LIBRARY]: idOf("grantedprobe") }), again = probe({ name: "grantedprobe", permissions: [STORAGE, READ, WRITE] });
     try {
       assert.deepEqual((await granted.platform.start([{ definition: withLibrary(again.definition, DECLARATION), grants: all }])).running, [again.id]);
       await noteInto(again.database(), "granted");

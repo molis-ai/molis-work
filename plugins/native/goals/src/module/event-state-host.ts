@@ -12,11 +12,11 @@ import type { GoalRequirementTerm } from "./event-facts-requirements.js";
 export interface GoalEventStateHost {
   requireWritableGoal(projectId: string, goalId: string): GoalRecord;
   actorKind(kind: "user" | "runtime" | undefined): "user" | "runtime" | null;
-  configVersion(projectId: string, goalId: string): number;
+  configVersion(goalId: string): number;
   /** The requirements Goals hung on the Goal (its own record). */
-  requirementLinks(projectId: string, goalId: string): GoalRequirementLink[];
+  requirementLinks(goalId: string): GoalRequirementLink[];
   /** The Goal's requirements as the platform had them in `reading`, with Goals' bindings; refused without a reading. */
-  requirementTerms(projectId: string, goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[];
+  requirementTerms(goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[];
   readCompletionContext(projectId: string, goalId: string): GoalEventCompletionContext;
 }
 

@@ -4,6 +4,7 @@ export * from "./action-result.js";
 export * from "./action-input.js";
 export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
 export * from "./action-execution.js";
+export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
 import { ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
@@ -187,18 +188,17 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
-   * The projects whose records of a Home-level plugin the person may read and change through this call (PG-014): set by the Host, fresh on
-   * every call, only on an action that declares `project_reach` for an installation holding `projects:reach`, and only for the person.
-   * It is not where the call is made (`project_id`). The plugin's handler never sees one a caller carried in; absent means "only the
-   * project the call is made in". Never business input.
-   */
-  readonly readable_project_ids?: readonly string[];
-  /**
    * The plugin whose installation made this call, as the Host issued its caller (S-15): set on every call of the plugin audience a plugin's own
    * handler answers, fresh on each call, and never one a caller carried in. A plugin's handler never sees the issued caller itself
    * (`host_plugin`), so this is how a handler of one plugin's Home half knows the call came from that plugin's project instance. Never business input.
    */
   readonly calling_plugin_id?: string;
+  /**
+   * The installation that made this call, beside `calling_plugin_id` and under the same rule (S-15): set by the Host on every call of the plugin
+   * audience, fresh on each call, never one a caller carried in. Lets a plugin, and the platform for it, keep each installation's records apart
+   * (batch 109-2, as S-50 records `install_id`). Never business input.
+   */
+  readonly calling_install_id?: string;
   /**
    * The object a call speaks for, when the Host itself acts for it (contract-design §10.3): set only where the Host issues a delegated
    * Assistant work its own authority, naming that work, and never one a caller carried in (a plugin's, an MCP client's and a workflow's
@@ -348,13 +348,6 @@ export interface ActionMetadata {
   readonly composer_source?: ComposerSourceDeclaration;
   /** Common owner protocol for reading a discussion and committing its fixed reply destination. */
   readonly thread_source?: { readonly role: "context" | "reply"; readonly subject_kind: string };
-  /**
-   * The Host gives this action, of a Home-level plugin, the projects the person may reach through it (`ActionCallContext.readable_project_ids`,
-   * PG-014): the plugin keeps the records of every project in one Home library and reads the list instead of judging the caller itself.
-   * Only a Home-scope action may declare it, and the Manifest must declare the `projects:reach` permission as well; the list is given only
-   * while the installation holds that grant, and only to the person (audience `user`).
-   */
-  readonly project_reach?: "person";
   /**
    * The part this action plays in a relation placement keeps for the person (PG-032): it lists what an object is attached to, attaches,
    * releases, lists what can be attached to, or makes a target and attaches to it. Placement finds the relation's actions by this, never by
@@ -667,173 +660,12 @@ export interface ActionRegistryPort {
   registerProvider(registration: ActionProviderRegistration): () => void;
 }
 
-export interface ActionClient {
-  discover(context: ActionCallContext): readonly ActionView[] | Promise<readonly ActionView[]>;
-  /** The one view of `reference` this caller's directory shows. Every client answers it: no caller falls back to reading the whole directory. */
-  discoverOne(context: ActionCallContext, reference: ActionReference): ActionView | undefined | Promise<ActionView | undefined>;
-  invoke(context: ActionCallContext, reference: ActionReference, input: unknown): Promise<unknown>;
-}
-
-/** Composition port for transaction-bound SDK operations. Never waits or skips async authority. */
-export interface SyncActionClient {
-  invokeSync(context: ActionCallContext, reference: ActionReference, input: unknown): unknown;
-}
-
-export function requireSynchronous<T>(value: T, message = "此操作需要异步调用"): Exclude<T, PromiseLike<unknown>> {
-  if (value && (typeof value === "object" || typeof value === "function") && "then" in value
-    && typeof value.then === "function") {
-    // A rejected policy promise must not become an unhandled rejection after rejecting this call.
-    void Promise.resolve(value).catch(() => undefined);
-    throw new ActionError("actions.async_required", message);
-  }
-  return value as Exclude<T, PromiseLike<unknown>>;
-}
-
-/** One progress event a running action reports; on a streamed route the Host writes it as a `progress` line. */
-export type ActionProgressEvent = Parameters<NonNullable<ActionCallContext["on_progress"]>>[0];
-
-/** Where a call's progress goes. It carries no identity or authority, so it never changes whose call this is. */
-export interface ActionInvokeTransport { readonly on_progress?: (event: ActionProgressEvent) => void }
-
-/** An entrypoint binds its authenticated context once; callers supply only business input. */
-export interface BoundActionClient {
-  discover(): Promise<readonly ActionView[]>;
-  discoverOne(reference: ActionReference): Promise<ActionView | undefined>;
-  invoke<Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport): Promise<Output>;
-}
-
-const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
-  view.capability_id === reference.capability_id && view.version === reference.version
-  && (!reference.provider_id || view.provider.provider_id === reference.provider_id);
-
-/**
- * The view a directory shows for `reference`: the same id and version, and the same provider when the reference names one. The one
- * match rule, for a client whose directory has no lookup of one action (a transport that only lists) and for test doubles; a
- * directory with two such providers names none (`actions.provider_ambiguous`).
- */
-export function actionViewFor(views: readonly ActionView[], reference: ActionReference): ActionView | undefined {
-  const matches = views.filter(view => matchesActionReference(view, reference));
-  // Two providers of the same id and version, the reference naming neither: none is picked for the caller.
-  if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "声明消费的动作在当前项目没有唯一提供方");
-  return matches[0];
-}
-
-/**
- * Look up one action by reference without listing the whole directory when the client provides `discoverOne` and the
- * reference names its provider. Without a provider, or on a client that only lists, falls back to listing via `actionViewFor`.
- */
-export async function exactActionView(
-  client: Pick<ActionClient, "discover"> & Partial<Pick<ActionClient, "discoverOne">>,
-  caller: ActionCallContext,
-  reference: ActionReference,
-): Promise<ActionView | undefined> {
-  if (reference.provider_id && client.discoverOne) {
-    const view = await client.discoverOne(caller, reference);
-    return view && matchesActionReference(view, reference) ? view : undefined;
-  }
-  return actionViewFor(await client.discover(caller), reference);
-}
-
-/** `exactActionView` for a client already bound to its caller. */
-export async function exactBoundActionView(
-  client: Pick<BoundActionClient, "discover"> & Partial<Pick<BoundActionClient, "discoverOne">>,
-  reference: ActionReference,
-): Promise<ActionView | undefined> {
-  if (reference.provider_id && client.discoverOne) {
-    const view = await client.discoverOne(reference);
-    return view && matchesActionReference(view, reference) ? view : undefined;
-  }
-  return actionViewFor(await client.discover(), reference);
-}
-
-export function bindActionClient(client: ActionClient, context: () => ActionCallContext): BoundActionClient {
-  return {
-    discover: async () => client.discover(context()),
-    discoverOne: async reference => client.discoverOne(context(), reference),
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current">, transport?: ActionInvokeTransport) => {
-      const bound = context(), caller = transport?.on_progress ? { ...bound, on_progress: transport.on_progress } : bound;
-      return await client.invoke(control ? { ...caller, query_only: caller.query_only || control.query_only || undefined, signal: caller.signal && control.signal ? AbortSignal.any([caller.signal, control.signal]) : control.signal ?? caller.signal, page_context: control.page_context ?? caller.page_context, locale: control.locale ?? caller.locale,
-        retain_background_authority: control.retainBackgroundAuthority ? (references, additionalPermissions) => boundBackgroundAuthority(caller, definition, references, control.retainBackgroundAuthority!(), additionalPermissions) : undefined,
-        assert_memory_sources_current: caller.assert_memory_sources_current || control.assert_memory_sources_current ? sources => {
-          requireSynchronous(caller.assert_memory_sources_current?.(sources), "来源检查必须同步完成");
-          requireSynchronous(control.assert_memory_sources_current?.(sources), "来源检查必须同步完成");
-        } : undefined,
-        ...withControlChecks(caller, control) } : caller, definition, input) as Output;
-    } };
-}
-
-/**
- * A caller's two authority checks with a control in front of each: the control's fence before the caller's own validation, and
- * the control's final check before the caller's, both synchronous at the dispatcher's last boundary. Every client that carries a
- * control into a call it makes (a bound client, the person's own client, a plugin's delegated call) joins it here, so a control
- * that says the call no longer counts stops it whoever forwards it.
- */
-export function withControlChecks(caller: ActionCallContext, control: Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current">): Pick<ActionCallContext, "validate_authority" | "assert_authority_current"> {
-  return {
-    validate_authority: async reference => { await control.beforeEffect(); await caller.validate_authority?.(reference); },
-    assert_authority_current: (reference, requiredPermissions) => {
-      // The control belongs to its original caller; the bound caller owns the child's reference and permissions.
-      requireSynchronous(control.assert_authority_current?.(), "最终授权检查必须同步完成");
-      requireSynchronous(caller.assert_authority_current?.(reference, requiredPermissions), "最终授权检查必须同步完成");
-    },
-  };
-}
-
-/** Keep both identities when a bound client accepts work on behalf of a parent. */
-function boundBackgroundAuthority(caller: ActionCallContext, definition: ActionDefinition, references: readonly ActionReference[], parent: RetainedActionAuthority, additionalPermissions: readonly string[] = []): RetainedActionAuthority {
-  const required = [...new Set([...definition.action.permissions, ...additionalPermissions])];
-  if (!required.every(permission => caller.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
-  const own = caller.retain_background_authority?.(references, additionalPermissions);
-  const check = () => {
-    requireSynchronous(parent.assertCurrent());
-    if (own) { requireSynchronous(own.assertCurrent()); return; }
-    caller.signal?.throwIfAborted();
-    for (const ref of references) requireSynchronous(caller.assert_authority_current?.(ref, required));
-  };
-  return Object.assign(async () => {
-    check(); await parent();
-    if (own) await own();
-    else { for (const ref of references) await caller.validate_authority?.(ref); await caller.validate_permissions?.(required); }
-    check();
-  }, { assertCurrent: check });
-}
-
-/** Keep the originating operation's transport authority when it calls a nested action or scene.
- * This does not grant permissions; the dispatcher still checks each target's current registration and policy.
- * An origin without a provider is the running action itself: its provider is the one the dispatcher resolved (PG-030). */
-export function retainActionAuthority<Context extends ActionCallContext>(context: Context, origin: ActionReference, beforeEffect?: () => Promise<void>): Context {
-  const validate = context.validate_authority;
-  const assertCurrent = context.assert_authority_current;
-  const pinned = pinnedOrigin(context, origin);
-  if (!validate && !beforeEffect && !assertCurrent) return context;
-  return { ...context, validate_authority: async (reference: ActionReference) => {
-    await validate?.(pinned);
-    if (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id) await validate?.(reference);
-    await beforeEffect?.();
-  }, assert_authority_current: (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
-    requireSynchronous(assertCurrent?.(), "最终授权检查必须同步完成");
-    requireSynchronous(assertCurrent?.(pinned, requiredPermissions), "最终授权检查必须同步完成");
-    if (reference && (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id)) {
-      requireSynchronous(assertCurrent?.(reference, requiredPermissions), "最终授权检查必须同步完成");
-    }
-  } };
-}
-
-function pinnedOrigin(context: ActionCallContext, origin: ActionReference): ExactActionReference {
-  if (origin.provider_id) return { capability_id: origin.capability_id, version: origin.version, provider_id: origin.provider_id };
-  const running = (context as Partial<ActionExecutionContext>).current_action;
-  if (running?.capability_id !== origin.capability_id || running.version !== origin.version) {
-    throw new ActionError("actions.reference_invalid", "只有正在执行的动作可以省略提供方");
-  }
-  return { capability_id: running.capability_id, version: running.version, provider_id: running.provider_id };
-}
-
-/** A Manifest declares every permission its actions use; these stay optional because the Host grants them per call. */
+/** A Manifest declares every permission its actions use; installing the plugin grants them with the rest (install means grant). */
 export function actionPermissionDeclarations(definitions: readonly ActionDefinition[], reason: string,
-  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; required: boolean; reason: string; reason_text?: TextRef }[] {
+  declared: readonly { readonly permission: string }[] = [], reasonText?: TextRef): { permission: string; reason: string; reason_text?: TextRef }[] {
   const known = new Set(declared.map(item => item.permission));
   return [...new Set(definitions.flatMap(definition => definition.action.permissions))].filter(permission => !known.has(permission))
-    .map(permission => ({ permission, required: false, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
+    .map(permission => ({ permission, reason, ...(reasonText === undefined ? {} : { reason_text: reasonText }) }));
 }
 
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === "object" && !Array.isArray(v); }

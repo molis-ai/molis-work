@@ -17,7 +17,7 @@ import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
-import { runningProjectPlatform } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readRollbackHold, readRollbackPoint } from "./installer/home-rollback.js";
@@ -64,12 +64,19 @@ function updateView(home: string) {
   return { point: readRollbackPoint(home), held: held ? { held_version: held.held_version, rolled_back_from: held.rolled_back_from.version } : null };
 }
 
+/** Every platform an open project's plugins run on now, its signed packages' included; starts none. */
+async function projectPlatforms(store: Parameters<typeof runningProjectPluginPlatforms>[0], projectId: string) {
+  const installed = currentInstalledPluginHost(store, projectId)?.platform;
+  return [...await runningProjectPluginPlatforms(store, projectId), ...installed ? [installed] : []];
+}
+
 /** The plugins the context project runs, when it is open here; a settings page starts none to list them. */
 async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsProject | null) {
   if (!project) return [];
   return host.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), async runtime => {
-    const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
-    return platform ? runningPluginDirectory(platform.supervisor) : [];
+    // Every platform the project's plugins run on: its main library group and each per-partition instance (batch 109-3), and its signed packages'.
+    const entries = (await projectPlatforms(runtime.store, runtime.project_id)).flatMap(platform => runningPluginDirectory(platform.supervisor));
+    return [...new Map(entries.map(entry => [entry.id, entry] as const)).values()];
   }).catch(() => []);   // a project that cannot be read now adds no plugin; the Home's and the market's stay
 }
 
@@ -176,7 +183,7 @@ async function discoverDynamicSettingsPlugins(
         if (record.state !== "running") continue;
         const localePacks = record.publisher_trust === "host"
           ? registeredInstallationText(record)
-          : localHost.homePlugins.packageStage(record.plugin_id)?.packaged?.localePacks ?? null;
+          : null;
         register(localHost.homePlugins.manifest(record.plugin_id), "home", record, () => localHost.homePlugins?.installation(record.install_id) ?? null, localePacks);
       }
     } catch { /* Home plugin host unavailable or preview-only */ }
@@ -186,17 +193,19 @@ async function discoverDynamicSettingsPlugins(
     try {
       await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS).discover();
       await localHost.withProject(projectRef, async runtime => {
-        const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
-        if (!platform) return;
-        const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id);
-        for (const record of platform.runtime.list()) {
-          // This record belongs to the project's runtime. A separate Home installation may use the same plugin id.
-          if (record.state !== "running" || !shownInProject(record.plugin_id)) continue;
-          const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
-          const localePacks = record.publisher_trust === "host"
-            ? registeredInstallationText(record)
-            : installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null;
-          register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);
+        const installedHost = currentInstalledPluginHost(runtime.store, runtime.project_id), registered = new Set<string>();
+        // Each platform the project runs plugins on (batch 109-3: a plugin with its own partition library runs on a per-partition instance).
+        for (const platform of await projectPlatforms(runtime.store, runtime.project_id)) {
+          for (const record of platform.runtime.list()) {
+            // This record belongs to the project's runtime. A separate Home installation may use the same plugin id.
+            if (record.state !== "running" || !shownInProject(record.plugin_id) || registered.has(record.install_id)) continue;
+            registered.add(record.install_id);
+            const manifest = installedPluginManifest(runtime.store.db, record.install_id)?.manifest ?? platform.supervisor.manifest(record.plugin_id);
+            const localePacks = record.publisher_trust === "host"
+              ? registeredInstallationText(record)
+              : installedHost?.releaseFor(record.plugin_id)?.packaged?.localePacks ?? null;
+            register(manifest, "project", record, () => platform.runtime.get(record.install_id), localePacks);
+          }
         }
       });
     } catch { /* Project plugin runtime unavailable */ }
@@ -252,8 +261,8 @@ function renderDynamicPluginSettingsHtml(
 async function projectShownJudge(composition: LocalWebComposition, homeDirectory: string | undefined, project: WebSettingsProject | null): Promise<(pluginId: string) => boolean> {
   if (!project || !homeDirectory) return () => true;
   return composition.withCatalog({ homeDirectory }, catalog => {
-    const judge = projectPluginJudge(catalog, project.project_id, homeDirectory);
-    return (pluginId: string) => judge(pluginId, project) !== false;
+    const judge = projectPluginJudge(catalog, project.project_id);
+    return (pluginId: string) => judge(pluginId) !== false;
   });
 }
 

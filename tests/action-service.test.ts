@@ -10,6 +10,7 @@ import { ACTION_USAGE_SCHEMA, ActionError, type ActionCallContext, type ActionDe
   type ActionSceneDefinition, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { KIT_MANAGE_LINK_SCHEMA } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
@@ -49,7 +50,7 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "测试笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:write", required: false, reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
     async start() { return { kind: "app", actions: [write.handler, read.handler] }; },
   });
@@ -156,9 +157,7 @@ test("BCC-07 one directory isolates same capability and scene identities activat
   assert.deepEqual(consumed, ["a", "b", "b"]);
 });
 
-// The action snapshot's collector (scripts/gates/action-contract-host.mjs) leaves the plugin audience out of its scene reads, since a
-// plugin's own scene discovery needs a caller the Host issued (S-15). That drops no row only while visibility ignores the audience:
-// if a scene ever becomes visible by audience, this fails first, and the collector has to read that audience again.
+// A plugin's own scene discovery needs a caller the Host issued (S-15); scene visibility must not depend on the audience.
 test("S-15 a scene is visible by person, project and permissions, never by audience: the same caller in each audience sees the same scenes", () => {
   const service = new ActionService();
   const guarded: ActionSceneDefinition = { ...scene, scene_id: "feedback.guarded", permissions: ["notes:write"] };
@@ -386,7 +385,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.configurable", version: "1.0.0", name: "配置位置插件",
     kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, required: false, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,
       targets: () => [{ binding_id: "real-slot", title: "实际客户反馈规则", href: "/real-settings", revision: current()?.revision ?? null, activation_permissions: needsActivation ? ["notes:activate"] : [] }],
       bindings: () => { const value = current(); return value ? [value] : []; },
@@ -409,7 +408,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     assert.equal(target.availability.available, false, "the caller's permission is not a plugin installation grant");
     const value = { ...binding, binding_id: target.binding_id, function: fn, title: "forged title", href: "/forged" };
     await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.plugin_permission" });
-    await runtime.regrant(installed.install_id, "notes:write", true);
+    await setInstallGrant(runtime, installed.install_id, "notes:write", true);
     target = (await service.targets(context, fn))[0]!;
     assert.equal(target.availability.available, true);
     assert.equal((await service.targets({ ...context, permissions: [] }, fn))[0]!.availability.available, false);
@@ -421,7 +420,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.binding_changed" });
     needsActivation = true;
     const activationCaller = { ...context, permissions: [...context.permissions, "notes:activate"] };
-    await runtime.regrant(installed.install_id, "notes:activate", true);
+    await setInstallGrant(runtime, installed.install_id, "notes:activate", true);
     await assert.rejects(service.bind(activationCaller, value, { provider_id: target.provider_id, expected_revision: current()!.revision!, before_write: () => {
       repository.save({ ...runtime.get(installed.install_id), grants: ["notes:write"] });
     } }), { code: "actions.plugin_permission" });

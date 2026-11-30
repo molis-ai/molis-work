@@ -1196,7 +1196,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   assert.equal(sw.disabled, false);
 });
 
-test("S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME or local tool root blocks cross-root scan, list, historyRead, and discoveryRun", async () => {
+test("AC-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME or local tool root blocks cross-root scan, list, historyRead, and discoveryRun", async () => {
   await withSandbox(async root => {
     const homeDir = path.join(root, "home");
     const userHomeA = path.join(root, "user-a");

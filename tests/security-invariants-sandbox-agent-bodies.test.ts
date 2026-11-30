@@ -10,7 +10,7 @@ import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sign, randomUUID } from "node:crypto";
-import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SANDBOX_PACKAGE_FILES, type PluginPackageBundle, type SandboxPackageManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sandboxRoleIdentity } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginPackageSigningBytes, signPluginPackage, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -329,12 +329,17 @@ test("RAC-2642 S-105 read@1 checks source after the asynchronous effect fence an
 });
 
 
+// Batch 109-3: a signed package is installed in a partition and runs there; one whose Manifest asks for the Home is refused at its preview (S-84
+// ①: `plugin.home_scope_unavailable`, or `plugin.declaration_invalid` when it does not match the Manifest the SDK rebuilds), so it never
+// starts. Either way nothing of its Agent declarations is offered or remembered, before a restart or after.
+const homeRefused = (error: unknown) => error instanceof ActionError && ["plugin.home_scope_unavailable", "plugin.declaration_invalid"].includes(error.code);
 for (const scope of ["project", "home"] as const) {
-  test(`RAC-2636 S-105 a failed initial ${scope} package start leaves no offered or remembered Agent declarations`, { ...mac, timeout: 120_000 }, async () => {
+  test(scope === "project" ? "RAC-2636 S-105 a failed initial project package start leaves no offered or remembered Agent declarations"
+    : "RAC-2636 S-105 a home package is refused at its preview and leaves no offered or remembered Agent declarations", { ...mac, timeout: 120_000 }, async () => {
     const h = await installedPackageHost(), publisher = newPublisher();
     const pluginId = `com.example.failed-${scope}`;
     try {
-      await assert.rejects(h.install(signedAgentPackage(publisher, { pluginId, scope, broken: true })), /安装没有完成|startup failed/);
+      await assert.rejects(h.install(signedAgentPackage(publisher, { pluginId, scope, broken: true })), scope === "project" ? /安装没有完成|startup failed/ : homeRefused);
       const registry = homeAgentDefinitions(h.home);
       assert.equal(registry.methods().some(row => row.owner_id === pluginId), false);
       assert.equal(registry.prompts().some(row => row.owner_id === pluginId), false);

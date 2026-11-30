@@ -1,4 +1,5 @@
-import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import { fakeIntegrationResults, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
+import type { WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -95,12 +96,14 @@ const ref = { session_id: "sdk", run_id: "r" };
 const owner = { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: CODING, install_id: "install" };
 const settled = (id: string): AgentReviewReceipt => ({ review_id: id, status: "approved", decided_by: "web-user", decided_at: null, note: null, effect_settled: true, effect_error: null });
 
-/** A reviewed integration of this round's result: a child's (`subagent_id`) or, without one, the round's own worktree. */
-function integration(id: string, files: Array<{ path: string; before_text: string | null; after_text: string | null }>, receipt: AgentReviewReceipt | null, subagent_id?: string) {
-  return { request: { reference: { owner, id, version: "proposal-1" }, review_id: id, project_id: DEMO_PROJECT_ID, plugin_id: CODING, run: null,
-    operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration" }, kind: "git-integration",
-    document: { kind: "git-integration", target_directory: "/work", source: { ...ref, ...(subagent_id ? { subagent_id } : {}), branch: "writer/x", base_commit: "abc", directory: "/work-x" },
-      files: files.map(file => ({ ...file, before_mode: file.before_text === null ? null : "100644", after_mode: file.after_text === null ? null : "100644" })) } }, receipt };
+/**
+ * A reviewed integration of this round's result, as Git's `git.writers.integration.results@1` reports it (batch 109-2: the integration is
+ * Git's operation, so it is not among the round's reviews): a child's (`subagent_id`) or, without one, the round's own worktree.
+ */
+function integration(id: string, files: Array<{ path: string; before_text: string | null; after_text: string | null }>, outcome: WriterIntegrationResult["outcome"], subagent_id?: string,
+  source: { session_id: string; run_id: string } = ref): WriterIntegrationResult {
+  return { operation_id: `op-${id}`, review_id: id, source: { ...source, ...(subagent_id ? { subagent_id } : {}) }, outcome, files,
+    requested_at: "2026-11-21T00:00:00Z", decided_by: outcome === "pending" ? null : "web-user", decided_at: null };
 }
 
 // specs/post-anticorruption-roadmap/reference/batches/99.md#acceptance DEL-01～DEL-06, DEL-08.
@@ -115,26 +118,28 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
   const command = { request: { reference: { owner, id: "rm", version: "proposal-1" }, review_id: "rm", project_id: DEMO_PROJECT_ID, plugin_id: CODING, run: ref, kind: "command",
     document: { kind: "command", command: "rm", args: ["cmd.ts"], cwd: ".", timeout_ms: 1000 } }, receipt: settled("rm") };
   const child = integration("child", [{ path: "src/gone.ts", before_text: "was\nhere\n", after_text: null }, { path: "src/kept.ts", before_text: "a\n", after_text: "b\n" },
-    { path: "src/new.ts", before_text: null, after_text: "n\n" }], settled("child"), "writer-1");
-  const rows = [edit, command, child,
+    { path: "src/new.ts", before_text: null, after_text: "n\n" }], "succeeded", "writer-1");
+  const rows = [edit, command];
+  const integrations = [child,
     // DEL-02: a worktree the session ran in may hold several rounds and its integration brings all of them back, so even a
-    // confirmed one names no single round: nothing listed (including empty subagent_id).
-    integration("worktree", [{ path: "old.cfg", before_text: "x=1\n", after_text: null }], settled("worktree")),
-    integration("empty-child", [{ path: "empty-child.cfg", before_text: "x=1\n", after_text: null }], settled("empty-child"), ""),
-    // DEL-03: unknown, unconfirmed, save-error, failed, rejected, cancelled, expired and pending integrations remove nothing that can be shown.
-    integration("unknown", [{ path: "maybe.ts", before_text: "m\n", after_text: null }], { ...settled("unknown"), effect_settled: false, effect_uncertain: "结果不确定" }, "writer-2"),
-    integration("unconfirmed", [{ path: "unconfirmed.ts", before_text: "u\n", after_text: null }], { ...settled("unconfirmed"), effect_settled: false }, "writer-2"),
-    integration("save-err", [{ path: "save-err.ts", before_text: "s\n", after_text: null }], { ...settled("save-err"), decision_save_error: "保存待核对" }, "writer-2"),
-    integration("lost", [{ path: "lost.ts", before_text: "l\n", after_text: null }], { ...settled("lost"), delivery_error: "未送达" }, "writer-2"),
-    integration("failed", [{ path: "fail.ts", before_text: "f\n", after_text: null }], { ...settled("failed"), effect_settled: false, effect_error: "写入失败" }, "writer-2"),
-    integration("rejected", [{ path: "kept-by-person.ts", before_text: "k\n", after_text: null }], { ...settled("rejected"), status: "rejected", effect_settled: false }, "writer-2"),
-    integration("cancelled", [{ path: "cancelled.ts", before_text: "c\n", after_text: null }], { ...settled("cancelled"), status: "cancelled", effect_settled: false }, "writer-2"),
-    integration("expired", [{ path: "expired.ts", before_text: "e\n", after_text: null }], { ...settled("expired"), status: "expired", effect_settled: false }, "writer-2"),
-    integration("pending", [{ path: "waiting.ts", before_text: "w\n", after_text: null }], { ...settled("pending"), status: "pending", effect_settled: false }, "writer-2"),
-    // DEL-04: the same receipt read twice counts once.
+    // confirmed one names no single round: nothing listed. (Git's results never carry an empty subtask id: its schema refuses one.)
+    integration("worktree", [{ path: "old.cfg", before_text: "x=1\n", after_text: null }], "succeeded"),
+    // A confirmed integration of another round's subtask is that round's, not this one's.
+    integration("other-round", [{ path: "other-round.cfg", before_text: "x=1\n", after_text: null }], "succeeded", "writer-1", { ...ref, run_id: "earlier" }),
+    // DEL-03: unknown, unconfirmed (still running), failed, denied, cancelled, expired and pending integrations remove nothing that can be shown.
+    integration("unknown", [{ path: "maybe.ts", before_text: "m\n", after_text: null }], "unknown", "writer-2"),
+    integration("unconfirmed", [{ path: "unconfirmed.ts", before_text: "u\n", after_text: null }], "running", "writer-2"),
+    integration("failed", [{ path: "fail.ts", before_text: "f\n", after_text: null }], "failed", "writer-2"),
+    integration("rejected", [{ path: "kept-by-person.ts", before_text: "k\n", after_text: null }], "denied", "writer-2"),
+    integration("cancelled", [{ path: "cancelled.ts", before_text: "c\n", after_text: null }], "cancelled", "writer-2"),
+    integration("expired", [{ path: "expired.ts", before_text: "e\n", after_text: null }], "expired", "writer-2"),
+    integration("pending", [{ path: "waiting.ts", before_text: "w\n", after_text: null }], "pending", "writer-2"),
+    // DEL-04: the same result read twice counts once.
     structuredClone(child)];
   let readable = true, reads = 0;
-  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", escapeHtml: String, translate: (s: string) => s,
+  // Git's results are read like the round itself: counted, and unreadable once the runtime is.
+  const actions = fakeIntegrationResults(pluginActions(store, DEMO_PROJECT_ID), () => { reads++; if (!readable) throw new Error("runtime unavailable"); return integrations; });
+  const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user", escapeHtml: String, translate: (s: string) => s,
     agentHost: { async invoke<I, O>(definition: { capability_id: string }, _args: I): Promise<O> {
       if ([agent.readSession.capability_id, agent.readRun.capability_id, agent.readRunReviews.capability_id].includes(definition.capability_id)) reads++;
       if (!readable) throw new Error("runtime unavailable");
@@ -164,7 +169,7 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     // DEL-05: the fixed version holds the deletions; reopened, it shows them without reading the runtime again.
     const saved = await request(prefix, "POST"); assert.equal(saved.status, 200); assert.deepEqual(listed(saved.body), expected);
     assert.deepEqual((await request(prefix, "POST")).body.reference, saved.body.reference, "DEL-04: saving again keeps the same fixed version");
-    rows.push(integration("later", [{ path: "later.ts", before_text: "z\n", after_text: null }], settled("later"), "writer-3"));
+    integrations.push(integration("later", [{ path: "later.ts", before_text: "z\n", after_text: null }], "succeeded", "writer-3"));
     readable = false; const before = reads;
     const reopened = await request(prefix + "?fixed=1"); assert.equal(reopened.status, 200);
     assert.deepEqual(listed(reopened.body), expected, "DEL-05: the fixed list stays as it was saved"); assert.deepEqual(reopened.body.reference, saved.body.reference);

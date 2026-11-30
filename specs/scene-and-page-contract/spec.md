@@ -272,6 +272,8 @@ owner 身份来自已绑定的安装或系统提供方，actor 与项目取自 `
 
 把 `packages/plugin-sandbox/src/schema.ts` 中 `assertJson`、`assertSchema`、`assertMatches` 的有界校验逻辑提取到 SDK 新文件 `src/sandbox-schema.ts`。设置声明与值检查共用这份纯逻辑。沙箱保留原入口、限额、检查顺序与 `SandboxError` 的错误码及消息，runner、background、broker、签包读取及创作台继续经原入口。设置声明及写入分别走现有 Manifest 问题出口与 owner 的 `defineErrorCodes`。
 
+> **第 109 批改定（用户 2026-11-28）：** 设置键只在声明它的插件名下唯一，不同插件可以声明同名设置。下面三段说的设置键归属检查、换版临时引用与 `retainSettings` 已删除，`DeclarationOwners` 只查成果类型与链接种类（S-82）。
+
 `parsePluginManifest` 统一校验 `settings_entries`。Runtime 的安装、换版和启用都通过 `packages/plugin-runtime/src/install-rules.ts` 的 `DeclarationOwners` 查归属。安装编号由 Runtime 根据已核对的定义计算，换版与启用从当前安装记录取得。`apps/local-host/src/declaration-owners.ts` 的 `declarationOwnersFor` 使用装配时给出的可信作用域，仅排除同作用域、同 `install_id` 的自身记录。同项目及 Home 与任一项目间的同 key 以 `plugin.definition_conflict` 拒绝，不同项目允许同名。禁用仍占 key，卸载即释放，即使保留私有数据。成果类型与链接种类继续按原全 Home 规则检查。
 
 归属从 `apps/local-host/src/plugin-holders.ts` 的同一次 `heldInstalls` 读取分别得出。作用域选择明确是否读 Home 和要读哪些项目，省略时查全部。项目只查设置时读当前库与 Home，已有当前连接的作用域不再打开磁盘库。08 技能设置的筛选仍只读所选项目。设置筛选在读取发行 Manifest 前略过已卸载记录，成果继续按自己的保留规则读取。先从同库取版本、发布者签名和摘要相符的发行 Manifest。同作用域内没有发行存档的安装可用该监督器中与记录完全相符的定义，相关声明无法核对时拒绝。
@@ -630,7 +632,7 @@ type ContentAdoptionReadResult<Value> =
 
 SPC-C07 经公开 `services/blueprints` 与 Kernel `compileActionSchema` 验八项动作的输入输出，覆盖三方差异、无安装身份的随包候选、采用历史与带请求键的撤销结果并存、跳过及待核对、安装与批准状态及伪造身份拒绝。第 8 节通过公开 Manifest／SDK 验固定 `selection` 缺 CAS、错分支及错动作版本被拒。实际接入须验证 A 创建、B 复用后 A 的旧凭据撤回被拒，同键重放只推进一次，移除 B 后旧凭据仍失效。基点 `pluginInstallHandlers` 只核可信 `user_action`，Kernel 允许嵌套调用原样继承。第 37／45 批按原分工在真实调用链上验证直接批准拒绝与上一层审计，保留 SPC-14、S-blueprint-consent-context 和 S-home-page-approval 的运行验收。SPC-15 按第 6.6 节验证实际签名和安装预览。
 
-**P-4 文件与验收。** 实施用 `packages/contracts/src/services/home.ts`、`packages/plugin-sdk/src/home-page.ts` 和 `tests/home-page-contract.test.ts`。`contracts/package.json`、SDK `index.ts` 及共享 API 快照按同批顺序接入，`platform/actions` 在本批工作树独立修改，最终集成时保留其他批已合入的增量。独占文件未接公开出口时只是待接候选。第 20 批交付时八个首页动作只有合同。第 37 批已由 [system.home 的宿主登记](../../apps/local-host/src/home-actions.ts)绑定，见[现行动作快照](../../tooling/gates/actions/host-actions.tsv)。此处必要接入是公开合同、SDK 及共用声明校验，范围不含新运行服务、数据库、iframe、网关或批准流程。
+**P-4 文件与验收。** 实施用 `packages/contracts/src/services/home.ts`、`packages/plugin-sdk/src/home-page.ts` 和 `tests/home-page-contract.test.ts`。`contracts/package.json`、SDK `index.ts` 及共享 API 快照按同批顺序接入，`platform/actions` 在本批工作树独立修改，最终集成时保留其他批已合入的增量。独占文件未接公开出口时只是待接候选。第 20 批交付时八个首页动作只有合同。第 37 批已由 [system.home 的宿主登记](../../apps/local-host/src/home-actions.ts)绑定，见现行动作快照（`tooling/gates/actions/host-actions.tsv`）（已随第 113 批 `113-2` 退役）。此处必要接入是公开合同、SDK 及共用声明校验，范围不含新运行服务、数据库、iframe、网关或批准流程。
 
 SPC-C06 经公开 `services/home` 和 Kernel `compileActionSchema` 验精确页面与动作版本、摘要形状、批准回读／恢复输入、身份字段拒绝和 user-only 声明。经公开 SDK 验路径穿越／重名、错误入口与类型、单文件和合计 UTF-8 字节超限、引用缺 provider 或重复。可用 `surfaceCompositionActions.compose` 公开 schema 验 `{ slot: { kind: "home" } }`，以 `/presentation` 检查真实 values 形状。没有真实页面执行入口时，以上只记合同和静态证据。
 

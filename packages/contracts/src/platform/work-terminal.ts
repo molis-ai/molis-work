@@ -3,6 +3,7 @@ import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js"
 import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, type SubjectContextAnswer } from "./plugin-manifest.js";
 import type { PluginTerminalProgram } from "./plugin-host-services.js";
+import { OWNED_TEXT_REF_SCHEMA } from "./ui-text.js";
 
 /** The Host's own provider for object work terminals (batch 44 item 4, PEQ-17). */
 export const WORK_TERMINAL_PROVIDER_ID = "system.work-terminal";
@@ -77,6 +78,8 @@ export interface WorkTerminalOpenResult {
   readonly panel_id: string;
   readonly key: string;
   readonly started: boolean;
+  /** A plugin's approved operation is changing this folder right now (batch 109-2 B4): the platform's sentence and that plugin's own name. */
+  readonly folder_busy?: import("./plugin-reviews.js").PluginFolderBusyNotice;
 }
 export interface WorkTerminalCloseInput {
   readonly plugin_id: string;
@@ -199,7 +202,8 @@ export const workTerminalActions = {
       },
       required: ["plugin_id", "subject"], additionalProperties: false,
     }),
-    { type: "object", properties: { panel_id: id, key: keySchema, started: { type: "boolean" } },
+    { type: "object", properties: { panel_id: id, key: keySchema, started: { type: "boolean" },
+      folder_busy: { type: "object", properties: { text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }, required: ["text", "plugin_text"], additionalProperties: false } },
       required: ["panel_id", "key", "started"], additionalProperties: false },
   ),
   close: platformTerminalAction<WorkTerminalCloseInput, { closed: true }>(

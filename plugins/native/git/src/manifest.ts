@@ -1,16 +1,8 @@
-import { GIT_ACTIONS } from "./action-definitions.js";
+import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import {
-  CODING_CHANGESET_TYPE,
-  DIFF_CHANGESET_SCHEMA_VERSION,
-  DIFF_CHANGESET_TYPE,
-  GIT_RESULT_SCHEMA_VERSION,
-  GIT_RESULT_TYPE,
-  workspaceReadActions,
-  prepareGitIndexCapability,
-  readGitResultsCapability, prepareGitOperationCapability, readGitOperationsCapability,
-} from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
 import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
 
@@ -51,18 +43,32 @@ export const gitManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-git-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    { permission: "artifact:read", required: true, reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
-    { permission: "artifact:write", required: true, reason: "保存工作区的固定差异与已确定的 Git 操作结果", reason_text: { key: "git.permission.artifact-write.reason" } },
-    { permission: "storage:private", required: true, reason: "在本地保存你选中的固定差异、提交说明和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
-    { permission: "workspace:read", required: true, reason: "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
+    { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
+    { permission: "artifact:write", reason: "保存工作区的固定差异与已确定的 Git 操作结果", reason_text: { key: "git.permission.artifact-write.reason" } },
+    { permission: "storage:private", reason: "在本地保存你选中的固定差异、提交说明和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
+    { permission: "workspace:read", reason: "只读查看项目关联目录的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
     // Starting a review only: whether the stage or the Git operation happens is a person's to approve, every time (PG-009).
-    { permission: "review:git-index", required: true, reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
-    { permission: "review:git-operation", required: true, reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    { permission: "review:git-index", reason: "发起暂存或取消暂存的操作审阅，经你明确批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
+    { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
+    { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
+    { permission: "review:git-integration", reason: "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
+    // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
+    { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],
+  vcs: { programs: ["git", "gh"] },
+  // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
+  reviews: { kinds: [
+    { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
+      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id, version: gitActions.reconcileIndex.version } },
+    { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
+    // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
+    { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
+    { kind: "git-integration", document: "file-changes", title_text: { key: "git.review.git-integration.title" }, writes_workspace: true },
+  ] },
   capabilities: {
     provides: [],
-    consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.git.capability_id, prepareGitIndexCapability.capability_id, readGitResultsCapability.capability_id,
-      prepareGitOperationCapability.capability_id, readGitOperationsCapability.capability_id, "diff.state"],
+    consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.file.capability_id, "diff.state"],
   },
   actions: GIT_ACTIONS,
   artifacts: { produces: [], consumes: [] },

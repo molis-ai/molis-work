@@ -1,8 +1,9 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
 import type { PrologueUsageReceipt } from "../inference.js";
 import { closeInputs, noteInputEvent, steerOf } from "./prologue-inputs.js";
-import type { ModelEvent } from "@prologue/sdk";
+import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
 export type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
 import type {
@@ -29,17 +30,7 @@ import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
  */
 
 /** The Prologue control states this adapter maps from. */
-export type PrologueControlState =
-  | "running"
-  | "pausing"
-  | "paused"
-  /** The Run sleeps on its own until a time and then goes on (runtime `sleep`); not waiting for a person. */
-  | "sleeping"
-  | "stopped"
-  | "cancelled"
-  | "completed"
-  | "failed"
-  | "reconcile-required";
+export type PrologueControlState = AgentControlState;
 
 /** The event shapes this projection reads. Anything else is left alone. */
 export type PrologueEvent =
@@ -734,7 +725,6 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn", "inputs-acknowledged"].map(type => [type, () => false])),
 };
 
-const TERMINAL_STREAM_PHASES: ReadonlySet<AgentRunPhase> = new Set(["completed", "failed", "cancelled", "stopped"]);
 const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usage", "usage-recorded", "compaction-usage-recorded", "memory-context"]);
 
 /**
@@ -743,7 +733,7 @@ const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usa
  * events are ignored so an ended round can never resurrect back to running or waiting.
  */
 export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, at: string | null, readCall?: ApprovalCallReader): boolean {
-  if (TERMINAL_STREAM_PHASES.has(state.phase) && !POST_TERMINAL_EVENTS.has(event.type)) {
+  if (isTerminalAgentPhase(state.phase) && !POST_TERMINAL_EVENTS.has(event.type)) {
     return false;
   }
   const waited = state.retry_wait !== undefined && ENDS_RETRY_WAIT.has(event.type);

@@ -61,9 +61,9 @@ test("W5-01-CODING-09 Audit #10 Coding declares the artifact-document role and S
   assert.ok(codingManifest.actions?.some(row => Object.is(row, codingResultDocument)), "Coding's Manifest declares the contract's definition");
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(shelfManifest)));
   assert.deepEqual(manifest.capabilities.consumes, []);
-  assert.ok(manifest.permissions.some(row => row.permission === "actions:invoke" && row.required), "Shelf requires actions:invoke for role discovery");
+  assert.ok(manifest.permissions.some(row => row.permission === "actions:invoke"), "Shelf declares actions:invoke for role discovery");
   for (const permission of codingResultDocument.action.permissions) {
-    assert.ok(manifest.permissions.some(row => row.permission === permission && row.required), `Shelf's Manifest requires ${permission}`);
+    assert.ok(manifest.permissions.some(row => row.permission === permission), `Shelf's Manifest declares ${permission}`);
   }
   assert.deepEqual(shelfRuntimeActions.preview.action.audiences, ["user", "agent", "workflow", "mcp"], "Shelf's own actions are not changed");
 });

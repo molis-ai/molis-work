@@ -1,3 +1,4 @@
+import { lstatOrNull } from "../file-reads.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { SCHEMA_VERSION, INSTALLER_ID } from "./home-contract.js";
 import type { MolisWorkHomeInstallOptions, MolisWorkHomeInstallResult, MolisWorkHomeInstallStatus, MolisWorkHomeInstallStep, TextMutation, PromotedRelease, InstallManifest, InspectedSource } from "./home-contract.js";
 import { inspectSource, safeReleaseName } from "./home-source.js";
 import { inspectRelease, createRelease, promoteRelease, rollbackPromotedRelease } from "./home-release.js";
-import { ensureDirectory, writeOwnedText, readInstalledRelease, replaceOwnedJson, pathState, rollbackTextMutations } from "./home-files.js";
+import { ensureDirectory, writeOwnedText, readInstalledRelease, replaceOwnedJson, rollbackTextMutations } from "./home-files.js";
 import { launcherSource } from "./home-launcher.js";
 import { keepPreviousRelease, liftRollbackHold } from "./home-rollback.js";
 import { resolveConfiguredHome } from "../product-home.js";
@@ -111,7 +112,7 @@ export async function installMolisWorkHome(
     if ((releaseChanged || installChanged) && await liftRollbackHold(homeDirectory)) removedPaths.push(path.join(configDirectory, "rollback-hold.json"));
 
     const obsoletePostInstallSelections = path.join(configDirectory, "postinstall-project-selections");
-    const obsoleteState = await pathState(obsoletePostInstallSelections);
+    const obsoleteState = await lstatOrNull(obsoletePostInstallSelections);
     if (obsoleteState?.isDirectory()) {
       try {
         await fs.rm(obsoletePostInstallSelections, { recursive: true, force: true });

@@ -2,7 +2,7 @@ import { lstatSync, realpathSync, type Stats } from "node:fs";
 import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { listProjectRoots, partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { homeSqlitePath, readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace, readStorageSpace, snapshotFileStat, withSqliteLibraryTransaction, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ARTIFACT_HOME_SCHEMA, boundArtifactRootRow, type artifactRowReplication } from "./plugin-artifact-row-sql.js";
 import type { ArtifactRootStore } from "./plugin-artifact-row-transaction.js";
 import type { ProjectArtifactRoot } from "./plugin-artifact-root.js";
@@ -21,8 +21,8 @@ export interface ArtifactHomeLibrary {
   readonly root: ProjectArtifactRoot;
   readonly triggers: ReadonlyMap<string, string>;
   readonly replication: ReturnType<typeof artifactRowReplication>;
-  /** The partition whose own library this is (`databases.partition`); absent for a Home library shared by every project. */
-  readonly partition_id?: string;
+  /** The partition whose own library this is (`databases.partition`). */
+  readonly partition_id: string;
 }
 
 const attached = ARTIFACT_HOME_SCHEMA;
@@ -43,9 +43,8 @@ function assertSpace(db: SqliteDatabase, library: ArtifactHomeLibrary, projectId
 export function artifactRootStore(project: ProjectLibrary, library: ArtifactHomeLibrary, projectId: string): ArtifactRootStore | undefined {
   const db = project.journal?.writer.db;
   const path = partitionDatabasePath(library.home, projectId);
-  // A partition's own library joins only its own partition's main database; a Home library is the one file at the Home's store.
-  const libraryPath = library.partition_id === undefined ? homeSqlitePath(library.home, library.storeName)
-    : library.partition_id === projectId ? partitionLibraryPath(partitionRoot(library.home, projectId), library.storeName) : undefined;
+  // A partition's own library joins only its own partition's main database.
+  const libraryPath = library.partition_id === projectId ? partitionLibraryPath(partitionRoot(library.home, projectId), library.storeName) : undefined;
   if (!db || db !== project.db || project.journal?.project_id !== projectId || !project.path || project.path === ":memory:"
     || !lstatSync(project.path).isFile() || realpathSync(project.path) !== path || resolve(db.name) !== resolve(project.path)
     || library.path !== libraryPath) return undefined;
@@ -57,7 +56,7 @@ export function artifactRootStore(project: ProjectLibrary, library: ArtifactHome
       withSqliteLibraryTransaction(db, {
         path: library.path, schema: attached, identity: { database: projectFile, library: library.identity },
         check: () => assertSpace(db, library, projectId),
-      }, () => run(boundArtifactRootRow(db, library.root, library.triggers, library.replication, projectId, id)));
+      }, () => run(boundArtifactRootRow(db, library.root, library.triggers, library.replication, id)));
     },
   };
 }

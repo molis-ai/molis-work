@@ -9,7 +9,7 @@ import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlu
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { CODING_PLAN_TYPE, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -32,7 +32,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const starts: AgentStartRequest[] = [];
   // The one writer directory the Host lists; the other writer actions are not asked here.
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
-    if (definition.capability_id === writerDirectoryCapabilities.list.capability_id) return [{ worktree_id: "writer-a", canonical_path: home + "-other", branch: "writer/a", base_commit: "abc123" }];
+    if (definition.capability_id === gitActions.writersList.capability_id) return [{ worktree_id: "writer-a", canonical_path: home + "-other", branch: "writer/a", base_commit: "abc123" }];
     throw new Error(`Unexpected action ${definition.capability_id}`);
   });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: activeHome, projectId: DEMO_PROJECT_ID, actions: writerActions, actorId: "web-user",
@@ -144,7 +144,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     assert.equal((await request("/plan/confirm", "POST", { expected_revision: 3 })).status, 200);
     const parallel = { plan_revision:3, intent:"parallel", writer_assignments:[{worktree_id:"writer-a",task:"只核对既定运费边界并补测试"}] };
     assert.equal((await start({...parallel,writer_assignments:[]})).status,400);assert.equal(starts.length,1);
-    assert.equal((await start(parallel)).status, 200);assert.equal(starts.length, 2);
+    response = await start(parallel);assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(starts.length, 2);
     assert.equal(starts[1].role_id,"writers");assert.equal(starts[1].subagent_workspaces?.[0]?.directory.canonical_path,home+"-other");
     assert.ok(starts[1].task.startsWith("检查并修复边界"));assert.ok(starts[1].task.includes(parallel.writer_assignments[0].task));
     assert.equal((await start(parallel)).body.existing,true);assert.equal(starts.length,2,"confirmed parallel Plan retry must not redispatch children");

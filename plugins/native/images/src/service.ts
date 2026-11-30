@@ -1,5 +1,5 @@
 import type {PluginSyncContext, PluginSyncClient} from "@molis-ai/molis-work-contracts/platform/plugin";
-import {validatePortableImage} from "./sync-files.js";
+import { portableImageBytes } from "./portable-record.js";
 import { createHash, randomUUID } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginExecutionControl, PluginOwnerFilesClient, PluginImageGenerationClient, PluginBackgroundClient, PluginDueClient, PluginDueOutcome } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -174,7 +174,7 @@ export class ImagesService {
     const snapshot=this.getJob(projectId,id),sync=this.options.sync;
     const retained=sync?{spaceId:sync.spaceId,job:snapshot,authorize:()=>sync.assertActive(),images:snapshot.images.map(image=>{
       const bytes=this.options.files.read(`${IMAGES_ASSETS}/${image.filename}`);if(!bytes||bytes.byteLength!==image.byte_length)throw imagesErrors.invalid("原图片缺失，删除未执行。");
-      const portable={id:image.id,mime_type:image.mime_type,byte_length:image.byte_length,data_base64:Buffer.from(bytes).toString('base64')};validatePortableImage(portable);return portable;
+      const portable={id:image.id,mime_type:image.mime_type,byte_length:image.byte_length,data_base64:Buffer.from(bytes).toString('base64')};portableImageBytes(portable);return portable;
     })}:undefined;
     const job = await this.write(control, store => store.deleteJob(snapshot.id,retained));
     if (job.images.length) {

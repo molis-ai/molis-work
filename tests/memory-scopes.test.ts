@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { MemoryService, characterOwner, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import { MEMORY_SETTING_KEYS, memorySettingActions } from "@molis-ai/molis-work-service-memory";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
+import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0]) {
   const env = await memoryServiceHome(t, { projects: ["project-q4", "project-q1"], projectTitle: async id => id === "project-q4" ? "Q4 plan" : "Q1 plan" });
@@ -128,20 +125,17 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
 
 // Ordinary platform Memory reads, writes and management remain closed to plugin callers.
 // C2 separately exposes owner-bound learning enqueue/form; directory visibility does not supply a project or source owner.
-// This issued Home plugin proves the project-scope refusal; formation-owner and installation gates have their own C2 regressions.
+// This issued project plugin (a plugin runs in a partition, batch 109-3) proves the source-owner refusal; formation-owner and installation
+// gates have their own C2 regressions.
 
 test("only owner-bound learning commands are offered to plugins; personal preference reads are listed as unavailable", { timeout: 60_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-plugin-actions-"));
   // A plugin that declares and holds every memory permission, started by the Host: the call context it presents carries the caller the Host issued it.
-  const tables = callerPlugin("memorytables", "home", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [tables.definition] } });
-  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
-  const client = host.homeActionClient();
-  const probe = registerProbe(host.actionRegistry(), "home");
-  await host.homePlugins!.ready();
-  const plugin: ActionCallContext = callAs(await issuedCaller(probe, tables), [...MEMORY_PERMISSIONS]);
-  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: [...MEMORY_PERMISSIONS] };
-  const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: null, audience: "agent", permissions: [...MEMORY_PERMISSIONS] };
+  const tables = callerPlugin("memorytables", "project", Object.fromEntries(MEMORY_PERMISSIONS.map(permission => [permission, true])));
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [tables.definition] } });
+  const project = await f.project("Memory plugin actions"), host = f.host, reference = project.reference, client = host.actionClient(reference);
+  const plugin: ActionCallContext = await projectPluginCaller(host, reference, tables, [...MEMORY_PERMISSIONS]);
+  const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [...MEMORY_PERMISSIONS] };
+  const agent: ActionCallContext = { actor_id: "agent:coding-1", actor_kind: "runtime", project_id: project.project_id, audience: "agent", permissions: [...MEMORY_PERMISSIONS] };
   const ofMemory = (views: readonly { provider: { provider_id: string }; capability_id: string }[]) => views.filter(view => view.provider.provider_id === MEMORY_PROVIDER_ID).map(view => view.capability_id).sort();
 
   // The ordinary memory actions still have no plugin audience; the two C2 source-owner commands are separate.
@@ -154,7 +148,7 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   const learning = ["memory.learning.enqueue", "memory.learning.form"];
   const preferenceRead = memorySettingActions.read.capability_id;
   for (const [views, ordinary] of [
-    [await client.discover(plugin), learning], [await host.inspectActions(plugin), learning],
+    [await client.discover(plugin), learning], [await host.inspectActions(plugin, reference), learning],
     [await client.discover(agent), ["memory.list", "memory.recall", "memory.write"]],
   ] as const) {
     assert.deepEqual(ofMemory(views), [...ordinary, preferenceRead].sort());
@@ -173,9 +167,9 @@ test("only owner-bound learning commands are offered to plugins; personal prefer
   await assert.rejects(call(memoryActions.recall, { query: "表格 日期 排序" }), forbidden);
   await assert.rejects(call(memoryActions.list, {}), forbidden);
   await assert.rejects(call(memoryActions.change, { memory_id: "m1", action: "remove" }), forbidden);
-  // This issued Home plugin has no project source owner; the existing project-scope gate refuses both commands.
-  await assert.rejects(call(memoryLearningActions.enqueue, { session_id: "not-owned-session", run_id: "not-owned-run" }), { code: "actions.project_required" });
-  await assert.rejects(call(memoryLearningActions.form, { session_id: "not-owned-session", run_id: "not-owned-run", task_key: "not-owned-task" }), { code: "actions.project_required" });
+  // This issued project plugin is not the source owner of a session it does not own; the source-owner gate refuses both commands.
+  await assert.rejects(call(memoryLearningActions.enqueue, { session_id: "not-owned-session", run_id: "not-owned-run" }), { code: "memory.forbidden" });
+  await assert.rejects(call(memoryLearningActions.form, { session_id: "not-owned-session", run_id: "not-owned-run", task_key: "not-owned-task" }), { code: "memory.forbidden" });
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, []);
   assert.deepEqual((await asPerson.invoke(memoryActions.candidates, {})).candidates, []);
 });

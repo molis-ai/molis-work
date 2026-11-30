@@ -228,7 +228,7 @@ test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each on
   // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
   assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
-  assert.deepEqual(issuesManifest.permissions.find(row => row.permission === "model:invoke")?.required, false);
+  assert.ok(issuesManifest.permissions.some(row => row.permission === "model:invoke"), "Issues declares model:invoke");
   for (const [route_id, path, permission] of [["issues.name_draft", "/name-draft", "issues:write"], ["issues.suggest_name", "/suggest-name", "issues:read"]]) {
     // The draft carries its pictures, so the route reads a body that size (batch 108: partition routes otherwise read the small default).
     assert.deepEqual(issuesManifest.routes?.find(route => route.route_id === route_id), { route_id, method: "POST", path, permission, max_body_bytes: ISSUE_BODY_BYTES });

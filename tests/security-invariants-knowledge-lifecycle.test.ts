@@ -12,6 +12,7 @@ import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/mo
 import { knowledgeActions, type KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
@@ -137,13 +138,14 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   const reader = defineSubjectContextAction("quality.read", 1, "quality_piece", "资料", [permission]);
   const definition = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "来源探针", kind: "app",
     publisher: { publisher_id: "example", signature: "quality-source" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, required: true, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", summary: "", updated_at: null, content: "context", open: null }]) },
       { ...reader, handle: () => subjectContext({ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", content: "只有当前来源获准时才交模型。" }) },
     ] }; } });
-  const home = await openTestHome(t, { host: { pluginFixtures: { home: [definition] } } }), project = await home.createProject("来源撤销", [id]);
-  const platform = await home.host.homePlugins!.ready(), install = home.host.homePlugins!.installation(id)!;
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [definition] } } }), project = await home.createProject("来源撤销");
+  // The source runs in each partition (batch 109-3): its instance in this project.
+  const { platform, install } = await grantPartitionFixture(home.host, project, id);
   const prefix = `/projects/${project.project_id}`;
   const listed = await untilSetup(async () => {
     const result = await home.web.get<KnowledgeCardsResponse>(prefix + "/api/knowledge/overview");

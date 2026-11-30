@@ -18,6 +18,12 @@ import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
 
 /**
+ * The body a plugin route reads when its Manifest declares no `max_body_bytes` (12 MiB UTF-8 bytes, room for image-bearing input), the same for
+ * every instance in every project (batch 109, user 2026-11-28). A route may declare a smaller or a larger limit; each plugin also validates its input.
+ */
+export const PLUGIN_ROUTE_DEFAULT_BODY_BYTES = 12 * 1024 * 1024;
+
+/**
  * What the instance that owns a Runtime plugin's routes adds around the shared operations. The operations know no plugin and no
  * project: whatever belongs to one plugin, or to the project's input graph, is handed in here by the caller. An instance with
  * nothing to add passes nothing.
@@ -33,8 +39,8 @@ export interface RuntimePluginRouteHooks {
  */
 interface RuntimePluginRouteControls {
   execution?: PluginExecutionControl;
-  /** `maxBytes` is the route's declared `max_body_bytes`, when it declares one. */
-  readBody?(request: IncomingMessage, maxBytes: number | undefined): Promise<unknown>;
+  /** `maxBytes` is the route's declared `max_body_bytes`, or `PLUGIN_ROUTE_DEFAULT_BODY_BYTES` when it declares none. */
+  readBody?(request: IncomingMessage, maxBytes: number): Promise<unknown>;
   /** Ends this call (its `execution.signal`): a streamed route uses it when the plugin stops or its progress overflows. */
   stop?(): void;
 }
@@ -156,7 +162,7 @@ export async function dispatchRuntimePluginRoute(
   let body: unknown;
   if (!["GET", "HEAD"].includes(request.method ?? "GET")) {
     try {
-      body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebBody(request, maxBytes)))(request, match.max_body_bytes ?? undefined);
+      body = await (controls.readBody ?? ((request, maxBytes) => readLocalWebBody(request, maxBytes)))(request, match.max_body_bytes ?? PLUGIN_ROUTE_DEFAULT_BODY_BYTES);
       body = takeNamedSkills(takeOriginalInput(body, active.install_id, controls.execution), active.install_id, controls.execution);
     }
     catch (error) {

@@ -7,14 +7,14 @@ import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionView, type BoundActionClient,
   type WorkExecutorRole, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
 // specs/archive/repository-anti-corruption PG-036 (C8-3): the Assistant carries a work in any plugin that publishes the work-executor protocol,
 // found by the roles' types and kept by the plugin's id. These tests speak the protocol with a plugin that is not Coding.
@@ -363,12 +363,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
   assert.equal(shown, "按文档实现");
 });
 
-
 test("MEM-35 executor supplements bind personal provenance to the installed generic action's exact version; absent installation and revoked grants refuse it", { timeout: 60_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("原输入转交");
-  const system = ensureSystemAgentService(home.host, home.home); await system.ready;
-  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
-    agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
   const exec = fakeExecutor(), permission = "fixture-executor:write";
   const definitions = roleDefinitions(PLUGIN, KIND, [permission]).map(definition => ({ ...definition,
     version: roleOfCapability(PLUGIN, definition.capability_id) === "run.control" ? 13 : definition.version }));
@@ -379,14 +374,18 @@ test("MEM-35 executor supplements bind personal provenance to the installed gene
   } }));
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN, version: "1.0.0", name: "样例 Agent", kind: "app",
     publisher: { publisher_id: "example", signature: "executor-original" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, required: false, reason: "执行用户的工作" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission, reason: "执行用户的工作" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: definitions },
     async start() { return { kind: "app", actions: handlers }; } });
-  const repository = await home.host.withProject(project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: home.host.actionRegistry(project.reference), project_id: project.project_id } });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [permission] }).install;
+  // Batch 109-3: a project's plugin runs in the project's own partition, whose plugin host alone keeps it running (a bare Runtime's
+  // "running" reaches the Home's install table as installed). The executor is a Host fixture run there, granted as the person's settings do.
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("原输入转交");
+  const system = ensureSystemAgentService(home.host, home.home); await system.ready;
+  const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home, agentHost: system.agentHost,
+    agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
+  const { platform, install: installed } = await grantPartitionFixture(home.host, project, PLUGIN, [permission]);
+  const runtime = platform.runtime, repository = await home.host.withProject(project.reference, opened => pluginInstallRecords(opened.store.db));
   try {
-    await runtime.start(installed.install_id);
     const caller = { project_ref: project.reference };
     const first = await service.send({ executor: { kind: "plugin", plugin_id: PLUGIN }, scope: { kind: "project", project_id: project.project_id },
       text: "先检查", request_id: randomUUID() }, caller);

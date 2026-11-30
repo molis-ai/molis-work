@@ -4,13 +4,18 @@ import test, { type TestContext } from "node:test";
 import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelFailure, PluginModelRequest, PluginModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe, person } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
+// The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin) and is called as the person there;
+// connections and model settings stay the Home's, so `request` reaches the Home's own paths.
 async function fixture(t: TestContext) {
-  const probe = homeProbe("model-selection");
-  const served = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(served.host, probe);
+  const probe = homeProbe("model-selection", undefined, "project");
+  const partition = await servePartition(t, [probe.definition], { completeText: undefined }, "Model selection");
+  await partition.grant(probe);
+  const served = { ...partition, request: partition.homeRequest };
+  const client = served.host.actionClient(served.space.reference), caller = person(probe.permissions, served.space.project_id);
   const makeProvider = async (id: string, name: string) => {
     const key = randomUUID(), server = await startModelStandIn(key, name);
     t.after(() => server.close());
@@ -33,9 +38,9 @@ async function fixture(t: TestContext) {
   const model = probe.contexts.at(-1)!.services!.model!;
   const call = (request: PluginModelRequest = {}) => {
     probe.behavior.ask = async context => (await context.services!.model!.complete(instructed(probe.instruction, "材料"), request)).text;
-    return served.host.homeActionClient().invoke(person(probe.permissions), probe.ask, {});
+    return client.invoke(caller, probe.ask, {});
   };
-  return { ...served, probe, model, first, second, call };
+  return { ...served, probe, model, first, second, call, client, caller };
 }
 
 test("W5-01-SEL-01 an explicit Runtime model selection reaches only that configured provider and model; the default is unchanged", { timeout: 60_000 }, async t => {
@@ -71,20 +76,20 @@ test("W5-01-SEL-02 malformed, missing, disabled and disconnected selections send
 });
 
 test("W5-01-SEL-03 changing the caller's selection while beforeEffect yields cannot change the request's model", { timeout: 60_000 }, async t => {
-  const { host, probe, first, second } = await fixture(t);
+  const { client, caller, probe, first, second } = await fixture(t);
   const selection = { ...second.selection };
   probe.behavior.ask = async context => {
     const pending = context.services!.model!.complete(instructed(probe.instruction, "材料"), { selection });
     Object.assign(selection, first.selection);
     return (await pending).text;
   };
-  assert.equal(await host.homeActionClient().invoke(person(probe.permissions), probe.ask, {}), "B selected");
+  assert.equal(await client.invoke(caller, probe.ask, {}), "B selected");
   assert.deepEqual(second.server.requests.map(request => request.model), ["second-model"]);
   assert.equal(first.server.requests.length, 0);
 });
 
 test("W5-01-SHM-02 / W5-01-SEL-03 a selected model whose connection changes while it answers cannot hand its result to the plugin", { timeout: 60_000 }, async t => {
-  const { home, host, probe, first, second } = await fixture(t);
+  const { home, client, caller, probe, first, second } = await fixture(t);
   let handed = false, disconnected = false;
   probe.behavior.ask = async context => {
     const answer = await context.services!.model!.complete(instructed(probe.instruction, "材料"), { selection: second.selection, onText() {
@@ -103,7 +108,7 @@ test("W5-01-SHM-02 / W5-01-SEL-03 a selected model whose connection changes whil
     context.services!.storage!.set("answer", answer.text);
     return answer.text;
   };
-  await assert.rejects(host.homeActionClient().invoke(person(probe.permissions), probe.ask, {}), { code: "actions.configuration_changed" });
+  await assert.rejects(client.invoke(caller, probe.ask, {}), { code: "actions.configuration_changed" });
   assert.equal(disconnected, true);
   assert.equal(handed, false);
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("answer"), null);

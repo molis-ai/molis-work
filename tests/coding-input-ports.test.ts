@@ -41,7 +41,7 @@ function modelReader() {
   let client: PluginModelClient | undefined;
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: "com.example.modelreader", version: "1.0.0", name: "modelreader", kind: "app",
     publisher: { publisher_id: "example", signature: "example-modelreader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "model:read", required: true, reason: "Lists the models" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: "model:read", reason: "Lists the models" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] };
   const definition: PluginDefinition = { manifest, async start(context) { client = context.services?.model; return { kind: "app", views: [], actions: [], routes: [] }; } };
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
@@ -60,7 +60,7 @@ const registration = (service: Pick<ActionService, "registerProvider" | "invoke"
 
 test("W5-01-CODING-23 PG035-07 Coding declares model:read, model:invoke only as optional for its two explicit drafts, and lists the draft, Goals and Characters actions it reads through under consumes", () => {
   const modelPermissions = codingManifest.permissions.filter(declared => declared.permission.startsWith("model:"));
-  assert.deepEqual(modelPermissions.map(({ permission, required }) => ({ permission, required })), [{ permission: "model:read", required: true }, { permission: "model:invoke", required: false }]);
+  assert.deepEqual(modelPermissions.map(({ permission }) => ({ permission })), [{ permission: "model:read" }, { permission: "model:invoke" }]);
   // model:invoke is for the platform's draft action alone (the commit message, the digest of earlier rounds); no action of Coding's
   // asks the model for text itself: a call to complete() needs an own action that declares model:invoke.
   for (const action of codingManifest.actions) assert.equal(action.action.permissions.includes("model:invoke"), false, `${action.capability_id} does not declare model:invoke`);
@@ -207,7 +207,7 @@ async function consumers() {
   const plugin = (name: string, consumes: string[]): PluginDefinition => ({
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
       publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "artifact:read", required: false, reason: "Reads the Characters it is shown" }], capabilities: { provides: [], consumes },
+      permissions: [{ permission: "artifact:read", reason: "Reads the Characters it is shown" }], capabilities: { provides: [], consumes },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], routes: [] },
     async start(context) { contexts.set(name, context); return { kind: "app", actions: [], routes: [] }; } });
   const start = async (name: string, consumes: string[], grants: string[]) => {

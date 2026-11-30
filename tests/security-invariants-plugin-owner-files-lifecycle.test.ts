@@ -5,26 +5,29 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { grantOwnerFiles, ownerFileActions, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { partitionOwnerFiles, partitionOwnerFilesProbe, withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";
+import { grantOwnerFiles, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+
+// The probes are per-partition plugins (batch 109-3: no Home runtime runs an ordinary plugin; a per-partition instance has files of its own
+// in its partition, `partitionOwnerFiles`), called as the person in their project.
 
 test("SHF-IO-S04 wrong action operation, missing declared/caller permission and another installation cannot use this client", async t => {
-  const probe = ownerFilesProbe(), other = ownerFilesProbe("foreignowner");
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry(), other.entry()] } });
-  await grantOwnerFiles(host, probe); await grantOwnerFiles(host, other);
-  const client = probe.client(), actions = host.homeActionClient();
-  for (const action of [probe.queryWrite, probe.undeclared]) await assert.rejects(actions.invoke(probe.caller(), action, {}), { code: "actions.forbidden" });
-  await assert.rejects(actions.invoke({ ...probe.caller(), permissions: [probe.read] }, probe.writeAction, {}), { code: "actions.forbidden" });
+  const probe = partitionOwnerFilesProbe(), other = partitionOwnerFilesProbe("foreignowner");
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry(), other.entry()] } });
+  const { space, root } = await partitionOwnerFiles(f, probe); await grantOwnerFiles(f.host, space, other);
+  const client = probe.client(), actions = f.host.actionClient(space.reference), caller = probe.caller(space.project_id), otherCaller = other.caller(space.project_id);
+  for (const action of [probe.queryWrite, probe.undeclared]) await assert.rejects(actions.invoke(caller, action, {}), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke({ ...caller, permissions: [probe.read] }, probe.writeAction, {}), { code: "actions.forbidden" });
   other.behavior.write = () => client.write(writer => writer.mkdir("documents"));
   other.behavior.read = () => client.list("documents");
-  await assert.rejects(actions.invoke(other.caller(), other.writeAction, {}), { code: "actions.forbidden" });
-  await assert.rejects(actions.invoke(other.caller(), other.readAction, {}), { code: "actions.forbidden" });
-  assert.equal(existsSync(join(home, probe.owner_files.store_name)), false);
+  await assert.rejects(actions.invoke(otherCaller, other.writeAction, {}), { code: "actions.forbidden" });
+  await assert.rejects(actions.invoke(otherCaller, other.readAction, {}), { code: "actions.forbidden" });
+  assert.equal(existsSync(root), false);
 });
 
 test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired inherited ALS never extend authority", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), unhandled: unknown[] = [], escaped: PluginOwnerFilesWriter[] = [];
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root, space } = await partitionOwnerFiles(f, probe), unhandled: unknown[] = [], escaped: PluginOwnerFilesWriter[] = [];
   const observe = (error: unknown) => unhandled.push(error); process.on("unhandledRejection", observe); t.after(() => { process.off("unhandledRejection", observe); });
   await run.write(writer => { escaped.push(writer); writer.writeFile("catalog.json", Buffer.from("original"), "create"); });
   assert.throws(() => escaped[0]!.removeTree("catalog.json"), { code: "actions.expired" });
@@ -47,16 +50,16 @@ test("SHF-IO-S05 writer return, throw, microtask, later valid action and expired
     void fire.promise.then(() => { try { client.read("catalog.json"); } catch (error) { afterAction = error; } finally { timerFinished.resolve(); } });
     return "scheduled";
   };
-  assert.equal(await host.homeActionClient().invoke(probe.caller(), probe.readAction, {}), "scheduled");
+  assert.equal(await f.host.actionClient(space.reference).invoke(probe.caller(space.project_id), probe.readAction, {}), "scheduled");
   fire.resolve(); await timerFinished.promise;
   assert.ok(afterAction instanceof ActionError); assert.equal(afterAction.code, "actions.expired");
-  assert.equal(readFileSync(join(home, probe.owner_files.store_name, "catalog.json"), "utf8"), "original");
-  assert.equal(readFileSync(join(home, probe.owner_files.store_name, "documents/legal"), "utf8"), "before promise");
+  assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
+  assert.equal(readFileSync(join(root, "documents/legal"), "utf8"), "before promise");
 });
 
 test("SHF-IO-S04 every writer primitive rechecks the original signal inside a synchronous callback", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { root, space } = await partitionOwnerFiles(f, probe);
   const abort = new AbortController(); let checked = false;
   probe.behavior.write = client => client.write(writer => {
     writer.writeFile("catalog.json", Buffer.from("legal prefix"), "create");
@@ -66,17 +69,16 @@ test("SHF-IO-S04 every writer primitive rechecks the original signal inside a sy
     checked = true;
   });
   // The gateway may also reject the now-cancelled command; its callback's own assertions must still have run.
-  await host.homeActionClient().invoke({ ...probe.caller(), signal: abort.signal }, probe.writeAction, {}).catch(error => { assert.equal(abort.signal.aborted, true); assert.ok(error); });
+  await f.host.actionClient(space.reference).invoke({ ...probe.caller(space.project_id), signal: abort.signal }, probe.writeAction, {}).catch(error => { assert.equal(abort.signal.aborted, true); assert.ok(error); });
   assert.equal(checked, true);
-  const root = join(home, probe.owner_files.store_name);
   assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "legal prefix");
   assert.equal(statSync(join(root, "catalog.json")).mode & 0o777, 0o600); assert.equal(existsSync(join(root, "documents")), false);
 });
 
 for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinstall"] as const) {
   test(`SHF-IO-S04 SHF-IO-S05 ${invalidation} inside the original beforeEffect barrier prevents create/update/delete/chmod and never revives an old client`, { timeout: 30_000 }, async t => {
-    const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-    const { platform, install } = await grantOwnerFiles(host, probe), run = ownerFileActions(host, probe);
+    const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+    const { platform, install, run, root, space } = await partitionOwnerFiles(f, probe), actions = f.host.actionClient(space.reference);
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("original"), "create"));
     const old = probe.client(), entered = deferred(), release = deferred(), abort = new AbortController();
     let started = false, paused = false, allowed = true, committed = false;
@@ -87,7 +89,7 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
         writer.writeFile("catalog.json", Buffer.from("bad"), "replace"); writer.setAccess("catalog.json", "readonly"); writer.removeTree("catalog.json");
       });
     };
-    const pending = host.homeActionClient().invoke({ ...probe.caller(), signal: abort.signal,
+    const pending = actions.invoke({ ...probe.caller(space.project_id), signal: abort.signal,
       validate_authority: async () => { if (started && !paused) { paused = true; entered.resolve(); await release.promise; } },
       assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); },
     }, probe.writeAction, {});
@@ -108,13 +110,12 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
       }
     } finally { release.resolve(); }
     await refused;
-    const root = join(home, probe.owner_files.store_name);
     assert.equal(committed, false); assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "original");
     assert.equal(statSync(join(root, "catalog.json")).mode & 0o777, 0o600); assert.equal(existsSync(join(root, "documents")), false);
     if (["stop", "revoke"].includes(invalidation)) { platform.runtime.grant(install.install_id, probe.permissions); await platform.supervisor.restart(probe.id); }
     if (!["cancel", "caller-revoke"].includes(invalidation)) {
       probe.behavior.write = () => old.write(writer => writer.removeTree("catalog.json"));
-      await assert.rejects(host.homeActionClient().invoke(probe.caller(), probe.writeAction, {}));
+      await assert.rejects(actions.invoke(probe.caller(space.project_id), probe.writeAction, {}));
     }
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("new action"), "replace"));
     assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "new action");
@@ -122,28 +123,32 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
 }
 
 test("SHF-IO-S02 SHF-IO-S07 RAC-307 stop callback loses file authority and upgrade cannot inherit a declaration by plugin id", async t => {
-  const probe = ownerFilesProbe(), installed = new Set<PluginDefinition>(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()], installed } });
-  const { platform, install } = await grantOwnerFiles(host, probe), run = ownerFileActions(host, probe);
+  const probe = partitionOwnerFilesProbe(), installed = new Set<PluginDefinition>(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()], installed } });
+  const { platform, install, run, root } = await partitionOwnerFiles(f, probe);
+  const perPartition = (version: string) => { const next = ownerFilesProbe("ownerprobe", "project", version); return withPartitionLibrary(next, next); };
   await run.write(writer => writer.writeFile("catalog.json", Buffer.from("keep"), "create"));
   let stopChecked = false;
   probe.behavior.stop = async context => {
     await assert.rejects(context.services!.ownerFiles!.write(writer => writer.removeTree("catalog.json")));
     stopChecked = true;
   };
-  // A different definition under the same plugin_id is not on the Host's list: one that declares the files in its own Manifest is refused,
-  // not started without them (RAC-307), and the plugin it would have replaced keeps running.
-  const replacement = ownerFilesProbe("ownerprobe", "home", "1.1.0");
-  installed.add(replacement.definition); // the test acts as the Host's code: the object may run in the process (S-75 ⑥); what is refused here is its declaration
-  await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: replacement.permissions }), /启动失败/u);
+  // A per-partition instance is given files by its own Manifest, under its installation in its partition (batch 108 §4.2③): the Home's
+  // start-list binding that refused a same-id definition's declaration (RAC-307) went with the Home runtime in batch 109-3. A new version
+  // that declares the same files reads this installation's, and nothing beyond its declared entries.
+  const replacement = perPartition("1.1.0");
+  installed.add(replacement.definition); // the test acts as the Host's code: the object may run in the process (S-75 ⑥)
+  await platform.runtime.upgrade({ install_id: install.install_id, definition: replacement.definition, grants: replacement.permissions });
   assert.equal(stopChecked, true);
-  assert.equal(replacement.contexts.length, 0, "its code never ran, so it read and wrote nothing");
-  assert.equal(platform.runtime.get(install.install_id).version, "1.0.0");
+  assert.equal(platform.runtime.get(install.install_id).version, "1.1.0");
+  assert.equal(Buffer.from(replacement.client().read("catalog.json")!).toString(), "keep");
+  assert.throws(() => replacement.client().read("../catalog.json"), { code: "host.owner_file_invalid" });
   // One that declares none starts, and has no files service: nothing is inherited from the plugin it replaces.
-  const plain = ownerFilesProbe("ownerprobe", "home", "1.2.0");
+  const plain = perPartition("1.2.0");
   const withoutFiles = plain.withoutFiles();
+  withoutFiles.manifest = { ...withoutFiles.manifest, upgrade_compatibility: { compatible_from_versions: ["1.1.0"], migratable_from_versions: [] } };
   installed.add(withoutFiles);
   await platform.runtime.upgrade({ install_id: install.install_id, definition: withoutFiles, grants: plain.permissions });
   assert.equal(plain.preflight[0]!.services?.ownerFiles, undefined);
   assert.equal(plain.contexts.at(-1)!.services?.ownerFiles, undefined, "a different same-id definition has no trusted binding");
-  assert.equal(readFileSync(join(home, probe.owner_files.store_name, "catalog.json"), "utf8"), "keep");
+  assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "keep");
 });

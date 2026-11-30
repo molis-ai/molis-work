@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, bindActionHandler, defineErrorCodes, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -11,9 +11,6 @@ import { FEED_INFORMATION_PLAN } from "./prompts.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
 export const feedInformationPlanErrors = defineErrorCodes("feed", { plan_reply_invalid: "upstream" });
-
-/** At most `max` whole characters: a two-unit character is never cut in half. */
-const wholeCharacters = (text: string, max: number) => [...text.slice(0, 2 * max)].slice(0, max).join("");
 
 /** The data the prompt describes stays bounded: at most this many sources, recent items and open Inbox entries. */
 const SOURCE_LIMIT = 20, ITEM_LIMIT = 20, INBOX_LIMIT = 20;
@@ -75,10 +72,10 @@ export function feedInformationPlanContext(state: FeedInformationPlanState, proj
   const recent = state.items.slice(0, ITEM_LIMIT);
   const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status)).slice(0, INBOX_LIMIT);
   const titleOf = (itemId: string) => recent.find(item => item.item_id === itemId)?.title ?? state.titleOf(itemId) ?? "";
-  const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: wholeCharacters(redactSecrets(item.title), 200), summary: cutHead(redactSecrets(item.summary ?? ""), 1000) }));
-  const inbox = open.map(entry => ({ entry_id: entry.entry_id, item_id: entry.subject_id, title: wholeCharacters(redactSecrets(titleOf(entry.subject_id)), 200) }));
+  const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: cutCharacters(redactSecrets(item.title), 200), summary: cutHead(redactSecrets(item.summary ?? ""), 1000) }));
+  const inbox = open.map(entry => ({ entry_id: entry.entry_id, item_id: entry.subject_id, title: cutCharacters(redactSecrets(titleOf(entry.subject_id)), 200) }));
   return { project_id: projectId, selected_item_id: items.some(item => item.id === input.selected_item_id) ? input.selected_item_id : null,
-    sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: wholeCharacters(redactSecrets(source.name), 200) })), items, inbox };
+    sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: cutCharacters(redactSecrets(source.name), 200) })), items, inbox };
 }
 
 /** The instruction's data: the bounded state fenced as untrusted data, then the person's words. */

@@ -1,7 +1,7 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, environmentAttention, roundMaterialCount } from "../../recovery-parts.js";
 import { el } from "../dom.js";
-import { terminal } from "./composer-state.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 
@@ -93,7 +93,7 @@ export function runPrep(page: Page, block: HTMLElement, run: RunView, last: bool
   const facts = shown && shown.status !== "unavailable" ? shown : null;
   const parts = [...(env ? [uiText.text(facts?.is_git_repo ? "coding.prep.repo" : "coding.prep.folder"), ...(facts?.deps_manager ? [uiText.text("coding.prep.deps")] : [])] : []), ...(count ? [uiText.text("coding.prep.materials", { count })] : [])];
   const line = uiText.text("coding.prep.title") + " · " + (shown && attention > 0 ? asks(shown, attention) : parts.join(uiText.text("common.list.separator")));
-  const answered = terminal(run.phase) || (run.turns ?? []).some(turn => turn.kind === "assistant" && turn.text.trim() !== "");
+  const answered = isTerminalOrReconcilingAgentPhase(run.phase) || (run.turns ?? []).some(turn => turn.kind === "assistant" && turn.text.trim() !== "");
   draw(fold, line, attention, !answered, env, materials);
   return fold;
 }

@@ -11,6 +11,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
 // Only HTTP responses wait here. No port, provider, token resolver or owner is replaced.
@@ -61,7 +62,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
   let delivered = 0;
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
     publisher: { publisher_id: "example", signature: "controlled-gmail-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: PERMISSIONS.map(permission => ({ permission, required: false, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
+    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     connections: { slots: [{ slot_id: "gmail", service_id: "gmail", binding: "per_record", reason: "Source account" }] } },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: async (_caller, input) => {
@@ -94,7 +95,7 @@ test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real 
     try {
       await gate.reached;
       if (fault === "cancel") abort.abort(new Error("call withdrawn"));
-      else await f.platform.runtime.regrant(f.install.install_id, "sources:pull_connector", false);
+      else await setInstallGrant(f.platform.runtime, f.install.install_id, "sources:pull_connector", false);
     } finally { gate.release(); }
     await rejection;
     await f.settled();

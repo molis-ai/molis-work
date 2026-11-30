@@ -10,7 +10,7 @@ export interface StoredPluginMembershipFacts {
   latest_event_id: string | null;
 }
 
-/** The rows that are the project itself: `projects`, the plugins it has and hides, and its events. */
+/** The rows that are the project itself: `projects`, the plugins it enabled, and its events. */
 export class ProjectRecordsRepository {
   constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectsDirectory: string, readonly spaceId?: string) {}
 
@@ -64,6 +64,22 @@ export class ProjectRecordsRepository {
     return portableChanged || activeChanged;
   }
 
+  /** The members the person switched off here (「停用」), still members of the partition; `ORDER BY plugin_id`. */
+  listDisabledPartitionPlugins(partitionId: string): ProjectPluginId[] {
+    return (this.db.prepare("SELECT plugin_id FROM partition_plugins WHERE partition_id = ? AND disabled_at IS NOT NULL ORDER BY plugin_id")
+      .all(partitionId) as { plugin_id: ProjectPluginId }[]).map(row => row.plugin_id);
+  }
+
+  /** Records or clears the person's 「停用」 of one member here; false when it is not a member or already so. */
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, disabled: { at: string; by: string } | null): boolean {
+    const changes = disabled
+      ? this.db.prepare("UPDATE partition_plugins SET disabled_at = ?, disabled_by = ? WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NULL")
+        .run(disabled.at, disabled.by, partitionId, pluginId).changes
+      : this.db.prepare("UPDATE partition_plugins SET disabled_at = NULL, disabled_by = NULL WHERE partition_id = ? AND plugin_id = ? AND disabled_at IS NOT NULL")
+        .run(partitionId, pluginId).changes;
+    return Number(changes) > 0;
+  }
+
   removeProjectPlugin(projectId: string, pluginId: ProjectPluginId): boolean {
     const portableChanged = Number(this.db.prepare('DELETE FROM project_portable_plugins WHERE project_id=? AND plugin_id=?').run(projectId,pluginId).changes)>0;
     const activeChanged = Number(this.db.prepare("DELETE FROM partition_plugins WHERE partition_id = ? AND plugin_id = ?")
@@ -72,8 +88,8 @@ export class ProjectRecordsRepository {
   }
 
   /**
-   * A live project's stored members and latest member add or remove, in one statement; null when there is no such
-   * project. The latest event is what lets a revision tell an add-then-remove from no change. Both lists keep `ORDER BY plugin_id`.
+   * A live project's stored members and latest member add or remove, in one statement; null when there is no such project. The latest
+   * event is what lets a revision tell an add-then-remove from no change. The list keeps `ORDER BY plugin_id`.
    */
   pluginMembershipFacts(projectId: string): StoredPluginMembershipFacts | null {
     // The append order (rowid) is independent of the supplied clock and event id.

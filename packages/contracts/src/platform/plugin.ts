@@ -42,7 +42,7 @@ export type { PluginProjectsClient } from "./plugin-projects.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
 export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
 import type { PluginPrivateStorage, PluginHostServices } from "./plugin-host-services.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginUpgradeCompatibilityDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginKind, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginUpgradeCompatibilityDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
 export { HOST_PLUGIN_ID_PREFIX, PLATFORM_ID_PREFIX, pluginRouteBase, PLUGIN_ID_PATTERN, PLUGIN_LOCALE_LIMITS, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, UI_SUBJECT_CONTEXT_LIMIT, UI_SUBJECT_CONTEXT_PLUGINS, browserSiteDeclarations } from "./plugin-manifest.js";
 import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
 export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
@@ -115,8 +115,6 @@ export interface PluginIntegrationContribution {
  */
 export interface PluginAppContribution {
   kind: "app";
-  /** Only the Home half of an application with signed source declarations supplies this adapter. */
-  home_source?: PluginIntegrationContribution;
   /** Optional implemented collections; a declared but undelivered collection stays unavailable. */
   sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
   actions?: readonly import("./actions.js").ActionHandlerBinding[];
@@ -150,8 +148,8 @@ export type PluginContribution = PluginIntegrationContribution | PluginAppContri
 export interface PluginStartContext {
   install_id: string;
   /**
-   * The generation of the record this activation runs from. The Home half and the project half of a dual-instance plugin share
-   * `install_id` and differ here, and the Host's services refuse a call from the other half (specs/archive/dual-instance-plugins U3).
+   * The generation of the record this activation runs from: a handle an earlier activation of the same installation holds is refused
+   * by the Host's services.
    */
   readonly installation_generation: string;
   /** The provider this installation's actions are registered under, as the Runtime works it out from the install record. */
@@ -294,14 +292,11 @@ export interface PluginRuntimeApi {
     assertCommitted?: () => void; previousManifest?: PluginManifest; persistApproval?: PluginDatabaseApproval }): Promise<PluginLifecycleReceipt>;
   /** Generated plugins only: restore earlier code while retaining current private data. */
   rollback(input: { install_id: string; definition: PluginDefinition }): Promise<PluginLifecycleReceipt>;
-  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
   /**
-   * The person's switch for one optional permission of an installation: stop (if running), change the grants, start again, as one step.
-   * Taking a permission away takes effect at once: the running activation's authority is withdrawn before anything else and the new
-   * grants are saved even if the restart then fails. A permission the Manifest does not declare, or a required one switched off, is
-   * `plugin.grant_denied`.
+   * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
+   * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.
    */
-  regrant(installId: string, permission: string, granted: boolean): Promise<PluginLifecycleReceipt>;
+  grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
   /** A controlled start rechecks the caller under the installation lock and after redemption before saving. */
   start(installId: string, control?: { beforeEffect?: () => Promise<void>; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**

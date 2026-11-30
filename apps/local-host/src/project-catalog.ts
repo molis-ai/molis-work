@@ -8,8 +8,12 @@ import { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { ManagedProjectFiles } from "./managed-project-files.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
-import { BUILTIN_PLUGIN_REGISTRY } from "./plugin-registry.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
+import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId } from "./plugin-registry.js";
+import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { isInstalledPackage } from "./installed-plugin-common.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { PersonalProjectProvisioner } from './personal-project-provisioner.js';
 import {preflightProjectCatalog,projectPluginRequirements} from './project-catalog-replication.js';
 import { ManagedProjectDeletion } from "./managed-project-deletion.js";
@@ -17,7 +21,7 @@ import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime"
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-live.js";
 import { DemoProjectLifecycle } from "./demo-project-lifecycle.js";
-import { exists } from "./project-file-paths.js";
+import { exists } from "./file-reads.js";
 import { type CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 import { type ManageMolisWorkDemoProjectInput } from "./project-catalog-contract.js";
 import { type MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
@@ -163,11 +167,35 @@ async function prepareCatalogStorage(options: MolisWorkProjectCatalogOptions) {
 }
 
 /**
- * Projects can enable plugins shipped with this build and external Home registrations identified by the running Host.
+ * The registry a Home's partitions validate against. Which Plugins a partition may enable comes from what this build ships, not from a list
+ * compiled into Projects; there is nothing a partition has on without enabling it (batch 109).
+ */
+/**
+ * What a partition may enable (`partition_plugins`): the build's plugins, and the signed packages the Home's one install table holds (batch
+ * 109-3), each by its Manifest id. A signed package enables with it what its verified Manifest marks `enable_with` (V9), the build's under
+ * their catalog key and another installed package under its own id; what is not there is left out, as for a built-in.
  */
 function homeProjectPlugins(homeDirectory: string): ProjectPluginRegistry {
-  return { ...BUILTIN_PLUGIN_REGISTRY,
-    has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || homePluginsOutsideBuild(homeDirectory).includes(pluginId) };
+  const installed = (pluginId: string): PluginManifest | undefined => {
+    if (BUILTIN_PLUGIN_REGISTRY.has(pluginId) || builtinPluginByManifestId(pluginId)) return undefined;
+    return withReadOnlyHomePluginStore(homeDirectory, db => {
+      const record = readPluginRuntimeRecords(db).find(item => item.plugin_id === pluginId && item.state !== "uninstalled" && isInstalledPackage(item));
+      return record ? new SandboxPackageStore(homeDirectory).installedManifest(record) : undefined;
+    }) ?? undefined;
+  };
+  const enabledWith = (pluginId: string, only: "all" | "required") => (installed(pluginId)?.dependencies ?? []).flatMap(dependency => {
+    if (!dependency.enable_with || dependency.plugin_id === pluginId || (only === "required" && dependency.optional)) return [];
+    const builtin = builtinPluginByManifestId(dependency.plugin_id);
+    if (builtin) return [builtin.project_plugin_id];
+    return installed(dependency.plugin_id) ? [dependency.plugin_id] : [];
+  });
+  return {
+    has: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) || installed(pluginId) !== undefined,
+    initial: projectId => BUILTIN_PLUGIN_REGISTRY.initial?.(projectId) ?? [],
+    companions: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? BUILTIN_PLUGIN_REGISTRY.companions(pluginId) : enabledWith(pluginId, "all"),
+    // An optional companion may be removed alone (V10); only what a member cannot work without takes it along.
+    requires: pluginId => BUILTIN_PLUGIN_REGISTRY.has(pluginId) ? (BUILTIN_PLUGIN_REGISTRY.requires?.(pluginId) ?? []) : enabledWith(pluginId, "required"),
+  };
 }
 
 /** Local catalog resource lifetime and explicit composition of Project, Session and platform owners. */
@@ -384,6 +412,14 @@ export class MolisWorkProjectCatalog {
   }
   partitionPluginMembership(partitionId: string): VersionedPartitionPluginMembership {
     return this.projects.query.partitionPluginMembership(partitionId);
+  }
+  /** The members the person switched off in this partition (「停用」): they come back off after a Host restart (user decision 2026-11-28). */
+  disabledPartitionPlugins(partitionId: string): ProjectPluginId[] {
+    return this.projects.query.disabledPartitionPlugins(partitionId);
+  }
+  /** Records or clears the person's 「停用」 of one member here; what the partition runs is unchanged, so its reach is not re-read. */
+  setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
+    return this.projects.commands.setPartitionPluginDisabled(partitionId, pluginId, actorId, disabled);
   }
 
   listProjectPlugins(projectId: string): ProjectPluginId[] {

@@ -3,7 +3,7 @@ import type { ContextualDraft } from "@molis-ai/molis-work-contracts/services/co
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import type { HostTextRequestOptions } from "../host-complete-text.js";
 import { draftData, type DraftMaterial, type DraftScreen, type DraftTarget } from "./draft-data.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fillableFields, materialValue, requiredFields, type Fillable } from "./fields.js";
 
 /**
@@ -56,7 +56,7 @@ function baseInput(input: DraftInput): Record<string, unknown> {
   if (isRecord(shape) && !present(base.request_id)) {
     // The schema's maxLength counts characters (the kernel's Ajv counts code points), so cut in whole characters and never past that many.
     const max = typeof shape.maxLength === "number" ? Math.min(160, shape.maxLength) : 160;
-    base.request_id = [...input.request_id.slice(0, 2 * max)].slice(0, max).join("");
+    base.request_id = cutCharacters(input.request_id, max);
   }
   return base;
 }

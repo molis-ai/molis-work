@@ -5,7 +5,7 @@ import { PLUGIN_LOCALE_LIMITS } from "@molis-ai/molis-work-contracts/platform/pl
 import { actionPermissionDeclarations, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assertContract } from "@molis-ai/molis-work-plugin-sandbox";
-import { inspectActionDeclarations, parsePluginManifest, sandboxLocaleProblems, sandboxPluginManifest, sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, localizeManifestActions, localizeManifestPermissions, parsePluginManifest, sandboxLocaleProblems, sandboxPluginManifest, sandboxProjectedPermissions } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { packageContract } from "./fixtures/sandbox-package.js";
 
@@ -15,6 +15,27 @@ const withLocales = (locales: unknown, ui: Record<string, unknown> = {}, parts: 
   declarationManifest({ ui: { contributions: [], locales, ...ui }, ...parts });
 const LOCALES = { default: "zh", available: ["zh"] };
 const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小写和连字符照这样写）";
+
+test("AC-02 manifest localization preserves unmapped declarations, order and permission declarations", () => {
+  const original = defineArtifactPreviewAction("notes.preview", 1, "Preview", []);
+  const other = defineArtifactPreviewAction("notes.read", 1, "Read", []);
+  const actions = localizeManifestActions([other, original], {
+    "notes.preview": ["notes.catalog.preview-title", "notes.catalog.preview-description"],
+  });
+  assert.equal(actions[0], other);
+  assert.deepEqual(actions[1], { ...original, action: { ...original.action,
+    title_text: { key: "notes.catalog.preview-title" }, description_text: { key: "notes.catalog.preview-description" } } });
+  assert.equal(original.action.title_text, undefined);
+
+  const read = { permission: "notes:read", reason: "Read a note" };
+  const write = { permission: "notes:write", reason: "Write a note" };
+  const permissions = localizeManifestPermissions([write, read], {
+    "notes:read": { key: "notes.permission.read", reason: "Read your notes" },
+  });
+  assert.equal(permissions[0], write);
+  assert.deepEqual(permissions[1], { permission: "notes:read", reason: "Read your notes", reason_text: { key: "notes.permission.read" } });
+  assert.equal(read.reason, "Read a note");
+});
 
 test("FSS-52 a Manifest declares its languages and the parsed Manifest keeps them as written", () => {
   for (const locales of [
@@ -156,7 +177,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
       input_schema: { type: "object" },
     },
   };
-  const permission = { permission: "items:read", required: true, reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } };
+  const permission = { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } };
   const readGroup = {
     group_id: "items",
     title: "条目",
@@ -173,11 +194,11 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
 
   // actionPermissionDeclarations attaches optional reason_text cleanly.
   assert.deepEqual(actionPermissionDeclarations([query], "读取条目", undefined, { key: "declaration-rules.permission.read" }), [
-    { permission: "items:read", required: false, reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
+    { permission: "items:read", reason: "读取条目", reason_text: { key: "declaration-rules.permission.read" } },
   ]);
 
   // Own keys require ui.locales; common.* keys and bounded single-line literals are allowed without ui.locales.
-  const rawPermission = { permission: "items:read", required: true, reason: "读取条目" };
+  const rawPermission = { permission: "items:read", reason: "读取条目" };
   assert.match(manifestProblems(declarationManifest({ permissions: [permission] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [query] })), /ui\.locales/u);
   assert.match(manifestProblems(declarationManifest({ permissions: [rawPermission], actions: [{ ...query, action: { ...query.action, title_text: undefined, description_text: undefined } }], read_groups: [readGroup] })), /ui\.locales/u);

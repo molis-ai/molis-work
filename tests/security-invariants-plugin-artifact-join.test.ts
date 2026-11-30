@@ -9,12 +9,13 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // S-100 (provisional number; RAC-510, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a plugin pins a 成果 version
 // in its own project transaction through `services.artifacts.join`, as it writes an Inbox entry through `services.attention.join` (S-68). The
@@ -45,7 +46,7 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
   const act = define("act", grants, true), serial = define("serial", grants, false), loose = define("loose", [], true), peek = define("peek", grants, true, "query");
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, required: true, reason: "写自己的数据" })),
+    permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] },
     actions: [act, serial, loose, peek, preview.definition], databases: { project: table },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -241,13 +242,15 @@ test("S-100 an installation stopped, or stopped and its artifact:write revoked, 
   }
   // The Runtime changes a grant only on a stopped installation; this is the stored grant changing under one that runs, inside the write body,
   // after the plugin's own row. The join's first check asks the transaction, which asks the caller again, and the dispatcher's own check of the
-  // provider sees the required grant gone: the join refuses as the call's provider, before its S-68 gate reads the installation record.
-  const f = await platform(t), name = "installation-stored", install = f.installOf(f.main), records = new SqlitePluginRuntimeRepository(f.store.db);
+  // action sees a grant it needs gone: the join refuses as the call's provider, before its S-68 gate reads the installation record. Batch 109
+  // (install means grant) took the provider-wide "a required grant was revoked" answer away with `required`; no person can narrow a grant any
+  // more, but the Host's own `runtime.grant` still can, and the per-action check of the stored grant answers it with the same code.
+  const f = await platform(t), name = "installation-stored", install = f.installOf(f.main), records = installRecordsOf(f.store.db);
   f.main.gate.hook = () => { const record = records.get(install)!; records.save({ ...record, grants: record.grants.filter(permission => permission !== WRITE) }); };
   const outcome = await outcomeOf(f.client.invoke(caller(permissionsOf(f.main)).context, f.main.act, { name, step: "mid" }));
   for (const said of [outcome, f.main.gate.inner]) {
     const { code, message } = said as { code?: string; message?: string };
-    assert.deepEqual({ code, message }, { code: "actions.plugin_permission", message: "插件所需授权已撤销" }, `${name}: the join itself refused, after the plugin's own row went in`);
+    assert.deepEqual({ code, message }, { code: "actions.plugin_permission", message: "插件缺少能力所需授权" }, `${name}: the join itself refused, after the plugin's own row went in`);
   }
   assert.equal(f.nothing(name), true, `${name}: the plugin's row of the same transaction rolled back`);
 });

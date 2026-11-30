@@ -1,3 +1,4 @@
+import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
 import type { PlanEntry, StepNode } from "./shapes.js";
@@ -24,7 +25,6 @@ interface StepScope {
 }
 
 const OPEN_PHASES = ["running", "starting", "paused", "pausing", "awaiting-review", "awaiting-input"];
-const ENDED_PHASES = ["completed", "failed", "stopped", "cancelled"];
 const LIVE_PHASES = ["starting", "running", "compacting"];
 const HELD_PHASES = ["paused", "pausing", "awaiting-input", "awaiting-review"];
 
@@ -150,7 +150,7 @@ function canChange({ data }: TreeInput, span: readonly number[], board: Board | 
   if (!board || board.terminal) return false;
   const runs = data.runs || [], plans = data.taskboard_plans || [];
   const lastPlan = runs.reduce((found, other, at) => plans.some(item => item.run_id === other.ref.run_id && item.board) ? at : found, -1);
-  const quietAfter = runs.slice(lastPlan + 1).every(other => ENDED_PHASES.includes(other.phase));
+  const quietAfter = runs.slice(lastPlan + 1).every(other => isTerminalAgentPhase(other.phase));
   return live || span.includes(runs.length - 1) || span.includes(lastPlan) && quietAfter;
 }
 

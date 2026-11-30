@@ -11,7 +11,8 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin } from "./fixtures/composer-plugins.js";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
 // S-composer-source-call (docs/system/security-invariants/S-composer-source-call.md; specs/unified-input-voice/implementation-plan.md
 // §4 items 1 and 2, slice K0): a source in the unified input's `+` menu gets only this call's query, and a declaration that is not one
@@ -256,9 +257,10 @@ test("S-composer-source-call item 4: a picked note the target cannot read stops 
 });
 
 test("S-composer-source-call item 5: a plugin page has no way to the sources: listing and picking are refused", async (t) => {
-  const probe = homeProbe("composerpage");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(f.host, probe);
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin); its page and the sources are that project's.
+  const probe = homeProbe("composerpage", undefined, "project");
+  const f = await servePartition(t, [probe.definition], {}, "Composer page");
+  await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(opened.status, 200, await opened.clone().text());
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };

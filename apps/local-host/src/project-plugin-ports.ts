@@ -1,4 +1,6 @@
-import { isInstalledPackage, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -6,20 +8,25 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
-import { currentInstalledPluginHost, ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
+import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plugin-host.js";
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { assertPermissionSwitchTarget, type InstalledPluginEntry, type PermissionSwitchTarget } from "./plugin-installed-view.js";
+import type { InstalledPluginEntry } from "./plugin-installed-view.js";
 import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
-import { ensureProjectPlugins, projectPluginPlatform, runningProjectPlatform, runningProjectPluginState, type ProjectPluginState } from "./project-plugins.js";
+import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
+import { partitionMembersMoved } from "./project-workspace-actions.js";
+import { hostLog } from "./host-log.js";
 import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import type { HomePluginHost } from "./home-plugins.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
+import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
-import type { PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
+import type { MolisWorkProjectCatalog } from "./project-catalog.js";
+import { projectReachStamp } from "./project-action-availability.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
 import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
@@ -36,6 +43,103 @@ export interface ProjectPluginHost {
   ownerClosing?(): boolean;
   /** The Home's plugin host, which runs a package that asks for the Home (BL-628); none when the Host has no Home. */
   homePlugins(): HomePluginHost | undefined;
+  /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
+  catalog?(): LocalWebCatalogRunner | undefined;
+}
+
+/** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
+const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
+
+/**
+ * Each partition's members as last read, kept while the catalog stays at the same live stamp (`projectReachStamp`): the installed plugins of a
+ * partition read them again before every prepared request (`refreshPublicActions`), and any write to the catalog, a membership change among
+ * them, changes the stamp before the next read. A catalog inside a transaction has no stamp and is read live.
+ */
+const membersRead = new WeakMap<object, Map<string, { readonly stamp: string; readonly members: PartitionMembers | null }>>();
+
+function readPartitionMembers(catalog: MolisWorkProjectCatalog, projectId: string): PartitionMembers | null {
+  const before = projectReachStamp(catalog), kept = before === null ? undefined : membersRead.get(catalog)?.get(projectId);
+  if (kept && kept.stamp === before) return kept.members;
+  // A library the catalog has no record of (a standalone one) has no partition list: every installation is here, and nothing is enabled.
+  const members = catalogProject(catalog, projectId)
+    ? { plugins: catalog.projectPluginMembership(projectId).plugins, disabled: catalog.disabledPartitionPlugins(projectId) } : null;
+  if (before !== null && projectReachStamp(catalog) === before) {
+    let entries = membersRead.get(catalog);
+    if (!entries) membersRead.set(catalog, entries = new Map());
+    entries.set(projectId, { stamp: before, members });
+    for (const oldest of entries.keys()) {
+      if (entries.size <= 64) break;
+      entries.delete(oldest);
+    }
+  }
+  return members;
+}
+
+function partitionMembership(source: ProjectPluginHost, projectId: string): (() => Promise<PartitionMembers | null>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return () => runner({ homeDirectory: home }, catalog => readPartitionMembers(catalog, projectId));
+}
+
+/**
+ * Records (`off`) or clears the person's 「停用」 of a member of this partition in the project catalog (`partition_plugins`, user decision
+ * 2026-11-28): it is what keeps the installation off here after a Host restart, and in no other partition. A stop the system makes is not.
+ */
+function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginId: string, off: boolean) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return async (pluginId, off) => {
+    await runner({ homeDirectory: home }, catalog => {
+      if (!catalogProject(catalog, projectId)) return;
+      // A personal Skill pack runs in every partition without a member row there (user decision 2026-11-28): switched off here, it gets one,
+      // so the 「停用」 kept with it holds after a restart too.
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      if (off && !current.plugins.includes(pluginId)) {
+        catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      }
+      catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, off);
+    });
+  };
+}
+
+/**
+ * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
+ * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
+ */
+function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return async pluginId => {
+    const change = await runner({ homeDirectory: home }, catalog => {
+      if (!catalogProject(catalog, projectId)) return null;
+      const current = catalog.projectPluginMembershipWithRevision(projectId);
+      // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
+      if (current.plugins.includes(pluginId)) {
+        catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+        return null;
+      }
+      const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
+      return { before: current.plugins, after: saved.plugins };
+    });
+    // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
+    if (change) moved(partitionMembersMoved(home, projectId, change.before, change.after));
+  };
+}
+
+/**
+ * The person's own Skill pack replaced by one for a project (user decision 2026-11-28) is in the partition it was installed into alone: every
+ * other partition the old pack was a member of leaves it.
+ */
+function leaveOtherPartitions(source: ProjectPluginHost, projectId: string): ((pluginId: string) => Promise<void>) | undefined {
+  const runner = source.catalog?.(), home = source.options.homeDirectory;
+  if (!runner || !home) return undefined;
+  return pluginId => runner({ homeDirectory: home }, catalog => {
+    for (const { project_id: other } of catalog.listPartitions()) {
+      if (other === projectId) continue;
+      const current = catalog.projectPluginMembershipWithRevision(other);
+      if (current.plugins.includes(pluginId)) catalog.setProjectPlugin(other, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: false, expected_revision: current.revision });
+    }
+  });
 }
 
 export async function readyAgentHost(source: Pick<ProjectPluginHost, "agents">) {
@@ -88,7 +192,8 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const { host, options } = source;
   // The installed plugins run on the project's one platform (47-1 B): open it with the Runtime's own stores first, unless this request already did.
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
-  return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
+  const membership = partitionMembership(source, runtime.project_id);
+  return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID, ...membership ? { membership } : {},
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     dependencyCheck: hostDependencyCheck(host.client(reference)),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
@@ -107,7 +212,12 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const installed = await installedPluginsOf(source, reference, runtime);
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices });
+    let companions = false;
+    const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
+    if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
+      .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
   });
 }
 
@@ -122,6 +232,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
   return await source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime), { plugin_id: pluginId, action } = input;
     const read = () => installed.records().find(item => item.plugin_id === pluginId);
+    const remember = rememberSwitch(source, projectId);
     if (action === "enable") {
       const { caller, expected_installation: expected } = input;
       const current = () => {
@@ -129,6 +240,10 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         requireSynchronous(caller.assert_authority_current?.());
         if (!projectScopeOpen(source, projectId)) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
         const record = read();
+        // A retired row the 插件 list still shows (its clean-up to retry, BL-915) is no installation to switch on: say so, not that the row changed.
+        if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
+          && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
+          throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
         if (expected.scope !== "project" || !record || record.publisher_trust !== "pinned" || record.install_id !== expected.install_id
           || record.installation_generation !== expected.installation_generation || record.version !== expected.version
           || record.manifest_digest !== expected.manifest_digest)
@@ -141,17 +256,29 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
       await caller.beforeEffect();
       if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
+      // Running again here: the person's 「停用」 no longer holds it off after a restart.
+      await remember?.(pluginId, false);
+      installed.noteSwitchedOff(pluginId, false);
       return controlOutcome("running");
     }
     // Taken off from its trusted row alone (BL-915): its package, gone or altered as it may be, is not read.
     if (action === "uninstall") {
       const retained = await installed.uninstall(pluginId, { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, ...input.assertCurrent ? { assertCurrent: input.assertCurrent } : {} });
+      // The installation is gone: a 「停用」 of it here goes with it.
+      await remember?.(pluginId, false);
+      installed.noteSwitchedOff(pluginId, false);
       await installed.refreshPublicActions();
       return controlOutcome(read()?.state ?? "uninstalled", retained);
     }
     const release = installed.packageOf(pluginId);
     if (!release) throw pluginErrors.state_invalid("这个项目里没有从签名的包装进来的这个插件");
+    input.assertCurrent?.();
     await installed.lifecycle(action, release, {});
+    // The person's 「停用」 is kept in this partition's member row (user decision 2026-11-28): it stays off here after a Host restart until
+    // they enable it again, and the same installation keeps running in the other partitions. The Home's install row is not touched.
+    input.assertCurrent?.();
+    await remember?.(pluginId, true);
+    installed.noteSwitchedOff(pluginId, true);
     await installed.refreshPublicActions();
     return controlOutcome(read()?.state ?? "uninstalled");
   });
@@ -163,13 +290,8 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.());
   };
-  if (input.expected_installation.scope === "home") {
-    const home = source.homePlugins();
-    if (!home) throw new ActionError("actions.scope_mismatch", "这个宿主没有个人空间");
-    const repaired = await home.repairPackage(input, caller);
-    if (home.dualInstance(input.plugin_id)) await reconcileOpenDualProjectHalves(source, input.plugin_id, "enable");
-    return repaired;
-  }
+  // A signed package runs in a partition (batch 109-3): there is no Home installation to repair.
+  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "签名包只装在空间里");
   const reference = source.host.projects().find(row => row.project_id === caller.project_id);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
   return source.host.withRuntime(reference, async runtime => {
@@ -184,17 +306,13 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
 
 /** The names of the keys saved for a package where it is installed (a project, or the Home: null); never a value. */
 export async function savedPackageSecrets(source: ProjectPluginHost, projectId: string | null, pluginId: string): Promise<readonly string[]> {
-  if (projectId === null) return await source.homePlugins()?.savedSecrets(pluginId) ?? [];
+  if (projectId === null) return [];
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) return [];
-  return await source.host.withRuntime(reference, async runtime => (await installedPluginsOf(source, reference, runtime)).secrets.list(pluginId).map(item => item.name));
-}
-
-/** Installs a release read from a signed package in the Home: the Home's plugin host runs it, in the sandbox, for every project. */
-export async function installPackageInHome(source: ProjectPluginHost, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
-  const home = source.homePlugins();
-  if (!home) throw new ActionError("actions.scope_mismatch", "这个 Host 没有 Home，不能把插件装进 Home");
-  await home.installPackage(release, assertCurrent, complete, choices);
+  return await source.host.withRuntime(reference, async runtime => {
+    const installed = await installedPluginsOf(source, reference, runtime), record = installed.records().find(item => item.plugin_id === pluginId);
+    return record ? installed.secrets.list(record.install_id).map(item => item.name) : [];
+  });
 }
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
@@ -231,59 +349,12 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
-    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
+    // A signed package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
+    const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
+    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && isInstalledPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
+    return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
   });
-  // The Home's own packages of that publisher stop the same way.
-  await source.homePlugins()?.reconcilePublishers();
   return entries;
-}
-
-/**
- * Switches one optional permission through the platform that owns this project's installation: its built-in plugins or its installed
- * packages. Only that Runtime stops the activation, saves its grants and starts it again.
- */
-export async function regrantPluginInProject(source: ProjectPluginHost, projectId: string, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void> {
-  const reference = source.host.projects().find(row => row.project_id === projectId);
-  if (!reference) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
-  await ensureProjectPluginActions(source, reference);
-  await source.host.withRuntime(reference, async runtime => {
-    const state = await runningProjectPluginState(runtime.store, runtime.project_id);
-    const found = state?.platform?.runtime.list().find(row => row.install_id === installId);
-    // A plugin with a library in each partition answers on its own instance here (batch 107).
-    const platform = found && state ? projectPluginPlatform(state, found.plugin_id) : null;
-    const record = found && platform?.runtime.list().find(row => row.install_id === installId);
-    if (platform && record && !isInstalledPackage(record) && platform.supervisor.state(record.plugin_id)?.install_id === installId) {
-      assertPermissionSwitchTarget(record, expected);
-      if (platform.dualInstance(record.plugin_id)) throw pluginErrors.grant_denied("请在个人空间里管理这个插件的可选权限");
-      await platform.runtime.regrant(installId, permission, granted);
-      return;
-    }
-    if (source.options.homeDirectory) {
-      const installed = await installedPluginsOf(source, reference, runtime, true);
-      await installed.reconcilePublishers();
-      const owned = installed.records().find(row => row.install_id === installId);
-      if (owned) {
-        const release = installed.releaseFor(owned.plugin_id);
-        if (!release) {
-          if (installed.recoveryErrors.code(owned.plugin_id) === "plugin.publisher_revoked") {
-            throw pluginErrors.publisher_revoked("这个插件的发布者已被撤销信任，不能修改它的权限");
-          }
-          throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-        }
-        assertPermissionSwitchTarget(owned, expected);
-        // A signed dual-instance package's project half cannot exceed its Home half's optional permission upper bound (PEQ-06, S-48).
-        if (granted && (installed.platform.dualInstance(owned.plugin_id) || release.packaged?.manifest.runtime?.dual_instance === true)) {
-          const home = source.homePlugins();
-          if (!home) throw pluginErrors.grant_denied("个人空间插件权限当前不可用");
-          await home.reconcilePublishers();
-          home.capturePermission(owned, permission);
-        }
-        await installed.platform.runtime.regrant(installId, permission, granted);
-        return;
-      }
-    }
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  });
 }
 
 /**
@@ -293,61 +364,30 @@ export async function regrantPluginInProject(source: ProjectPluginHost, projectI
 export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
   if (!homePlugins) return [];
   await homePlugins.ready();
-  await homePlugins.reconcilePublishers();
   return observedHomePlugins(homePlugins, keptFor);
+}
+
+/**
+ * 「个人空间里的插件」 on the Host settings door (`plugins.home.installed.list@1`): the Home's one install table lists every partition's
+ * installations (batch 109), so this keeps only what belongs to the personal space: the Home's own registered surfaces (Shelf and the like),
+ * the members of the `personal` partition (as its installed plugin host decides `isHere`), and personal Skill packs, which are members of every
+ * partition (user decision 2026-11-28). A package installed only in another project is not listed here. `installedHomePlugins` stays whole:
+ * the Skill catalog's scope reads it.
+ */
+export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: string): Promise<InstalledPluginEntry[]> {
+  const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
+  const rows = await installedHomePlugins(homePlugins, keptFor);
+  if (!homePlugins || !rows.length) return rows;
+  const own = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_id));
+  const members = new Set((await partitionMembership(source, PERSONAL_SPACE_PROJECT_ID)?.())?.plugins ?? []);
+  const packages = home ? new SandboxPackageStore(home) : undefined;
+  return rows.filter(({ record }) => own.has(record.plugin_id) || members.has(record.plugin_id)
+    || (isInstalledPackage(record) && isPersonalSkillPack(packages?.installedManifest(record))));
 }
 
 export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string): InstalledPluginEntry[] {
   return homePlugins.installations().filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
-    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id), recoveryCode: homePlugins.packageError(record.plugin_id, "code") }));
-}
-
-export async function reconcileOpenDualProjectHalves(source: ProjectPluginHost | undefined, pluginId: string, action: "regrant" | "disable" | "enable" | "uninstall", permission?: string): Promise<void> {
-  if (!source?.options.homeDirectory) return;
-  for (const project of source.host.projects()) {
-    await source.host.withExistingRuntime(project, async runtime => {
-      const installed = currentInstalledPluginHost(runtime.store, runtime.project_id);
-      if (installed) await installed.reconcileDualHalf(pluginId, action, permission);
-    }).catch(() => undefined);
-  }
-}
-
-/**
- * Switches a package installed in the Home off or on, or takes it off (BL-715), for the Host settings door: only an installation that came from
- * a signed package (a plugin of the Host's build or a fixture is not reached here). Answers the state it is in afterwards.
- */
-export async function controlHomePackage(homePlugins: HomePluginHost | undefined, pluginId: string, action: "disable" | "enable" | "uninstall",
-  input: { keep_data: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }, caller?: Partial<Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "signal">>): Promise<PackageControlOutcome> {
-  if (!homePlugins) throw pluginErrors.state_invalid("这个宿主没有个人空间");
-  await homePlugins.ready();
-  // An uninstall finds and checks its row itself, a finished one named again included (BL-915).
-  if (action !== "uninstall" && !homePlugins.hasPackage(pluginId)) throw pluginErrors.state_invalid("个人空间里没有从签名的包装进来的这个插件");
-  const retained = await homePlugins.packageAction(pluginId, action, action === "uninstall" ? { keepData: input.keep_data, ...input.target ? { target: input.target } : {}, ...input.assertCurrent ? { assertCurrent: input.assertCurrent } : {} } : {}, caller);
-  return controlOutcome(homePlugins.installation(pluginId)?.state ?? "uninstalled", retained);
-}
-
-/** Switches one optional permission of a Home instance: the Home platform's supervisor runs it, so the Home platform stops it and starts it again. */
-export async function regrantHomePlugin(homePlugins: HomePluginHost | undefined, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget, source?: ProjectPluginHost): Promise<void> {
-  const platform = await homePlugins?.ready();
-  if (homePlugins) await homePlugins.reconcilePublishers();
-  const record = platform?.runtime.list().find(row => row.install_id === installId && row.state !== "uninstalled");
-  if (!platform || !record) {
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  if (isInstalledPackage(record) && !homePlugins?.trustedPackageRelease(record.plugin_id)) {
-    if (homePlugins?.packageError(record.plugin_id, "code") === "plugin.publisher_revoked") {
-      throw pluginErrors.publisher_revoked("这个插件的发布者已被撤销信任，不能修改它的权限");
-    }
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  if (!homePlugins?.manifest(record.plugin_id)) {
-    throw pluginErrors.grant_denied("这个插件没有可以开关的可选权限");
-  }
-  assertPermissionSwitchTarget(record, expected);
-  await platform.runtime.regrant(installId, permission, granted);
-  if (!granted && homePlugins.dualInstance(record.plugin_id)) {
-    await reconcileOpenDualProjectHalves(source, record.plugin_id, "regrant", permission);
-  }
+    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
 }
 
 /** The project's built-in Runtime plugins (Coding, Files, Git, ...): started once per project, their actions registered. */

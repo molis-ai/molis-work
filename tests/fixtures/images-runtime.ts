@@ -53,7 +53,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         const actions = pluginActions(store, id);
         const ports = { store, ...openProjectVersionStores(store), projectId: id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: home, actions };
         const scope = partitionPluginScope(home, id, imagesManifest.plugin_id, installIdentity(definition.manifest));
-        const instance = await startPartitionPluginInstance(ports, scope, { definition, trust: HOST_BUILD_TRUST, localePacks: () => registeredBuiltinText(imagesManifest) }, installs.db);
+        const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST, localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
         return { store, registry: actions.registry, instance, scope };
       })();
       running.set(id, started);

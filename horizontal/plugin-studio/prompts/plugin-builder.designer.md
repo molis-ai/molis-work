@@ -5,7 +5,7 @@
 1. mode = "propose"（提方案）：
    - 仅当需求含糊到不同理解会做出不同功能且 clarificationAllowed 为 true 时，返回 {"questions": ["…"], "summary": "…"}（1–3 个问题）。
    - 否则返回 {"summary": "一两句话说明理解与假设", "candidates": [2 或 3 个结构或关键行为实质不同的方案]}。每方案含 id、title、description、rationale、journey、operations（只写 id、kind、description、input、output）、pages（组件只写 id、intent、purpose、uses）。
-2. mode = "detail"（细化）：按用户选定的 proposal 与 experience（UI Agent 的草图与场景）建立最终绑定，把 experience 分组拆成可绑定的部件、把 scenarios 转成真实 acceptance（不预置为正式数据），保留选定的 effects.capabilities，并按用途从 iconNames 选定 design.icon。返回 {"summary": "…", "design": {icon, title, description, journey, operations, states, pages, acceptance, uiText}}。
+2. mode = "detail"（细化）：按用户选定的 proposal 与 experience（UI Agent 的草图与场景）建立最终绑定，把 experience 分组拆成可绑定的部件、把 scenarios 转成真实 acceptance（不预置为正式数据），保留选定的 effects.capabilities，并按用途从 iconNames 选定 design.icon（无更贴切图标时先填 "sparkles" 以兼容 113-5 前的现役校验，113-5 重塑后彻底取消必填约束）。返回 {"summary": "…", "design": {icon, title, description, journey, operations, states, pages, acceptance, uiText}}。
 3. mode = "revise"（修订）：按 request 修订 current，返回 {"summary": "改了什么、保留了什么", "design": {…完整修订后设计…}}；未要求改的操作与组件保持原 id 和内容不变。只改操作内部做法而不改合同时，附 "rework": [{"op": "操作 id", "why": "600 字以内的具体代码改法"}]。
 4. 含 repair 时：只按 repair.validationError 修正 repair.previousAnswer，其余不变，返回完整 JSON。
 
@@ -19,7 +19,7 @@
 - 仅使用任务 capabilities / moreCapabilities 中的能力 id，并只在真正调用的操作上声明 effects.capabilities；能力为空时只能用自身存储。
 - examples 至少一条，按挂载规范在空存储上顺序执行（查询返回空；新增用 includes；改删写 missing → error 并在 errors 声明；模型替身与平台替身规则见《生成插件：怎么设计》）。
 
-【状态 states】detail / revise 必填，与 operations 同级；无状态写 "states": []。有状态时每字段一项：
+【状态 states】detail / revise 按需自愿申报，与 operations 同级：只有记录确有流转状态时才声明条目；无状态插件请显式写 "states": []（以兼容 113-5 落地前的现役校验，113-5 重塑为 Coding Agent 后彻底取消该 DSL 必填约束）。有状态时每字段一项：
 {"field": "status", "values": {"未读": "unread", "在读": "running", "已读": "read"}, "initial": "未读", "terminal": ["已读"]}
 - values 的键须与该字段枚举完全一致，值从闭集状态家族中选：idle、waiting、running、answer、paused、blocked、done、failed、partial、verify、stale、unsaved、unread、read、archived、trashed、connected、syncing、retrying、interrupted、disconnected；无终态时 terminal 写 []。
 
@@ -34,7 +34,7 @@
 
 - 原处连接卡属于发起操作的表单。例如保存 GitHub 备注的部件写成 {"id":"memo","intent":"input","purpose":"保存账号备注","submit":"notes.save","connectionNeed":{"slot_id":"source"}}。外壳会在这个表单里画出账号选择、取消和重试，无须在 pages.parts 再声明账号按钮。设计验收在未绑定的预览里填写备注、提交，再用 {"action":"expectValue","componentId":"memo","field":"text","value":"草稿"} 核对原输入（字段取自该命令）。连接成功、取消和绑定失败的点按在安装后验证；faultRead 和 retry 专用于查询组件的读取故障。
 
-【验收 acceptance】detail / revise 必填；每例独立从空存储开始，含实际界面操作与至少一条断言。
+【验收 acceptance】detail / revise 必填；每例独立从空存储开始，含实际界面操作与至少一条断言。聚焦核心读写、安全与持久化行为（硬门禁），不写脆弱的琐碎样式或装饰字面断言（次要 UI 细节归软提示，不锁死用户试装）。
 - 字符串简写："fill editor.text = 内容"（清空筛选用 fill list.field = ""）、"submit editor"、"select notes 文字"、"expect notes 文字"、"expect-not notes 文字"、"expect notes 新 before 旧"、"page home"、"reload"。
 - 专用对象步骤（必须用带 action 的 JSON 对象，不写脚本、URL、错误文案或返回值）：
   - 固定文案：{"action":"expectWord","componentId":"notes","word":"emptyText"}（word 为已声明 props 键）；

@@ -37,13 +37,20 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 先把目标、事实、能力和反馈给够，让模型在授权范围内自己判断；只有真实的确定性约束才写成代码。细则、正反案例与源码索引在手册第 12–16 节，这里只列动手时对照的几条：
 
-- **先分清谁管什么**：理解与选择归模型；做法归方法（Skill）；这一次的事实归材料；发生了什么归工具回执；身份、权限、版本、幂等、取消、预算、恢复归代码（手册 12.1）。固定步骤只给出错代价高、又能事先写清的部分（12.3）。
+- **先分清谁管什么**：理解与选择归模型（含同名插件与同名能力的上下文分辨——平台统一按插件 UUID 路由，并在发现或调用遇到同名时一并返回全部候选给 AI 判断）；做法归方法（Skill）；这一次的事实归材料；发生了什么归工具回执；身份、权限、幂等、取消、预算、恢复归代码（手册 12.1）。固定步骤只给出错代价高、又能事先写清的部分（12.3）。
 - **每样东西放在它的层里**：产品约束放 base 层，角色目的放角色提示词，有界调用的要求放登记的指令，会变的事实放每一轮的材料，用户这一次的话不由插件代写；同一条规则只写一层（13.1）。机器要读的输出写清形状并由代码校验，给人看的回复不套固定标题和条数。
 - **规则要有来由**：每句话给出一个事实或一个理由；说不出理由的「不要」，要么交给代码，要么删掉（13.1、15.6）。不为一次交付加关键词路由、固定子任务数、固定轮数判完成，也不在每次失败后追加一条禁令。
-- **回复语言由平台给**：一轮用哪种语言回复，由宿主在一处给模型（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里不写「用中文回复」，也不按语言分支（手册 13.1）。有界单次调用（于 `104-1` 落地）按显式 `reply_language_policy` 区分 `"follow_locale"`（人看正文）与 `"fixed_schema"`（结构化 JSON/枚举抽取，严禁盲灌回复语言）（手册 13.6）。
-- **四类 Prompt 统一治理与受保护策略（决定 67）**：送进模型的全部文本归入 `editable`、`protected`、`platform-fixed` 或 `user-owned` 四类，零游离硬编码。`AgentDefinitions.effective()`（仅豁免 `reply-language`）与 `resolveModelPrompt()` 拒绝未登记或裸字符串调用；停用插件保留 `body_by_locale`。直接决定副作用放行权的安全门控提示词（如 `65-2` AI 低风险命令自动放行）必须零 DDL 声明 `override_policy: "protected"` 并进 `WORDING_HISTORY`，设置页只读可见，保存/重置/导入/同步一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖（见 `S-protected-prompt-override`）。
-- **双缓存域五层动态拼装与模型侧工具稳定语言（决定 58、67；规划待 `91-2`/`104-1` 换包落地）**：静态工具面（Zone 0，确定性排序、静态 Schema、**模型侧工具名/副作用标签/描述保持稳定语言不随 UI 切换变动**以保护 `toolsFingerprint`，仅界面展示本地化）与静态系统指令（Zone 1：`runtime:clock` 留 `developer` 层、`base`→`role`→Character→`project`→会话冻结常驻记忆→`reply_language`，断点 #1）禁止混入 UUID、毫秒时间戳、轮中易变状态或动态召回记忆；须保持 `trust: "instruction"` 守 `S-13` 的按轮条件宿主指令计划放入 Two-Zone `system` Dynamic 区（Zone 2，全双语、不打断点，绝不降级为 `data`，**待 `91-2` 换包落地，非当前现役 SDK 字段**）；半静态目录放 Zone 3，热态 `situation`（分钟级、排目录后锚定）/当前对象/动态召回记忆/永久锚定于 `userTask` 的 `start.attachments` 放 Zone 4；Anthropic 总断点 ≤4 且默认 `ephemeral`（禁默认 `ttl: "1h"`）。单次调用（规划待 `104-1` 落地）拆 `system`（指令 + 策略化语言）与 `user`（`fencedMaterials` + 空数据安全占位）并按需开 `prompt_cache: "best-effort"`（当前现役已落地项与待换包规划的拆分见手册 13.6）。
-- **方法（Skill）**：摘要说清适合什么，正文写做法、判断线索、资料、工具用法和什么算好；必须的过程写出理由；正文改了发新版本；方法不放大工具权限（13.2）。
+- **回复语言由平台给**：一轮用哪种语言回复，由宿主在一处给模型（`AgentStartAuthority.reply_language`）；提示词、Skill、方法和插件里不写「用中文回复」，也不按语言分支（手册 13.1）。有界单次调用按 `127-1` + `104-1` 登记的 `reply_language`（`"follow"` 给用户可读正文 vs `"none"` 给结构化 JSON/枚举抽取，严禁向结构化抽取器盲灌回复语言）（决定 74，手册 13.6）。
+- **三类 Prompt 统一治理与内部提示词边界（决定 74 修订决定 67）**：送进模型的全部文本统一登记，不再留游离硬编码，第 `127-1` 批起在独立的提示词横向包（规划路径 horizontal/prompts，见 `specs/prompt-governance/spec.md`）归入 `editable`、`internal`（合并原 `protected` 与 `platform-fixed`）与 `user-owned` 三类，模型侧提示词与系统技能改为英文单份正文并以自动正文哈希取代版本号（删 `.en.md` 双语拷贝与 `WORDING_HISTORY`）。`AgentDefinitions.effective()`（仅豁免 `reply-language`）与 `resolveModelPrompt()` 拒绝未登记或裸字符串调用；停用或卸载插件保留用户改写。不面向用户的内部与安全门控提示词（现 `override_policy: "protected"`，`127-1` 并入 `class: "internal"`）**不在设置页展示、不导出**（按总规范 §5.9 第 3 条与决定 74 废止旧「设置页只读可见」），保存/重置/导入/同步一律以 `agent_definitions.prompt_override_protected` 拒绝覆盖（见 `S-protected-prompt-override`）。
+- **双缓存域五层动态拼装、精简首轮提示词与模型侧工具稳定语言（决定 58、67、70）**：
+  - **首轮提示词保持精简（4–8K 按需加载）**：静态基础/角色指令写精炼，长参考资料、技能正文与项目大纲按需加载，不把 25–33K 冗长模板盲灌进每一轮首帧；静态工具面（Zone 0，拆 6–8 个核心必带工具＋按场景扩展＋`pinnedToolNames`，确定性排序，**模型侧工具名/副作用标签/描述保持稳定语言不随 UI 切换变动**）与静态系统指令（Zone 1：`runtime:clock` 留 `developer` 层、`base`→`role`→Character→`project`→会话冻结常驻记忆→`reply_language`，断点 #1）禁止混入 UUID、毫秒时间戳、轮中易变状态或动态召回记忆；
+  - 须保持 `trust: "instruction"` 守 `S-13` 的按轮条件宿主指令放入 Two-Zone `system` Dynamic 区（Zone 2，全双语、不打断点，绝不降级为 `data`）；半静态目录放 Zone 3，热态 `situation`/当前对象/动态召回记忆/永久锚定于 `userTask` 的 `start.attachments` 与即时纠正覆写层放 Zone 4；Anthropic 总断点 ≤4 且默认 `ephemeral`（禁默认 `ttl: "1h"`）。
+  - **缓存默认开启且不锁跨厂商切换**：已验证模板与单次调用默认开启 `prompt_cache: "best-effort"`，同时跨协议/跨厂商切换模型按 `best-effort` 平滑降级，绝不因开启缓存而阻断切换；Coding 压缩改在约 75%–80% 窗口触发并保留检查点，废除 40%/60% 提前永久摘要锁。
+  - **收尾核对与零多余模型税**：`ending_review` 仅在可写轮次回复中**显式声称完成了写入**且本轮零写工具调用时触发（普通问答 100% 零二次模型调用）；输出脱敏守卫只原地精准替换泄露 ID，绝不重跑整轮。
+  - **Prologue 运行时宽松基线、长期授权与同名 AI 分辨（决定 70）**：不依赖写前强制全读整文件、假测试密钥正则硬拦、`.env.example` 永禁或误杀正常改测循环的过激熔断器；`probeModel` 连通性探测脱钩业务预算门、`cacheRead` 享折后计费、宽松默认阈值（`maxTurns: 20`、`maxTimeoutMs: 180_000`、`leaseWaitMs: 500`）；思考参数与结构化输出按 `best-effort` 降级、压缩偶发失败不杀 Run、HTTP 400 透出闭集零泄密 `providerReason`；纯只读子代理走轻快路径、事后观测 Hook 默认异步非阻塞；直接工具路径免去无意义的「暂停→加密→唤醒」空转仪式。
+  - **默认长期授权 ＋ 行为即授权 ＋ 跨时间全收口**：审批与权限均默认长期有效（取消 10 分钟/24 小时倒计时判拒，记住规则与授权目录根持久化、不随 Run 结束或插件卸载重装清空，仅显式选「仅允许本次」或用户手动撤销 `C-09` 立即中止写入）；定时/后台/工作流/Coding 等跨时间等待与权限全部经极薄回调收口至 `UnifiedPermissionService`，无私有权限表、无环境 SHA/inode 作废。
+  - **插件唯一 UUID ＋ 同名全返交 AI 判断 ＋ 去冗余版本/Schema 锁**：插件无版本号（升级 = 新 UUID 插件）、无运行期签名与信任分级；能力发现（`find-capabilities`）与调用遇到同名插件或同名能力时，**绝不截断兄弟插件或硬抛歧义错**，一并返回全部候选（含唯一 UUID、显示名、可选官方标签、摘要与能力清单）由 AI 结合上下文判断；去除 `MCP_SHAPE_DRIFTED`、`additionalProperties: false` 硬锁、16 关键字 Schema 拒收、工具永久墓碑与运行期 `output_schema` 强拦。
+- **方法（Skill）**：摘要说清适合什么，正文写做法、判断线索、资料、工具用法和什么算好；必须的过程写出理由；正文改了即时生效（无需强升无意义版本号）；方法不放大工具权限（13.2）。
 - **上下文**：给来源、版本和状态；按需取用，不预载；省略了要说出来；压缩、交接和中途补充复用已有机制（13.3）。
 - **工具**：描述写清用途、影响和常见失败；回执说真实状态和下一步，「成功」不只是收下请求；不可用要给原因和去处（13.4）。
 - **照着基础实现写**：手册第 14 节列了经源码核对的参考和证据等级；需求里的设计（场景 Skill、工作简报、子代理交互）还没实现，不当成现成代码。
@@ -57,7 +64,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 2. **定义动作**：权限写 `model:invoke`；等模型的动作写 `scheduling: "concurrent"`；`effect` 与真实效果一致（名字里有 delete/remove/trash 会被推断为不可撤销，不对就用 `withActionEffect` 显式声明）。
 3. **处理器**：读快照 → 把 `caller.signal` 传给模型 → 返回后 `await caller.beforeEffect()` → 按快照/版本提交；嵌套动作/场景用 `retainActionAuthority(caller, originReference, caller.beforeEffect)` 保留外层执行检查；空结果、超时、错误都不制造成功结果，输入保留。
 4. **Host 装配**：第 44B 批删除旧 Alchemist 后全仓构建期插件例外已归零，内置与安装插件统一经 Plugin Runtime 注入 `services`（含 `services.model`，见下）。未配置时 `actions.connection_required`。插件不拿密钥、不依赖 `@prologue/sdk`。
-   宿主自己运行的 Home 与项目 Runtime 插件（非沙箱、有 Home）共用这条模型/指令入口，不写第二层绑定：Manifest 声明 `model:invoke`（只列模型、问能不能用的声明只读的 `model:read`，它发不出请求），用 `context.services.model.complete(instructed(自己的指令, 数据), { selection?, system?, output?, timeout_ms?, max_output_tokens? })`。只在自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调，其余位置 `plugin.model_*` 拒绝；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`；限额默认 120 秒 / 5000 token，至多 600 秒 / 12000（`PLUGIN_MODEL_LIMITS`）；指令是本插件自己的，没有目录条目时在 `PluginDefinition.instructions` 登记。写入前插件仍要自己 `await caller.beforeEffect()`，按读取时的版本提交。不向 Prologue 传调用编号。手册第 4 节有写法和错误码。
+   宿主自己运行的 Home 与项目 Runtime 插件（非沙箱、有 Home）共用这条模型/指令入口，不写第二层绑定：Manifest 声明 `model:invoke`（只列模型、问能不能用的声明只读的 `model:read`，它发不出请求），用 `context.services.model.complete(instructed(自己的指令, 数据), { selection?, system?, output?, timeout_ms?, max_output_tokens? })`。只在自己的、声明了 `model:invoke` 且 `scheduling: "concurrent"` 的动作处理器里能调，其余位置 `plugin.model_*` 拒绝；发出前、返回后宿主各问一次这次调用的 `beforeEffect()`，动作返回之后再调是 `actions.expired`；超时与最大输出 token 按所选模型的 `context_tokens` / `max_output_tokens` 动态派生（取消写死的 5K/12K `PLUGIN_MODEL_LIMITS` 硬上限，决定 70）；保存模型配置允许离线直存与无密钥本机 Ollama（不强制联网探活、不设 8 位密钥长度拦、不把 Key 死绑 `base_url.origin`）；指令是本插件自己的，没有目录条目时在 `PluginDefinition.instructions` 登记。写入前插件仍要自己 `await caller.beforeEffect()`，按读取时的版本提交。不向 Prologue 传调用编号。手册第 4 节有写法和错误码。
    宿主自己的代码需要执行引用、结构化结果、进度或用量时使用同一绑定的 `hostTextGeneration`（Host 侧函数，插件内不直接调；Runtime 插件用上一段的 `services.model.complete`，JSON 的业务校验留在插件），不要再组模型/凭据或轮询 Run。`structured` 显式指定 local/native 与可支持 schema，未知约束拒绝而不忽略；领域 parse 留在插件。仅需要 JSON 格式解码时 Host 使用 Agent Host 公开的 `decodePrologueJsonOutput`（SDK 所有），围栏容忍显式启用；插件消费 JSON 值并验证业务含义，不能各自复制 JSON/围栏解析。`onProgress` 只表示过程，不授权业务提交。完整用量保留 reported/estimated/unknown，未知不当零；未报实际模型不填请求模型。默认不自动纠正格式，允许额外调用必须有界且重新预算/授权。
    `selection: { provider_id, model_id }` 指向 Home 已配置的模型，`availability(selection)` 查询同一个目标；不指定才用默认。明确选择不可用就拒绝，不换成别的供应商或环境模型。Runtime 在首次等待前复制选择，模型调用仍复用 Host 的配置/连接复核；不把地址或凭据给插件。
 
@@ -66,7 +73,7 @@ description: How to add or change an AI capability in Molis Work — anything th
    - **判断服务（TypeSafe）写在代码里的固定题面同样登记**（不是“判断服务没有 Prompt”）。题面归谁，就走谁的那条路，两条都以 `tests/prompt-registration.test.ts` 为检查：
      - 插件自己的题面（如创作台挑能力、挑组件，`horizontal/plugin-studio/src/choice-prompts.ts`）：在包里用 `defineInstructionPrompt` 声明，列进包导出的 `<插件>_INSTRUCTIONS`。插件创作台是平台能力（PG-051 Q2），它的题面由 Host 在 `BUILTIN_INSTRUCTIONS` 里登记；别的插件把指令放进自己定义的 `instructions`，运行时登记；工作流经端口取有效正文（创作台是 `AgentBuilderPorts.instruction`，没有端口就用默认文字）。
      - Host 自己的题面（不属于任何插件，如选区推荐的 `CONTEXTUAL_NEXT`、`CONTEXTUAL_SURFACE`）：在 `apps/local-host/src/agent-definitions/system-prompts.ts` 声明（默认文字放在调用它的包里），再加进 `apps/local-host/src/agent-definitions/builtin-instructions.ts` 的 `BUILTIN_INSTRUCTIONS`；owner 是新的 `system:<模块>` 时，还要在同一文件的 `SYSTEM_INSTRUCTION_SOURCES` 登记显示名，否则设置里它显示成一个名叫 `system:<模块>` 的插件。调用时经 `registeredInstructionBody` 取有效正文；缓存的判断结果用 `registeredInstructionRevision`（只读，不记使用）判断题面有没有被改过。
-     - 默认文字改了要同时升 `version`，并在 `WORDING_HISTORY`（同一个测试文件）为它加一行（只加不改）：版本和文字指纹对不上，测试就失败。新增的题面在这张表里自己开一条历史，并把它的 id 前缀加进同一个测试里 `everyWording` 的筛选。没登记就直接调 `evaluateTypeSafe` 的 Host 文件也会被这个测试拦下。
+     - （决定 74 衔接：中央版本表与内容版本门禁已随 `113-2` GA［`#2392`］退役，`127-1` 以自动计算的默认正文哈希取代提示词 `version` 与 `WORDING_HISTORY`；仅在 `127-1` 落地前改现役受锁题面时，才按 `tests/prompt-registration.test.ts` 同步指纹。）没登记就直接调 `evaluateTypeSafe` 的 Host 文件仍会被登记测试拦下。
      - Host 自己的 AI 写法总表见 `docs/system/EXTENSION-POINTS.md` 第 3.4 节；登记后用户改了怎样在下一次判断生效，见手册 `docs/platform/PROLOGUE-AI.md`“判断服务（Jev）的固定题面也登记”一段。用户自己写的判断规则（Functions）题面是用户的数据，不在此列。
    - Host 适配器经 `resolveModelPrompt(home, prompt, 插件 id)` 取有效正文（用户在设置“提示词”里改过就用用户版，并记一次使用）；插件的 `*_INSTRUCTIONS` 放进自己定义的 `instructions`（`PluginDefinition.instructions`），插件运行时由 Host 登记，调用只能发送定义里带的指令（PG-051）。
    - 不经 Agent Host 的 Agent（如插件创作台）也一样：Prompt 登记在同一处，运行时经端口取有效正文，版本里写出 `+user.<修订号>`。
@@ -74,7 +81,7 @@ description: How to add or change an AI capability in Molis Work — anything th
 5. **Agent 角色**（如需要）：Manifest `agent.roles[]` 的每个角色声明 `role_id`、`version`、`execution`（缺省 read-only）、`prompts`（按角色列出，读者角色不要拿到写者提示词）、`host_tools`，`agent.prompts` 声明提示词条目；提示词正文放在插件定义的 `agent_prompts`，Skill 正文放 `agent_skills`（给自己的 Agent）；给别的 Agent 的 Skill 声明在 Manifest `methods`、正文放 `PluginDefinition.methods`；插件运行时由 Host 的 `registerPluginAgentDefinitions` 登记，设置「Prompt 与 Character」里看得见（PG-051）；在 Prologue 上登记钩子一律 `forSession`。
    - **材料附带已登记说明（`AgentTextMaterial.instruction_prompt_id`）**：Agent 轮次中若某份 `text_materials` 需要附带受「设置 › 提示词」用户覆盖与 `prompt_uses` 追踪的说明正文（如 `coding.auto-skill-catalog`），在 `AgentTextMaterial` 上填写平台通用的 `instruction_prompt_id`，由 `AgentHost.start()` 在调用插件的 `request.plugin_id` 命名空间内自动解析有效正文并记账，不在插件里硬编码提示词或绕过覆盖。
    - **角色版本跟着它实际拿到的工具走**（统筹 2026-10-19 裁定）：角色实际拿到的工具集变了就升这个角色的 `version`，经共用常量（现在是 `BUSINESS_HOST_TOOLS`）变的也算。改常量的同一个改动里，展开它的每个角色都升一版（现在是助理的 `assistant`、`assistant-delegated` 和 Todo 的 `organizer`），PR 里写出哪些角色多了或少了什么工具。冻结记录（`AgentRunView.frozen`）里有 `role_version` 也有 `host_tools`：版本不动、工具变了，按版本比前后两轮就以为角色没变，要逐项比工具列表才看得出来。
-   - **说明怎样处理补充（`acknowledge-inputs`）**：展开 `BUSINESS_HOST_TOOLS` 的业务角色经这个常量自动带上；有目录的角色要自己在 `host_tools` 里列（Coding 里人直接对话的角色都列了，子任务的角色没列）。补充的编号只在列了它的一轮里给模型看。它只把 AI 自己说的怎样处理记在 SDK 的输入账上，不改账本：补充还是那条补充，事情做没做看工具回执，不看这句自称（`specs/ai-input-receipts` 3e-0）。
+   - **补充输入处理（决定 70 裁撤冗余确认礼仪）**：中途补充消息直接汇入当前运行上下文由模型自然处理，不再强求额外调用 `acknowledge-inputs` 礼仪工具；事情做没做仍以真实工具回执与状态为准。
    - **`BUSINESS_HOST_TOOLS` 里还有 `board-wait`**（#661 加）：展开常量的业务角色都能登记等外面的结果，只能用它的 App 登记的只读外部检查器（第 7 步「等外面的结果」和其后一段）。
    - **在插件里跑一个 Agent**（等它跑完再写）：Manifest 声明 `agent.roles` 与权限 `agent:run`；动作声明 `scheduling: "concurrent"`（或保留 job）；处理器里用 `context.services.agents.run`，只传角色、任务、标题、可选工作区 id 和至多十分钟的时限，返回最后一条 assistant 正文与会话/运行引用。原动作取消、停用、撤权、超时，或运行等人工交互（`awaiting-input`、`awaiting-review`）时，平台取消本次运行。例子 `plugins/native/schedule/src/runtime-wakeups.ts`，契约 `packages/contracts/src/platform/plugin-agents.ts`，手册第 4 节有细节。
 6. **错误**：执行服务不可用用 `inferenceServiceUnavailableReason` 如实说明；派出前被宿主复核拒绝用 `isDispatchRefusal` 识别，说明「没有发出」而不是网络问题；供应商 HTTP 错误按状态给可操作提示；不要把 SDK 细节透给用户。
@@ -107,7 +114,7 @@ AI 要人补信息、确认一步或挑一个对象时，用下面四条共用�
 
 改了这四条中的任何一条，跑 `node scripts/run-tests.mjs tests/interaction-examples.test.ts tests/agent-question-types.test.ts tests/agent-reference-questions.test.ts tests/action-cards.test.ts tests/form-draft-questions.test.ts tests/security-invariants-object-references.test.ts`。
 
-Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定本次原声明与安装世代，不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；validate 返回或缓存 revision 相同都不代表后续自动获准。旧调用不能在末尾换捕新世代；失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
+Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`（接入 `UnifiedPermissionService` 的手动撤权监听 `C-09`），不序列化进 SDK 配置。Agent 库让同一闭包覆盖凭据桥的等待、连接/刷新、工具调用后续配置和工作区读取、调用者等待、实际 SDK 网络派发及结果交付；用户手动撤权或移除来源后，失效前已发出的外部请求不回滚，但晚到正文不交付且不通知 succeeded（而兼容升级、增可选参数或重启绝不静默作废已授予的长期 MCP 权限）。回归：`tests/connector-mcp.test.ts` 的「RAC2885 Agent source withdrawal after validate」「RAC2885 Agent source withdrawal during an actual in-flight tool」。
 
 ## 验证与验收
 
@@ -119,7 +126,7 @@ Host 解析 MCP 账号时可交出可信的同步 `assertCurrent`，闭包固定
 - 改了 `horizontal/agent-host`：跑 `tests/agent-*.test.ts` 与 `tests/prologue-*.test.ts`；动到真实 SDK 路径时用本机替身模型服务跑一次（见 `tests/agent-budget-prologue.test.ts`）。
 - 改了插件的 Agent 角色或 `services.agents.run` 的用法：跑 `tests/agent-built-plugins-agent.test.ts` 和该插件自己的 Agent 用例；平台回归用 `tests/security-invariants-plugin-agents.test.ts`。
 - 真实模型实测用用户配置的 MiniMax（anthropic-messages）；图片、TypeSafe 需要各自服务，做不到就写「未验证」。
-- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；创作台挂载的章节和提示词先跑 `pnpm studio:replay`。
+- 改了提示词或方法：先征得用户同意，在隔离 Home 里对同一批真实任务改前改后各跑几次，按手册 16.3 的格式记进 spec 或 PR；旧创作台 `pnpm studio:replay` 随 `113-5` 波 2 删旧 DSL 退役，改由 Isolated Test Sandbox 冒烟测试接替。
 - 界面有变：浏览器里把主路径点一遍（加载、成功、失败、取消、未配置模型）。
 - 交付时分清：源码审查、替身、真实 SDK、真实模型、产品实操、用户验收。
 
@@ -138,6 +145,6 @@ Shelf（第 44B 批起收归纯平台部件 `system.shelf`）的自动 recipe �
 
 普通文字材料只带 `material_id/title/text`；只有实际固定引用才带完整 `source_artifact_id/source_version`。前者 data 头用 `{title, material_id}`，后者保留 `{title, artifact_id, version}`；正文逐字保留，头与正文合计至多 20,000 UTF-16 units，非法或半份来源派发前拒绝。冻结记录只保留实际提供的来源，不用 Work、Session、Question 或实时 Page 标识占位。
 
-初始原件与接续通过正式 `agent.run.start@1` 输入；`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1` 保留 canonical 原件，读取三口包含原 Run 分类快照；固定了其他版本的引用被拒绝。字段只表达草稿与来源引用，不能带 project/plugin/install/actor 或冻结角色。Host 校验原件证明，`readRun`、`readSession.latest_run` 与 `waitRun.view` 保留 canonical 原件；新增字段必须同步严格 Action schema 与公开快照；动作 version 依 `CONTRACT-CHANGES.md` 的现行阶段一规则保持 1。助理通用执行方的补充经所选插件精确 `run.control` Action 与当前安装转交证明，不把协议角色本身当作本人授权。
+初始原件与接续通过正式 `agent.run.start@1` 输入；`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1` 保留 canonical 原件，读取三口包含原 Run 分类快照。字段只表达草稿与来源引用，不能带 project/plugin/install/actor 或冻结角色。Host 校验原件证明，`readRun`、`readSession.latest_run` 与 `waitRun.view` 保留 canonical 原件（第 113 批起同步去除多余的动作版本后缀锁、运行期 `output_schema` 与 `additionalProperties: false` 硬锁，保留可信身份与原件证明底线）。助理通用执行方的补充经所选插件唯一 UUID 对应的 `run.control` Action 转交证明，不把协议角色本身当作本人授权。
 
 续聊时 caller task 与本人原话是两件事。AgentHost 沿 SDK493 `readOpening` 核同 Session/Run 的唯一启动事实；raw 历史照读，缺失/歧义明确拒绝，不换 digest 或新 Session 绕过。子任务模型材料只用 `continuation_task` 的 available 精确正文，raw `task` 只查看；history-projected 通过现 Run notice 告知遗漏。进程内 beforeDispatch 可返回同次同步收紧闭包，组合时必须保留原 caller/Character/父 guard/MCP 来源，交给 Node 的最后 transport fence；不能把 await 回调完成当作以后等待仍获授权，也不能用启动 invocation 代替背景权限。

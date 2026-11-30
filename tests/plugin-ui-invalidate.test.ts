@@ -5,7 +5,7 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*
@@ -13,8 +13,11 @@ import { openTestHome } from "./fixtures/test-home.js";
  * Host ports are gone. What a page watches is the plugin's `/view-revision` (`scope.watchRevision`), so that is what these read.
  */
 
-/** A project plugin with one view (unless `views` is false) and a command whose handler makes its pages read again. */
-function viewProbe(name: string, views = true) {
+/**
+ * A project plugin with one view (unless `views` is false) and a command whose handler makes its pages read again; with `tells: false` it
+ * leaves that to the Host.
+ */
+function viewProbe(name: string, views = true, options: { readonly tells?: boolean } = {}) {
   const id = `com.example.${name}`, write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
     action: { title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", scope: "project", audiences: ["user"], permissions: [write],
@@ -22,7 +25,7 @@ function viewProbe(name: string, views = true) {
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `views-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: write, required: true, reason: "改动自己的内容" }],
+    permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: views ? { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] } : { contributions: [] },
     actions: [touch], routes: [{ route_id: "touch", method: "POST", path: "/touch", permission: write }] },
@@ -31,7 +34,11 @@ function viewProbe(name: string, views = true) {
     // Before the activation runs nothing moves, and nothing is refused either (PG061-01).
     try { context.services!.ui.invalidate(); atStart.push("quiet"); } catch (error) { atStart.push(error); }
     return { kind: "app", views: views ? [{ descriptor: view, render: () => "<p>列表</p>" }] : [],
-      actions: [{ ...touch, async handle(caller) { await caller.beforeEffect(); context.services!.ui.invalidate(); return "touched"; } }],
+      actions: [{ ...touch, async handle(caller) {
+        await caller.beforeEffect();
+        if (options.tells !== false) context.services!.ui.invalidate();
+        return "touched";
+      } }],
       routes: [bindPluginActionRoute(context, touch, () => ({}), "touch")] };
   } };
   return { id, definition, contexts, atStart, current: () => contexts.at(-1)!.services!.ui };
@@ -48,7 +55,7 @@ async function viewRig(t: TestContext, probes: readonly ReturnType<typeof viewPr
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json() as { revision: string }).revision;
   };
-  return { call, revision };
+  return { call, revision, s, project };
 }
 
 const outsideAnyCall = (run: () => void) => new Promise<void>((resolve, reject) => { setTimeout(() => { try { resolve(run()); } catch (error) { reject(error); } }, 0); });
@@ -91,33 +98,55 @@ test("PG061-04 a plugin whose Manifest declares no view is refused", { timeout: 
   assert.equal(await revision(probe), before);
 });
 
-test("PG061-05 PG061-03 BL411-04 a Home instance moves the Home route's revision until it is disabled", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("homeviews"), view = { contribution_id: `${probe.id}.panel`, kind: "embedded" as const, label: "面板", slots: [] };
+test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision until it is stopped, and the new activation counts", { timeout: 60_000 }, async t => {
+  // The Host takes no Home plugin fixtures since batch 109: the same probe runs in a project, stopped and started on its own installation.
+  const probe = homeProbe("homeviews", "1.0.0", "project"), view = { contribution_id: `${probe.id}.panel`, kind: "embedded" as const, label: "面板", slots: [] };
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [view.contribution_id], views: [{ view_id: "panel", slot: "island", title: "面板" }] } };
   const start = probe.definition.start;
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: view, render: () => "<p>面板</p>" }] });
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
-  const { host, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(host, probe);
-  const route = (operation: string) => `/api/plugins/${probe.id}/${operation}`;
-  const revision = async () => (await (await request(route("view-revision"))).json() as { revision: string }).revision;
+  const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const one = await project("面板重新读取");
+  const route = (operation: string) => `/projects/${one.project_id}/api/plugins/${probe.id}/${operation}`;
+  const revision = async () => {
+    const response = await request(route("view-revision"));
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json() as { revision: string }).revision;
+  };
   const before = await revision(), running = probe.contexts.at(-1)!.services!.ui;
+  const { platform, install } = await partitionInstallation(host, one, probe.id);
   await outsideAnyCall(() => running.invalidate());
   const after = await revision();
-  assert.notEqual(after, before, "PG061-05 a Home instance's own pages read again");
-  assert.equal((await request(route("disable"), { method: "POST", body: {} })).status, 200);
+  assert.notEqual(after, before, "PG061-05 a project instance's own pages read again");
+  await platform.runtime.stop(install.install_id);
   assert.equal(await outsideAnyCall(() => running.invalidate()), undefined, "PG061-03 BL411-04 a stopped activation is refused, and throws nothing into its timer");
-  assert.equal((await request(route("enable"), { method: "POST", body: {} })).status, 200);
+  assert.equal((await platform.supervisor.restart(probe.id)).status, "running");
   assert.equal(await revision(), after, "the refused call moved nothing");
   // Running again, it is the new activation that counts: the old one stays without effect, so the revision can only move if it is not.
   const again = probe.contexts.at(-1)!.services!.ui;
-  assert.notEqual(again, running, "enabling starts another activation");
+  assert.notEqual(again, running, "starting again starts another activation");
   assert.equal(await outsideAnyCall(() => running.invalidate()), undefined, "PG061-03 an activation that stopped stays refused once another runs");
   assert.equal(await revision(), after, "and moves nothing");
   again.invalidate();
   assert.notEqual(await revision(), after, "the running activation's call counts");
   assert.deepEqual(entries.filter(entry => entry.event === "stopped_service_call").map(entry => entry.fields),
-    [{ plugin_id: probe.id, install_id: host.homePlugins!.installation(probe.id)!.install_id, service: "ui", method: "invalidate" }],
-    "BL411-04 the Home logs the stopped instance's first call of the method, once");
+    [{ plugin_id: probe.id, install_id: install.install_id, service: "ui", method: "invalidate" }],
+    "BL411-04 the Host logs the stopped instance's first call of the method, once");
+});
+
+test("BL-schedule-view-refresh-followups MR21-10 after a command the Host has the plugin's pages read again, and a refresh that fails keeps the result", { timeout: 60_000 }, async t => {
+  const quiet = viewProbe("viewsquiet", true, { tells: false });
+  const { revision, s, project } = await viewRig(t, [quiet]);
+  const touch = quiet.definition.manifest.actions![0]!;
+  const invoke = async () => s.host.actionClient(project.reference).invoke(await s.host.localPersonContext(project.reference), touch, {});
+  const initial = await revision(quiet);
+  assert.equal(await invoke(), "touched");
+  assert.notEqual(await revision(quiet), initial, "a command that succeeded has the plugin's pages read again");
+  // A scheduled wakeup that lost its authority after its write tells none: tests/security-invariants-plugin-scheduler.test.ts.
+  // Telling the pages fails (a plugin being stopped): the command that succeeded keeps its result.
+  const homePlugins = s.host.homePlugins!;
+  homePlugins.invalidateView = () => { throw new Error("the plugin is being stopped"); };
+  try { assert.equal(await invoke(), "touched", "a refresh that fails does not turn the command into a failure"); }
+  finally { Reflect.deleteProperty(homePlugins, "invalidateView"); }
 });

@@ -10,7 +10,8 @@ import { feedReconcileJob } from "./runtime-reconcile.js";
 import { feedWakeJob } from "./runtime-wake.js";
 import { FEED_PERMISSIONS } from "./permissions.js";
 import { FEED_ACTIONS, GOAL_CONTRACT, WAKE } from "./runtime-actions.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { FEED_STAGE_INBOX_READ, feedQueryActions } from "./query-actions.js";
 import { feedRuntimeCaptureScene } from "./scenes.js";
 import { feedDemoSeedAction } from "./demo-seed.js";
@@ -38,13 +39,13 @@ export const feedManifest: PluginManifest = {
   // A Goal's material is read after the Goal itself has been read, as the caller (`feed.goals.context`).
   capabilities: { provides: [], consumes: ["functions.authoring.create", "functions.authoring.list", "functions.authoring.get", "functions.authoring.update", "functions.authoring.preview", "functions.authoring.publish", GOAL_CONTRACT.capability_id, FEED_STAGE_INBOX_READ.capability_id] },
   presentation: feedPresentation,
-  actions: localizeManifestActions(FEED_ACTIONS),
+  actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
   artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
     preview: { capability_id: "feed.artifacts.preview", version: /* @version action.feed.artifacts.preview */ 1 } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
-  dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱" }],
+  dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).

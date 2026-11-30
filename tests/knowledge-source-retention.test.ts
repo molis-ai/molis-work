@@ -11,6 +11,8 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
+import type { PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { projectPluginRuntime } from "./fixtures/plugin-installations.js";
 
 // A4-K: original red evidence is /private/tmp/memory-v0-a4-knowledge-probe-20261104/results.json.
 // This is the product HTTP/Action/Source/Search/Knowledge chain, a real SDK and SQLite, with a controlled provider only.
@@ -116,7 +118,10 @@ test("A4-K Coding archive retains both cards, gates subject/ref/read/outline/gre
 test("A4-K unavailable/missing state retains adopted cards; withdrawn current provider registration cannot revive its waiting query", { timeout: 60_000 }, async t => {
   const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, bindSearchEntriesHandler, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { searchActions } = await import("@molis-ai/molis-work-contracts/services/search");
-  const f = await codingProductHost(t, () => cogniaModelResponse("not used"));
+  // Each definition the test installs is admitted to the process before it is installed (S-75 ⑥).
+  const admitted = new Set<PluginDefinition>();
+  const admit = (definition: PluginDefinition) => { admitted.add(definition); return definition; };
+  const f = await codingProductHost(t, () => cogniaModelResponse("not used"), { pluginFixtures: { installed: admitted } });
   const host: MolisWorkLocalHost = f.host;
   const project = f.project.project_id, reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path });
   assert.equal((await f.call(project, "/api/plugins/io.molis.work.coding/state")).status, 200);
@@ -131,11 +136,10 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
   const lifecycleEvidence: Array<{ event: string; call_id?: string; audience?: string; audit?: string; available?: boolean; aborted?: boolean }> = [];
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
   let version = 0;
-  const definition = (withState: boolean) => definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.a4-source", version: `1.0.${version++}`, name: "A4 owner",
+  const definition = (withState: boolean) => admit(definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.a4-source", version: `1.0.${version++}`, name: "A4 owner",
     kind: "app", publisher: { publisher_id: "example", signature: "a4-source" }, ...(version > 1 ? { upgrade_compatibility: { compatible_from_versions: Array.from({ length: version - 1 }, (_, index) => `1.0.${index}`) } } : {}), entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", required: false, reason: "读取资料" }], actions: [source, reader, ...(withState ? [state] : [])],
+    permissions: [{ permission: "artifact:read", reason: "读取资料" }], actions: [source, reader, ...(withState ? [state] : [])],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [bindSearchEntriesHandler(source, () => listed ? [{ subject, title: "原始资料", revision: "1", summary: "", updated_at: null, content: "context", open: { surface: "a4", id: "one" } }] : []),
       { ...reader, handle: () => subjectContext({ subject, revision: "1", title: "原始资料", content: "ONLY_CURRENT_OWNER_BODY" }) },
@@ -148,9 +152,8 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
         return { subject, state: "active" };
       } }] : []),
     ] }; },
-  });
-  const repository = await host.withProject(reference, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: host.actionRegistry(reference), project_id: project } });
+  }));
+  const runtime = await projectPluginRuntime(host, reference);
   const install = runtime.install({ definition: definition(true), deployment: "local", trust: { level: "unsigned" }, grants: ["artifact:read"] }).install.install_id;
   await runtime.start(install); await freshCaller();
   try {
@@ -201,22 +204,16 @@ test("A4-K unavailable/missing state retains adopted cards; withdrawn current pr
 test("A4-K a current legacy reader without a search source keeps the raw-subject reading contract", { timeout: 30_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
   const { definePlugin } = await import("@molis-ai/molis-work-plugin-sdk");
-  const { PluginRuntime, SqlitePluginRuntimeRepository } = await import("@molis-ai/molis-work-plugin-runtime");
   const { defineSubjectContextAction, subjectContext } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const home = await openTestHome(t, { catalogPolicy: false }), project = await home.createProject("reader only");
-  const host: MolisWorkLocalHost = home.host;
   const reader = defineSubjectContextAction("legacy.body", 1, "legacy_document", "原资料", ["artifact:read"]), subject = { kind: "legacy_document", id: "direct" };
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.reader-only", version: "1.0.0", name: "reader only",
     kind: "app", publisher: { publisher_id: "example", signature: "reader-only" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", required: false, reason: "读取" }], actions: [reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    permissions: [{ permission: "artifact:read", reason: "读取" }], actions: [reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [{ ...reader, handle: () => subjectContext({ subject, revision: "1", title: "仅供引用", content: "legacy-body" }) }] }; } });
-  const repository = await host.withProject(project.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set(), actions: { registry: host.actionRegistry(project.reference), project_id: project.project_id } });
-  const id = runtime.install({ definition: plugin, trust: { level: "unsigned" }, deployment: "local", grants: ["artifact:read"] }).install.install_id;
-  try {
-    await runtime.start(id);
-    const person = await host.localPersonContext(project.reference);
-    const result = await host.actionClient(project.reference).invoke({ ...person, audience: "agent" }, knowledgeActions.read, { subject }) as { text: string };
-    assert.equal(result.text, "legacy-body");
-  } finally { await runtime.stop(id); }
+  // The reader runs in the partition as the Host runs a plugin (a project fixture, batch 109-3), so the partition sees it running.
+  const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin] } } }), project = await home.createProject("reader only");
+  const host: MolisWorkLocalHost = home.host;
+  const person = await host.localPersonContext(project.reference);
+  const result = await host.actionClient(project.reference).invoke({ ...person, audience: "agent" }, knowledgeActions.read, { subject }) as { text: string };
+  assert.equal(result.text, "legacy-body");
 });

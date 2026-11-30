@@ -383,7 +383,7 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
 test("Goals keeps a Goal's materials: bind once, list both ways, release keeps history", async () => {
   const records: import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[] = [];
   const inputs = { list: () => records, register: (record: typeof records[number]) => { records.push(record); },
-    deactivate: (_board: string, id: string) => { const row = records.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
+    deactivate: (id: string) => { const row = records.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
   const handlers = new Map(createGoalsInputActionHandlers("b", inputs, id => id === "g1", windows).map(handler => [handler.capability_id, handler]));
   const caller = { ...owner("q4"), actor_id: "web-user" } as never;
   const bound = await handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "g1", subject: { kind: "presentation", id: "d1" }, title: "Q4 发布评审" }) as { binding: { binding_id: string }; replayed: boolean };
@@ -406,7 +406,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
     const rows: import("@molis-ai/molis-work-plugin-goals/contract").GoalInputBindingRecord[] = [];
     records.set(project, rows);
     const inputs = { list: () => rows, register: (record: typeof rows[number]) => { rows.push(record); },
-      deactivate: (_board: string, id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
+      deactivate: (id: string) => { const row = rows.find(item => item.binding_id === id); if (!row || row.state === "inactive") return false; (row as { state: string }).state = "inactive"; return true; } };
     f.actions.registerProvider({ provider: { provider_id: "goals", plugin_id: "goals", title: "Goals", kind: "plugin", project_id: project },
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),

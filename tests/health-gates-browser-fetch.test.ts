@@ -299,6 +299,29 @@ test("W4-04: reading a bundle that no build step makes cannot be expanded", () =
   const result = gate("--base", "main"); assert.equal(result.code, 1, result.out);
   assert.match(result.out, /plugins\/native\/beta\/src\/client\.ts:1:\d+: cannot statically expand browser program \(unsupported call readFileSync/);
 });
+// 109-2: Git imports its bundle as a string module that `scripts/client-module.mjs` writes from the esbuild output, so the
+// plugin needs no node:fs. The gate follows that module to the same entry; a module no build step writes stays unexpandable.
+const moduleBundled = (build: string) => {
+  bundled(build);
+  put("plugins/native/beta/src/client.ts", "import BETA_CLIENT from './beta-client-bundle.js'; export const BETA_CLIENT_FACTORY_SCRIPT = BETA_CLIENT;\n");
+};
+test("109-2: a raw fetch in a bundle imported as a client-module string counts in its source file", () => {
+  reset(); moduleBundled("tsc -p tsconfig.json && esbuild src/browser/entry.ts --bundle --outfile=dist/beta-client.js && node ../../../scripts/client-module.mjs dist/beta-client.js dist/beta-client-bundle.js");
+  commit("module bundle");
+  const result = gate("--base", "main"); assert.equal(result.code, 1, result.out);
+  assert.match(result.out, /raw fetch calls in a browser program in plugins\/native\/beta\/src\/browser\/send\.ts 0 → 1/);
+  assert.doesNotMatch(result.out, /cannot statically expand/);
+});
+test("109-2: importing a bundle module that no client-module step writes from a built bundle cannot be expanded", () => {
+  for (const build of [
+    "tsc -p tsconfig.json && esbuild src/browser/entry.ts --bundle --outfile=dist/beta-client.js",
+    "tsc -p tsconfig.json && esbuild src/browser/entry.ts --bundle --outfile=dist/other-client.js && node ../../../scripts/client-module.mjs dist/beta-client.js dist/beta-client-bundle.js",
+  ]) {
+    reset(); moduleBundled(build); commit("unbuilt module bundle");
+    const result = gate("--base", "main"); assert.equal(result.code, 1, result.out);
+    assert.match(result.out, /plugins\/native\/beta\/src\/client\.ts:1:\d+: cannot statically expand browser program \(dynamic BETA_CLIENT\)/);
+  }
+});
 test("102-1: a raw fetch in a bundle built by tooling/build-*.mjs still counts in its source file", () => {
   reset();
   bundled("tsc -p tsconfig.json && node tooling/build-client.mjs");

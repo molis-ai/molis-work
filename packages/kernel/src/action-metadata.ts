@@ -1,6 +1,6 @@
 import { ActionError, actionReachesAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { CapabilityRegistry } from "./index.js";
+import type { CapabilityRegistry } from "./capability-registry.js";
 
 /** Registered declarations, without handler access, availability evaluation or execution authority. */
 export type RegisteredActionMetadata = Omit<ActionView, "availability">;

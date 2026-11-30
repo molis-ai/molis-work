@@ -1,12 +1,12 @@
 /**
  * The install sheet on a plugin page (src/browser/plugin-frame/package-install.ts; specs/plugin-builder-upgrade/spec.md §7.0; design in
  * docs/design/studio-package-install): a platform area (`mw-platform-area`, styles/platform-area.ts) whose height is the shell's. Four
- * parts of the component board are new here: the sheet (`install-sheet`: the band that says who draws it, the head, the two lists, the
- * foot, a result in the sheet's own place), the permission tile (`install-tile`: a tinted mark, a name, one line; a required one has a
- * lock, an optional one presses as a whole and ends in the board's switch), the chip (`install-chip`) and the three steps
+ * parts of the component board are new here: the sheet (`install-sheet`: the band that says who draws it, the head, its one list of
+ * permissions, the foot, a result in the sheet's own place), the permission tile (`install-tile`: a tinted mark, a name, one line; install
+ * means grant, so a tile is read, not pressed), the chip (`install-chip`) and the three steps
  * (`install-steps`). Every part has a fixed height, so the height the shell counts (`packageInstallHeight`) is the height drawn: the
  * sheet stands in one screen and only a package asking for more than the cap makes the middle scroll. Every line is one line, cut short.
- * From 640px the two lists stand side by side; under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
+ * Under 480px (the area's narrow step) the foot stacks, its buttons are 44px targets and an
  * upgrade's three chips take two lines. The sheet's outline is drawn over its parts (`::after`), so the band and the foot do not hide it.
  */
 export const PACKAGE_INSTALL_AREA_STYLES = `
@@ -34,7 +34,7 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-sheet__news svg{flex:none;width:14px;height:14px;color:var(--accent-strong)}.install-sheet__news span{overflow:hidden;text-overflow:ellipsis}
 .install-sheet__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:4px 20px 16px}
 @container (min-width:640px){.install-sheet__grid:not([data-single]){grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
-.install-sheet__grid section{display:grid;align-content:start;gap:8px;min-width:0}
+.install-sheet__grid section{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;min-width:0}
 .install-sheet :is(.install-sheet__grid,.install-sheet__keys) h4{display:flex;align-items:baseline;gap:8px;height:18px;margin:0;color:var(--ink-soft);font-size:12px;line-height:18px;font-weight:var(--weight-strong,600);white-space:nowrap}
 .install-sheet h4 span{min-width:0;overflow:hidden;color:var(--muted);font-weight:400;text-overflow:ellipsis}
 .install-sheet__tiles{display:grid;gap:8px;margin:0;padding:0;list-style:none}
@@ -43,13 +43,7 @@ export const PACKAGE_INSTALL_AREA_STYLES = `
 .install-tile__copy strong{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;line-height:18px;font-weight:var(--weight-control,560)}
 .install-tile__copy strong>span,.install-tile__copy>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .install-tile__copy>span{color:var(--muted);font-size:12px;line-height:16px}
-.install-tile[data-pick]{cursor:pointer;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line-strong)}
-.install-tile[data-pick]:hover{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,var(--line-strong))}
-.install-tile[data-on=true]{background:color-mix(in srgb,var(--accent-soft) 55%,var(--paper));box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 55%,transparent)}
-.install-tile[data-on=true] .install-tile__copy>span{color:var(--ink-soft)}
-.install-tile[data-pick]:has(input:focus-visible),li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
-.install-tile[data-pick]:has(input:disabled){cursor:default;opacity:.6}
-.install-tile__lock{display:inline-grid;color:var(--muted)}.install-tile__lock svg{width:14px;height:14px}
+li.install-tile:focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .install-tile__mark{display:grid;place-items:center;width:32px;height:32px;border-radius:8px;background:var(--paper);color:var(--ink-soft);box-shadow:inset 0 0 0 1px var(--line)}
 .install-tile__mark svg{width:16px;height:16px}
 .install-tile__mark:not([data-tint=plain]){box-shadow:none}

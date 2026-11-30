@@ -1,6 +1,7 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ISSUES_ACTIONS } from "./actions.js";
-import { localizeManifestActions } from "./manifest-action-text.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_TEXT } from "./manifest-action-text.js";
 import { issuesSkills } from "./skills.js";
 import { ISSUES_DATABASE } from "./database.js";
 import { ISSUE_BODY_BYTES } from "./images.js";
@@ -12,12 +13,12 @@ export const issuesManifest: PluginManifest = {
   schema_version: /* @version manifest.schema */ 1, host_api_version: /* @version host.api */ 1, plugin_id: ISSUES_PLUGIN_ID, version: /* @version product.release */ "0.1.0", name: "Issue", summary: "记录、查看和整理自己的问题。", summary_text: { key: "issues.directory.summary" }, kind: "app",
   publisher: { publisher_id: "molis", signature: "official-issues-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
-    { permission: "issues:read", required: true, reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
-    { permission: "issues:write", required: true, reason: "记录、编辑和删除你的个人问题", reason_text: { key: "issues.permission.issues-write.reason" } },
-    { permission: "storage:private", required: true, reason: "在本机个人空间里保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
-    { permission: "model:invoke", required: false, reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
+    { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
+    { permission: "issues:write", reason: "记录、编辑和删除你的个人问题", reason_text: { key: "issues.permission.issues-write.reason" } },
+    { permission: "storage:private", reason: "在本机个人空间里保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
+    { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS),
+  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
   methods: issuesSkills.map(({ body: _body, body_by_locale: _localized, ...method }) => ({ ...method, tools: [...method.tools] })),
   // Each partition's own library (specs/unified-partition-plugins §4.2, batch 108): the personal space's, or a project's where it is enabled.
   databases: { partition: ISSUES_DATABASE },

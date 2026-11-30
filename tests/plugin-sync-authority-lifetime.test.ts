@@ -141,7 +141,7 @@ function runtimeAuthorityFixture() {
   const catalog = {
     listProjects: () => projects,
     listPartitions: () => projects,
-    projectPluginMembership: () => ({ plugins: [], hidden: [] }),
+    projectPluginMembership: () => ({ plugins: [] }),
     recycle: { list: () => [] },
   };
   const fakeCatalog: Parameters<Parameters<LocalWebCatalogRunner>[1]>[0] = Object.assign(Object.create(null), catalog);

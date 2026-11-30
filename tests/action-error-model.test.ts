@@ -27,6 +27,7 @@ import {
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
@@ -258,18 +259,20 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   ];
   const id = "com.example.failing";
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
-    action: { title: "失败", description: "按编号抛出一种失败", scope: "home", permissions: ["failing:write"], kind: "operation", audiences: ["user"], subject_kinds: [],
+    action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", additionalProperties: false, required: ["case"], properties: { case: { type: "integer" } } } } };
   const failing: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "failing", kind: "app",
     publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "探针" }, { permission: "failing:write", required: true, reason: "探针" }],
+    permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
       return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { throw cases[input.case]![1]; } }],
         routes: [bindPluginActionRoute(context, fail, request => request.body as { case: number }, "run")] };
     } };
-  const { request } = await serveHomeRuntime(t, { pluginFixtures: { home: [failing] } });
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its route is asked under that project's path.
+  const { request, grant } = await servePartition(t, [failing], {}, "Failing");
+  await grant({ id, permissions: ["storage:private", "failing:write"] });
   for (const [index, [name, , status, code]] of cases.entries()) {
     const answer = await request(`/api/plugins/${id}/run`, { method: "POST", body: { case: index } });
     const body = await answer.json() as { code: string; error: unknown };

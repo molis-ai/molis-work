@@ -14,7 +14,7 @@ export type { AgentDelegationActionChoice, AgentDelegationCandidate, AgentDelega
   AgentDelegationPreparation } from "./agent-delegation-actions.js";
 export type {AgentSavedHistoryMessage,AgentSavedHistoryRun,AgentSavedHistoryView} from './agent-history.js';
 // Declared by domain in the agent-host-*.ts files beside this one (W5-09); this subpath exports all of them.
-export { AGENT_RUNTIME_CAPABILITIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
+export { AGENT_RUNTIME_CAPABILITIES, defaultAgentRuntime, hostsAgentSessions, isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, resolveProjectRuntime } from "./agent-host-runtime.js";
 export type {
   AgentRuntimeCapability,
   AgentCapabilitySupport,
@@ -119,8 +119,8 @@ export type {
   AgentToolOperationReviewDocument,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
-  AgentGitIndexReviewDocument,
-  AgentGitIntegrationReviewDocument,
+  AgentPluginReviewDocument,
+  AgentPluginOperation,
   AgentReviewDocument,
   AgentReviewStatus,
   AgentReviewRequest,
@@ -129,7 +129,7 @@ export type {
   AgentReviewDecisions,
   AgentReviewRow,
   AgentReviewReceipt,
-  AgentGitIndexObservation,
+  AgentReviewObservation,
   AgentReviewRecoveryView,
   AgentReviewRecoveryInput,
   AgentReviewQueueApi,
@@ -175,7 +175,6 @@ export type { AgentStartExecution, AgentRunCodeIntelligence, AgentRunInstruction
 export type { AgentMemoryFormationSlot, AgentMemoryFormationContext, AgentMemoryFormationInput, AgentMemoryExtractionUsage,
   AgentMemoryFormationResult, AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "./agent-host-memory-formation.js";
 
-export { PLUGIN_REVIEW_KINDS, PLUGIN_REVIEW_PERMISSION_PREFIX, type PluginReviewKind } from "./agent-host-reviews.js";
 export { agentOfferActions, type AgentActionOffer, type AgentOfferRunRequest, type AgentRunOffer } from "./agent-host-offers.js";
 export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type AgentWriteCheckerSave, type AgentWriteCheckerStore, type AgentWriteCheckNote } from "./agent-host-write-checkers.js";
 

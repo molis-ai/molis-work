@@ -17,6 +17,7 @@ const rejected = (error: unknown) => {
   return true;
 };
 
+// AC-11 covers registry and ActionService refusals through the public kernel entry.
 test("W3-02-G1-02 registry and action dispatch preserve availability kind and refuse before a business write", async () => {
   const registry = new CapabilityRegistry<ActionCallContext>();
   let writes = 0;

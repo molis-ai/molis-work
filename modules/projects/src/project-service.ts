@@ -96,19 +96,29 @@ export class ProjectService {
     });
   }
 
-  /** Stored membership of this partition. */
+  /** The members a partition stored (`partition_plugins`): what it enabled, nothing on by default elsewhere. */
   listPlugins(projectId: string): ProjectPluginId[] {
     return this.repository.projects.listProjectPlugins(this.get(projectId).project_id);
   }
 
-  /** Read one partition without consulting other partitions. */
+  /** The members the person switched off in this partition (「停用」), kept until they enable them again. */
+  disabledPlugins(partitionId: string): ProjectPluginId[] {
+    return this.repository.projects.listDisabledPartitionPlugins(this.get(partitionId).project_id);
+  }
+
+  /** Records or clears the person's 「停用」 of one member here; membership is unchanged, so its revision is too. */
+  setPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean {
+    const partition = this.get(partitionId), actor = this.requiredActorId(actorId);
+    return this.repository.projects.setPartitionPluginDisabled(partition.project_id, pluginId, disabled ? { at: this.now(), by: actor } : null);
+  }
+
   pluginMembership(projectId: string): ProjectPluginMembership {
     return { plugins: this.listPlugins(projectId) };
   }
 
   /**
    * `pluginMembership` and the project's latest member add or remove from one read of the owner's rows, for a versioned read. The
-   * members follow the same rules as `listPlugins`.
+   * list follows the same rules as `listPlugins`.
    */
   pluginMembershipWithLatestEvent(projectId: string): { membership: ProjectPluginMembership; latest_event_id: string | null } {
     const normalized = this.requiredProjectId(projectId);
@@ -143,27 +153,26 @@ export class ProjectService {
     }
     return this.repository.transaction(() => {
       const stored = this.listPlugins(project.project_id);
+      // Only what a member cannot work without takes it along; an optional companion leaves it in place (V10).
+      const requires = (id: ProjectPluginId) => this.plugins.requires?.(id) ?? this.plugins.companions(id);
       const removing = new Set<ProjectPluginId>([input.plugin_id]);
       let changed = true;
       while (changed) {
         changed = false;
         for (const id of stored) {
           if (removing.has(id)) continue;
-          if (this.plugins.companions(id).some((companion) => removing.has(companion))) {
+          if (requires(id).some((companion) => removing.has(companion))) {
             removing.add(id);
             changed = true;
           }
         }
       }
       for (const id of removing) {
-        const deleted = this.repository.projects.removeProjectPlugin(project.project_id, id);
-        if (deleted) {
+        if (this.repository.projects.removeProjectPlugin(project.project_id, id)) {
           this.appendEvent(project.project_id, "project.plugin_removed", actor, { plugin_id: id });
         }
       }
-      return {
-        plugins: this.listPlugins(project.project_id),
-      };
+      return { plugins: this.listPlugins(project.project_id) };
     });
   }
 

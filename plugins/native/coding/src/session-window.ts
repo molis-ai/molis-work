@@ -1,3 +1,4 @@
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createHash } from "node:crypto";
 import { isTerminalAgentPhase, type AgentRunUsage, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { originalTask } from "./continuation.js";
@@ -74,6 +75,23 @@ export interface CodingSessionUsage {
   uncertain_rounds: number;
   /** Model calls that wrote the session's digests: counted in the tokens above, not as rounds. */
   digests?: { calls: number; tokens: { input: number; output: number } };
+}
+
+type DigestUsage = NonNullable<CodingSessionUsage["digests"]>;
+
+const digestUsageKey = (sessionId: string) => `digest-usage:${sessionId}`;
+
+export function savedDigestUsage(context: PluginStartContext, sessionId: string): DigestUsage | null {
+  const saved = context.services?.storage?.get(digestUsageKey(sessionId));
+  return typeof saved === "string" ? JSON.parse(saved) as DigestUsage : null;
+}
+
+export function recordDigestUsage(context: PluginStartContext, sessionId: string, usage: DigestUsage["tokens"]): void {
+  const spent = savedDigestUsage(context, sessionId) ?? { calls: 0, tokens: { input: 0, output: 0 } };
+  context.services!.storage!.set(digestUsageKey(sessionId), JSON.stringify({
+    calls: spent.calls + 1,
+    tokens: { input: spent.tokens.input + usage.input, output: spent.tokens.output + usage.output },
+  }));
 }
 
 export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: CodingSessionUsage["digests"] | null): CodingSessionUsage {

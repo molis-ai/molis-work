@@ -184,7 +184,7 @@ test("S-upgrade-plugin-steps-scope: 4212 ways to write a step: nothing that is n
 });
 
 test("S-upgrade-plugin-steps-scope: UPG-09 built-in and installed plugins admit the same valid steps and reject illegal declarations on install and upgrade", async () => {
-  const permissions = ["probe:read", "probe:write"].map(permission => ({ permission, required: true, reason: "读写自己的表" }));
+  const permissions = ["probe:read", "probe:write"].map(permission => ({ permission, reason: "读写自己的表" }));
   const manifest = (version: string, project: PluginDatabaseDeclaration): PluginManifest => ({ ...probeManifest(project), version, permissions });
   const definition = (value: PluginManifest): PluginDefinition => ({ manifest: value, async start() { return { kind: "app", views: [] }; }, async stop() {} });
   const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;

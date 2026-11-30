@@ -1,5 +1,5 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { terminal } from "./composer-state.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
@@ -30,7 +30,7 @@ export async function followLive(page: Page, id: string, runId: string) {
       s.allRuns = s.allRuns.map(held => held.ref.run_id === runId ? run : held);
       renderRuns(page, [run], s.allRuns);
       if (s.lastData) usageMeter.render(s.lastData, s.lastRun);
-      if (terminal(run.phase)) {
+      if (isTerminalOrReconcilingAgentPhase(run.phase)) {
         void readCurrent(page);
         break;
       }

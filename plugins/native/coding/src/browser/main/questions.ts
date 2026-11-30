@@ -1,7 +1,7 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { errorMessage } from "../dom.js";
-import { terminal } from "./composer-state.js";
 import type { HostInteraction } from "./host.js";
 import { questionAnswered } from "./answered.js";
 import type { Page } from "./page.js";
@@ -140,7 +140,7 @@ function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question
 
 /** Whether the card can still be answered, and what it says if not. */
 function syncCard(_page: Page, form: HTMLElement, run: QuestionRun, question: PendingQuestion) {
-  const canAnswer = (question.parked || !terminal(run.phase)) && question.answerable !== false;
+  const canAnswer = (question.parked || !isTerminalOrReconcilingAgentPhase(run.phase)) && question.answerable !== false;
   form.dataset.answerable = String(canAnswer);
   const ring = form.querySelector<HTMLElement>(".mw-ix-kicker .mw-state-ring");
   if (ring) ring.dataset.mwState = canAnswer ? "answer" : "unavailable";

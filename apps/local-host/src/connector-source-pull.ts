@@ -72,7 +72,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           const now = accountOf(home, target);
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
-        const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider);
+        const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
         const connector = new ConnectorHost(), connection_id = `source:${source_id}`;
         connector.registerDriver(integration.connector_driver);
         connector.connect({ connection_id, driver_id: integration.connector_driver.driver_id });
@@ -87,7 +87,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
     },
     async adapt(target, integration_id, event) {
       const registry = await integrationOf(integration_id, target.service_id);
-      const adapter = (await registry.bind(integration_id, "source", noAccount(target.record_key!))).signal_adapter;
+      const adapter = (await registry.bind(integration_id, "source", noAccount(target.record_key!), undefined, target.project_id ?? undefined)).signal_adapter;
       return adapter.toSignalDraft(event, { project_id: target.project_id!, source_id: target.record_key! });
     },
     async accounts(service_ids) {

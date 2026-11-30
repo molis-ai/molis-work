@@ -1,3 +1,4 @@
+// AC-06 covers retained authority through the public action contract and Kernel.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type RetainedActionAuthority, type ActionAudience, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";

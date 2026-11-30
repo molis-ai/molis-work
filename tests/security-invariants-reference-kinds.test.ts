@@ -64,12 +64,12 @@ const offering = (provider: Partial<ActionView["provider"]>, kind: string, title
   return [view(provider, search, available), ...(read ? [view(provider, reader, available)] : [])];
 };
 
-test("S-32 a project's list leaves out a hidden plugin, a built-in it does not show, an unavailable action and a kind its plugin cannot read back", () => {
+// Batch 109-3: every plugin runs in the project's partition; the Home-level plugin a project hid (a Home action offered here) is gone with the Home runtime.
+test("S-32 a project's list leaves out a built-in it does not show, an unavailable action and a kind its plugin cannot read back", () => {
   const views = [
     ...offering({ provider_id: "io.molis.work.goals", plugin_id: "io.molis.work.goals" }, "goal", "目标"),
     ...offering({ provider_id: "io.molis.work.todo", plugin_id: "io.molis.work.todo" }, "todo_item", "待办"),
     ...offering({ provider_id: "inst-notes", plugin_id: "io.example.notes", plugin_install_id: "inst-notes" }, "x_note", "笔记"),
-    ...offering({ provider_id: "inst-hidden", plugin_id: "io.example.hidden", plugin_install_id: "inst-hidden" }, "x_hidden", "未启用").map(view => ({ ...view, action: { ...view.action, scope: "home" as const } })),
     ...offering({ provider_id: "inst-off", plugin_id: "io.example.off", plugin_install_id: "inst-off" }, "x_off", "停用的", true, false),
     ...offering({ provider_id: "inst-blind", plugin_id: "io.example.blind", plugin_install_id: "inst-blind" }, "x_blind", "读不回的", false),
     // An installation that names a built-in plugin's id is not the built-in one: it is another installation, with its own share.
@@ -78,7 +78,7 @@ test("S-32 a project's list leaves out a hidden plugin, a built-in it does not s
   const candidates = projectReferenceKinds(views, new Set(["goals"]));
   assert.deepEqual(candidates.map(entry => [entry.plugin_id, entry.installation, entry.kind]).sort(), [
     ["io.example.notes", "installed:inst-notes", "x_note"], ["io.molis.work.goals", "builtin:io.molis.work.goals", "goal"], ["io.molis.work.goals", "installed:inst-pose", "x_pose"],
-  ], "todo is not shown here; the hidden, unavailable and unreadable plugins offer nothing");
+  ], "todo is not shown here; the unavailable and unreadable plugins offer nothing");
   assert.deepEqual(boundReferenceKinds(candidates).kinds.map(entry => entry.kind), ["x_note", "goal", "x_pose"]);
 });
 

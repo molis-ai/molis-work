@@ -9,7 +9,7 @@ export async function recheckAgentBuild(ports: AgentBuilderPorts, read: () => Ag
   if (!initial.design || !initial.directory || initial.nodes.length !== initial.design.parts.length) throw failStudioBuild('build-target-incomplete', '');
   await ports.resetPreview(initial.id, current); current();
   const checked = await ports.check(read(), initial.design.contract.operations.map(item => item.id), signal); current();
-  change(build => { build.checks.global = checked; build.checksScope = build.runtimeScope; });
+  change(build => { build.checks.global = checked; });
   if (!checked.passed) throw failStudioBuild('build-target-checks-failed', checked.gates.find(gate => !gate.passed)?.detail ?? '');
   change(build => { build.connected = build.design!.contract.operations.map(item => item.id); });
   const rawBrowser = await ports.browserAcceptance(read(), signal); current();

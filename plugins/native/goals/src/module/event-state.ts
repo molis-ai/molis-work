@@ -66,29 +66,29 @@ export class GoalEventState implements GoalEventStateApi {
     this.agreement = new GoalEventStateAgreement(context, records, host, core);
   }
 
-  isEventStateOwner(projectId: string, goalId: string): boolean {
-    return this.records.owner.isOwner(projectId, goalId);
+  isEventStateOwner(goalId: string): boolean {
+    return this.records.owner.isOwner(goalId);
   }
 
   readWorkStatus(projectId: string, goalId: string): GoalEventWorkStateView["work_status"] {
     this.context.requireGoal(projectId, goalId);
-    return this.records.owner.workStatus(projectId, goalId);
+    return this.records.owner.workStatus(goalId);
   }
 
   readWorkState(projectId: string, goalId: string): GoalEventWorkStateView {
     const goal = this.context.requireGoal(projectId, goalId);
-    const progress = this.records.outcomes.latestProgress(projectId, goalId);
-    const progressEvent = progress ? this.facts.workEvents.getWorkEvent(projectId, goalId, progress.event_id) : null;
+    const progress = this.records.outcomes.latestProgress(goalId);
+    const progressEvent = progress ? this.facts.workEvents.getWorkEvent(goalId, progress.event_id) : null;
     const progressPayload = progressEvent?.payload as GoalEventSystemPayload | undefined;
     const source = progressPayload?.operation === "progress_summary" ? parseGoalProgressSource(progressPayload.source) : undefined;
     const laterCursor = progress
-      ? this.facts.workEvents.maxGoalCursor(projectId, goalId, progress.event_id)
-      : this.facts.workEvents.maxGoalCursor(projectId, goalId);
-    const applied = this.records.decisions.listAppliedDecisions(projectId, goalId);
+      ? this.facts.workEvents.maxGoalCursor(goalId, progress.event_id)
+      : this.facts.workEvents.maxGoalCursor(goalId);
+    const applied = this.records.decisions.listAppliedDecisions(goalId);
     return {
-      owner: this.records.owner.readOwner(projectId, goalId),
-      work_status: this.records.owner.workStatus(projectId, goalId),
-      agreement: agreementView(this.records.owner.latestAgreement(projectId, goalId), this.host.requirementLinks(projectId, goalId).length, goal.outcome),
+      owner: this.records.owner.readOwner(goalId),
+      work_status: this.records.owner.workStatus(goalId),
+      agreement: agreementView(this.records.owner.latestAgreement(goalId), this.host.requirementLinks(goalId).length, goal.outcome),
       progress_summary: progress
         ? {
             ...progress,
@@ -97,11 +97,11 @@ export class GoalEventState implements GoalEventStateApi {
             stale_because_cursor: laterCursor > progress.based_on_cursor ? laterCursor : null,
           }
         : null,
-      concerns: this.records.concerns.listConcerns(projectId, goalId),
-      pending_decisions: this.records.decisions.listDecisionRequests(projectId, goalId).filter((item) => item.status === "pending"),
+      concerns: this.records.concerns.listConcerns(goalId),
+      pending_decisions: this.records.decisions.listDecisionRequests(goalId).filter((item) => item.status === "pending"),
       applied_decisions: applied,
       current_decisions: currentEffectiveDecisions(applied),
-      closure: this.records.outcomes.latestClosure(projectId, goalId),
+      closure: this.records.outcomes.latestClosure(goalId),
     };
   }
 
@@ -121,7 +121,7 @@ export class GoalEventState implements GoalEventStateApi {
       at,
     });
     const outcome = input.outcome?.trim();
-    if (outcome && !this.records.owner.latestAgreement(input.project_id, input.goal_id)) {
+    if (outcome && !this.records.owner.latestAgreement(input.goal_id)) {
       this.records.owner.insertAgreement({
         projectId: input.project_id,
         goalId: input.goal_id,
@@ -185,7 +185,7 @@ export class GoalEventState implements GoalEventStateApi {
     this.context.requireGoal(projectId, goalId);
     const receipt = this.context.repository.getIdempotency(projectId, actorId, "record_goal_progress", key);
     const result = receipt?.outcome as GoalEventProgressResult | undefined;
-    if (!result || !this.facts.workEvents.getWorkEvent(projectId, goalId, result.event_id)) return null;
+    if (!result || !this.facts.workEvents.getWorkEvent(goalId, result.event_id)) return null;
     return { ...result, replayed: true };
   }
 
@@ -205,7 +205,7 @@ export class GoalEventState implements GoalEventStateApi {
       if (!Number.isInteger(input.based_on_cursor) || input.based_on_cursor < 0) {
         throw goalErrors["goals.event_progress.invalid_cursor"]("摘要必须依据当前 Goal 已存在的事件游标");
       }
-      const maxCursor = this.facts.workEvents.maxGoalCursor(goal.project_id, goal.goal_id);
+      const maxCursor = this.facts.workEvents.maxGoalCursor(goal.goal_id);
       if (input.expected_goal_cursor !== undefined && input.expected_goal_cursor !== maxCursor) {
         throw goalErrors["goals.event_progress.stale_goal"]("原目标已变化，请重新查看目标和拟记录内容后再确认");
       }
@@ -215,7 +215,7 @@ export class GoalEventState implements GoalEventStateApi {
       if (input.based_on_cursor > maxCursor) {
         throw goalErrors["goals.event_progress.future_cursor"]("不能引用尚未发生的事件游标");
       }
-      if (!this.facts.workEvents.hasGoalCursor(goal.project_id, goal.goal_id, input.based_on_cursor)) {
+      if (!this.facts.workEvents.hasGoalCursor(goal.goal_id, input.based_on_cursor)) {
         throw goalErrors["goals.event_progress.cursor_not_on_goal"]("摘要游标必须是当前 Goal 的事件，不能用其他 Goal 的更新");
       }
       return this.writeProgress(goal, input.actor_id, actorKind, {
@@ -283,20 +283,20 @@ export class GoalEventState implements GoalEventStateApi {
   private requireLocalScope(goal: GoalRecord, raw: Partial<GoalEventScope> | undefined, reading: GoalAcceptanceReading | undefined): GoalEventScope {
     const scope = normalizeScope(raw);
     for (const eventId of scope.event_ids) {
-      if (!this.facts.workEvents.getWorkEvent(goal.project_id, goal.goal_id, eventId)) {
+      if (!this.facts.workEvents.getWorkEvent(goal.goal_id, eventId)) {
         throw goalErrors["goals.event_concern.cross_goal_reference"](`事件 ${eventId} 不属于当前 Goal`);
       }
     }
     // A scope names the Goal's requirements as the platform lists them (the ones Goals hung and the ones the person added in the
     // requirement column); naming one with no reading is refused, as nothing could tell it is this Goal's.
-    const known = new Set(scope.requirement_ids.length ? this.host.requirementTerms(goal.project_id, goal.goal_id, reading).map((item) => item.requirement_id) : []);
+    const known = new Set(scope.requirement_ids.length ? this.host.requirementTerms(goal.goal_id, reading).map((item) => item.requirement_id) : []);
     for (const requirementId of scope.requirement_ids) {
       if (!known.has(requirementId)) {
         throw goalErrors["goals.event_report.cross_goal_reference"](`要求 ${requirementId} 不属于当前 Goal`);
       }
     }
     for (const concernId of scope.concern_ids) {
-      if (!this.records.concerns.getConcern(goal.project_id, goal.goal_id, concernId)) {
+      if (!this.records.concerns.getConcern(goal.goal_id, concernId)) {
         throw goalErrors["goals.event_concern.cross_goal_reference"](`Concern ${concernId} 不属于当前 Goal`);
       }
     }
@@ -304,14 +304,14 @@ export class GoalEventState implements GoalEventStateApi {
   }
 
   private assertConfigVersion(goal: GoalRecord, expected: number): void {
-    const current = this.host.configVersion(goal.project_id, goal.goal_id);
+    const current = this.host.configVersion(goal.goal_id);
     if (expected !== current) {
       throw goalErrors["goals.event_closure.stale_version"](`正式版本已是 ${current}，不能用期望版本 ${expected} 覆盖新事实`, { current_version: current, expected_version: expected });
     }
   }
 
   private assertAgreementVersion(goal: GoalRecord, expected: number, code: "goals.event_closure.stale_version" | "goals.event_agreement.stale_version"): void {
-    const current = this.records.owner.latestAgreement(goal.project_id, goal.goal_id)?.version ?? 0;
+    const current = this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0;
     if (expected !== current) {
       throw goalErrors[code](`当前约定版本已是 ${current}，不能用期望版本 ${expected} 覆盖`, { current_version: current, expected_version: expected });
     }

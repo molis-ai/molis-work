@@ -16,6 +16,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
@@ -24,7 +25,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const S = "com.example.connwatcher", V = "com.example.connviewer", D = "com.example.conndeaf";
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 };
-const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, required: false, reason: "连接变了就重读" };
+const OBSERVE: PluginPermissionDeclaration = { permission: HOST_CONNECTIONS_OBSERVE_PERMISSION, reason: "连接变了就重读" };
 const PAYLOAD = { connection_id: "conn-1" };
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[]): PluginManifest {
@@ -68,7 +69,7 @@ async function platform(t: TestContext) {
 
 test("RAC-493a S-54 a connection change goes only to a subscriber that holds connections:observe, declared and granted, and names only the connection", async t => {
   const { running, watcher, switchedOff, deaf, installOf } = await platform(t);
-  // The person switched the optional permission off: still declared, no longer granted.
+  // An installation that no longer holds it (only the Runtime's own grant() takes a declared permission away now): still declared, not granted.
   const off = installOf(V).install_id;
   await running.runtime.stop(off);
   running.runtime.grant(off, []);
@@ -165,15 +166,15 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
   assert.equal(removed.removed, true, "the change is committed whether or not anyone could be told");
 });
 
-/** A Home plugin whose one action asks the Host whether a connection is usable, as the installation (plugin audience, its own grants). */
+/** A plugin whose one action asks the Host whether a connection is usable, as the installation (plugin audience, its own grants). */
 function asker(name: string, permissions: string[]) {
   const id = `com.example.${name}`;
   const action: ActionDefinition<{ connection_id: string }, unknown> = { capability_id: `${name}.ask`, version: 1, operation: "command", action: {
-    title: "Ask", description: "连接可用性探针", kind: "operation", scope: "home", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
+    title: "Ask", description: "连接可用性探针", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["storage:private"],
     subject_kinds: [], input_schema: { type: "object", properties: { connection_id: { type: "string" } }, required: ["connection_id"], additionalProperties: false } } };
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `ask-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, required: true, reason: "连接可用性探针" })),
+    permissions: ["storage:private", "actions:invoke", ...permissions].map(permission => ({ permission, reason: "连接可用性探针" })),
     capabilities: { provides: [], consumes: [connectorManagementActions.availability.capability_id] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [action] },
   async start(context) {
@@ -184,15 +185,12 @@ function asker(name: string, permissions: string[]) {
 
 test("RAC-493a S-54 connectors.connection.availability answers a plugin that holds connections:observe yes or no and nothing else", async t => {
   const holder = asker("connholder", [HOST_CONNECTIONS_OBSERVE_PERMISSION]), without = asker("connwithout", []);
-  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [holder.definition, without.definition] } } });
-  const platform = await served.host.homePlugins!.ready(), client = served.host.homeActionClient();
-  for (const probe of [holder, without]) {
-    const install = served.host.homePlugins!.installation(probe.id)!;
-    await platform.runtime.stop(install.install_id);
-    platform.runtime.grant(install.install_id, probe.definition.manifest.permissions.map(row => row.permission));
-    await platform.supervisor.restart(probe.id);
-  }
-  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", permissions: ["storage:private"] };
+  // Both run in a project's partition (batch 109-3), each granted everything it declares.
+  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [holder.definition, without.definition] } } });
+  const project = await served.createProject("Connection availability"), client = served.host.actionClient(project.reference);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: ["storage:private"] };
+  await served.host.inspectActions(caller, project.reference);
+  for (const probe of [holder, without]) await (await partitionInstallation(served.host, project, probe.id)).regrant(probe.definition.manifest.permissions.map(row => row.permission));
   const ask = (probe: typeof holder, id: string) => client.invoke(caller, probe.action, { connection_id: id });
   const account = withConnectorConnections(served.home, store => store.createToken({ serviceId: "github", displayName: "Work account label", token: "fixture-private-token" }));
   const answer = await ask(holder, account.connection_id);

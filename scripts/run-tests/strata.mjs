@@ -66,12 +66,11 @@ const REQUIRED_GATE_RULE_FILES = [
   "tests/translation-check.test.ts",
   "tests/vendor-provenance.test.ts",
   "tests/verify-release-versions.test.ts",
-  "tests/version-source.test.ts",
 ];
 const namedGateRules = new Set(REQUIRED_GATE_RULE_FILES);
-// S-19 and S-48 run on every code build; native checks and Studio replay have their own jobs/steps.
+// S-19 runs on every code build; native checks and Studio replay have their own jobs/steps.
 const separateGateTests = new Set([
-  "tests/secret-scan.test.ts", "tests/health-gates-dual-instance.test.ts",
+  "tests/secret-scan.test.ts",
   "tests/native-checks.test.mjs", "tests/studio-replay.test.ts",
 ]);
 const gateRuleFamily = /^tests\/(?:health-gates-|ci-|run-tests-|first-screen-)[\w.-]+\.test\.(?:ts|mjs)$/u;

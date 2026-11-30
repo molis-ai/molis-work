@@ -1,7 +1,7 @@
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema } from "@molis-ai/molis-work-plugin-sdk";
 import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, withActionEffect, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutCharacters, cutHead, cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoStores } from "./store.js";
 import { selectView, todoFlags, viewCounts, type TodoFlag } from "./views.js";
@@ -154,12 +154,12 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
   if (!text) return [];
   const first = (text.split(/[。！？\n]/u)[0] ?? text).trim() || text;
-  const title = [...first].length > 80 ? [...first].slice(0, 79).join("") + "…" : first;
+  const title = cutWithEllipsis(first, 80, { unit: "characters" });
   const { object } = input.fragment;
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create", version: /* @version action.todo.items.create */ 1 }, input: {
-    title, ...(text !== title ? { notes: [...text].slice(0, 10_000).join("") } : {}), request_id: cutHead(input.request_id, 160),
-    sources: [{ kind: "material", title: [...(object.title || "选中的内容")].slice(0, 200).join(""), excerpt: [...text].slice(0, 2000).join(""), reason: "从选中的内容记成待办",
+    title, ...(text !== title ? { notes: cutCharacters(text, 10_000) } : {}), request_id: cutHead(input.request_id, 160),
+    sources: [{ kind: "material", title: cutCharacters(object.title || "选中的内容", 200), excerpt: cutCharacters(text, 2000), reason: "从选中的内容记成待办",
       subject: { kind: object.kind, id: object.id }, open: null }] },
     summary: `记一条待办：「${title}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];
 }

@@ -1,6 +1,6 @@
 # 插件创作工作台整体升级：端到端交付、体验打磨与场景组装
 
-状态：需求已整理（2026-10-27），尚未实现。需求维护：Codex；实现负责人：待分配。目标完成程度为**内部完整**：用户能从一个真实想法出发，在工作台完成需求澄清、设计、构建、试用、修正、安装和持续使用，产出真正可用的插件。整体体验与端到端交付是主目标；创建新能力和组合已有能力是两条完整创作路径，Alchemist 是组合路径的完整落地场景。本次记录需求与排期，不代表已授权启动实现或删除现有代码。
+状态：需求已整理（2026-10-27），尚未实现。2026-11-29 起实现排进[第 114 批创作台专项](../post-anticorruption-roadmap/reference/batches/114.md)（[决定 71](../post-anticorruption-roadmap/reference/decisions.md#decision-71)）：入口（单纯对话框）、阶段条（只报位置）、小队子代理、改已装插件起新插件、草稿归个人等做法以 114「已定的做法」为准，本文与它冲突处以 114 为准。需求维护：Codex；实现负责人：待分配。目标完成程度为**内部完整**：用户能从一个真实想法出发，在工作台完成需求澄清、设计、构建、试用、修正、安装和持续使用，产出真正可用的插件。整体体验与端到端交付是主目标；创建新能力和组合已有能力是两条完整创作路径，Alchemist 是组合路径的完整落地场景。本次记录需求与排期，不代表已授权启动实现或删除现有代码。
 
 本需求承接 BL-377。用户 2026-10-27 决定：场景组装是平台能力，与插件创作工作台重做一起交付；Alchemist 的独立重做需求 BL-376 取消并入本文，不再单独排期。此前讨论的场景／能力组合设置、秘书与助理团的渐进式引导、首次／项目／通用任务 Onboarding 三项独立推进，不是本需求的范围、前置条件或验收门槛。
 
@@ -190,5 +190,5 @@ Alchemist 作为工作台产出的创意孵化与研究决策场景，验证“�
 
 ### 7.1 2026-11-20 真断点前置与 Harness 增补（[决定 57](../post-anticorruption-roadmap/reference/decisions.md#decision-57) ⑤、[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ②）
 
-- **真断点先行（[47](../post-anticorruption-roadmap/reference/batches/47.md)、[48](../post-anticorruption-roadmap/reference/batches/48.md)、[68](../post-anticorruption-roadmap/reference/batches/68.md)）**：三批第一个子分支先修通 [11-03 创作台复现](reproduction-2026-11.md) 里尚未修完的真断点（首个阻塞的界面验收写死、G7 脆性断言、B12、B13、B14），并整理 `plugin-builder.designer.md` 与 `agent-studio.ts`，用例名或注释标明断点编号，验证通过后再扩展新项。
-- **创作台 Harness 升级（[68](../post-anticorruption-roadmap/reference/batches/68.md)／[83](../post-anticorruption-roadmap/reference/batches/83.md)）**：`designer` 重试改为同会话多轮修补（复用 60–100 KB KV 前缀），30 轮 `coder` 接入 Runtime `context-compaction`，清理 `plugin-builder.designer.md` 与 `skills/molis-plugin-dev/generated-*.md` 约 60 KB 重叠规则；消除 `studio:replay` 重复校验并将隔离 `smoke` 延展至设计冻结后的编译与验收；首次可用率与返修评测并入第 63 批 `horizontal/evaluation` + SIM 账本。
+- **真断点先行（[47](../post-anticorruption-roadmap/reference/batches/47.md)、[114-2](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-2)，原 48、68）**：第一个子分支先修通 [11-03 创作台复现](reproduction-2026-11.md) 里尚未修完的真断点（首个阻塞的界面验收写死、G7 脆性断言、B12、B13、B14），并整理 `plugin-builder.designer.md` 与 `agent-studio.ts`，用例名或注释标明断点编号，验证通过后再扩展新项。
+- **创作台 Harness 升级（[114-4](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)／[114-8](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-8)，原 68／83）**：`designer` 重试改为同会话多轮修补（复用 60–100 KB KV 前缀），30 轮 `coder` 接入 Runtime `context-compaction`，清理 `plugin-builder.designer.md` 与 `skills/molis-plugin-dev/generated-*.md` 约 60 KB 重叠规则；消除 `studio:replay` 重复校验并将隔离 `smoke` 延展至设计冻结后的编译与验收；首次可用率与返修评测并入第 63 批 `horizontal/evaluation` + SIM 账本。

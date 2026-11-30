@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -9,7 +9,6 @@ import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -116,11 +115,20 @@ test("real Host: the file tab lists and previews plugin files through the action
   const [a] = await withCatalog({ homeDirectory: home }, async catalog => [await catalog.createProject({ display_name: "侧栏项目", actor_id: "owner" })]);
   await withCatalog({ homeDirectory: home }, catalog => { for (const plugin_id of ["pages", "lingguang"]) catalog.addProjectPlugin({ project_id: a.project_id, plugin_id, actor_id: "owner" }); });
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
+  const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
+  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.newcomer-files", version: "1.0.0", name: "新插件",
+    kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    async start() { return { kind: "app", actions: [
+      { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
+      { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
+    ] }; } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [plugin] } });
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
-  let runtime: PluginRuntime | undefined;
   try {
     const owner = await host.localPersonContext(ref);
     await host.actionClient(ref).invoke(owner, pagesActions.create, { title: "周报草稿", markdown: "# 本周\n\n- 完成侧栏" });
@@ -139,20 +147,8 @@ test("real Host: the file tab lists and previews plugin files through the action
     assert.equal(preview.body.via, "content", "Pages previews its own Markdown");
     assert.match(preview.body.content.data, /^# 周报草稿\n[\s\S]*- 完成侧栏/u);
 
-    // A plugin nobody told the Host about: its declarations alone put its files in the panel.
-    const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-    const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.newcomer-files", version: "1.0.0", name: "新插件",
-      kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [{ permission: "newcomer:read", required: false, reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-      async start() { return { kind: "app", actions: [
-        { ...entries, ...bindFileEntriesHandler(entries, () => [{ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", folder: ["资料"], media_type: "text/plain", size: 12, updated_at: null, open: null }]) },
-        { ...content, handle: () => fileContentOf({ subject: { kind: "newcomer-file", id: "f1" }, revision: "1", title: "说明.txt", media_type: "text/plain", text: "新插件自己的文件内容" }) },
-      ] }; } });
-    const repository = await host.withProject(ref, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(ref), project_id: ref.project_id } });
-    const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
-    await runtime.start(installId);
+    const { platform } = await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, plugin.manifest.plugin_id);
+    const installId = platform.supervisor.state(plugin.manifest.plugin_id)!.install_id!;
     const joined = ((await get("/api/side/files/sources")).body.sources as typeof sources).find(source => source.kinds.some(kind => kind.kind === "newcomer-file"));
     assert.ok(joined, "declared and running: listed");
     const newcomerFiles = (await get(`/api/side/files/entries?source=${encodeURIComponent(joined.id)}`)).body.page.entries as typeof listed;
@@ -160,7 +156,7 @@ test("real Host: the file tab lists and previews plugin files through the action
     const newcomerPreview = await get(`/api/side/files/content?source=${encodeURIComponent(joined.id)}&kind=newcomer-file&id=f1`);
     assert.equal(newcomerPreview.body.via, "content");
     assert.equal(newcomerPreview.body.content.data, "新插件自己的文件内容");
-    await runtime.stop(installId);
+    await platform.runtime.stop(installId);
     const after = (await get("/api/side/files/sources")).body.sources as typeof sources;
     assert.equal(after.some(source => source.kinds.some(kind => kind.kind === "newcomer-file")), false, "stopped: gone from the panel");
     assert.equal((await get(`/api/side/files/entries?source=${encodeURIComponent(joined.id)}`)).status, 404);
@@ -207,12 +203,25 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const home = await mkdtemp(join(tmpdir(), "side-panel-first-pages-"));
   const [a] = await withCatalog({ homeDirectory: home }, async catalog => [await catalog.createProject({ display_name: "首屏项目", actor_id: "owner" })]);
   const ref = molisWorkHostProjectReference({ databasePath: a.database_path, projectId: a.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const called = { good: 0, broken: 0, unset: 0 };
+  // Three sources as test fixtures, run in the project's partition (batch 109-3).
+  const fixtures = (["good", "broken", "unset"] as const).map(name => {
+    const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
+    const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
+    const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}-files`, version: "1.0.0", name,
+      kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+      async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
+        called[name]++;
+        if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
+        return Array.from({ length: 501 }, (_, n) => ({ subject: { kind: `${name}-file`, id: `f${n}` }, revision: "1", title: `第${n}份.txt`, folder: ["资料"], media_type: "text/plain", size: 1, updated_at: null, open: null }));
+      }), ...(name === "unset" ? { availability: () => ({ available: false as const, code: "actions.service_unavailable", reason: "还没有设置这个来源" }) } : {}) }] }; } });
+    return plugin;
+  });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: fixtures } });
   host.configurePersonalPlanning(home, withCatalog);
   const token = resolveWebControlToken({ homeDirectory: home });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
-  let runtime: PluginRuntime | undefined;
-  const called = { good: 0, broken: 0, unset: 0 };
   try {
     await host.localPersonContext(ref);
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -221,22 +230,8 @@ test("BSH-13 one request answers every source's first page: a failing source doe
     type Page = { entries: unknown[]; next_cursor: string | null };
     type Listed = { id: string; kinds: Array<{ kind: string }>; state?: string; page?: Page; error?: string; reason?: string };
     const get = async <Body>(path: string) => { const response = await fetch(`${origin}/projects/${a.project_id}${path}`); return { status: response.status, body: await response.json() as Body }; };
-    const repository = await host.withProject(ref, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(ref), project_id: ref.project_id } });
-    for (const name of ["good", "broken", "unset"] as const) {
-      const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
-      const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
-      const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: `com.example.${name}-files`, version: "1.0.0", name,
-        kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-        permissions: [{ permission: `${name}:read`, required: false, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-        async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {
-          called[name]++;
-          if (name === "broken") throw new ActionError("actions.service_unavailable", "这个来源暂时读不到");
-          return Array.from({ length: 501 }, (_, n) => ({ subject: { kind: `${name}-file`, id: `f${n}` }, revision: "1", title: `第${n}份.txt`, folder: ["资料"], media_type: "text/plain", size: 1, updated_at: null, open: null }));
-        }), ...(name === "unset" ? { availability: () => ({ available: false as const, code: "actions.service_unavailable", reason: "还没有设置这个来源" }) } : {}) }] }; } });
-      const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [`${name}:read`] }).install.install_id;
-      await runtime.start(installId);
-    }
+    // The partition's plugins start, the three sources with them.
+    await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, "com.example.good-files");
 
     const answer = await get<{ sources: Listed[] }>("/api/side/files/sources?first_pages=1");
     assert.equal(answer.status, 200, JSON.stringify(answer.body));
@@ -269,7 +264,7 @@ test("a Plugin names the websites it uses in the side panel browser as exact ori
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });
-  const sites = { permission: "surface:browser", required: false, reason: "在侧栏浏览器里打开订单页", origins: ["https://shop.example.com", "http://localhost:8080"] };
+  const sites = { permission: "surface:browser", reason: "在侧栏浏览器里打开订单页", origins: ["https://shop.example.com", "http://localhost:8080"] };
   assert.deepEqual(browserSiteDeclarations(parsePluginManifest(manifest([sites]))), ["https://shop.example.com", "http://localhost:8080"]);
   assert.deepEqual(browserSiteDeclarations(parsePluginManifest(manifest([]))), []);
   const refused = (origins: unknown, permission = "surface:browser") => assert.throws(() => parsePluginManifest(manifest([{ ...sites, permission, origins }])),

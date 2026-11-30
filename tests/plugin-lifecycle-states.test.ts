@@ -40,7 +40,7 @@ test("RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized a
       },
     };
     const base = probe("1.0.0");
-    const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", required: true, reason: "probe" }] } };
+    const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] } };
     const original = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const id = original.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
     await original.start(id);
@@ -604,15 +604,14 @@ test("a reinstall at the same version with a different manifest is still refused
   assert.equal(await code(() => runtime.install({ trust: { level: "unsigned" }, definition: changed, deployment: "local" })), "plugin.definition_conflict");
 });
 
-test("a Host start can follow a bundled upgrade that made a required permission optional", async () => {
+test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
   const provider: IntegrationProviderPort = {
     type: "x", async health() { return { ok: true, status: "connected", message: "ready" }; },
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   };
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
   const v1: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
-  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0",
-    permissions: original.manifest.permissions.map((permission, index) => index === 0 ? { ...permission, required: false } : permission) } };
+  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0" } };
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
     const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
@@ -623,7 +622,7 @@ test("a Host start can follow a bundled upgrade that made a required permission 
   assert.deepEqual((await boot(v1)).report.running, [v1.manifest.plugin_id]);
   const second = await boot(v2);
   assert.deepEqual(second.report.running, [v2.manifest.plugin_id], "the Host moves the install up with itself");
-  assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the person's grants stay");
+  assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the Host build holds every declared permission");
   const third = await boot(v2);
   assert.deepEqual(third.report.failed, [], "the next start of the same Host version is not a silent grant change");
   assert.deepEqual(third.report.running, [v2.manifest.plugin_id]);
@@ -742,7 +741,7 @@ function steered(options: { maxRecoveryAttempts?: number } = {}) {
   let mode: "run" | "fail" | "hold" = "run", held = { reached: () => {}, gate: Promise.resolve() };
   const definition = {
     ...base,
-    manifest: { ...base.manifest, permissions: [{ permission: "storage:private", required: true, reason: "probe" }] },
+    manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] },
     async start(context: PluginStartContext) {
       const now = mode;
       if (now === "hold") mode = "run";
@@ -928,7 +927,7 @@ test("RAC-2400 a stop hook that throws synchronously still reports the missing i
   };
   const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const base = probe("1.0.0");
-  const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", required: true, reason: "probe" }] } };
+  const definition = { ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] } };
   const id = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: ["storage:private"] }).install.install_id;
   await runtime.start(id);
   contexts[0]!.requireGrant("storage:private");
@@ -949,7 +948,7 @@ test("SKC-10 cancellation after successful Runtime start revokes and releases th
     const resources = new Set<PluginStartContext>(), base = probe("1.0.0");
     let stops = 0, started: PluginStartContext | undefined;
     const definition: PluginDefinition = {
-      ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", required: true, reason: "probe" }] },
+      ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] },
       async start(context) {
         const contribution = await base.start(context);
         context.requireGrant("storage:private"); resources.add(context); started = context;
@@ -987,7 +986,7 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   const definition = (version: string): PluginDefinition => {
     const base = probe(version, version === "2.0.0" ? { compatible: ["1.0.0"] } : {});
     return {
-      ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", required: true, reason: "probe" }] },
+      ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] },
       async start(context) {
         assert.equal(resources.size, 0, "starting another version cannot overwrite an unreleased instance");
         const contribution = await base.start(context);

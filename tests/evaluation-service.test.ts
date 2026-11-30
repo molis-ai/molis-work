@@ -686,7 +686,6 @@ test("Host composition: MolisWorkLocalHost lazily opens evaluation.db, evaluates
   const projectCaller = person({
     project_id: project.project_id,
     permissions: TODO_ACTION_PERMISSIONS,
-    readable_project_ids: [project.project_id],
   });
   const projectClient = testHome.host.actionClient(project.reference);
 
@@ -1757,7 +1756,7 @@ test("QRF-01: a same-action retry is attributed to the frozen target and its own
   const fixture = await openTestHome(t);
   const project = await fixture.createProject("核对目标写入", ["todo"]);
   const project_id = project.project_id;
-  const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS, readable_project_ids: [project_id] });
+  const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });
   const client = fixture.host.actionClient(project.reference);
   const author = bindActionClient(client, () => caller);
   const create = (title: string) => author.invoke(todoActions.create, { title });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Release version consistency (docs/releases/POLICY.md). Every first-party version lives in tooling/versions.json: everything
-// that carries one must agree, no declaration may bypass it (scripts/gates/version-declarations.mjs), the workspace packages
-// stay private 0.0.0, built-in plugin manifests match the product version, and the current version has release notes and a CHANGELOG section.
+// Release version consistency (docs/releases/POLICY.md). The product has one version, written in the root package.json: every file
+// that carries it must say the same, the workspace packages stay private 0.0.0, and the current version has release notes and a
+// CHANGELOG section. Plugins, actions, formats and stores carry no version that this check knows of (decision 70).
 //
 //   node scripts/verify-release-versions.mjs [--root <dir>] [--tag <vX.Y.Z>]
 //
@@ -12,9 +12,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { generateVersions } from "./generate-versions.mjs";
-import { versionDeclarationProblems } from "./gates/version-declarations.mjs";
-import { withoutMarkers } from "./version-source.mjs";
 
 const USAGE = "usage: verify-release-versions.mjs [--root <dir>] [--tag <vX.Y.Z>]";
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -36,15 +33,7 @@ const root = path.resolve(options.root ?? path.join(path.dirname(fileURLToPath(i
 // ---- reading --------------------------------------------------------------------------------------------------------
 const problems = [];
 const problem = message => problems.push(message);
-// Markers are comments next to the literal; the checks below read the literal.
-const inspectSource = (file, text) => /\.m?[tj]s$/.test(file) ? withoutMarkers(text) : text;
-const readOptional = file => existsSync(path.join(root, file)) ? inspectSource(file, readFileSync(path.join(root, file), "utf8")) : null;
-try {
-  for (const file of generateVersions({ root })) problem(`${file}: differs from tooling/versions.json (run pnpm versions:generate)`);
-} catch (error) { problem(`tooling/versions.json: ${error.message}`); }
-try {
-  for (const finding of versionDeclarationProblems(root)) problem(finding);
-} catch (error) { problem(`version declarations: ${error.message}`); }
+const readOptional = file => existsSync(path.join(root, file)) ? readFileSync(path.join(root, file), "utf8") : null;
 function readNeeded(file) {
   const text = readOptional(file);
   if (text === null) problem(`${file}: the file is missing`);
@@ -65,6 +54,26 @@ function checkProductVersion() {
   }
   if (options.tag !== undefined && options.tag !== `v${version}`) problem(`tag ${options.tag} is not v${version} (package.json)`);
   return version;
+}
+
+// The other files that carry the product version: the desktop shell's Tauri config, its Cargo package and lock entry, and the one
+// constant the Host's code reads. The Tauri config is read as JSON; each other file is matched by the one line that declares it (a
+// comment before the constant's literal is allowed).
+const CARRIERS = [
+  { file: "apps/desktop/src-tauri/Cargo.toml", pattern: /\[package\]\nname = "molis-work-desktop"\nversion = "([^"]+)"/ },
+  { file: "apps/desktop/src-tauri/Cargo.lock", pattern: /name = "molis-work-desktop"\nversion = "([^"]+)"/ },
+  { file: "apps/local-host/src/product-version.ts", pattern: /export const PRODUCT_VERSION = (?:\/\*[^*]*\*\/ )?"([^"]+)";/ },
+];
+function checkCarriers(version) {
+  const tauri = readJson("apps/desktop/src-tauri/tauri.conf.json");
+  if (tauri !== null && tauri.version !== version) problem(`apps/desktop/src-tauri/tauri.conf.json: product version ${JSON.stringify(tauri.version)}, but package.json is ${version}`);
+  for (const { file, pattern } of CARRIERS) {
+    const text = readNeeded(file);
+    if (text === null) continue;
+    const found = text.match(pattern)?.[1];
+    if (found === undefined) problem(`${file}: the product version is not found`);
+    else if (found !== version) problem(`${file}: product version ${found}, but package.json is ${version}`);
+  }
 }
 
 // The `packages:` list of pnpm-workspace.yaml: `dir/*` or a single directory. Anything fancier is refused, not skipped.
@@ -99,17 +108,6 @@ function checkWorkspacePackages(directories) {
   }
 }
 
-// Native plugins ship with the product; integrations and external plugin packages keep their own versions.
-function checkBuiltinVersions(directories, version) {
-  for (const directory of directories.filter(item => item.startsWith("plugins/native/"))) {
-    const file = `${directory}/src/manifest.ts`;
-    const source = readNeeded(file);
-    if (source === null) continue;
-    const found = source.match(/\bversion\s*:\s*["']([^"']+)["']/)?.[1];
-    if (found !== version) problem(`${file}: bundled Manifest version ${found ?? "not found"}, but package.json is ${version}`);
-  }
-}
-
 function checkReleaseFiles(version) {
   if (readOptional(`docs/releases/v${version}.md`) === null) problem(`docs/releases/v${version}.md: release notes for ${version} are missing`);
   const changelog = readNeeded(CHANGELOG);
@@ -123,7 +121,7 @@ function checkReleaseFiles(version) {
 const version = checkProductVersion();
 const directories = workspaceDirectories();
 checkWorkspacePackages(directories);
-if (version !== null) { checkBuiltinVersions(directories, version); checkReleaseFiles(version); }
+if (version !== null) { checkCarriers(version); checkReleaseFiles(version); }
 
 if (problems.length > 0) {
   console.error(`Molis Work release versions are inconsistent (docs/releases/POLICY.md):\n${problems.map(item => `  - ${item}`).join("\n")}`);

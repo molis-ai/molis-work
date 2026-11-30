@@ -3,12 +3,14 @@ import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("S-18 RAC-39 model display metadata follows current configuration without credentials or requests, and disappears on lost authority", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("metadata");
-  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { home: [probe.definition] } });
-  const { platform, install } = await grantHomeProbe(f.host, probe);
+  const probe = partitionProbe("metadata");
+  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { project: [probe.definition] } });
+  // The probe runs in each partition (batch 109-3): its instance in this project.
+  const project = await f.project("Model metadata"), { platform, install } = await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
   const withCatalog = f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog);
   await withCatalog({ homeDirectory: f.home }, async catalog => {
     const connection = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Metadata fixture", token: "metadata-fixture-value" }));
@@ -35,7 +37,7 @@ test("S-18 RAC-39 model display metadata follows current configuration without c
     assert.equal(reads, 0); assert.equal(requests, 0);
     await platform.runtime.stop(install.install_id);
     assert.deepEqual(model.availability(), { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
-    await grantHomeProbe(f.host, probe, probe.permissions.filter(permission => permission !== "model:invoke"));
+    await grantPartitionFixture(f.host, project, probe.id, probe.permissions.filter(permission => permission !== "model:invoke"));
     assert.deepEqual(probe.contexts.at(-1)!.services!.model!.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
     assert.equal(reads, 0); assert.equal(requests, 0);
   });

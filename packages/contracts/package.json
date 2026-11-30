@@ -82,6 +82,22 @@
       "types": "./dist/platform/object-link.d.ts",
       "import": "./dist/platform/object-link.js"
     },
+    "./platform/plugin-identity": {
+      "types": "./dist/platform/plugin-identity.d.ts",
+      "import": "./dist/platform/plugin-identity.js"
+    },
+    "./platform/permissions": {
+      "types": "./dist/platform/permissions.d.ts",
+      "import": "./dist/platform/permissions.js"
+    },
+    "./platform/refresh": {
+      "types": "./dist/platform/refresh.d.ts",
+      "import": "./dist/platform/refresh.js"
+    },
+    "./platform/asset-ref": {
+      "types": "./dist/platform/asset-ref.d.ts",
+      "import": "./dist/platform/asset-ref.js"
+    },
     "./platform/loopback": {
       "types": "./dist/platform/loopback.d.ts",
       "import": "./dist/platform/loopback.js"
@@ -337,6 +353,14 @@
     "./platform/plugin-source-pull": {
       "types": "./dist/platform/plugin-source-pull.d.ts",
       "import": "./dist/platform/plugin-source-pull.js"
+    },
+    "./platform/plugin-reviews": {
+      "types": "./dist/platform/plugin-reviews.d.ts",
+      "import": "./dist/platform/plugin-reviews.js"
+    },
+    "./platform/plugin-vcs": {
+      "types": "./dist/platform/plugin-vcs.d.ts",
+      "import": "./dist/platform/plugin-vcs.js"
     },
     "./platform/plugin-connections": {
       "types": "./dist/platform/plugin-connections.d.ts",

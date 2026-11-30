@@ -3,14 +3,13 @@ import { inDirectoryPass, type ActionSelection } from "@molis-ai/molis-work-kern
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { ActionError, bindActionClient, isSubjectReader, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionSceneView, ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { activeLocale, inLanguagePreview } from "./web-locale.js";
 import { LOCAL_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentProjectPlatform, runningProjectPlatform } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-types.js";
@@ -30,16 +29,6 @@ export interface LocalWebStageRead {
 
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
 export type LocalWebEntry = Pick<ActionCallContext, "original_file"> & { readonly user_action?: () => ActionUserAction; readonly stage_read?: LocalWebStageRead; readonly assertCurrent?: () => void };
-
-/** One scene run keeps its actual plugin owner's checks, including while a different provider judges its input. */
-export async function capturePluginSceneAuthority(host: MolisWorkLocalHost, view: ActionSceneView, reference?: LocalHostProjectReference): Promise<() => void> {
-  const provider = view.provider, installId = provider.plugin_install_id;
-  if (!installId || !provider.project_id || !reference) return () => {};
-  const platform = await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
-  const checks = provider.plugin_id && platform?.dualInstance(provider.plugin_id)
-    ? view.definition.permissions.map(permission => platform.runtime.capturePermission(installId, permission)) : [];
-  return () => { for (const check of checks) check(); };
-}
 
 function localPersonCaller(reference: LocalHostProjectReference | undefined, permissions: readonly string[], signal?: AbortSignal,
   originalFile?: ActionCallContext["original_file"]): ActionCallContext {
@@ -75,8 +64,7 @@ async function localWebActionContextWithCatalog(host: MolisWorkLocalHost, refere
   const catalog = await host.inspectPreparedActionMetadata(caller, reference);
   signal?.throwIfAborted();
   const repository = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
-  const platform = reference ? await host.withProject(reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id)) : null;
-  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, platform, host.homePlugins?.installations() ?? [], entry, stageAction), catalog };
+  return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.homePlugins?.installations() ?? [], entry, stageAction), catalog };
 }
 
 /** Only the authenticated local-user transport uses this adapter; it is not an Agent/MCP grant resolver. */
@@ -87,11 +75,11 @@ export async function localWebActionContext(host: MolisWorkLocalHost, reference:
 
 /** Restrict an existing person's project call to the Home directory. Both scopes must still authorize each child. */
 export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin: ActionCallContext): Promise<ActionCallContext> {
-  const base = { ...origin, project_id: null, readable_project_ids: [], user_action: undefined };
+  const base = { ...origin, project_id: null, user_action: undefined };
   const current = () => requireSynchronous(origin.assert_authority_current?.(), "个人设置授权检查必须同步完成");
   current();
   const metadata = await host.inspectPreparedActionMetadata(base);
-  const home = localWebAuthority(host, undefined, base, current, metadata, undefined, null, host.homePlugins?.installations() ?? []);
+  const home = localWebAuthority(host, undefined, base, current, metadata, undefined, host.homePlugins?.installations() ?? []);
   const allowed = home.allowed_actions?.filter(ref => !origin.allowed_actions || origin.allowed_actions.some(original =>
     original.capability_id === ref.capability_id && original.version === ref.version && (!original.provider_id || original.provider_id === ref.provider_id)));
   return { ...base, allowed_actions: allowed, validate_authority: async ref => {
@@ -107,7 +95,7 @@ export function openProjectPersonContext(host: MolisWorkLocalHost, reference: Lo
   const { caller, sessionCurrent } = localWebCaller(reference, LOCAL_OWNER_PERMISSIONS, signal);
   const metadata = host.inspectActionMetadata(caller, reference);
   return { metadata, inspect: () => host.inspectActionMetadata(caller, reference), caller: localWebAuthority(host, reference, caller, sessionCurrent, metadata,
-    pluginInstallRecords(store.db), currentProjectPlatform(store, reference.project_id), host.homePlugins?.installations(false, true) ?? []) };
+    pluginInstallRecords(store.db), host.homePlugins?.installations(false, true) ?? []) };
 }
 
 /**
@@ -146,7 +134,7 @@ function stageReadAuthority(owner: LocalWebStageRead, reference: LocalHostProjec
 
 function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, base: ActionCallContext, sessionCurrent: () => void,
   catalog: readonly LocalActionMetadata[], projectRepository: Pick<PluginRuntimeRepository, "list" | "get"> | undefined,
-  platform: Awaited<ReturnType<typeof runningProjectPlatform>>, homeInstalled: readonly PluginInstanceRecord[], entry: LocalWebEntry = {},
+  homeInstalled: readonly PluginInstanceRecord[], entry: LocalWebEntry = {},
   stageAction?: ActionDefinition): ActionCallContext {
   const { permissions: builtinPermissions, signal } = base;
   sessionCurrent();
@@ -162,13 +150,6 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   const inProject = (provider: ActionProvider) => Boolean(provider.project_id);
   const installOf = (provider: ActionProvider) => provider.plugin_install_id === undefined ? undefined
     : (inProject(provider) ? projectRecords : homeRecords).get(provider.plugin_install_id);
-  const capturePermission = (provider: ActionProvider, permission: string): (() => void) | undefined => {
-    const install = installOf(provider);
-    if (!install) return undefined;
-    if (!inProject(provider)) return undefined;
-    return platform?.dualInstance(install.plugin_id) ? platform.runtime.capturePermission(install.install_id, permission) : undefined;
-  };
-  const checks = new Map<LocalActionMetadata, Array<() => void>>();
   // The person's own permissions reach only what the Host registers itself, and over each such provider only what the person holds
   // over that provider (PG-007): a permission held over Characters is not held over another Host action that asks for it. A
   // provider the Plugin Runtime registered, built in or not, names its installation, and is reached through its grants alone.
@@ -178,12 +159,9 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     if (!scopeMatches(view.provider, view.action.scope)) return false;
     if (ownerReaches(view.provider, view.action.permissions, ownerCap)) return true;
     const install = installOf(view.provider);
-    const own = view.provider.kind === "plugin"
+    return view.provider.kind === "plugin"
       && !!install && install.plugin_id === view.provider.plugin_id
       && view.action.permissions.every(permission => install.grants.includes(permission));
-    if (!own) return false;
-    try { checks.set(view, view.action.permissions.flatMap(permission => capturePermission(view.provider, permission) ?? [])); return true; }
-    catch { return false; }
   };
   const accepted = catalog.filter(view => accept(view, builtinPermissions));
   // Scene-only plugins have no action from which to infer their local-user permissions.
@@ -195,10 +173,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
     const install = installOf(view.provider);
     if (!scopeMatches(view.provider, view.definition.scope) || view.provider.kind !== "plugin"
       || !install || install.plugin_id !== view.provider.plugin_id) return [];
-    return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => {
-      if (!install.grants.includes(permission)) return false;
-      try { capturePermission(view.provider, permission)?.(); return true; } catch { return false; }
-    });
+    return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => install.grants.includes(permission));
   });
   const owner = entry.stage_read;
   owner?.assertCurrent();
@@ -240,7 +215,7 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       ownerCap = LOCAL_OWNER_PERMISSIONS;
     }
     if (original) {
-      try { for (const check of [...checks.get(original) ?? [], ...sourceChecks.get(original) ?? []]) check(); }
+      try { for (const check of sourceChecks.get(original) ?? []) check(); }
       catch { throw localAuthorityRefused(); }
     }
     if (original && original.provider.plugin_install_id === undefined && accept(original, ownerCap)) return;

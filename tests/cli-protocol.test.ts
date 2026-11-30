@@ -63,6 +63,7 @@ test("CLI preserves first-flag and inline JSON precedence, file errors and Goal 
   }
 });
 
+// AC-10 exercises the shared language scope through the project command in all three supported languages.
 test("CLI help and failed input retain storage side effects, error order and injected Host lifetime", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-cli-storage-"));
   const databasePath = join(directory, "nested", "project.db");
@@ -82,7 +83,7 @@ test("CLI help and failed input retain storage side effects, error order and inj
     assert.match(enHelp.join("\n"), /--db PATH[^\n]*no default path/i);
     process.env.MOLIS_WORK_LOCALE = "ja";
     const jaHelp = await captureCli(() => runV1Cli(["--help", "--db", databasePath, "--json", "{"], { localHost: host }));
-    assert.match(jaHelp.join("\n"), /--db PATH/);
+    assert.match(jaHelp.join("\n"), /--db PATH[^\n]*既定パスはありません/);
     process.env.MOLIS_WORK_LOCALE = "zh";
     await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), {
       message: `Molis Work 数据库不存在: ${databasePath}`,

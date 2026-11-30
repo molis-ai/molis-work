@@ -172,7 +172,8 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   }
 });
 
-// The body limit of each edge: Feed, Inbox and Schedule read 256,000 characters.
+// The body limit of each test edge: these read with the shared reader's 256,000-byte default. The plugins' real routes read 12 MiB
+// (every plugin route's default, tests/native-plugin-body.test.ts); what is checked here is the refusal's status and code.
 test("a request body that is too large answers 413 and one that is not JSON answers 400, each with its platform code", async () => {
   for (const owner of ["feed", "inbox", "schedule"] as const) {
     const edge = await failingEdge(owner);

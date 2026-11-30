@@ -87,14 +87,15 @@ export function assertHomeScopeAllowed(manifest: PluginManifest, trust: PluginTr
  * The Runtime a plugin is installed into is the one its Manifest names (BL-628): a plugin that is not of the Host's build and writes
  * `runtime.scope: "home"` is never installed into a project's Runtime, and a signed package that writes none is never installed into the
  * Home's. Without this an entry that guessed wrong, or a package whose scope was changed, would run in a place its Manifest never asked
- * for. The Host's own build is not asked (the halves of a dual-instance plugin share one Manifest and run in both), and neither is a
+ * for. The Host's own build is not asked, and neither is a
  * definition the Host itself was handed for a test (`unsigned`): only the Host's configuration can put one in the Home.
  */
 export function assertScopeFitsRuntime(manifest: PluginManifest, trust: PluginTrust, runtimeScope: "home" | "project" | undefined): void {
   if (runtimeScope === undefined || isHostTrust(trust)) return;
   const declaredHome = manifest.runtime?.scope === "home";
-  const declaredDual = declaredHome && manifest.runtime?.dual_instance === true;
-  if (runtimeScope === "project" && declaredHome && !(declaredDual && trust.level === "pinned")) {
+  // A personal Skill pack (`kind: "content"`: Skills only, no code) is installed once and is a member of every partition (user decision
+  // 2026-11-28): a partition's Runtime takes it. Code that declares the Home is not.
+  if (runtimeScope === "project" && declaredHome && manifest.kind !== "content") {
     throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 声明了 runtime.scope: home，只能装进 Home，不能装进项目");
   }
   if (runtimeScope === "home" && trust.level === "pinned" && !declaredHome) {
@@ -133,7 +134,6 @@ export const consentStands = (rows: readonly PluginConsentRecord[], publisherSig
 /** A consent's subject, written the one way: a declaration that changes is another subject and asks again. */
 export const consentSubject = {
   defaultGroup: (groupId: string): string => groupId,
-  projectReach: (projectId: string, installId: string): string => JSON.stringify([projectId, installId]),
   /** The target port reads the source plugin's output by default, for the source publisher that was current when the consent was given. */
   defaultWiring: (targetPort: string, source: { plugin_id: string; port: string }, sourcePublisherSignature: string): string =>
     `${targetPort}<-${source.plugin_id}:${source.port}@${sourcePublisherSignature}`,

@@ -2,7 +2,6 @@ import {defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions'
 import type {PrivateValueReplicationOwner} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {PluginPrivateStorageDatabase} from './private-storage.js';
 import {compareAndSetPrivateValue} from './private-value.js';
-export {installPrivateValueReplicationJournal} from './private-replication-journal.js';
 
 const errors=defineErrorCodes('plugin',{sync_private_invalid:'invalid',sync_private_conflict:'conflict'});
 function invalid():never{throw errors.sync_private_invalid('私有文档同步声明或内容无效');}

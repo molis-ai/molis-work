@@ -9,6 +9,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPlug
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions, projectDirectories, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { projectDirectoryActions, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 
 const CODING = "io.molis.work.coding", GIT = "io.molis.work.git", EVENT = `${GIT}.operation-updated`;
 
@@ -51,10 +52,11 @@ test("committed SDK receipts notify real project consumers once; history, other 
     const log = () => platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT);
     const drain = async () => { await platform.hostEvents.drain(); await platform.events.drain(); };
     let gitRevision = await revision(GIT);
-    // The installation that asked, as the Host records it when the review is requested: Git's own unless a test says otherwise.
-    const asking = (plugin_id = GIT) => ({ plugin_id, install_id: platform.supervisor.state(plugin_id)!.install_id!, holds: () => true });
-    const prepare = async (id: string, outcome: "succeeded" | "failed" | "unknown", board = DEMO_PROJECT_ID, authority = asking()) => adapter.gitReviews!.prepare({ project_id: board, workspace_id: id, operation_id: id, proposal_fingerprint: reviewProposalVersion({ root, id, path: "note", before: "before", after: "after" }),
-      document: { kind: "git-index", action: "stage", workspace_name: "fixture", files: [{ path: "note", before_text: "before", after_text: "after", before_mode: "100644", after_mode: "100644" }] } },
+    // The installation that asked, as the Host records it when the review is requested: Git's own unless a test says otherwise, holding
+    // the staging kind it declares (batch 109-2: a plugin's reviewed operation goes through the platform's plugin-operation port).
+    const asking = (plugin_id = GIT) => gitAuthority("git-index", platform.supervisor.state(plugin_id)!.install_id!, () => true, plugin_id);
+    const prepare = async (id: string, outcome: "succeeded" | "failed" | "unknown", board = DEMO_PROJECT_ID, authority = asking()) => adapter.pluginOperations!.prepare(
+      gitIntent({ project_id: board, workspace_id: id, operation_id: id, proposal_fingerprint: reviewProposalVersion({ root, id, path: "note", before: "before", after: "after" }), directory: root }),
       { authority, check: async () => {}, execute: async () => {
         await writeFile(join(root, id), "executed once");
         if (outcome !== "succeeded") throw Object.assign(new Error(outcome), outcome === "unknown" ? { code: "EFFECT_RECONCILE_REQUIRED" } : {});
@@ -90,7 +92,7 @@ test("committed SDK receipts notify real project consumers once; history, other 
     assert.equal(log().length, 3, "a rejected review, another project's, another plugin's and another installation's settlements reach no Git publication");
     const install = platform.supervisor.state(GIT)!.install_id!;
     platform.supervisor.revoke(GIT);await platform.runtime.stop(install);
-    const stopped = await prepare("operation-stopped", "succeeded", DEMO_PROJECT_ID, { plugin_id: GIT, install_id: install, holds: () => true });
+    const stopped = await prepare("operation-stopped", "succeeded", DEMO_PROJECT_ID, gitAuthority("git-index", install));
     await queue.respond({ review_id: stopped.review_id, version: stopped.reference.version, decision: "approve", actor_id: "tester" });
     await drain();
     assert.equal(log().length, 3, "a stopped activation has no publication authority");
@@ -119,7 +121,7 @@ test("a settled operation reaches Git even when another installation's action se
       // Host work a Coding action set off settles a Git operation while that action is still running.
       if (armed) {
         armed = false;
-        try { settle!({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update } }); } catch (error) { failures.push(error); }
+        try { settle!({ recipient: { plugin_id: GIT, install_id: gitInstall }, payload: { review_id: "review-inside", kind: "git-operation", ...update }, changed: { workspace_id: update.workspace_id, cause: "plugin-operation" } }); } catch (error) { failures.push(error); }
       }
       return [{ workspace_id: "one", display_name: "One", canonical_path: "/one", realpath_verified: true, roles: ["output"] }];
     }
@@ -143,8 +145,9 @@ test("a settled operation reaches Git even when another installation's action se
   }
 });
 
-// BL-379 (PG-044): a settlement goes as `host.review.settled@1` only to the installation that asked (S-54), so Coding's worktree
-// and integration reviews never reach Git. The Host also broadcasts `host.workspace.changed@1` for every one, whoever asked.
+// BL-379 (PG-044): a settlement goes as `host.review.settled@1` only to the installation that asked (S-54), so another installation's
+// reviewed operation never reaches Git as its own. The Host also broadcasts `host.workspace.changed@1` for every one whose kind declared it
+// writes the workspace (batch 109-2, `writes_workspace`), whoever asked and whatever the outcome; a derived folder (a separate worktree) never.
 test("BL-379 a settled workspace operation another installation asked for makes Git's pages read again, whatever the outcome", { timeout: 60_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "workspace-changed-")), file = join(root, "board.db");
   seedDemoBoard(file);
@@ -158,19 +161,30 @@ test("BL-379 a settled workspace operation another installation asked for makes 
     assert.ok(settle, "the Host forwards this project's settlements");
     const coding = platform.supervisor.state("io.molis.work.coding")?.install_id;
     const revisions = () => [platform.viewRevision(GIT)];
-    const cases: { kind: "git-worktree" | "git-integration"; outcome: "succeeded" | "failed" | "unknown"; recipient: ReviewSettlement["recipient"] }[] = [
-      { kind: "git-worktree", outcome: "succeeded", recipient: coding ? { plugin_id: "io.molis.work.coding", install_id: coding } : null },
+    const changed = { workspace_id: "one", cause: "plugin-operation" } as const;
+    const cases: { kind: string; outcome: "succeeded" | "failed" | "unknown"; recipient: ReviewSettlement["recipient"] }[] = [
+      { kind: "git-integration", outcome: "succeeded", recipient: coding ? { plugin_id: "io.molis.work.coding", install_id: coding } : null },
       // The activation that asked has stopped: the operation ran all the same.
-      { kind: "git-integration", outcome: "failed", recipient: null },
-      { kind: "git-worktree", outcome: "unknown", recipient: null },
+      { kind: "git-index", outcome: "failed", recipient: null },
+      { kind: "git-operation", outcome: "unknown", recipient: null },
     ];
     for (const [index, { kind, outcome, recipient }] of cases.entries()) {
       const before = revisions();
-      settle!({ recipient, payload: { review_id: `review-${index}`, kind, operation_id: `operation-${index}`, workspace_id: "one", outcome } });
+      settle!({ recipient, payload: { review_id: `review-${index}`, kind, operation_id: `operation-${index}`, workspace_id: "one", outcome }, changed });
       await platform.hostEvents.drain(); await platform.events.drain();
       const after = revisions();
       assert.notEqual(after[0], before[0], `${kind} ${outcome}: Git's pages read again`);
     }
+    // An Agent's own write has nobody to answer and still changed the workspace (BL-366).
+    { const before = revisions();
+      settle!({ recipient: null, changed: { workspace_id: "one", cause: "agent-change" } });
+      await platform.hostEvents.drain(); await platform.events.drain();
+      assert.notEqual(revisions()[0], before[0], "an Agent's write: Git's pages read again"); }
+    // A kind that declared it does not write the workspace (a separate worktree) is broadcast to nobody, and no one else's reaches Git.
+    { const before = revisions();
+      settle!({ recipient: null, payload: { review_id: "review-worktree", kind: "git-worktree", operation_id: "operation-worktree", workspace_id: "one", outcome: "succeeded" }, changed: null });
+      await platform.hostEvents.drain(); await platform.events.drain();
+      assert.equal(revisions()[0], before[0], "a derived folder is never broadcast (S-54)"); }
     assert.deepEqual(platform.events.log(DEMO_PROJECT_ID).filter(event => event.event_type_id === EVENT), [],
       "Git publishes `operation-updated` only for operations it asked for");
   } finally {

@@ -55,9 +55,9 @@ export class GoalEventFacts implements GoalEventFactsApi {
       {
         requireWritableGoal: (projectId, goalId) => requireWritableGoal(this.context, projectId, goalId),
         actorKind: (kind) => eventActorKind(kind),
-        configVersion: (projectId, goalId) => this.records.config.getConfig(projectId, goalId)?.current_version ?? 0,
-        requirementLinks: (projectId, goalId) => readGoalRequirementLinks(this.records, projectId, goalId),
-        requirementTerms: (projectId, goalId, reading) => goalRequirementTerms(this.records, projectId, goalId, reading),
+        configVersion: (goalId) => this.records.config.getConfig(goalId)?.current_version ?? 0,
+        requirementLinks: (goalId) => readGoalRequirementLinks(this.records, goalId),
+        requirementTerms: (goalId, reading) => goalRequirementTerms(this.records, goalId, reading),
         readCompletionContext: (projectId, goalId) => this.readCompletionContext(projectId, goalId),
       },
     );
@@ -103,7 +103,7 @@ export class GoalEventFacts implements GoalEventFactsApi {
 
   readRequirementLinks(projectId: string, goalId: string): GoalRequirementLink[] {
     this.context.requireGoal(projectId, goalId);
-    return readGoalRequirementLinks(this.records, projectId, goalId);
+    return readGoalRequirementLinks(this.records, goalId);
   }
 
   readIntentSourceKind(projectId: string, goalId: string): GoalIntentSourceKind | null {
@@ -133,7 +133,7 @@ export class GoalEventFacts implements GoalEventFactsApi {
 
   isEventStateOwner(projectId: string, goalId: string): boolean {
     this.context.requireGoal(projectId, goalId);
-    return this.eventState.isEventStateOwner(projectId, goalId);
+    return this.eventState.isEventStateOwner(goalId);
   }
 
   runImmediate<T>(operation: () => T): T {

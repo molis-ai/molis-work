@@ -4,10 +4,11 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { grantOwnerFiles, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("SYS-15-F4 availability reads owned settings, cannot write, and expires before deferred reads", async t => {
-  const probe = ownerFilesProbe("availabilityfiles"), pending: Promise<unknown>[] = [];
+  // A per-partition plugin, with files of its own in its partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = partitionOwnerFilesProbe("availabilityfiles"), pending: Promise<unknown>[] = [];
   const command = { ...probe.writeAction, action: { ...probe.writeAction.action, permissions: [probe.read, probe.write] } };
   let reads = 0;
   const definition: PluginDefinition = { ...probe.definition,
@@ -29,12 +30,12 @@ test("SYS-15-F4 availability reads owned settings, cannot write, and expires bef
     if (context.grants.includes(probe.write)) await context.services!.ownerFiles!.write(writer => writer.replaceFileAtomic("catalog.json", Buffer.from("chosen-model")));
   };
   const entry = { ...probe.entry(), definition };
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [entry] } });
-  await grantOwnerFiles(host, probe);
-  const client = host.homeActionClient(), directory = await client.discover(probe.caller());
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [entry] } });
+  const { root, space } = await partitionOwnerFiles(f, probe), caller = probe.caller(space.project_id);
+  const client = f.host.actionClient(space.reference), directory = await client.discover(caller);
   assert.equal(directory.find(row => row.capability_id === command.capability_id)?.availability.available, false);
-  await assert.rejects(client.invoke(probe.caller(), command, {}), { code: "actions.connection_required" });
+  await assert.rejects(client.invoke(caller, command, {}), { code: "actions.connection_required" });
   await Promise.all(pending); assert.ok(reads >= 2);
-  assert.equal(readFileSync(join(home, probe.owner_files.store_name, "catalog.json"), "utf8"), "chosen-model");
-  assert.equal(existsSync(join(home, probe.owner_files.store_name, "documents")), false);
+  assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "chosen-model");
+  assert.equal(existsSync(join(root, "documents")), false);
 });

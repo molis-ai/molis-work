@@ -4,7 +4,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantStore, assistantSurroundings, repositoryName } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, assistantSurroundings } from "@molis-ai/molis-work-app-local-host";
 import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 
 // specs/visual-ui-experience VUX-08/09, the user's 2026-10-20 decision ②: the Assistant's 工作环境 and 连接与工具 are read
@@ -26,7 +26,7 @@ const EXECUTOR = "io.molis.work.fixture-agent";
 function owners() {
   const calls: string[] = [];
   const executor = {
-    discover: async () => [...roleViews(EXECUTOR, "样例 Agent", "fixture_session"), view("projects.workspace.git.inspect", "system.projects")],
+    discover: async () => [...roleViews(EXECUTOR, "样例 Agent", "fixture_session")],
     invoke: async (reference: { capability_id: string }, input: unknown) => {
       calls.push(reference.capability_id);
       if (reference.capability_id === `${EXECUTOR}.session.read`) return { session_id: (input as { session_id: string }).session_id, title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, workspace_id: "w-1",
@@ -34,9 +34,7 @@ function owners() {
       if (reference.capability_id === `${EXECUTOR}.state`) return { modes: EXECUTOR_MODES, default_mode: "execute", images: false, workspace_id: "w-0",
         workspaces: [{ workspace_id: "w-0", name: "other", path: "/work/other" }, { workspace_id: "w-1", name: "molis", path: "/work/molis" }],
         mcp: [mcp("gh", "GitHub MCP", "connected", ["list_issues"]), mcp("lin", "Linear MCP", "disconnected", ["create_issue"])] };
-      return { outcome: "summary", branch: "feature/env", head_commit: "abc", upstream: "origin/feature/env", ahead: 2, behind: 1, branches: [], merging: false, revision: "r",
-        remotes: [{ name: "upstream", url: "git@github.com:other/fork.git" }, { name: "origin", url: "https://someone:ghp_secret123@github.com/molis-ai/molis-work.git" }],
-        staged: [{ path: "a", status: "M" }], unstaged: 3, conflicted: ["b"] };
+      throw new Error(`unexpected read ${reference.capability_id}`);
     },
   };
   const status = (connectivity: string, authorization: string, capabilities: string) => ({ configuration: { state: "complete", enabled: true, revision: "1", source: "s" },
@@ -56,19 +54,20 @@ function owners() {
   return { calls, ports, fail: () => { homeFails = true; } };
 }
 
-test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory and repository, with the remote named without its credentials, and its tools are the session's MCP tools", async () => {
+test("VUX-08 VUX-09 a plugin-carried work's 工作环境 is its session's directory, never a credential, and its tools are the session's MCP tools", async () => {
   const store = new AssistantStore(new DatabaseSync(":memory:")), { ports, calls } = owners();
   const work = store.create({ actor_id: "web-user", title: "改发布脚本", scope: { kind: "project", project_id: "p1" }, scope_title: "发布计划", origin: null,
     executor: { kind: "plugin", plugin_id: EXECUTOR, title: "样例 Agent", session_id: "s-1" } });
   const read = await assistantSurroundings(store, ports, "web-user")(work.work_id);
-  assert.deepEqual(read.environment, { scope: { kind: "project", project_id: "p1", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" },
-    git: { repository: "molis-ai/molis-work", branch: "feature/env", ahead: 2, behind: 1, changed: 4, conflicted: 1 } } }, "the session's own directory, not the executor's current one");
+  // Since batch 109-2 the 工作环境 carries no repository summary: the Git facts are the Git plugin's, not the Assistant's to read.
+  assert.deepEqual(read.environment, { scope: { kind: "project", project_id: "p1", title: "发布计划" }, executor: { workspace: { name: "molis", path: "/work/molis" } } },
+    "the session's own directory, not the executor's current one");
   assert.doesNotMatch(JSON.stringify(read), /ghp_secret123|someone/, "a credential in a remote's address never reaches the page");
   assert.deepEqual(read.tools, { executor: "plugin", callable: [{ provider: "GitHub MCP", count: 1 }], unavailable: [
     { title: "close_issue", provider: "GitHub MCP", reason: "服务里已没有这个工具" }, { title: "create_issue", provider: "Linear MCP", reason: "服务未连接" }] },
     "the MCP tools chosen for the session, live only while their server is connected and still offers them");
   assert.deepEqual(calls.filter(call => call.startsWith(`${EXECUTOR}.`)), [`${EXECUTOR}.session.read`, `${EXECUTOR}.state`], "one read of the executor serves both groups");
-  assert.ok(calls.includes("projects.workspace.git.inspect"));
+  assert.ok(!calls.some(call => call.startsWith("projects.workspace.git.") || call.startsWith("git.")), "no repository read for the 工作环境");
 });
 
 test("VUX-08 VUX-09 连接与工具: each connection by its own status, what the Assistant can call by provider, what it cannot with the owner's reason", async () => {
@@ -97,11 +96,3 @@ test("VUX-08 VUX-09 a part its owner cannot answer says why and the rest still a
   assert.ok(calls.length > asked, "a new revision is read again");
 });
 
-test("VUX-09 a remote's address is shown as owner/name only, whatever form it takes", () => {
-  assert.equal(repositoryName("https://user:token@github.com/molis-ai/molis-work.git"), "molis-ai/molis-work");
-  assert.equal(repositoryName("git@github.com:molis-ai/molis-work.git"), "molis-ai/molis-work");
-  assert.equal(repositoryName("ssh://git@host:22/team/repo"), "team/repo");
-  assert.equal(repositoryName("/Users/me/code/repo"), "code/repo");
-  // A query or fragment after the path (a token some remotes carry) never reaches the page.
-  assert.equal(repositoryName("https://host/owner/name.git?private_token=abc#x"), "owner/name");
-});

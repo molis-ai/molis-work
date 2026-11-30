@@ -15,10 +15,11 @@ import { gitRoutes } from "./routes.js";
 /**
  * Git as Plugin Runtime starts it.
  *
- * The Plugin never runs `git`. It parses what the Host ran, decides what the
- * surface says, and asks the Host to perform operations — which the Host does
- * under its own approval. That is what keeps a surface that merely *shows* a
- * change set from being a place where work can be committed.
+ * The Plugin never starts a process: it runs `git` and `gh` only through the
+ * platform's restricted executor (`services.vcs`), and writes only inside the
+ * execution of a review a person approved (`services.reviews`). That is what
+ * keeps a surface that merely *shows* a change set from being a place where
+ * work can be committed.
  */
 export interface GitPluginPorts {
   onStop?(context: PluginStartContext): void | Promise<void>;
@@ -30,7 +31,7 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
     event_types: gitEventTypes,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
       for (const permission of gitManifest.permissions) {
-        if (permission.required) context.requireGrant(permission.permission);
+        context.requireGrant(permission.permission);
       }
       // Git's own pages read the working tree again (PG-061). Only from a delivery: Git keeps no timer or listener that could
       // call it once this activation has stopped (BL-411).

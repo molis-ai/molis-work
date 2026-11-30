@@ -67,7 +67,7 @@ export function resolveActionLibraryWords(
           : undefined;
         reader = manifest
           ? registeredBuiltinText(manifest)
-          : options.projectReaders?.get(plugin_id) ?? options.host?.homePlugins?.packageStage(plugin_id)?.packaged?.localePacks ?? null;
+          : options.projectReaders?.get(plugin_id) ?? null;
       }
       readers.set(identity, reader);
     }

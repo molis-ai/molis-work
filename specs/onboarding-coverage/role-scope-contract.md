@@ -95,7 +95,7 @@ type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 
 主人未来以本人和所选层的作用域约束 `<adoption_id>:<part_id>`。项目分支还使用可信项目。角色和回执在同一提交内生效，同键同请求重放原结果，同键异内容冲突。撤权或取消时经 `beforeEffect()` 拒绝写入。场景服务已知身份时按角色读。写成功而返回丢失时按请求读回执和当前角色，回执与已解除角色可同时表达。读失败按待核对处理，不能视作缺失后补写。当前角色回读用于确认身份、来源及撤销的 revision 观察值，原回执用于确认先前提交。这里的角色 DTO 没有正文，不能单独完成升级三方内容比较；内容读取由后续角色服务提供按固定版本取正文的公开入口，20／45 接升级路径时再验证，不能把本片 schema 当成该证据。
 
-第 20 批交接时校正原表的回读引用。[现行声明](../../modules/characters/src/actions.ts#L68)和 [Host 动作快照](../../tooling/gates/actions/host-actions.tsv#L130)均为 `characters.subject.read@1`。它走通用对象正文协议，固定 `subject_id` 输入。角色采用需要同 owner 的类型化回读接口，具体动作登记和版本留在实际接入片，本提前片交 schema 与类型。
+第 20 批交接时校正原表的回读引用。[现行声明](../../modules/characters/src/actions.ts#L68)和 Host 动作快照（`tooling/gates/actions/host-actions.tsv`）（已随第 113 批 `113-2` 退役）均为 `characters.subject.read@1`。它走通用对象正文协议，固定 `subject_id` 输入。角色采用需要同 owner 的类型化回读接口，具体动作登记和版本留在实际接入片，本提前片交 schema 与类型。
 
 ## 4. Schema、允许路径与验证
 

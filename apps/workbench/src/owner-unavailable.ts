@@ -21,7 +21,7 @@ export function renderOwnerUnavailablePage(input: {
   desktopShell: boolean;
 }, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
   const { readText } = locale, membership = input.membership;
-  const members = membership ? membership.plugins.map(pluginId => {
+  const members = membership ? [...new Set(membership.plugins)].map(pluginId => {
     const entry = SHIPPED_WORKBENCH_PARTS.find(entry => entry.project_plugin_id === pluginId);
     return `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(entry?.manifest.name ?? pluginId)}</li>`;
   }).join("") : "";

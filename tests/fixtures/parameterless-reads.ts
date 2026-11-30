@@ -19,6 +19,8 @@ export const needsNothing = (view: ActionView) => view.operation === "query"
 // These fixtures deliberately contain neither model settings nor a managed workspace.
 // Match the exact capability/version AND code; unknown exceptions still fail the gate.
 export const unavailableInFixture: Record<string, string> = {
+  // Git's repository read: the Host's projects.workspace.git.inspect, registered only with folder wiring, is the Git plugin's since 109-2.
+  "git.inspect@1": "actions.dependency_missing",
   "git.operations@1": "actions.dependency_missing",
   "git.pr-support@1": "actions.dependency_missing",
   "git.results@1": "actions.dependency_missing",
@@ -76,8 +78,6 @@ export function registerProjectCopy(host: MolisWorkLocalHost, home: string, with
 }
 
 export interface ParameterlessReadOptions {
-  /** T145: even a read of project reach needs the project's actual settings door, not an invented user_action or a forbidden allowlist. */
-  readonly projectReachThroughSettings: () => Promise<void>;
   /** Account golden Homes do not sign in. Their reads still assert the direct refusal. */
   readonly readProtectedPage?: (path: string, method: "GET") => Promise<void>;
   /** The capability/version → code table of what this data deliberately has no dependency for. */
@@ -112,9 +112,6 @@ export async function readEveryParameterlessAction(host: MolisWorkLocalHost, dat
         await assert.rejects(client.invoke(scope, view, {}), { code: "actions.forbidden" });
         if (!options.readProtectedPage) continue;
         await options.readProtectedPage(page.path, page.method);
-      } else if (view.capability_id === "plugins.project_reach.list" && view.version === 1) {
-        await assert.rejects(client.invoke(caller, view, {}), { code: "actions.forbidden", message: "项目同意只接受本人在对应项目设置里的操作" });
-        await options.projectReachThroughSettings();
       } else {
         await client.invoke(scope, view, {});
       }

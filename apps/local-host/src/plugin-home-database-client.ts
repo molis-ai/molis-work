@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { homeSqlitePath, nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
+import { nativeSqliteOwnerBoundary, snapshotFileStat, sqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
 import { pluginSyncLibraryManifest, pluginSyncBusinessRecord, pluginSyncDatabaseDeclaration, pluginSyncTriggers, bindPluginSyncProject } from './plugin-sync-database.js';
 import { pluginSyncForVerifiedLibrary } from './plugin-sync-verified-library.js';
 import type { ReplicaDatabase } from '@molis-ai/molis-work-storage';
@@ -30,17 +30,14 @@ export function openPluginDatabase(home: string, declaration: PluginDatabaseDecl
   if (!/^[a-z][a-z0-9-]*$/u.test(declaration.store_name)) throw new Error("插件库名称必须是可信的单个目录名");
   authorize("storage:private");
   const business = manifest?.databases?.home;
-  const root = manifest && business && pinnedArtifactRoot(business, business.project_rows?.artifact_join, manifest.plugin_id);
-  if (root) home = realpathSync(home);
   const writer = openHomePluginDatabaseConnection(home, declaration);
   let reader: ReturnType<typeof openReadOnlyHomeSqlite>;
   try {
-    if (root) pinnedJournal(writer, homeSqlitePath(home, declaration.store_name));
-    else writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
+    writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 1000;");
     reader = openReadOnlyHomeSqlite(home, declaration.store_name);
   } catch (error) { writer.close(); throw error; }
   const close = () => { try { reader.close(); } finally { writer.close(); } };
-  return libraryServices({ home, declaration, business, writer, reader, root, path: homeSqlitePath(home, declaration.store_name), manifest, authorize, instance, close });
+  return libraryServices({ home, declaration, business, writer, reader, root: undefined, manifest, authorize, instance, close });
 }
 
 /**
@@ -82,7 +79,7 @@ function pinnedJournal(writer: ReturnType<typeof openReadOnlyHomeSqlite>, path: 
 function libraryServices(options: {
   home: string; declaration: PluginDatabaseDeclaration; business: PluginDatabaseDeclaration | undefined;
   writer: ReturnType<typeof openReadOnlyHomeSqlite>; reader: ReturnType<typeof openReadOnlyHomeSqlite>;
-  root: ProjectArtifactRoot | undefined; path: string; partitionId?: string; manifest: PluginManifest | undefined;
+  root: ProjectArtifactRoot | undefined; path?: string; partitionId?: string; manifest: PluginManifest | undefined;
   authorize: (permission: string) => void; instance: PluginInstance; close(): void;
   /** Told after a transaction that changed rows committed; never fails the write. */
   committed?(): void;
@@ -103,7 +100,8 @@ function libraryServices(options: {
     const sync = manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client,
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),
       inTransaction: () => writer.isTransaction, assertActive, authorize, guard: () => {}, perform: writes}) : undefined;
-    const artifactRows = root && manifest && business ? artifactRowLibrary(home, options.path, business, root, triggers, manifest, options.partitionId) : undefined;
+    const artifactRows = root && manifest && business && options.path !== undefined && options.partitionId !== undefined
+      ? artifactRowLibrary(home, options.path, business, root, triggers, manifest, options.partitionId) : undefined;
     return { client, ...(sync ? {sync} : {}), ...(artifactRows ? { artifactRows } : {}),
       close() { if (!closed) { closed = true; options.close(); } },
     };
@@ -111,9 +109,8 @@ function libraryServices(options: {
 }
 
 function artifactRowLibrary(home: string, path: string, declaration: PluginDatabaseDeclaration, root: ProjectArtifactRoot,
-  triggers: ReadonlyMap<string, string>, manifest: PluginManifest, partitionId: string | undefined): ArtifactHomeLibrary {
+  triggers: ReadonlyMap<string, string>, manifest: PluginManifest, partitionId: string): ArtifactHomeLibrary {
   return { home, path, storeName: declaration.store_name, identity: snapshotFileStat(path), root, triggers, version: declaration.version,
-    readPermission: declaration.read_permission, writePermission: declaration.write_permission,
-    ...(partitionId === undefined ? {} : { partition_id: partitionId }),
+    readPermission: declaration.read_permission, writePermission: declaration.write_permission, partition_id: partitionId,
     replication: artifactRowReplication(manifest, declaration, root.declaration.table) };
 }

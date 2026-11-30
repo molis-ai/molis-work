@@ -1,16 +1,16 @@
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionClient, type ActionDefinition, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalMcpServer, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withFunctionsService, type FunctionsHostOptions } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { functionAuthoringActions, functionContextActions, functionsActions, publishedFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -26,13 +26,9 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     async evaluate(_key, record) { evaluated++; await onEvaluate?.(); return { primitive: "noul", noul: .9, choice: null,
       score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; },
   } };
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, functions); if (!browser) return;
-  const { localHost, store, projectId, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate, reloadPage, origin, web } = browser;
-  assert.ok(localHost); assert.ok(projectId);
-  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
-  store.db.exec("CREATE TABLE fixture_agent_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL, state TEXT NOT NULL)");
-  store.db.prepare("INSERT INTO fixture_agent_notes VALUES ('note-1', '原插件笔记', 'new')").run();
-  const note = () => store.db.prepare("SELECT content,state FROM fixture_agent_notes WHERE id = 'note-1'").get() as { content: string; state: string };
+  // The project's library the provider keeps its note in, once the browser's project is there; the provider reads it only when it is called.
+  let notes!: SqliteDatabase;
+  const note = () => notes.prepare("SELECT content,state FROM fixture_agent_notes WHERE id = 'note-1'").get() as { content: string; state: string };
   const read: ActionDefinition = { capability_id: `Unknown.Notes:${randomUUID()}`, version: 1, operation: "query", action: {
     title: "读取原插件笔记", description: "读取原笔记正文和状态", kind: "query", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["notes:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {}, additionalProperties: false },
@@ -45,14 +41,23 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const privateAction = { ...read, capability_id: "unknown.user-only", action: { ...read.action, audiences: ["user" as const] } };
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.agent-notes", version: "1.0.0", name: "原插件笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "agent-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, required: false, reason: "访问原笔记" })),
+    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write, privateAction] },
     async start() { return { kind: "app", actions: [{ ...read, handle: () => note() }, { ...privateAction, handle: () => note() }, { ...write, handle: (_caller, input) => {
-      store.db.prepare("UPDATE fixture_agent_notes SET state = ? WHERE id = 'note-1'").run((input as { state: string }).state); return note();
+      notes.prepare("UPDATE fixture_agent_notes SET state = ? WHERE id = 'note-1'").run((input as { state: string }).state); return note();
     } }] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;
-  await runtime.start(install.install_id);
+  // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, functions, undefined, {}, { project: [plugin] }); if (!browser) return;
+  const { localHost, store, projectId, homeDirectory, command, sessionId, evaluate, waitFor, click, navigate, reloadPage, origin, web } = browser;
+  assert.ok(localHost); assert.ok(projectId);
+  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
+  store.db.exec("CREATE TABLE fixture_agent_notes (id TEXT PRIMARY KEY, content TEXT NOT NULL, state TEXT NOT NULL)");
+  store.db.prepare("INSERT INTO fixture_agent_notes VALUES ('note-1', '原插件笔记', 'new')").run();
+  notes = store.db;
+  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_id);
+  // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
+  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_id); await platform.runtime.stop(install.install_id); };
+  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_id)).status, "running");
   const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: install.install_id });
   const draft = withFunctionsService(homeDirectory, service => service.create({ primitive: "noul", name: "给 Agent 推荐原笔记动作", function_key: "agent_notes" }), functions);
   const record = () => withFunctionsService(homeDirectory, service => service.get(draft.id), functions);
@@ -77,12 +82,12 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await fill('[data-map-key="true"]', JSON.stringify(ref(write))); await saved();
     assert.deepEqual(record().action_map, { true: ref(write) }); assert.deepEqual(record().scene_map, {});
     assert.equal(await evaluate("document.querySelector('[data-map-key=false]').selectedOptions[0].textContent"), "只返回判断");
-    await runtime.stop(install.install_id); await reloadPage();
+    await withdraw(); await reloadPage();
     await waitFor(`document.querySelector('[data-map-key=true]')?.value === ${JSON.stringify(JSON.stringify(ref(write)))}`); await click('[data-functions-step="fn"]');
     assert.equal(await evaluate("document.querySelector('[data-map-key=true]').selectedOptions[0].disabled"), true);
     await fill('[data-functions-instructions]', "笔记需要保存时推荐原保存能力"); await saved();
     assert.deepEqual(record().action_map, { true: ref(write) }, "missing source survives saving and reopening original storage");
-    await runtime.start(install.install_id); await reloadPage();
+    await restore(); await reloadPage();
     await waitFor(`document.querySelector('[data-map-key=true]')?.value === ${JSON.stringify(JSON.stringify(ref(write)))}`); await click('[data-functions-step="fn"]');
     assert.equal(await evaluate("document.querySelector('[data-map-key=true]').selectedOptions[0].disabled"), false);
     await mkdir(captures, { recursive: true });
@@ -152,11 +157,11 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     assert.equal(history().length, count, "revocation must prevent recording or returning a stale authorized recommendation");
     assert.equal(note().state, "reviewed"); onEvaluate = undefined;
     await grant(write);
-    onEvaluate = () => runtime.stop(install.install_id).then(() => undefined);
+    onEvaluate = withdraw;
     const unloaded = await call(functionsActions.invoke, { function_key: published.function_key, input: "Unload during model evaluation" });
     assert.equal(unloaded.result.isError, true); assert.match(JSON.stringify(unloaded), /actions\.recommendation_missing/);
     assert.equal(history().length, count); onEvaluate = undefined;
-    await runtime.start(install.install_id);
+    await restore();
     assert.deepEqual(record().action_map, { true: ref(write) });
     assert.deepEqual((await result(judgment, { content: "Restarted source" })).recommended_actions, [ref(write)]);
     const version = async (id: string) => (await actions.invoke(functionAuthoringActions.get, { id })).function.updated_at;
@@ -191,5 +196,5 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     await fill(`[data-map-key="${choiceKey}"]`, JSON.stringify(ref(read))); await saved();
     assert.deepEqual(choiceRecord().action_map, { [choiceKey]: ref(read) }, "selection stores the actual target, independent of the choice key");
 
-  } finally { onEvaluate = undefined; await external?.close(); await runtime.stop(install.install_id); }
+  } finally { onEvaluate = undefined; await external?.close(); }
 });

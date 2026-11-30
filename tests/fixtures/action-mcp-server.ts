@@ -26,7 +26,7 @@ const read = defineAction({ capability_id: "fixture.notes.list", version: 1, ope
 const plugin = definePlugin({ manifest: {
   schema_version: 1, host_api_version: 1, plugin_id: "com.example.fixture.stdio-notes", version: "1.0.0", name: "Stdio notes", kind: "app",
   publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-  permissions: [{ permission: "notes:write", required: true, reason: "Save notes" }], capabilities: { provides: [], consumes: [] },
+  permissions: [{ permission: "notes:write", reason: "Save notes" }], capabilities: { provides: [], consumes: [] },
   artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition],
 }, async start() { return { kind: "app", actions: [write.handler, read.handler] }; } });
 const reference = { project_id: project, storage_key: database };

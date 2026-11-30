@@ -1,10 +1,15 @@
 # 统一工作分区：废除个人插件与项目插件之分、星型单向 Push、清零双轨（Unified Partition Plugins）
 
+> **决定 70（2026-11-28）架构演进声明**：本规范与 [`106`～`111`](../post-anticorruption-roadmap/reference/batches/106.md) 在[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)与[瘦身与统一权限总规范](../slimming-and-unified-permissions/spec.md)下保持星型推送（`D-12` 保留 `111` 原案）与分区同构方向不变，同时在 [`113-4`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-4)／[`113-5`](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-item-5) 作五项上游大一统覆写：① 撤销两类引擎并存（C6/C7），全员有状态插件统一独立分区库 `<partition>/libraries/<plugin_uuid>.db`（WAL）与唯一 `PartitionPluginHost`，删除 `databases.project`；② 撤销运行期签名与 Seatbelt 沙箱（C4），全员统一单扩展进程 `ExtensionHost`（`A1`）+ 懒加载 `srcdoc` iframe（`A2`）+ 唯一 `plugin_uuid`；③ 消除 `personal-space/` 异形目录统一 `<Home>/projects/personal/`，登录仍为必需、已登录后断网或登录过期不锁本机数据（`BLIND-10`）；④ `S01..S22` Opt-In Manifest 与游标分页/流式 `BlobHandle`/单 SSE 替代总览/同步/推送里的硬编码限额与轮询；⑤ `109` 完成后先落 `113`，再续推 `110`／`111`。
+> 下文保留 `106`～`109` 实施基线，涉及运行期签名、`databases.project`、`personal-space/` 与固定条数上限的条款以总规范与 `113.md` 为准。
+
 状态：设计已定，按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)与[合并实施总纲](../plugin-specials-demotion/implementation-plan.md)分批实施。本文描述目标合同；今天的插件与数据位置见[事实归属表](../../docs/SSOT-MATRIX.md)。11 月 24 日本人确认个人助理跨项目读取的边界，见[总览读取权限](#overview-readers)。初审时的代码基线与候选 PR 保留在修订记录。
 
 需求维护：Claude / Antigravity；实现：待分配，获批后另开独立工作树分片推进。类型：底层与架构（主）、横向能力（放置、同步、搜索、MCP、Agent）、产品线（全部 **20 个平等内置插件**，注：`text-stats` 已于 `#2243` 删除，创作台于 `#2239` 归平台，Shelf 于 `44B` 归纯平台 `modules/shelf`，旧 Alchemist 于 `44B` 彻底删除）。来源：用户 2026-11-22 在[特殊逻辑平民化](../plugin-specials-demotion/spec.md) D4 弹窗里给出的需求原文及后续终审拍板。
 
 ## 白话说明
+
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：本规范里凡是「推送」的部分，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)的「发布 + 引用」为准**——个人空间固定一版带资产 UUID，项目只登记引用、按 UUID 只读取用，要改就另存一份。以下现行写法随之作废，由 `111-3` 改写成终态：§2 术语「推送」、C9、§5 推送账本行、§6 能力表的推送部分（export/put 动作、`push_lineage`／`push_operations`／`push_upstream`／`push_superseded`、调用次数）、§7 全节、安全不变量 `S-push-ledger-repair`（取消）与 `S-push-blob-handle`（改为按资产 UUID 读取）、验收 `UPP-08`／`09`／`11`／`12`／`24`／`26`／`33`／`36`、决策 U5／U6／V2、场景 S7～S9／S13／S15／S18／S25／S26／S30／S31、规则 R6～R12／R16 与 §15 的推送部分。`S-push-authority`、批量逐件独立、归档项目排除、执行态默认停着保留。
 
 **这件事做什么。** 今天插件分两种：「个人插件」（每个项目都开着、只能隐藏，有的跑在 Home 一层、数据混在一个库里按 `project_id` 分）和「项目插件」（每个项目一份）。这件事把这种分法取消：插件包在 Home 装一次；每个**分区**——一个固定的「个人空间」加上你的各个项目——自己决定开哪些插件，各自一套库、一套文件。个人空间里的东西可以「推送」到项目里成为副本，以后再推就按版本更新那份副本；项目里改过的，覆盖前先问你。
 
@@ -40,7 +45,7 @@
 6. **C6 存储对插件无感。** 宿主按调用所在分区注入该分区的 `services.project_database`（分区主库 `molis-work.db`）、`services.database`（插件独立库）与 `services.ownerFiles`；插件代码只写单库增删改查。
 7. **C7 两类引擎各留所长。** 用分区主库的插件保留同连接原子事务（`scheduler.join`、`artifacts.join`、`attention.join`、`notifications.deliver`）与 SQL 操作码校验；用独立 SQLite 的插件每个分区一个库实例，保留同步触发器与原生 authorizer。
 8. **C8 配置与连接归本人。** 模型供应商、生图配置、本机工具探测、连接器凭据（`connectors.db` + `SecretStore`）留在 Home 层归本机本人；连接槽支持「本人默认」绑定，`per_record` 绑定仍按分区隔离；共享项目的其他成员、未获准的 Agent、跨分区的外部客户端绝不继承本人凭据。
-9. **C9 推送是星型单向。** 持续更新的血缘只有「个人空间原件 → 项目副本」；项目之间不建覆盖血缘；项目里的条目可以一次性「另存为个人空间里的新原件」（新建，不建反向边）。
+9. **C9 推送是星型单向。** 持续更新的血缘只有「个人空间原件 → 项目副本」；项目之间不建覆盖血缘；项目里的条目可以一次性「另存为个人空间里的新原件」（新建，不建反向边）。（**决定 72：推送改为发布 + 引用，见文首说明**）
 10. **C10 跨分区总览不唤醒。** 个人空间里的「所有项目」总览只读平台的总览索引或有界只读查询，不唤醒休眠项目的 `PluginSupervisor` 与沙箱进程。
 11. **C11 干净 v1。** 生产代码不留旧结构兼容读取与开发期过渡升级段；开发前阶段（[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)）所有持久化库与格式直接固定为 v1、原地修改基线，零 `upgrades`、零开发金样；旧开发 `~/.molis-work` 直接删掉干净重建（U13）。
 
@@ -52,7 +57,7 @@
 | --- | --- | --- |
 | Shelf | **纯平台模块 `modules/shelf`（`system.shelf`，`kind:"system"`，`/api/platform/shelf`）**：右栏常驻全局中转架（经 `HostSurfaceRegistration`），Home 级 `home-document` 同步；**终审覆写 D1/U9：`always_on = 0`、`dual_instance = 0`** | [平民化 D1 终审](../plugin-specials-demotion/spec.md)、决定 66 |
 | 插件创作工作台 | 切换器顶部的扩展入口；`#2239` 起是平台框内页面（`horizontal/plugin-studio`），不是插件 | 原文；`#2239` |
-| Alchemist | **按 U10/D2+U13 终审**：`44B` 彻底删除旧包、宿主接线与磁盘豁免；第 82 批在创作台上按纯 UPP 场景插件从零重写 | 平民化 D2 + U13 |
+| Alchemist | **按 U10/D2+U13 终审**：`44B` 彻底删除旧包、宿主接线与磁盘豁免；第 82 批（现 [114-7](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-7)）在创作台上按纯 UPP 场景插件从零重写 | 平民化 D2 + U13 |
 | 系统技能与内容包 | `planning-methods` 在 `44B` 迁入纯平台 `packages/system-skills/`；其余普通内容包（`kind: "content"`，如技能包、场景包）声明式机制不变 | 原文；决定 66 |
 | Characters、判断规则 | `modules/characters`（`system.characters`）、`modules/judgment-rules` 职责与存储归属不变；无项目标记按 9.2 归类到「本人级」或「个人空间」 | 原文；复查 |
 
@@ -209,6 +214,8 @@
 切换器（个人空间置顶）、插件市场按功能分组（插件在 Manifest 声明平台固定词表里的类别，取代「个人 · 所有项目共用」）、推送确认（含连带启用插件）、覆盖冲突、撤回两种语义、副本与原件的标注、移除插件「数据会保留」。按[界面通用规则](../../DESIGN.md)与组件板已有控件出高保真可点原型，确认后再写产品代码。
 
 ## 7. 推送（Push）契约
+
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
 
 ### 7.1 插件声明（可选；纯工具插件不声明）
 
@@ -385,11 +392,11 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | `S-mcp-personal-binding` | 个人空间不作为任何外部客户端的默认分区；外部 MCP 碰个人空间需单独确认绑定 | 未单独绑定的客户端调个人空间被拒 |
 | `S-person-settings-private` | 本人级配置与凭据（`personSettings`、连接器凭据、本人默认连接槽）不给其他成员、未获准 Agent、跨分区客户端；`per_record` 绑定按分区 | 项目 Agent 读本人设置被拒；分区 B 找不到分区 A 的记录绑定；同步出站数据里没有密钥、令牌与本机路径；把密钥类键标 `portable` 被 SDK 拒绝 |
 | `S-sync-enablement-own-choice` | 收到的业务数据不启用插件、不装包、不建项目；只有本人账号下的「分区启用清单」记录能在另一台设备启用插件（V4）；未启用插件的数据挂起等启用 | 接收含未启用插件数据的变更后启用关系不变；伪造的、非本人账号的启用记录被拒 |
-| `S-push-ledger-repair` | 按[三步提交](#push-commit)，只有逐操作的已提交目标标记与同次私有回执匹配时可补个人账本，结果为 `repaired` | 目标提交前中断零写入；提交后中断只补平台账本，缺失、伪造或错配标记不补，恢复不写正文 |
+| `S-push-ledger-repair` | 按[三步提交](#push-commit)，只有逐操作的已提交目标标记与同次私有回执匹配时可补个人账本，结果为 `repaired` | 目标提交前中断零写入；提交后中断只补平台账本，缺失、伪造或错配标记不补，恢复不写正文（**决定 72 起作废，由 111-3 改写**） |
 | `S-partition-wake-scope` | 推送、同步写入、到期登记、总览重建只打开相关分区的库，不起其他分区的监督器与沙箱进程 | 20 个项目 19 个休眠时做上述四件事，休眠项目的进程数为零 |
 | `S-git-plugin-command-scope` | `plugins/native/git`（D6=B）调用本机 `git` 仅经平台受限 argv-only VCS 执行器（固定二进制、禁锢于当前分区工作目录、禁止 shell 解析与外部 hook 注入、仅宿主信任签名包可用） | 非宿主包申请、越界路径参数、shell 元字符或注入 hook 参数均被拒 |
 | `S-reserved-host-prefix` | `io.molis.work.` 前缀只给宿主自己的包（前提：插件命名已按 V16 放开）：非宿主安装（含创作台生成、固定公钥第三方）申请该前缀下任何 id 一律拒（`plugin.id_namespace_conflict`），不再靠容易漏项的散点名单（`44B-0`） | 非宿主包以 `io.molis.work.characters`、`io.molis.work.assistant`、`system.shelf`、`io.molis.work.artifacts` 与一个尚未发布的 `io.molis.work.*` 各安装一次，均被拒 |
-| `S-push-blob-handle` | 大快照句柄只对一次推送操作（`op_id`）与一个安装有效，用完或超时即失效，不能跨分区、跨安装复用（`111`） | 拿别的安装、别的分区或已用过、已超时的句柄读写，均被拒 |
+| `S-push-blob-handle` | 大快照句柄只对一次推送操作（`op_id`）与一个安装有效，用完或超时即失效，不能跨分区、跨安装复用（`111`） | 拿别的安装、别的分区或已用过、已超时的句柄读写，均被拒（**决定 72 起作废，由 111-3 改写**） |
 
 改写：S-31（Home 插件路由 → 分区路由）、S-48（**双实例整套退役归零**，Shelf 已于 `44B` 归纯平台 `system.shelf`）、S-49（休眠读数 → 总览索引，#2254 先合）、S-72（隐藏个人插件 → 删除，改「未启用的插件在该分区被拒」）、S-74（跨项目读取整套退役）、S-80、S-91（沙箱 Home 库 → 分区库）、S-98（证据回收归平台）。还要核对并按需改写：S-34（常开机制退役、Shelf 归平台）、S-35（推送与跨分区移动回滚的关系）、S-71（连接槽）、S-character-role-scope、S-mainline-own-line、S-evaluation-isolation、S-observation-records、S-plugin-data、S-directory-output-only。合入前对照 #2245、#2255 对 S-49、S-07 的改动。
 
@@ -412,7 +419,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | **[`108`](../post-anticorruption-roadmap/reference/batches/108.md)（UPP-B2 原 Home 插件与总览）** | Todo、`112-2` 瘦身分表后的 Jelly、Cognia、Images、Issues 改分区作用域与 `databases.partition`；提醒/日程/队列改到期登记；本人级设置迁 `personSettings`；个人空间总览上线（含原 `64-3` 跨项目个人视图）与门禁 G4 | `personal:true`、`hidden`/exclusions、Todo `placement`/墓碑表（`project_reach` 与 S-74 留 `109`） | `107`、`112` |
 | **[`109`](../post-anticorruption-roadmap/reference/batches/109.md)（UPP-B3 主库、双实例归零与 Git 迁入）** | Goals、Coding、Risk、Schedule、Inbox、Feed（证据归 `horizontal/evidence`）、Work Brief、删主库业务表 `project_id`（Diff 无存储，不涉及）；**Workspace Git + `projects.workspace.writers.*` 迁入 `plugins/native/git`**（`S-git-plugin-command-scope`、开放审查种类保留第 99 批 `#2244` `install_id` 隔离、Coding/Diff 无 Git 降级）；第三方沙箱包开放 `databases.partition` | 分区主库业务表 `project_id`（U3）、**全部 `dual_instance`**、Feed/Work Brief Home 半、普通插件 `runtime.scope:"home"`、`outsideBuild`→`projectReachablePlugins`、`home-package-admission`、`databases.home.project_rows`、跨库 `artifact_join`、`project_reach`／S-74 跨项目读、旧双套装配、宿主 `workspace-git*.ts`、沙箱 `homeDatabase`/`--scope home` | `108` |
 | **[`110`](../post-anticorruption-roadmap/reference/batches/110.md)（UPP-B4 放置/同步/搜索/MCP）** | 放置删 `HOME` 分支；个人助理在个人空间传真实 `"personal"` 分区号，记忆/角色拆清本人全局层 vs 个人空间分区；同步范围收敛为 4+2、Clean v1 保 v1 拍平、分区启用清单独立种类（V4）、基于 Home 单安装表的零唤醒发现与门禁 G5；搜索分区标注；MCP `S-mcp-personal-binding` | `project_id===null` 业务含义、`home-with-projects`/`projects` 同步范围、`personal-plugin-sync`/`personal-artifact-sync` 接收自动建项目/启用 | `109` |
-| **[`111`](../post-anticorruption-roadmap/reference/batches/111.md)（UPP-C 推送、界面与收尾，允许拆 3 个串行 PR）** | 存储三库原子提交升级 + 推送全链路（不预记三步+`S-push-ledger-repair`、>256 KiB Blob Handle 分片、CAS 对副本与全部 `push_superseded` 持有保护、引用 `remap`/`strip`、仅同步最近 1 版旧版、助理按目标项目授权）；14 个有业务对象插件一次完成 `push` 声明与沙箱同路支持；界面先定样后落地（`36A` 左上角切换器置顶个人空间、首屏引导首卡壳层、8 类市场、按需懒加载推送/冲突/撤回弹窗与存储占用页、快捷记到个人空间）；焊死 **G1～G5** 门禁与文档更新；旧开发 Home 按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)直接删掉干净重建（操作线上个人云同步空间前先确认） | 剩余旧合同字段 | `110` |
+| **[`111`](../post-anticorruption-roadmap/reference/batches/111.md)（UPP-C 推送、界面与收尾，允许拆 3 个串行 PR；推送已按决定 72 改为发布 + 引用，本行原文作废，以批次文件为准）** | 存储三库原子提交升级 + 推送全链路（不预记三步+`S-push-ledger-repair`、>256 KiB Blob Handle 分片、CAS 对副本与全部 `push_superseded` 持有保护、引用 `remap`/`strip`、仅同步最近 1 版旧版、助理按目标项目授权）；14 个有业务对象插件一次完成 `push` 声明与沙箱同路支持；界面先定样后落地（`36A` 左上角切换器置顶个人空间、首屏引导首卡壳层、8 类市场、按需懒加载推送/冲突/撤回弹窗与存储占用页、快捷记到个人空间）；焊死 **G1～G5** 门禁与文档更新；旧开发 Home 按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)直接删掉干净重建（操作线上个人云同步空间前先确认） | 剩余旧合同字段 | `110` |
 
 门禁改动要用户批的（AGENTS 红线）：新增防回流门禁（9.3）、改写 `scripts/gates/dual-instance.mjs`、页面资源单次涨超 10 KB 或新增资源（推送与冲突确认框）。工作量提示：插件里 `WHERE … project_id = ?` 约 256 处；C 批的推送声明 14 个插件，本身就是 L。
 
@@ -429,11 +436,11 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | UPP-05 | 插件业务代码里没有 `WHERE project_id = ?`（门禁量；平台模块自己的表——如 `modules/shelf`——不在此列） |
 | UPP-06 | 分区 A 的插件实例读不到 B 的库与文件；按[总览权限](#overview-readers)验证本人、部分授权的个人助理、项目 Agent、MCP、工作流及插件，覆盖撤权时的缓存和在途读取 |
 | UPP-07 | 个人空间总览在 20 个项目、其中 19 个休眠时，不启动任何休眠项目的监督器与沙箱进程；开库次数与项目数无关 |
-| UPP-08 | 首次推送生成独立 `target_id`；中断在三步任一步后重试，结果只有一个副本、账本一致 |
-| UPP-09 | 副本未被改动时再推直接覆盖；改动过时弹窗，选覆盖后被覆盖版可在项目里恢复，选另存则生成新条目；同一原件先覆盖 v5 再对 v7 确认有两份回执，两次各自重试都返回原版本 |
+| UPP-08 | 首次推送生成独立 `target_id`；中断在三步任一步后重试，结果只有一个副本、账本一致（**决定 72 起作废，由 111-3 改写**） |
+| UPP-09 | 副本未被改动时再推直接覆盖；改动过时弹窗，选覆盖后被覆盖版可在项目里恢复，选另存则生成新条目；同一原件先覆盖 v5 再对 v7 确认有两份回执，两次各自重试都返回原版本（**决定 72 起作废，由 111-3 改写**） |
 | UPP-10 | 局部引用（Pages 的个人文件夹、Goal 引用）被剥离，目标库没有外键失败 |
-| UPP-11 | 删除原件不删副本，副本显示「上游已删除」；「仅断开」与「撤回并删除」行为不同，后者走目标项目权限与版本门禁 |
-| UPP-12 | 推送快照不带执行态、连接绑定与密钥引用（`S-push-authority`）；附件 SHA-256 不变，云端不重复计配额 |
+| UPP-11 | 删除原件不删副本，副本显示「上游已删除」；「仅断开」与「撤回并删除」行为不同，后者走目标项目权限与版本门禁（**决定 72 起作废，由 111-3 改写**） |
+| UPP-12 | 推送快照不带执行态、连接绑定与密钥引用（`S-push-authority`）；附件 SHA-256 不变，云端不重复计配额（**决定 72 起作废，由 111-3 改写**） |
 | UPP-13 | 同一原件 v1 推项目 A、v3 推项目 B，两边各自正确 |
 | UPP-14 | 绑在项目 X 的 MCP 客户端与项目 Agent 读不到个人空间；未单独绑定的客户端调个人空间被拒（`S-mcp-personal-binding`） |
 | UPP-15 | 本人级设置与凭据不被项目 Agent、其他分区客户端读取（`S-person-settings-private`） |
@@ -445,19 +452,19 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | UPP-21 | 只有一张安装表、一套装配；门禁量 Home 级与项目级的平行装配代码为零 |
 | UPP-22 | 签名沙箱包能用分区独立库与推送声明，和内置插件一样 |
 | UPP-23 | 证据正文引用由平台记账，Feed 与 Work Brief 没有 Home 半；无人引用的正文只由平台回收 |
-| UPP-24 | 助理按目标项目获准后能直接推，撤销授权后不能；每次推送留记录并通知本人；需新启用插件或覆盖已改副本时仍要本人确认（`S-push-authority`） |
+| UPP-24 | 助理按目标项目获准后能直接推，撤销授权后不能；每次推送留记录并通知本人；需新启用插件或覆盖已改副本时仍要本人确认（`S-push-authority`）（**决定 72 起作废，由 111-3 改写**） |
 | UPP-25 | 被覆盖的版本全部可恢复、可手动删；只有最近一版到另一台设备，更早的标明在哪台电脑 |
-| UPP-26 | 原生 Pages 与签名沙箱插件均验[提交断点](#push-commit)。首次推送在目标提交前中断零写入；提交后、记账前退出，重启按原身份和摘要补齐且只有一个副本；目标分区读不到源 ID，迟到重试不覆盖新改动 |
+| UPP-26 | 原生 Pages 与签名沙箱插件均验[提交断点](#push-commit)。首次推送在目标提交前中断零写入；提交后、记账前退出，重启按原身份和摘要补齐且只有一个副本；目标分区读不到源 ID，迟到重试不覆盖新改动（**决定 72 起作废，由 111-3 改写**） |
 | UPP-27 | 两台设备离线各推一次同一原件到同一项目，同步后只有一份副本 |
 | UPP-28 | 「另存到个人空间」生成新原件，记 `derived_from`，不建推送记录 |
 | UPP-29 | 全仓 `always_on = 0`、`dual_instance = 0`（Shelf 已在 `44B` 收归纯平台 `modules/shelf` / `system.shelf`），零插件形态特例 |
 | UPP-30 | 空 Home 首次启动，引导是个人空间里的第一张卡；按选的场景启用插件；空白开始只有声明 `default_enabled` 的插件（Schedule）；助理提出的插件配置经本人确认后执行 |
 | UPP-31 | 资料（materials，含 `material-original-files` 与 `material-attachments`）、成果库、过程项、终端、认可、事件、调度与**右栏讨论/IM（R21）**在个人空间与项目里一样可用；自写 Skill 按双层（个人全局 + 项目分区，R22）工作 |
 | UPP-32 | Todo 提醒、Jelly 日程、Images 队列在休眠分区到点照常执行，只唤醒那个分区的那个插件（`S-partition-wake-scope`） |
-| UPP-33 | 个人空间与各分区独立库能离线快照并恢复，恢复后推送记录与副本对得上 |
+| UPP-33 | 个人空间与各分区独立库能离线快照并恢复，恢复后推送记录与副本对得上（**决定 72 起作废，由 111-3 改写**） |
 | UPP-34 | 同步写进休眠分区后，总览索引更新且不唤醒该分区的监督器；重建索引同样不唤醒 |
 | UPP-35 | 归档项目不能作推送目标、不进总览；项目进回收站后原件侧显示「目标项目已删除」，恢复后回到正常 |
-| UPP-36 | 批量推送逐件独立；引用的对象也推到同一项目时改指副本，否则去掉并在确认框列出 |
+| UPP-36 | 批量推送逐件独立；引用的对象也推到同一项目时改指副本，否则去掉并在确认框列出（**决定 72 起作废，由 111-3 改写**） |
 | UPP-37 | 「定时运行」「后台任务」两张跨项目清单只读总览：分区独立库插件写 `molis_overview_rows`，分区主库插件经 `services.overview` 同事务写 `plugin_overview_rows`，安装由平台盖章、只能改自己那份、只写声明的种类；休眠分区零唤醒；禁用、卸载、删分区后行随之消失；`home-aggregate.ts`、静息读数与 `home_aggregate` 标记不再存在（[V17](#main-overview-table)） |
 
 <a id="14-要用户拍板一次列全"></a>
@@ -514,7 +521,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | # | 事项 | 结果 |
 | --- | --- | --- |
 | V1 | 分批会让 main 在两批之间变红 | 先加、后迁、再删；两批之间允许新旧两套代码短暂并存（不读旧数据），每波在同一 PR 里删掉无人用的旧机制（第 12 节） |
-| V2 | 推送被打断时账本与副本不一致 | 不预记；先写副本（同事务写上游标记），再记账；打断后平台按上游标记补记账本，新例外 `S-push-ledger-repair`（7.3） |
+| V2 | 推送被打断时账本与副本不一致 | 不预记；先写副本（同事务写上游标记），再记账；打断后平台按上游标记补记账本，新例外 `S-push-ledger-repair`（7.3）（**决定 72 起作废，由 111-3 改写**） |
 | V3 | 被覆盖版本全部保留与云端配额 | 全部留在发生覆盖的设备，只同步每个副本最近一版（5.1、7.2） |
 | V4 | 另一台设备上的插件启用 | 自动一致：本人账号下的启用清单记录直接照做；业务数据本身永不触发启用（5.1、`S-sync-enablement-own-choice`） |
 | V5 | 云端旧同步数据 | 随真实 Home 重建一起清空本人账号的云同步空间（含开发/测试同步服务），动手前弹窗 |

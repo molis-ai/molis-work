@@ -1,4 +1,4 @@
-import { projectDeletionLine } from "../project-rows-declarations.js";
+import { projectDeletionLine } from "../partition-library-declarations.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { TextRef, UiLocalePack, UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginConnectionServiceDeclaration, PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -57,9 +57,9 @@ const localizedDeclarationFields = (manifest: DirectoryWordManifest) => [
     ? [["overview_projection.title_text", manifest.overview_projection.title_text, DIRECTORY_WORD_LIMITS.actionTitle] as const] : []),
 ] satisfies ReadonlyArray<readonly [string, TextRef | undefined, number]>;
 
-const deletionField = "databases.home.project_rows.label";
+const deletionField = "databases.partition.deletion.label";
 function deletionRef(manifest: DirectoryWordManifest): TextRef | undefined {
-  const label = manifest.databases?.home?.project_rows?.label;
+  const label = manifest.databases?.partition?.deletion?.label;
   return typeof label === "object" ? label : undefined;
 }
 

@@ -18,7 +18,7 @@
 | D 外观与语言 | `packages/design-system/`、`apps/workbench/src/i18n/`、ui-host、`packages/contracts/src/ui/` 与 `ui.ts`、`packages/plugin-sdk/src/ui.ts`（字体皮肤语言 A 段落在这里）、`DESIGN.md`、平台设置页 | 工作台标签/分屏/导航、公共资料呈现、VUX 收尾、字体皮肤语言、生成页面承载与交互预览、「授权与放行」一页（产品建议 H1） | D 轨合审组件板新增；负责公共视觉与 UI 文件 |
 | E 插件 | Coding 一族以外的 `plugins/native/<插件>/`、新插件包 | 体验债、风险、工作简报本体、创作台的插件侧实现、场景所需插件配置与结果落点、情境 W4～W6、插件小功能 | 插件实现与定样按已有分工 |
 | F 场景引导与发布 | `apps/desktop/`、安装器、`docs/releases/`、引导页与引导路由 | 首次/项目/任务引导完整路径、设置映射、首日旅程；运行条件、签名与升级、正式 OAuth | 账号、证书、真实 Home 按原用户边界 |
-| G 服务端 | 同步 Worker（`personal` 分支上的 `apps/sync-worker/`）、平台同步服务与团队协作服务（新的 `horizontal/` 包，见 C3 一行的用户决定）；各插件 Manifest 里的同步声明按规则 4 一起落；M2 的桌面一侧在 `apps/desktop/`，由 F 落（规则 7） | [服务端批](server-batch.md#server-batch)：同步合同、Worker、各插件接入、两台真电脑验收，团队协作与团队记忆，M2 的服务一侧；01～112 期间不开工 | personal 分支上已有的工作保留；用户定开工，C 轨评合同，F 写桌面部分 |
+| G 服务端 | 同步 Worker（`personal` 分支上的 `apps/sync-worker/`）、平台同步服务与团队协作服务（新的 `horizontal/` 包，见 C3 一行的用户决定）；各插件 Manifest 里的同步声明按规则 4 一起落；M2 的桌面一侧在 `apps/desktop/`，由 F 落（规则 7） | [服务端批](server-batch.md#server-batch)：同步合同、Worker、各插件接入、两台真电脑验收，团队协作与团队记忆，M2 的服务一侧；01～127 期间不开工 | personal 分支上已有的工作保留；用户定开工，C 轨评合同，F 写桌面部分 |
 
 本文里的“C 轨”“1·C”指 C1～C3 合起来。C1～C3 各有独占的文件，按文件判断冲突：同一批文件、同一份快照同一时间一个会话在改，不同的可以同时写（[决定 26](decisions.md#decision-26)取代决定 17 的「C 轨一个写手」）。
 
@@ -44,13 +44,19 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 
 ### 批次与轨道对照
 
-认领前查这里：一项占哪条轨道，决定它要不要等别人。下面三张表现覆盖全部 119 个活跃批、289 个交付项（覆盖 `01`～`112` 含 `36A`／`44B`／`44C`／`63A`／`91B`、SRV-1～SRV-8、REL-1～REL-5，不含已迁入服务端批的 10 个留号批与已并入 77 的留号批 72，共 11 个留号批；整批单轨 53 批／109 项 + 整批不占用 10 批／18 项 + 逐项明细 56 批／162 项 = 119 批／289 项），与[执行目录](../spec.md#execution-batches)逐行对齐：2026-11-04 初始确认 87 批、203 个交付项；2026-11-08 随状态机能力并入 26-7／27-6／47-2／48-5；2026-11-11 25 提前纳入 `25-3`（现共 3 项）；2026-11-12 随事项线加 32-3，第 32 批不再整批在 A 轨；2026-11-13 随插件同等地位收口新增第 44 批（原 44～89 顺延为 45～90，上面的批次号已按新号写）并加 39-2、41-2；2026-11-14 发行拆成发行批（[决定 45](decisions.md#decision-45)）：26 保留 4 项（`26-5`、`26-7`、`26-8`、`26-9`，移走 26-1～26-4、26-6），加 REL-1～REL-5 共 11 项；2026-11-18 复查（[决定 52](decisions.md#decision-52)）：加 36A（7 项）与 63A（3 项，原 64-8、64-9 移入并加常驻层），72 并入 77 只留去处不再计入活跃批；同日新增 91（4 项，对话与执行流式丝滑化，[决定 54](decisions.md#decision-54)）、补记已合入的 41-3（#2086 已在 41.md 补行），并随后合并全产品界面／布局／行为反馈打磨与开发指引（[决定 55](decisions.md#decision-55)）：91（91A）扩为 5 项并新增 91B（4 项）；同日续编 92～99 共增 8 批、15 个交付项；2026-11-20 按[决定 58](decisions.md#decision-58) 追加 `100`～`105` 共 6 批、12 个交付项；2026-11-21 逐行复核校准为 110 个活跃批、274 个交付项（同步在执行目录补回 `25-3` 并移除本表残留的 72 行）；2026-11-22 随[决定 60](decisions.md#decision-60)／[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)（`#2221`/`#2222`/`#2259`）计入 `91-0a`／`91-0b`／`91-0c` 并随[决定 66](decisions.md#decision-66) 新增 `44B`、`106`～`111` 与 `48-6`（+7 批、+21 项，合计 117 活跃批、297 交付项）；2026-11-24 随 `44B` 收尾 `#2311` 新增 `44C`（+1 批、+3 项，合计 118 活跃批、300 交付项）；2026-11-25 按[决定 68](decisions.md#decision-68) 新增第 `112` 批（+1 批、+2 项）并逐批合并收敛拆 PR 交付行（净调 -11 项，实核总计 119 活跃批、289 交付项）。[全景图](https://molis-ai.github.io/molis-work/)按它算「可领」。执行目录增删或改名交付行时，同一个改动里改这里。
+认领前查这里：一项占哪条轨道，决定它要不要等别人。下面三张表现覆盖全部 120 个活跃批、297 个交付项（覆盖 `01`～`114` 含 `36A`／`44B`／`44C`／`63A`／`91B`、SRV-1～SRV-8、REL-1～REL-5，不含已迁入服务端批的 10 个留号批与已并入 77 的留号批 72，共 11 个留号批；整批单轨 53 批／109 项 + 整批不占用 10 批／18 项 + 逐项明细 57 批／170 项 = 120 批／297 项），与[执行目录](../spec.md#execution-batches)逐行对齐：2026-11-04 初始确认 87 批、203 个交付项；2026-11-08 随状态机能力并入 26-7／27-6／47-2／48-5；2026-11-11 25 提前纳入 `25-3`（现共 3 项）；2026-11-12 随事项线加 32-3，第 32 批不再整批在 A 轨；2026-11-13 随插件同等地位收口新增第 44 批（原 44～89 顺延为 45～90，上面的批次号已按新号写）并加 39-2、41-2；2026-11-14 发行拆成发行批（[决定 45](decisions.md#decision-45)）：26 保留 4 项（`26-5`、`26-7`、`26-8`、`26-9`，移走 26-1～26-4、26-6），加 REL-1～REL-5 共 11 项；2026-11-18 复查（[决定 52](decisions.md#decision-52)）：加 36A（7 项）与 63A（3 项，原 64-8、64-9 移入并加常驻层），72 并入 77 只留去处不再计入活跃批；同日新增 91（4 项，对话与执行流式丝滑化，[决定 54](decisions.md#decision-54)）、补记已合入的 41-3（#2086 已在 41.md 补行），并随后合并全产品界面／布局／行为反馈打磨与开发指引（[决定 55](decisions.md#decision-55)）：91（91A）扩为 5 项并新增 91B（4 项）；同日续编 92～99 共增 8 批、15 个交付项；2026-11-20 按[决定 58](decisions.md#decision-58) 追加 `100`～`105` 共 6 批、12 个交付项；2026-11-21 逐行复核校准为 110 个活跃批、274 个交付项（同步在执行目录补回 `25-3` 并移除本表残留的 72 行）；2026-11-22 随[决定 60](decisions.md#decision-60)／[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)（`#2221`/`#2222`/`#2259`）计入 `91-0a`／`91-0b`／`91-0c` 并随[决定 66](decisions.md#decision-66) 新增 `44B`、`106`～`111` 与 `48-6`（+7 批、+21 项，合计 117 活跃批、297 交付项）；2026-11-24 随 `44B` 收尾 `#2311` 新增 `44C`（+1 批、+3 项，合计 118 活跃批、300 交付项）；2026-11-25 按[决定 68](decisions.md#decision-68) 新增第 `112` 批（+1 批、+2 项）并逐批合并收敛拆 PR 交付行（净调 -11 项，实核总计 119 活跃批、289 交付项）；2026-11-28 按[决定 70](decisions.md#decision-70) 新增第 `113` 批（+1 批、+8 项，`113-1`～`113-8`，实核总计 **120 个活跃批、297 个交付项**）。[全景图](https://molis-ai.github.io/molis-work/)按它算「可领」。执行目录增删或改名交付行时，同一个改动里改这里。
+
+2026-11-29 按[决定 71](decisions.md#decision-71)：48、68、77、78、82 整批与 `73-A`、`83-A` 并入新增的 [114](batches/114.md)（原 8 项，2026-11-30 [决定 73](decisions.md#decision-73) ④ 并入 `86-B` 后共 9 项，整批在 E 轨），下面各表已改；上面的总数是改动前的，活跃批少 4 个（并入 5 个、新增 1 个）。
+
+2026-11-30 按[决定 73](decisions.md#decision-73)：产品功能按模块收成 115～126 专项，每条专项整批占一条轨道：[115](batches/115.md) Coding 专项在 B 轨（Coding）；[116](batches/116.md) 记忆专项在 C 轨（AI 运行时）；[117](batches/117.md) 个人助理专项在 A 轨（助理与输入）；[118](batches/118.md) 引导与场景包专项在 F 轨（场景引导）；[119](batches/119.md) 情境与 Shelf 专项在 A 轨（助理与输入）；[120](batches/120.md) 输入与回执专项在 A 轨（助理与输入）；[121](batches/121.md) 智能呈现专项在 C 轨（平台新服务）；[122](batches/122.md) 主线专项在 C 轨（平台新服务）；[123](batches/123.md) 文稿与数据专项在 E 轨（插件）；[124](batches/124.md) 资料与外部连接专项在 E 轨（插件）；[125](batches/125.md) 日程待办与提醒专项在 E 轨（插件）；[126](batches/126.md) 外观与语言专项在 D 轨（外观与工作台）；已补入下方「整批在一条轨道」表。移走的各项（如 `43-1`、`53-x`、`64-x`）随专项占这条轨道，原批在下面各表里的行按专项读；`86-B` 随 114 在 E 轨。
+
+2026-11-30 按[决定 74](decisions.md#decision-74)：新增 [127](batches/127.md) 提示词与文案资产治理，逐项分轨：`127-1` 在 C1（合同先行，新包 `horizontal/prompts` 自成一份，不碰 110、111 的 C3 文件）；`127-2`、`127-3` 在 C2；`127-4` 在 D；`127-5` 不归轨道（同 `113-1`）；已补入下方「逐项看」明细表末尾。
 
 2026-11-18 的 92～99 共新增 15 个交付项，逐项轨道接在下方明细表末尾。原有 7 条并入 6 个现有交付项，沿用 BL 上的维护人；73-3 的知识卡和权限夹具分文件执行。[排期与执行依赖](dependencies.md#deps-backlog-92-99)
 
 2026-11-20 按[决定 58](decisions.md#decision-58) 新增 `100`～`105` 共 6 批、12 个交付项（均不等 `38～89`），逐项轨道接在下方明细表末尾，见[11-20 依赖表](dependencies.md#deps-2026-11-20-harness)。
 
-2026-11-22～11-25 按[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)／[决定 66](decisions.md#decision-66)／[决定 68](decisions.md#decision-68) 增设 `91-0c`、`44B`、`44C`、`106`～`112` 与 `48-6`，并按子 PR 校准阶段 2～4、`REL-1`～`5` 与 `SRV-1`～`8`（实核总计 **119 个活跃批、289 个交付项**），逐项轨道接在下方明细表末尾，见[11-22 决定 66 依赖表](dependencies.md#deps-2026-11-22-demotion-upp)与[11-25 全路线优化依赖表](dependencies.md#deps-2026-11-25-full-optimization)。
+2026-11-22～11-28 按[决定 64](decisions.md#decision-64)／[决定 65](decisions.md#decision-65)／[决定 66](decisions.md#decision-66)／[决定 68](decisions.md#decision-68)／[决定 70](decisions.md#decision-70) 增设 `91-0c`、`44B`、`44C`、`106`～`113` 与 `48-6`，并按子 PR 校准阶段 2～4、`REL-1`～`5` 与 `SRV-1`～`8`（实核总计 **120 个活跃批、297 个交付项**），逐项轨道接在下方明细表末尾，见[11-22 决定 66 依赖表](dependencies.md#deps-2026-11-22-demotion-upp)、[11-25 全路线优化依赖表](dependencies.md#deps-2026-11-25-full-optimization)与[11-28 决定 70 瘦身依赖表](dependencies.md#deps-2026-11-28-slimming)。
 
 怎样算占用：
 
@@ -63,15 +69,15 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 
 | 轨道 | 批次 | 其中不占用的项 |
 | --- | --- | --- |
-| A 助理与输入 | [09](batches/09.md)、[10](batches/10.md)、[11](batches/11.md)、[52](batches/52.md)、[54](batches/54.md)、[58](batches/58.md)、[59](batches/59.md) | — |
-| B Coding | [65](batches/65.md)、[67](batches/67.md)、[84](batches/84.md)、[85](batches/85.md)、[86](batches/86.md) | — |
+| A 助理与输入 | [09](batches/09.md)、[10](batches/10.md)、[11](batches/11.md)、[52](batches/52.md)、[54](batches/54.md)、[58](batches/58.md)、[59](batches/59.md)、[117](batches/117.md)、[119](batches/119.md)、[120](batches/120.md) | — |
+| B Coding | [65](batches/65.md)、[67](batches/67.md)、[84](batches/84.md)、[85](batches/85.md)、[86](batches/86.md)、[115](batches/115.md) | — |
 | C1 合同与 SDK | [05](batches/05.md)、[08](batches/08.md)、[20](batches/20.md)、[47](batches/47.md) | — |
-| C2 AI 运行时 | [31](batches/31.md)、[41](batches/41.md) | — |
-| C3 平台新服务 | [28](batches/28.md)、[29](batches/29.md)、[30](batches/30.md)、[34](batches/34.md)、[60](batches/60.md)、[63](batches/63.md) | — |
+| C2 AI 运行时 | [31](batches/31.md)、[41](batches/41.md)、[116](batches/116.md) | — |
+| C3 平台新服务 | [28](batches/28.md)、[29](batches/29.md)、[30](batches/30.md)、[34](batches/34.md)、[60](batches/60.md)、[63](batches/63.md)、[121](batches/121.md)、[122](batches/122.md) | — |
 | C（同批细分不同或未细分） | [22](batches/22.md)、[24](batches/24.md)、[36](batches/36.md)、[39](batches/39.md)、[42](batches/42.md)、[61](batches/61.md)、[62](batches/62.md) | [24-1](batches/24.md#batch-24-item-1)、[24-3](batches/24.md#batch-24-item-3)、[61-3](batches/61.md#batch-61-item-3) |
-| D 外观与语言 | [07](batches/07.md)、[13](batches/13.md)、[14](batches/14.md)、[16](batches/16.md)、[40](batches/40.md)、[71](batches/71.md) | — |
-| E 插件 | [17](batches/17.md)、[18](batches/18.md)、[19](batches/19.md)、[38](batches/38.md)、[55](batches/55.md)、[68](batches/68.md)、[69](batches/69.md)、[70](batches/70.md)、[77](batches/77.md)、[78](batches/78.md)、[82](batches/82.md) | [55-3](batches/55.md#batch-55-item-3)、[55-8](batches/55.md#batch-55-item-8) |
-| F 场景引导与发布 | [45](batches/45.md)、[75](batches/75.md)、[REL-1](batches/rel-1.md)、[REL-2](batches/rel-2.md)、[REL-5](batches/rel-5.md) | [REL-1](batches/rel-1.md)（外部资格与凭据，只核查和办理） |
+| D 外观与语言 | [07](batches/07.md)、[13](batches/13.md)、[14](batches/14.md)、[16](batches/16.md)、[40](batches/40.md)、[71](batches/71.md)、[126](batches/126.md) | — |
+| E 插件 | [17](batches/17.md)、[18](batches/18.md)、[19](batches/19.md)、[38](batches/38.md)、[55](batches/55.md)、[69](batches/69.md)、[70](batches/70.md)、[114](batches/114.md)、[123](batches/123.md)、[124](batches/124.md)、[125](batches/125.md) | [55-3](batches/55.md#batch-55-item-3)、[55-8](batches/55.md#batch-55-item-8) |
+| F 场景引导与发布 | [45](batches/45.md)、[75](batches/75.md)、[118](batches/118.md)、[REL-1](batches/rel-1.md)、[REL-2](batches/rel-2.md)、[REL-5](batches/rel-5.md) | [REL-1](batches/rel-1.md)（外部资格与凭据，只核查和办理） |
 
 **整批都不占用：**
 
@@ -146,12 +152,6 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [44-8](batches/44.md#batch-44-item-8) | 叙事与命名 | 不属于任何轨道 | 否 | — |
 | [46-1](batches/46.md#batch-46-item-1) | 情境 W4 创建与准备声明 | E | 是 | C1、F |
 | [46-2](batches/46.md#batch-46-item-2) | 通用任务引导与场景复用 | F | 是 | A、E |
-| [48-1](batches/48.md#batch-48-item-1) | 新插件创建、隔离试用与安装预演 | E | 是 | —
-| [48-2](batches/48.md#batch-48-item-2) | 成果、搜索与工作流内容站声明 | E | 是 | —
-| [48-3](batches/48.md#batch-48-item-3) | 依赖、来源与权限可见 | E | 是 | D
-| [48-4](batches/48.md#batch-48-item-4) | 首次可用率与返修评测样本 | E | 否 | —
-| [48-5](batches/48.md#batch-48-item-5) | 安装预演与插件目录的状态展示 | D | 是 | E
-| [48-6](batches/48.md#batch-48-item-6) | 创作能力经动作目录提供 | C3 | 是 | C1、A |
 | [53-1](batches/53.md#batch-53-item-1) | 回执与交互余项 | A | 是 | B、C2、E |
 | [53-2](batches/53.md#batch-53-item-2) | 智能呈现第二片 | D | 是 | A、C1、C3、E |
 | [53-3](batches/53.md#batch-53-item-3) | 主线第二片 | A | 是 | D、E |
@@ -167,11 +167,10 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [64-3](batches/64.md#batch-64-item-3) | 主线建议与消费 `108` `overview_projection` 的跨项目个人主线视图 | A | 是 | C3 |
 | [66-1](batches/66.md#batch-66-item-1) | 写后报错当轮即时自修、有界迭代与三档依据写回同一验收卡 | B | 是 | C1、C2 |
 | [66-2](batches/66.md#batch-66-item-2) | 共享缓存前缀 5 路多代理评审、简化／安全专科与对抗验证 | B | 是 | C2 |
-| [73-A](batches/73.md#batch-73-item-1) | 单项能力包、生成插件、场景包与保存操作面分享导入导出（`73-1 + 73-2`） | C | 是 | D、E |
 | [73-B](batches/73.md#batch-73-item-3) | 整份 Home 换机导出导入 U7 与生成插件业务数据回读（`73-3 + 73-4`） | F | 是 | C1、E |
 | [89-A](batches/89.md#batch-89-item-1) | 情境 W7 按需懒加载与总纲去硬编码收口 | E | 是 | A、B、C1、D |
 | [89-B](batches/89.md#batch-89-item-2) | 回执阶段 6 各场景透明可查收口 | E | 是 | F |
-| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 三段式效果评测与改进收口 | A | 是 | C3 |
+| [89-C](batches/89.md#batch-89-item-3) | 全目录 Skill 评测结果与弱效分级治理（录题并入 67-2，决定 72） | A | 是 | C3 |
 | [91-0a](batches/91.md#batch-91-item-0a) | 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口 | D | 否 | — |
 | [91-0b](batches/91.md#batch-91-item-0b) | 4 套皮肤/F1 字体/材质升级 + 原 `91-1` 共享底座 + 组件板 93 节 + 设置页 30 页收口 | D | 是 | C1、E |
 | [91-0c](batches/91.md#batch-91-item-0c) | 平台统一「列表—详情」标准容器、退役插件 `workbench.directory`／`DIRECT_WORK_SURFACE_IDS`、共享样式公共 `mw-*` 去插件名与顶部标签组联动底座 | D | 是 | C1、E |
@@ -180,7 +179,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [91-3](batches/91.md#batch-91-item-3) | 个人助理 SSE 增量流与对话流精修 | A | 是 | D |
 | [91-4](batches/91.md#batch-91-item-4) | Coding SSE 增量流、回滚稳态与过程精修 | B | 是 | C1、D |
 | [91-5](batches/91.md#batch-91-item-5) | 后续开发指引与插件创作台规范同步更新（拆入 `91-0a` 先行落地 + `91-0b` 实装校准） | D | 是 | E |
-| [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、Artifacts、Sessions、纯平台 Shelf 与创作台收口 | D | 是 | C3、F |
+| [91B-1](batches/91b.md#batch-91b-item-1) | 入口、账号、市场、侧栏四视图、IM、Artifacts、Sessions、纯平台 Shelf 收口（创作台表面并入 114-2） | D | 是 | C3、F |
 | [91B-2](batches/91b.md#batch-91b-item-2) | 工作主干 9 插件 + 3 个统一连接器驱动全面打磨 | E | 是 | D |
 | [91B-3](batches/91b.md#batch-91b-item-3) | 创作数据 5 + 收集知识 3 + 研发工具（Git/Diff）全面打磨 | E | 是 | B、D |
 | [91B-4](batches/91b.md#batch-91b-item-4) | 全站轻动效收口与五层自动化防回归门禁焊死 | 不归轨道 | 否 | B、D、E |
@@ -231,7 +230,7 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [110-1](batches/110.md#batch-110-item-1) | 放置、搜索、记忆与角色去 `project_id: null` 业务双轨 | C3 | 是 | C2、E |
 | [110-2](batches/110.md#batch-110-item-2) | 同步收敛、线格式升版、分区启用清单独立同步（V4）与零唤醒发现 | G | 是 | C1、C3 |
 | [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫 | C1 | 是 | — |
-| [111-1](batches/111.md#batch-111-item-1) | 星型单向版本化推送引擎、不预记补账、大快照分片与 CAS GC 保护 | C3 | 是 | C1、G |
+| [111-1](batches/111.md#batch-111-item-1) | 发布与引用式推送引擎（决定 72） | C3 | 是 | C1、G |
 | [111-2](batches/111.md#batch-111-item-2) | 全部有业务对象的插件一次完成 `push` 声明（U8）与沙箱支持 | E | 是 | C1 |
 | [111-3](batches/111.md#batch-111-item-3) | 工作台界面定样落地、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
 | [112-1](batches/112.md#batch-112-item-1) | 彻底删除 `jelly-whisper` 与 626 MB 模型链、更名 `molis-material` 补日文 OCR | F | 是 | C1、E |
@@ -254,3 +253,16 @@ C1 管合同与快照，C2 管 AI 运行时与换包，C3 管独立平台服务�
 | [REL-3-2](batches/rel-3.md#rel-3-item-2) | 平台包可选默认空操作 `DiagnosticLogger` 窄口与关键 `catch` 补记（`BL-812`） | C1 | 是 | A、B、C2、C3 |
 | [REL-4-1](batches/rel-4.md#rel-4-item-1) | 基于 Clean v1 起点的合同过渡 U5 与门禁切换 | C1 | 是 | A、E |
 | [REL-4-2](batches/rel-4.md#rel-4-item-2) | 秒级库级副本演练 U6 与回退衔接 | F | 是 | — |
+| [113-1](batches/113.md#batch-113-item-1) | 路线书、需求图、双仓开发规范与 Skill 防线前移同步 | 不归轨道 | 否 | 全员 |
+| [113-2](batches/113.md#batch-113-item-2) | 形式主义门禁、版本/Schema 校验脚本与冗余 CI 前置解绑 | C1 | 是 | F |
+| [113-3](batches/113.md#batch-113-item-3) | 统一长期权限服务层、行为即授权、跨时间收口与目录两层模型 | C1 | 是 | A、B、C2、C3、D |
+| [113-4](batches/113.md#batch-113-item-4) | 全插件统一独立分库 WAL、Home 69→4 存储收敛、热路径提速与懒加载 | C3 | 是 | C1、D、E、F |
+| [113-5](batches/113.md#batch-113-item-5) | 插件彻底大一统（零签名/UUID/无版本/单扩展进程/统一懒加载 srcdoc）与去冗余切分 | C1 | 是 | C3、D、E |
+| [113-6](batches/113.md#batch-113-item-6) | 全栈业务流、聊天/首页/设置/模型大一统、12 类自有资产与工作台桌面松绑 | A | 是 | B、C2、C3、D、E、F |
+| [113-7](batches/113.md#batch-113-item-7) | 上游 Molis Prologue 全量松绑、去分类/去版本/长授权与唯一一次换包 | C2 | 是 | B |
+| [113-8](batches/113.md#batch-113-item-8) | 全仓 Zero Dead Code 终极清零、升级引擎/签名死码退场、测试革命与 C-07 补强 | 不归轨道 | 否 | 全轨按包收官 |
+| [127-1](batches/127.md#batch-127-item-1) | 提示词与文案资产治理：合同与新包 `horizontal/prompts` | C1 | 是 | C2、D、E |
+| [127-2](batches/127.md#batch-127-item-2) | 提示词与文案资产治理：英文化、补登记与去重 | C2 | 是 | C1、E |
+| [127-3](batches/127.md#batch-127-item-3) | 提示词与文案资产治理：角色、技能与场景能力收口 | C2 | 是 | A、B、E |
+| [127-4](batches/127.md#batch-127-item-4) | 提示词与文案资产治理：界面文案侧 | D | 是 | C1、E、F |
+| [127-5](batches/127.md#batch-127-item-5) | 提示词与文案资产治理：开发文档英文化与对账 | 不归轨道 | 否 | 全员 |

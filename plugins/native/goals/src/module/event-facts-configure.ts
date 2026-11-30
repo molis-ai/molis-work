@@ -42,7 +42,7 @@ export class GoalEventConfiguration {
       if (replay) return { ...replay, replayed: true };
 
       const goal = requireWritableGoal(this.context, input.project_id, input.goal_id);
-      const current = this.records.config.getConfig(input.project_id, input.goal_id);
+      const current = this.records.config.getConfig(input.goal_id);
       const currentVersion = current?.current_version ?? 0;
       if (input.expected_version !== currentVersion) {
         throw goalErrors["goals.event_config.version_conflict"](`配置版本已是 ${currentVersion}，不能用期望版本 ${input.expected_version} 覆盖`, { current_version: currentVersion, expected_version: input.expected_version });
@@ -122,13 +122,13 @@ export class GoalEventConfiguration {
   }
 
   private configView(projectId: string, goalId: string): GoalEventConfigView {
-    const current = this.records.config.getConfig(projectId, goalId);
+    const current = this.records.config.getConfig(goalId);
     return {
       project_id: projectId,
       goal_id: goalId,
       version: current?.current_version ?? 0,
-      types: this.records.config.listLatestTypes(projectId, goalId),
-      requirement_bindings: this.records.requirements.listBindings(projectId, goalId),
+      types: this.records.config.listLatestTypes(goalId),
+      requirement_bindings: this.records.requirements.listBindings(goalId),
       updated_at: current?.updated_at ?? null,
       updated_by: current?.updated_by ?? null,
     };

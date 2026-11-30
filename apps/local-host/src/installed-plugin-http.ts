@@ -50,8 +50,11 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     if (!release) return [];
     const surface = installedStageSurface(release), words = installedPluginWords(release), label = words.name;
     const directory: PluginDirectoryEntry = { id: surface, plugin_id: item.plugin_id, chosen: false, ...words };
-    if ((item.state === 'disabled' || item.state === 'crashed') && item.last_error_code && release.packaged?.manifest.databases?.project &&
-        release.packaged.manifest.ui.views?.some(view => view.slot === 'stage')) {
+    // A package's own tables are in the project library (`databases.project`) or in the partition's own library of it (`databases.partition`,
+    // batch 109-3); either one that stopped over an upgrade draws the card.
+    const tables = release.packaged?.manifest.databases;
+    if ((item.state === 'disabled' || item.state === 'crashed') && item.last_error_code && (tables?.project || tables?.partition) &&
+        release.packaged?.manifest.ui.views?.some(view => view.slot === 'stage')) {
       const failure = installed.recoveryErrors.get(item.plugin_id);
       const code = item.last_error_code;
       const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
@@ -61,8 +64,16 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
           reload_href: upgrade.reason === 'upgrade_activation_failed' ? `${prefix}/settings/plugins` : null },
       } }];
     }
+    // One that did not come back (its approval gone, its start refused) keeps its entry, and its stage is the Host's placeholder saying why, as
+    // the Home's was (RAC-2623). One switched off, or whose publisher the person took back, leaves the tool bar (RAC-2622, RAC-2622.1).
+    const reason = installed.recoveryErrors.get(item.plugin_id);
+    const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
+    if (reason !== undefined && code !== 'plugin.publisher_revoked' && item.state !== 'disabled' && item.state !== 'quarantined'
+        && words.ui.views.some(view => view.slot === 'stage')) {
+      return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: { surface, label, scope: 'project', reason, plugin_id: item.plugin_id, code, restart: null } }];
+    }
     if (item.state !== 'running' || installed.recoveryErrors.has(item.plugin_id)
-        || !installedStageReleaseMatches(item, release, installed.platform.supervisor.manifest(item.plugin_id))) return [];
+        || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
     return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, surface, label, prefix, icon: words.ui.views.find(view => view.slot === 'stage')?.icon, installation: installedStageIdentity("project", item) }) }];
   });
 }
@@ -144,7 +155,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       const bound = pageAuthority?.installedRoute();
       if (bound && (bound.projectId !== options.projectId || !sameInstalledRelease(bound.release, record)))
         throw new ActionError("actions.provider_changed", "原页面安装已变化，请重新打开");
-      const result = await installed.platform.router().dispatch({ method: 'POST', pathname: '/api/plugins/' + pluginId + '/call', actor_id: options.actorId ?? 'web-user', query: {}, execution, body: await readLocalWebBody(request) });
+      const result = await installed.platformFor(pluginId).router().dispatch({ method: 'POST', pathname: '/api/plugins/' + pluginId + '/call', actor_id: options.actorId ?? 'web-user', query: {}, execution, body: await readLocalWebBody(request) });
       if (!result) return refuse(409, "workbench.installed-plugin.not-running");
       sendLocalWebJson(response, result.status, result.body);
       return true;
@@ -158,7 +169,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
       return true;
     }
     const release = installed.releaseFor(pluginId);
-    const manifest = installed.platform.supervisor.manifest(pluginId);
+    const manifest = installed.platformFor(pluginId).supervisor.manifest(pluginId);
     if (!installedStageReleaseMatches(record, release, manifest)) {
       if (expected) throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
       return refuse(404, "workbench.installed-plugin.not-found");
@@ -172,7 +183,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     if (recoveryError) return sendHtml(recoveryHtml(recoveryError));
     // The page belongs to the exact installation its stage drew, with that stage's declared object slots.
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
-    const owner = manifest && captureRuntimeStageOwner(installed.platform, "project", { project_plugin_id: installedStageSurface(release), manifest });
+    const owner = manifest && captureRuntimeStageOwner(installed.platformFor(pluginId) as typeof installed.platform, "project", { project_plugin_id: installedStageSurface(release), manifest });
     if (!owner) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? 'web-user', projectId: options.projectId,

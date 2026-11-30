@@ -1,1 +1,83 @@
+import type { GeneratedImage } from "./contract.js";
+import { imagesErrors } from "./error.js";
+import { checkedImage } from "./providers.js";
+
 export const portableColumns = ['id','project_id','connection_name','api_format','model','prompt','size','aspect_ratio','status','error','created_at','finished_at'] as const;
+export const imageExtensions = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" } as const;
+
+export interface PortableImage {
+  id: string;
+  mime_type: GeneratedImage["mime_type"];
+  byte_length: number;
+  data_base64: string;
+}
+
+interface PortableImageRecord {
+  format: /* @version format.images.portable */ 1;
+  spaceId: string;
+  project: { id: string; title: string };
+  record: Record<(typeof portableColumns)[number], string | null>;
+  images: PortableImage[];
+}
+
+export function parsePortableImageKey(key: string, purpose: "sync" | "copy" = "sync") {
+  const parts: unknown = JSON.parse(key);
+  if (!Array.isArray(parts) || parts.length !== 3 || parts[1] !== "image"
+    || !parts.every(part => typeof part === "string" && part.length > 0 && part.length <= 80)) {
+    throw imagesErrors.invalid(purpose === "copy" ? "图片复制标识无效" : "图片资产标识无效");
+  }
+  return { projectId: String(parts[0]), id: String(parts[2]) };
+}
+
+export function portableImageBytes(value: PortableImage): Buffer {
+  if (!value || Object.keys(value).sort().join(",") !== "byte_length,data_base64,id,mime_type"
+    || typeof value.id !== "string" || !value.id || value.id.length > 100
+    || !Object.hasOwn(imageExtensions, value.mime_type) || typeof value.data_base64 !== "string"
+    || !Number.isSafeInteger(value.byte_length) || value.byte_length < 1 || value.byte_length > 100000000) {
+    throw imagesErrors.invalid("同步图片格式无效");
+  }
+  const bytes = Buffer.from(value.data_base64, "base64");
+  if (bytes.length !== value.byte_length || bytes.toString("base64") !== value.data_base64) {
+    throw imagesErrors.invalid("同步图片完整性无效");
+  }
+  try {
+    checkedImage(bytes, value.mime_type);
+  } catch {
+    throw imagesErrors.invalid("同步图片类型与内容不匹配");
+  }
+  return bytes;
+}
+
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw imagesErrors.invalid("图片同步记录无效");
+  return value as Record<string, unknown>;
+}
+
+export function validateImageValue(value: unknown, spaceId: string, projectId: string, id: string): PortableImageRecord {
+  const wire = object(value), project = object(wire.project), row = object(wire.record);
+  if (Object.keys(wire).sort().join(",") !== "format,images,project,record,spaceId"
+    || wire.format !== /* @version format.images.portable */ 1 || wire.spaceId !== spaceId
+    || Object.keys(project).sort().join(",") !== "id,title" || project.id !== projectId
+    || typeof project.title !== "string" || !project.title.trim() || project.title.length > 120) {
+    throw imagesErrors.invalid("图片同步空间或项目不匹配");
+  }
+  if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
+    || row.id !== id || row.project_id !== projectId
+    || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
+    || !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status))
+    || !["openai-images", "gemini"].includes(String(row.api_format))
+    || String(row.prompt).length > 100000 || !Number.isFinite(Date.parse(String(row.created_at)))
+    || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
+    || !Array.isArray(wire.images) || wire.images.length > 100) {
+    throw imagesErrors.invalid("图片同步业务字段无效");
+  }
+  const ids = new Set<string>();
+  for (const image of wire.images) {
+    const item = object(image);
+    if (typeof item.id !== "string" || ids.has(item.id)) throw imagesErrors.invalid("重复或无效图片标识");
+    ids.add(item.id);
+    portableImageBytes(image as PortableImage);
+  }
+  if (Buffer.byteLength(JSON.stringify(value)) > 100000000) throw imagesErrors.sync_limit("图片记录超过账号容量上限");
+  return value as PortableImageRecord;
+}

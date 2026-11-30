@@ -1,6 +1,5 @@
 import type { PluginSyncClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { portableColumns } from "./portable-record.js";
-import type { PortableImage } from "./sync-files.js";
+import { portableColumns, type PortableImage } from "./portable-record.js";
 import type { ImageJob, ImageJobStatus, GeneratedImage } from "./contract.js";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imagesErrors } from "./error.js";

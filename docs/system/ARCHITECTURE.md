@@ -1,5 +1,9 @@
 # Molis Work 系统架构
 
+> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
+> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
+> 本文中涉及双轨插件宿主、`databases.project` / Home 级插件库、签名集成包、分表 `process_items` 与 `artifact_type_id + schema_version`、双套首页引擎、`horizontal/connector-host`、`horizontal/evidence`、`packages/im-ui` 与 `apps/server` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步收敛。
+
 状态：已确认（F1）  
 详细 Contract：[`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
 
@@ -23,9 +27,9 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 - `User` 是个人身份和 Personal 数据 owner。
 - `Team` 是成员、权限和 Team Plugin 决策的边界。
-- `Project` 是工作边界：项目插件的数据在项目库里；分区插件（第 107 批起 Pages、PPT、Form、Dataset、灵光、Workflows）在每个启用它的分区各有一份库（`<分区根>/libraries/<库名>.db`）；还没迁走的个人插件（如待办）的 Home 级库仍按 `project_id` 区分本项目与个人，第 108、109 批迁走；未来交换也以它为边界。
+- `Project` 是工作边界。插件通过 Manifest 声明存储。使用 `databases.project` 的插件在所属分区主库中提交事务，使用 `databases.partition` 的插件在每个启用它的分区持有独立库（`<分区根>/libraries/<库名>.db`）。待办、Pages 和 Work Brief 均采用独立库；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
 - `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」仍是保留身份的项目分区，不列为项目、不能改名或删除。
-- `project_id` 是唯一的 Project identity：目录条目、项目数据库与库里 Goals 的根记录都用它（2026-10 起不再有 `board_id`）。不创造平行的 Board 产品概念。
+- `project_id` 是唯一的 Project identity：目录条目用它标识项目，宿主据此选择分区主库。Goals 在该库内用单行记录保存当前目标。不创造平行的 Board 产品概念。
 
 本地 Plugin 默认个人安装、个人数据且不同步。只有用户在 Plugin 内选择“共享到某个 Team Project”后，Plugin 才把固定成果发布为可交换内容（Team 交换尚未实现）。Server 上运行的 Team Plugin 由 Team 决定安装和授权。
 

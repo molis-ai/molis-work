@@ -18,14 +18,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  MemoryPluginEventsRepository,
-  PluginEventBus,
-  PluginRuntime,
-  PluginSupervisor,
-  SqlitePluginEventsRepository,
-  SqlitePluginRuntimeRepository,
-} from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-events";
 
@@ -532,7 +526,7 @@ test('a real process killed after subscriber commit leaves an uncertain delivery
   child.once('exit', () => { if (!output.includes('committed\n')) committed.reject(new Error(errors || 'child exited before commit')); ended.resolve(); });
   t.after(async () => { child.kill('SIGKILL'); await ended.promise; rmSync(directory, { recursive: true, force: true }); });
   await committed.promise; child.kill('SIGKILL'); await ended.promise;
-  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), supervisor = new PluginSupervisor(runtime);
+  const db = openTestSqlite(file), repository = new SqlitePluginEventsRepository(db), runtime = new PluginRuntime(installRecordsOf(db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }), supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: EVENT_BOARD, lifecycle: supervisor, repository });
   try {
     assert.equal(repository.listCursors(EVENT_BOARD, EVENT_SUBSCRIBER)[0]!.state, 'delivering');

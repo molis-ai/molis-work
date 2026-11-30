@@ -34,12 +34,14 @@ export function publisherStanding(ledger: Pick<PluginConsentLedger, 'publishers'
  * would start them); `reconcile` does it to all of a project's once the person has changed an agreement since it last looked, which is
  * when the project is next asked about its plugins. Each project does its own: an installation is already denied at its next effect.
  */
-export function publisherStops(c: { standing: ReturnType<typeof publisherStanding>; platform: Pick<PluginPlatform, 'supervisor' | 'runtime'>;
+export function publisherStops(c: { standing: ReturnType<typeof publisherStanding>; platformFor(pluginId: string): Pick<PluginPlatform, 'supervisor' | 'runtime'>;
   recoveryErrors: RecoveryErrors; withdraw(pluginId: string): void; records(): PluginInstanceRecord[] }) {
   const suspend = async (record: PluginInstanceRecord) => {
     c.recoveryErrors.set(record.plugin_id, pluginErrors.publisher_revoked(PUBLISHER_REVOKED_MESSAGE));
-    c.withdraw(record.plugin_id); c.platform.supervisor.revoke(record.plugin_id);
-    try { if (record.state === 'running') await c.platform.runtime.stop(record.install_id); }
+    c.withdraw(record.plugin_id); c.platformFor(record.plugin_id).supervisor.revoke(record.plugin_id);
+    // A start finds the installation `installed` (its running state is each partition instance's, in memory, batch 109-3): stopped here too, it
+    // reads `disabled` in this partition, as before the restart, and the Home's install row is left as it is.
+    try { if (record.state === 'running' || record.state === 'installed') await c.platformFor(record.plugin_id).runtime.stop(record.install_id); }
     catch (error) { c.recoveryErrors.set(record.plugin_id, pluginErrors.publisher_revoked(PUBLISHER_REVOKED_MESSAGE + '（停用没有完成：' + (error instanceof Error ? error.message : String(error)) + '）')); }
   };
   let reconciledAt = consentRevision(), stopping: Promise<void> = Promise.resolve();

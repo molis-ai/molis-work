@@ -5,13 +5,30 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PLUGIN_TRUST_SCHEMA_SQL,
   readPluginReleaseManifest, readPluginRuntimeRecords, SqlitePluginConsentLedger, SqlitePluginPrivateStorage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
+import { applySqliteBaseline, openSqliteConnection, type SqliteDatabase, checkSqliteBaselineVersion, assertSqliteBaselineShape, withHeldHomeSqlite, readDatabaseSpace, readStorageSpace, homeSqlitePath, isSqliteSchemaStructureMismatch, isSqliteVersionRefusal, openBaselineHomeSqlite, openReadOnlyHomeSqlite, sqliteVersionRefusal,
   type SqliteBaseline, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
 
 const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = {
   version: /* @version database.home_plugin_runtime_baseline */ 1,
   schema: PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL + PLUGIN_TRUST_SCHEMA_SQL,
 };
+
+/**
+ * The install table of a platform without a Home (a test's standalone library, a generated plugin's trial): the Home store's own baseline,
+ * in a file of its own beside that library (in memory for an in-memory one), so its tables are made the one way every store's are and never
+ * in the library itself, which has no install table (batch 109-3).
+ */
+export function openHomelessInstallStore(libraryFile: string | undefined): SqliteDatabase {
+  const file = libraryFile && libraryFile !== ":memory:" ? `${libraryFile}-plugin-installs` : ":memory:";
+  const db = openSqliteConnection(file);
+  try {
+    applySqliteBaseline(db, file, HOME_PLUGIN_RUNTIME_BASELINE);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
 
 // Only this store can identify its own refusals. A page must not mistake another database's version error or an arbitrary action failure for these.
 const homeStoreRefusal = Symbol("Home plugin store refusal");
@@ -180,11 +197,6 @@ export class HomeConsentLedger implements PluginConsentLedger {
   consents: PluginConsentLedger["consents"] = pluginId => this.use(ledger => ledger.consents(pluginId));
   consent: PluginConsentLedger["consent"] = consentId => this.use(ledger => ledger.consent(consentId));
   revoke: PluginConsentLedger["revoke"] = (consentId, at) => this.use(ledger => ledger.revoke(consentId, at));
-  grantProjectReach: PluginConsentLedger["grantProjectReach"] = entry => this.use(ledger => ledger.grantProjectReach(entry));
-  revokeProjectReach: PluginConsentLedger["revokeProjectReach"] = (selection, at) => {
-    if (!withReadOnlyHomePluginStore(this.home, () => true)) return 0;
-    return this.use(ledger => ledger.revokeProjectReach(selection, at));
-  };
   publishers: PluginConsentLedger["publishers"] = () => this.use(ledger => ledger.publishers());
   observedPublishers(): ReturnType<PluginConsentLedger["publishers"]> {
     return withReadOnlyHomePluginStore(this.home, db => new SqlitePluginConsentLedger(db).publishers()) ?? [];

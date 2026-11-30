@@ -1,5 +1,6 @@
+import { sessionState } from "./projection.js";
 import { codingBackgroundState } from "./background-state.js";
-import { type CodingActivation, priorityOf, sessionState } from "./route-activation.js";
+import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -34,7 +35,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
       if (current.updated_at !== record.updated_at || current.runtime_session_id !== record.runtime_session_id || current.state !== record.state) throw new Error("Session changed during observation");
     };
     const background_unreadable = backgroundUnreadable.has(record.runtime_id);
-    let checkpointBusy = false, steps = execution.sessions.stepsOf(projectId, record.session_id);
+    let checkpointBusy = false, steps = execution.sessions.stepsOf(record.session_id);
     // A parked session waits whatever its last round did — unless a round is under way right now.
     const wait = record.runtime_session_id ? parked.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
     const status = record.runtime_session_id ? statuses.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
@@ -49,7 +50,7 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
       if (status && !("error" in status)) {
         checkpointBusy = status.checkpoint_busy;
         const read = status.steps ?? null;
-        if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, projectId, record.session_id, read); steps = read; }
+        if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
         const next = status.recovery ? "reconcile-required" : status.latest_phase ? sessionState({ phase: status.latest_phase }) : "idle";
         if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at) : { ...record, state: next };
       } else if (record.state !== "reconcile-required") {

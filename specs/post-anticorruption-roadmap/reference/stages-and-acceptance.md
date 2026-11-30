@@ -78,18 +78,22 @@
 
 ### 阶段 4：复杂场景
 
-[77～90](batches/77.md) 完成复杂场景、两条创作路径与整条路线对账；团队、同步、团队记忆和 M2 在独立服务端批。
+> 2026-11-30 [决定 73](decisions.md#decision-73)：28～89 里的产品功能已按模块收进 [115](batches/115.md)～[126](batches/126.md) 专项；各步仍属原批所在阶段。[57](batches/57.md)、[76](batches/76.md) 只等属于本阶段的那几步；原 84～86、89 的产品验收现由 `115-9`～`115-14`、`119-7`、`120-5` 承担，原 83-B 为 `121-4`。对照表见[依赖图 11-30](dependencies.md#deps-2026-11-30-module-lines)。
+
+[114](batches/114.md) 创作台专项交付写新插件与搭场景两条创作路径（含 Alchemist、CGS），[83～90](batches/83.md) 完成全站收口与整条路线对账；团队、同步、团队记忆和 M2 在独立服务端批。
 
 **退出条件**：
 
-- [83](batches/83.md) 的创作台整项、[84～86](batches/84.md)、[89](batches/89.md) 对应产品原验收满足（87、88 已移到服务端批）
-- [90](batches/90.md) 逐项对账全部非服务端批次（含 `44B`/`44C`、`91`/`91B`、`92`～`112`）、全谱系门禁与评测后台五大基线，确认全仓数据库处于干净 Clean v1 `version: 1` 基线交接 M1；真实未通缺口先补修复 PR 严禁带病结项，条件触发、暂停、未批准和服务端／发行批分别如实保留，不能以路线目录填满结项。
+- [114](batches/114.md) 的创作台整项验收（`114-8`）、[83](batches/83.md) 的全站智能呈现与三语文案、[84～86](batches/84.md)、[89](batches/89.md) 对应产品原验收满足（87、88 已移到服务端批）
+- [90](batches/90.md) 逐项对账全部非服务端批次（含 `44B`/`44C`、`91`/`91B`、`92`～`113`、`114`、`115`～`126`、`127`）、精简 6 项真护栏、`C-01`～`C-12` Bucket C 安全底线防回流、Zero Dead Code 与评测后台五大基线，确认全仓数据库处于干净 Clean v1 `version: 1` 基线交接 M1；真实未通缺口先补修复 PR 严禁带病结项，条件触发、暂停、未批准和服务端／发行批分别如实保留，不能以路线目录填满结项。
 
-### 横向专项与加固批次（`91/91B`、`92`～`99`、`100`～`105`）
+### 横向专项与加固批次（`91/91B`、`92`～`99`、`100`～`105`、`44B`/`44C`/`106`～`113`、`127`）
 
 以下按最大号追加的批次**不等 38～89**，各自满足真实前置即可并行推进，最终全部纳入 [90](batches/90.md) 统一对账：
 
-- **[91（91A）](batches/91.md) + [91B](batches/91b.md)**：对话与执行流式丝滑化、全平台体验深度打磨、开发指引同步及确定性底线门禁（[决定 54](decisions.md#decision-54)、[决定 55](decisions.md#decision-55)、[决定 57](decisions.md#decision-57) ④、[决定 58](decisions.md#decision-58)）。
+- **[91（91A）](batches/91.md) + [91B](batches/91b.md)**：对话与执行流式丝滑化、全平台体验深度打磨、开发指引同步及确定性静态与核心主路径防回归（[决定 54](decisions.md#decision-54)、[决定 55](decisions.md#decision-55)、[决定 57](decisions.md#decision-57) ④、[决定 58](decisions.md#decision-58)、[决定 70](decisions.md#decision-70)）。
 - **[92～99](batches/92.md)**：22 条独立 Backlog 归口（[决定 56](decisions.md#decision-56)）。
-- **[100～105](batches/100.md)**：双仓全量体检与两轮红队终校横向修复与硬化——路线书终校与反效果门禁/CI 改革（`100`）、现役 P0 与生命周期止血（`101`）、壳层/iframe/Tauri/沙箱硬化（`102`）、SQLite/Host/MCP/Sessions 热路径提速（`103`）、非 Agent AI 纳管与面向非技术用户报错翻译（`104`）、防链式 RCE 审批与子代理/Mainline 缓存（`105`，前置对齐 `111`）（[决定 58](decisions.md#decision-58)、[决定 66](decisions.md#decision-66)）。
-- **[44B](batches/44b.md) + [44C](batches/44c.md) + [106～111](batches/106.md) + [112](batches/112.md)**：特殊逻辑平民化（含 `44C` 收尾）、统一工作分区架构终态与 Jelly／原生材料瘦身——Shelf 收归纯平台 `modules/shelf`（`system.shelf`）、删旧 Alchemist 与 `better-sqlite3`、退役 `jelly-whisper` 626 MB 音视频包袱并更名 `molis-material`（补 `ja-JP` OCR）、Jelly 瘦身为 4 张关系表（日历＋极简随手记）、官方集成声明式驱动化、20 个平等分区插件、空白分区默认仅开 `Schedule`、零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型版本化 Push、Clean v1 拍平及 G1～G5 门禁焊死（验收 `PSD-01～08`、`UPP-01～36`，[决定 66](decisions.md#decision-66)）；排在 `91-2`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 之前，退出条件为全部 `PSD-01～08`、`UPP-01～36`、`112` 与 G1～G5 零违规。
+- **[100～105](batches/100.md)**：双仓全量体检与两轮红队终校横向修复与硬化——路线书终校与反效果门禁/CI 改革（`100`）、现役 P0 与生命周期止血（`101`）、壳层/iframe/Tauri/沙箱硬化（`102`）、SQLite/Host/MCP/Sessions 热路径提速（`103`）、非 Agent AI 纳管与面向非技术用户报错翻译（`104`）、防链式 RCE 审批与子代理/Mainline 缓存（`105`，前置对齐 `111`）（[决定 58](decisions.md#decision-58)、[决定 66](decisions.md#decision-66)、[决定 70](decisions.md#decision-70)）。
+- **[44B](batches/44b.md) + [44C](batches/44c.md) + [106～111](batches/106.md) + [112](batches/112.md)**：特殊逻辑平民化（含 `44C` 收尾）、统一工作分区架构终态与 Jelly／原生材料瘦身——Shelf 收归纯平台 `modules/shelf`（`system.shelf`）、删旧 Alchemist 与 `better-sqlite3`、退役 `jelly-whisper` 626 MB 音视频包袱并更名 `molis-material`（补 `ja-JP` OCR）、Jelly 瘦身为 4 张关系表（日历＋极简随手记）、官方集成声明式驱动化、20 个平等分区插件（直接新建项目默认带常用预设卡片 Docs+Todo+Schedule 且可自定义或空白，对齐[决定 70](decisions.md#decision-70) `D-01`）、零 `always_on`/`dual_instance`/普通 `scope:"home"`、星型推送（2026-11-30 [决定 72](decisions.md#decision-72)改为发布 + 引用）、Clean v1 拍平及 G1～G5 门禁焊死（验收 `PSD-01～08`、`UPP-01～36`，[决定 66](decisions.md#decision-66)）；排在 `91-2`/`91B`/`105`/`45`～`90`/`REL-4`～`5`/`SRV` 之前，退出条件为全部 `PSD-01～08`、`UPP-01～36`、`112` 与 G1～G5 零违规。
+- **[113](batches/113.md)**：全仓体验瘦身、不干涉原则（平台不干涉插件、插件与平台不替用户做判断，清零 `A-01..70` / `BP-01..364` / `BM-01..1346` 越权干涉）、**平台-插件彻底解耦与 22 场景统一 Opt-In Manifest 协议（`S01..S22`：平台只定义统一 `refresh` 动作/事件、游标分页、二进制流式与 `BlobHandle`、单条 leader-elected 复用 SSE、Bucket C 底线与 14 条物理/DoS 安全底线 `L5-01..L5-14`；全部业务能力、自动刷新策略与 241 项业务限额主权 100% 归插件，清零 `RF-01..RF-57`/`GAP-1..GAP-8` 轮询耦合与 `C1..C11` 平台硬编码插件名/1-of-20 私有注册钩子）**、插件彻底大一统（100% 删运行期签名/信任分级/吊销、全员独立分库 `<partition>/libraries/<plugin_uuid>.db` WAL + 唯一 `PartitionPluginHost`［撤销原 `D-65` 并表］、统一单扩展进程 `ExtensionHost`［A1］、统一按需懒加载 `srcdoc` iframe 无限分屏［A2，废原 `D-66` 双轨］、唯一 `plugin_uuid` 允许同名交 AI 判断、取消插件版本号与冗余 Schema 校验 + 可选轻量迁移工具包 `supersedes`）、Plugin Studio 彻底重塑为特化 Coding Agent（+ 可编辑 `PluginStudioAdvancedSettings`［含 `platformIntegration` 引导 Manifest/刷新/分页流式适配］注入 Prompt + 临时分库/`ExtensionHost`/实时 `srcdoc` 预览 Isolated Test Sandbox，净删旧 129 文件 14,496L + 4.14MB 审讯机）、默认长期统一权限服务层（卸载重装不清理、零人工 TTL、**域内跨能力默认放行 `via: "scope_default"`**［清双仓 `XC-W01..W50`/`XC-P01..P28`］、10 类行为即授权、11 个跨时间模块薄三口收口 `UnifiedPermissionService` + 目录两层极简模型）、双仓 41 项高价值 P0 不必要区分整合（Home 69→4 存储、双首页/5 聊天/7+ 设置/模型/`?desktop=1`/`EntityRef`/双出站 MCP 及 Prologue `PS-01..16`）、形式主义门禁与版本脚本解绑（保留 `roadmap-board-sync.yml`）、热路径 `B-01`～`B-22`、12 类自有资产 `D-16` 秒存秒删、上游 Prologue 唯一换包，以及 Zero Dead Code / 休眠升级引擎与签名死码清零 / 482→45 黄金 E2E / `C-07` 与新 `C-10` 补强收官（[决定 70](decisions.md#decision-70)、[总规范](../../slimming-and-unified-permissions/spec.md)，排在 `109` 之后、`110` 之前，`113-1` 零等待先行；退出条件为全部 `SLIM-01` ～ `SLIM-20`、`C-01` ～ `C-12` 与 `L5-01` ～ `L5-14` 全绿）。
+- **[127](batches/127.md)**：提示词与文案资产治理（[决定 74](decisions.md#decision-74)、[需求](../../prompt-governance/spec.md) `PRM-01`～`PRM-18`）——提示词新包 `horizontal/prompts`、模型侧英文单份正文与调用时注入回复语言、正文哈希去版本、场景能力收口到 Skill、界面文案出口收回、开发文档英文化；排在 `113` 之后、与 `110`/`111` 并行，`104-1`、`114`、`126-3` 等它。

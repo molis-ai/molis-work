@@ -1,10 +1,13 @@
 import { isRecord } from "./json-value.js";
+import { textRefProblems } from "./ui/text-ref.js";
 // The shape of a Manifest's `image_generation` (PG-102), `local_tools` (PG-112) and `runtime` (PG-011):
 // the image connections a plugin uses, the command-line tools it looks for and where it runs. Only the shape is checked here. Whether the Home's store registry holds the directory or namespace as
 // this plugin's own is for the Host to check when it starts the plugin.
 // `parsePluginManifest` is the one caller.
 
 import { PLUGIN_LOCAL_TOOLS_LIMITS, PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
 /** The name a plugin's store goes by, the same rule as a library in the Home. */
 const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
@@ -14,7 +17,8 @@ const LOCAL_TOOL_ID = /^[a-z][a-z0-9-]{0,63}$/u;
 const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
 const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
-const RUNTIME_FIELDS = new Set(["scope", "dual_instance"]);
+const RUNTIME_FIELDS = new Set(["scope"]);
+const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
 const IMAGE_FIELDS = new Set(["store_name", "read_permission", "write_permission", "generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
@@ -69,7 +73,7 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
   return problems;
 }
 
-/** `runtime` says where a plugin runs (PG-011, PEQ-06): `scope: "home"`, optionally with `dual_instance: true` for plugins with both Home and project halves (S-48, S-80). */
+/** `runtime` says where a plugin runs (PG-011): `scope: "home"` for a package whose registry is the Home's (S-80); absent, once in each partition. */
 export function runtimeDeclarationProblems(value: unknown): string[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return ["runtime 必须为对象"];
@@ -77,6 +81,71 @@ export function runtimeDeclarationProblems(value: unknown): string[] {
   const unknown = Object.keys(value).filter(field => !RUNTIME_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`runtime 不认这些字段：${unknown.join("、")}`);
   if (value.scope !== "home") problems.push("runtime.scope 只能写 \"home\"（项目级插件不写 runtime）");
-  if (value.dual_instance !== undefined && value.dual_instance !== true) problems.push("runtime.dual_instance 只能写 true");
+  return problems;
+}
+
+/**
+ * Manifest `local_access` (batch 113): whether the plugin's own code touches this machine's files or network, and why. Only the shape is
+ * checked; the one question at install and the grant it records are the Host's.
+ */
+export function localAccessDeclarationProblems(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return ["local_access 必须为对象"];
+  const unknown = Object.keys(value).filter(field => !LOCAL_ACCESS_FIELDS.has(field));
+  const problems = unknown.length > 0 ? [`local_access 不认这些字段：${unknown.join("、")}`] : [];
+  if ((value.files !== undefined && typeof value.files !== "boolean") || (value.network !== undefined && typeof value.network !== "boolean")) {
+    problems.push("local_access.files 与 local_access.network 只能写 true 或 false");
+  }
+  if (textRefProblems(value.reason_text).length > 0) problems.push("local_access.reason_text 要写成文字引用，说明插件为什么要直接用本机文件或网络");
+  return problems;
+}
+
+/** Manifest `vcs` (batch 109-2): the executor's programs this plugin runs, with `vcs:run` and only together with it. */
+export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
+  if (value === undefined) return permissions.has(PLUGIN_VCS_PERMISSION) ? [`声明 ${PLUGIN_VCS_PERMISSION} 的 Manifest 要写 vcs.programs`] : [];
+  if (!isRecord(value) || Object.keys(value).some(field => field !== "programs")) return ["vcs 只能写 programs"];
+  const programs = value.programs, problems: string[] = [];
+  if (!Array.isArray(programs) || programs.length === 0 || programs.some(program => !(PLUGIN_VCS_PROGRAMS as readonly unknown[]).includes(program))
+    || new Set(programs).size !== programs.length) {
+    problems.push(`vcs.programs 必须是 ${PLUGIN_VCS_PROGRAMS.join("、")} 里不重复的一到多项`);
+  }
+  if (!permissions.has(PLUGIN_VCS_PERMISSION)) problems.push(`vcs 需要这份 Manifest 在 permissions 里声明 ${PLUGIN_VCS_PERMISSION}`);
+  return problems;
+}
+
+const REVIEW_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
+const REVIEW_KIND_FIELDS = new Set(["kind", "document", "title_text", "writes_workspace", "reconcile_action"]);
+/** The most review kinds one plugin declares. */
+export const PLUGIN_REVIEW_KIND_LIMIT = 16;
+
+/**
+ * Manifest `reviews.kinds` (batch 109-2): each kind is the plugin's own, declared once, with its permission `review:<kind>`; a `review:`
+ * permission without a declared kind, or a kind without its permission, is refused. The platform knows no kind by name.
+ */
+export function reviewsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
+  const asked = [...permissions].filter(permission => permission.startsWith(PLUGIN_REVIEW_PERMISSION_PREFIX)).map(permission => permission.slice(PLUGIN_REVIEW_PERMISSION_PREFIX.length));
+  if (value === undefined) return asked.length ? [`permissions 里的 ${asked.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join("、")} 要在 reviews.kinds 里申报`] : [];
+  if (!isRecord(value) || Object.keys(value).some(field => field !== "kinds")) return ["reviews 只能写 kinds"];
+  const kinds = value.kinds;
+  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > PLUGIN_REVIEW_KIND_LIMIT) return [`reviews.kinds 必须是 1 到 ${PLUGIN_REVIEW_KIND_LIMIT} 项`];
+  const problems: string[] = [], declared = new Set<string>();
+  for (const entry of kinds as unknown[]) {
+    if (!isRecord(entry) || Object.keys(entry).some(field => !REVIEW_KIND_FIELDS.has(field)) || typeof entry.kind !== "string" || !REVIEW_KIND.test(entry.kind) || entry.kind.length > 64) {
+      problems.push("reviews.kinds 的每一项要有 kind（小写词用连字符连起来），只认 kind、document、title_text、writes_workspace、reconcile_action");
+      continue;
+    }
+    if (declared.has(entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 重复`);
+    declared.add(entry.kind);
+    if (!(PLUGIN_REVIEW_DOCUMENT_SHAPES as readonly unknown[]).includes(entry.document)) problems.push(`reviews.kinds 里 ${entry.kind} 的 document 只能是 ${PLUGIN_REVIEW_DOCUMENT_SHAPES.join("、")}`);
+    const title = entry.title_text;
+    if (!isRecord(title) || Object.keys(title).length !== 1 || typeof title.key !== "string" || !title.key) problems.push(`reviews.kinds 里 ${entry.kind} 的 title_text 只能写 { key }`);
+    if (typeof entry.writes_workspace !== "boolean") problems.push(`reviews.kinds 里 ${entry.kind} 要写 writes_workspace（true 或 false）`);
+    const reconcile = entry.reconcile_action;
+    if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || !Number.isSafeInteger(reconcile.version) || Object.keys(reconcile).length !== 2)) {
+      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id, version }`);
+    }
+    if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 要在 permissions 里声明 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind}`);
+  }
+  for (const kind of asked) if (!declared.has(kind)) problems.push(`permissions 里的 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${kind} 没有在 reviews.kinds 里申报`);
   return problems;
 }

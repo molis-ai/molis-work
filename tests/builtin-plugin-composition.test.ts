@@ -18,7 +18,7 @@ function futurePlugin(): PluginRegistration {
   return { project_plugin_id: 'future', catalog_order: 1, summary: 'Future plugin',
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: '1.0.0', name: 'Future', kind: 'native',
       publisher: { publisher_id: 'fixture', signature: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
-      permissions: [{ permission: 'fixture:read', required: false, reason: 'read fixture' }], actions: [action],
+      permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [contribution], views: [{ view_id: 'panel', slot: 'stage', title: 'Future', contribution_id: contribution }] } },
     workbench: { order: 0, contributions: [{ descriptor: { contribution_id: contribution, kind: 'primary-page', label: 'Future', slots: [],

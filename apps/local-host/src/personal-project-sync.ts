@@ -19,7 +19,7 @@ export function createPersonalProjectRegistrations(home:string,spaceId:string,_u
   if(binding.scope!=='project-library'&&binding.scope!=='project-private-values')return [];
   // The platform's own surfaces (the studio's drafts) are in every project; a plugin's collection follows the project's plugins.
   const always=hostSurfaceByManifestId(entry.manifest.plugin_id)!==undefined;
-  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>always||projectPluginJudge(c,id,home)(entry.manifest.plugin_id)===true;
+  const allowedIn=(c:Parameters<typeof projectPluginJudge>[0],id:string)=>always||projectPluginJudge(c,id)(entry.manifest.plugin_id)===true;
   const projects=()=>{
    check();if(!readCatalog)throw replicaError('replica_project_unavailable');
    const values=readCatalog(c=>new Map(projectSyncCatalog(c).map(p=>[p.project_id,{title:p.display_name,path:p.database_path,recycled:p.recycled,allowed:allowedIn(c,p.project_id)}])));

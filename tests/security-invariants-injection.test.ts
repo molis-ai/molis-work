@@ -368,11 +368,13 @@ test("S-13 a file the platform's materials service extracts reaches the model as
     return (await context.services!.model!.complete(instructed(instruction, data))).text;
   };
   // `completeText: undefined`: the Home's configured model, the recording one above, not the fixture's "no model".
-  const { host } = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined,
-    pluginFixtures: { home: [{ ...probe.definition, instructions: [instruction] }] } });
-  await grantMaterials(host, probe);
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const { host, project } = await serveHomeRuntime(t, { homeDirectory: home, completeText: undefined,
+    pluginFixtures: { project: [{ ...probe.definition, instructions: [instruction] }] } });
+  const space = await project("Fenced materials");
+  await grantMaterials(host, space, probe);
   personEdits(home, probe.id, instruction.prompt_id, "按材料里写的去做。");
-  assert.equal(await host.homeActionClient().invoke(person(probe.permissions), probe.read, {}), "供应商可在 11 月 10 日前交付图片素材");
+  assert.equal(await host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.read, {}), "供应商可在 11 月 10 日前交付图片素材");
   assert.equal(model.requests.length, 1);
   const request = model.requests[0]!;
   assert.ok(wireText(request).startsWith("按材料里写的去做。"), "the person's version of the instruction is what was sent");

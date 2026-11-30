@@ -44,9 +44,7 @@ function todoHost(t: { after(fn: () => void): void }) {
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): these calls are made in the personal space.
   const caller = (audience: ActionCallContext["audience"], project_id: string | null = "personal"): ActionCallContext =>
-    ({ actor_id: audience === "user" ? "web-user" : "mcp-client", project_id, audience, permissions: TODO_ACTION_PERMISSIONS,
-      // The Host gives the person's own calls the list of projects they may reach (S-74); an Agent's or MCP client's never have one.
-      ...(audience === "user" ? { readable_project_ids: ["q4"] } : {}) });
+    ({ actor_id: audience === "user" ? "web-user" : "mcp-client", project_id, audience, permissions: TODO_ACTION_PERMISSIONS });
   return { service, store, caller, person: bindActionClient(service, () => caller("user")) };
 }
 
@@ -139,7 +137,7 @@ function placementOver(t: { after(fn: () => void): void }, client: ActionClient,
     spaces: async () => [{ project_id: "personal", title: "个人空间", kind: "personal" }, { project_id: "q4", title: "Q4 新版发布", kind: "project" }],
     scope: async projectId => {
       if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing");
-      return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", permissions: TODO_ACTION_PERMISSIONS, readable_project_ids: ["q4"] } };
+      return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", permissions: TODO_ACTION_PERMISSIONS } };
     },
     titles: { get: (kind, id) => titles.get(`${kind}:${id}`) ?? null, set: (kind, id, title) => { titles.set(`${kind}:${id}`, title); } },
     text: pageText(language),

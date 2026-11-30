@@ -1,4 +1,6 @@
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginFolderBusyNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { defineActionUsagesAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineKitReportAction } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -76,9 +78,11 @@ export const charactersActions = {
   /** The person's Characters as AI kit roles, in the 「你的角色」 pack (specs/capability-pack/contract-design.md §4.8). */
   kitReport: defineKitReportAction("characters.kit.report", /* @version action.characters.kit.report */ 1, "角色的能力包条目", [], { scope: "project" }),
   /** Sessions cleanup SC-2: the run is Characters' own record and the terminal is reached by its panel alone, without a Session. */
-  launch: define<CharacterLaunchInput, { run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean } }>("launch", /* @version action.characters.launch */ 1, "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "command",
+  launch: define<CharacterLaunchInput, { run: CharacterNativeRun; spawn: { panelId: string; attachOnly: boolean }; folder_busy?: PluginFolderBusyNotice }>("launch", /* @version action.characters.launch */ 1, "用外部 AI 工具运行角色", "在项目输出目录启动外部 AI 工具执行任务", "command",
     { type: "object", properties: { reference, workspace_id: { type: "string" }, task: { type: "string" }, request_id: { type: "string" } },
-      required: ["reference", "workspace_id", "task", "request_id"] }, object({ run, spawn: object({ panelId: id, attachOnly: { type: "boolean" } }) }), ["artifact:read"], LOCAL),
+      required: ["reference", "workspace_id", "task", "request_id"] }, object({ run, spawn: object({ panelId: id, attachOnly: { type: "boolean" } }),
+      // A plugin's approved operation changing the folder right now is told, never refused (batch 109-2 B4).
+      folder_busy: object({ text: OWNED_TEXT_REF_SCHEMA, plugin_text: OWNED_TEXT_REF_SCHEMA }) }, ["run", "spawn"]), ["artifact:read"], LOCAL),
   /** System search: the person's Characters (not deleted) by title and how they work. */
   searchEntries: defineSearchEntriesAction("characters.search.entries", /* @version action.characters.search.entries */ 1, [{ kind: "character", title: "角色", surface: "characters" }], "角色", []),
   subject: defineSubjectContextAction("characters.subject.read", /* @version action.characters.subject.read */ 1, "character", "角色", []),

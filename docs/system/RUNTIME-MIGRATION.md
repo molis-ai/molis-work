@@ -6,6 +6,8 @@ T-382 路径更新：本文历史记录中的 `artifact-native-plugin-http.ts` �
 
 状态：已归档（迁移完成；全部 20 个内置插件已 100% 运行在 Plugin Runtime 之上，构建期例外与混合插件均已清零）。以下正文保留 2026-10 至 2026-11 的历史调研、决策与切片过程。
 
+授权规则后来又改过：2026-11-28 用户定「安装即授权」，权限不再分必需与可选、Manifest 不写 `required`，项目设置与个人空间里的逐项开关一并删除（现行规则见 [发布策略](../releases/POLICY.md) 第 7.8 节）。下文凡说「必需 / 可选权限」「开关」的，都是当时的规则。
+
 任务来源：`docs/prompts/repository-anti-corruption.md` §4.6「装配统一」；路线图 W1-15、W3-06、W4-01、W4-02、W4-04、W5-01、W5-02、W6-01、W6-02（`specs/archive/repository-anti-corruption/roadmap-2026-10-07.md`）；扩展点清单见 [EXTENSION-POINTS.md](EXTENSION-POINTS.md)，第三方插件见 [THIRD-PARTY-PLUGINS.md](THIRD-PARTY-PLUGINS.md)。
 
 ## 白话说明
@@ -132,7 +134,7 @@ AGENTS.md 的硬约束同时有效：新的内置插件只走 Plugin Runtime；�
     - (c) **接受一次重新授权。** 同样盖不到第 3 类，要做 (b) 里的全部代码改动；另外用户要重新授权 MCP 客户端，工作流步骤和判断规则也要重选。
   - **(b)(c) 带来的顺序约束。** 迁 Pages（W5-01 第 1 组）会让 Inbox 的 `inbox.pages.results`、`inbox.pages.generate` 不可用（`actions.provider_changed`），`pages.ts` 第 69 行的权限核对也被拒；而 Inbox 在第 3 组，且写不出 Pages 的 `install_id`。迁 Feed、Inbox 或 Workflows，会让各自文件里的自钉死核对失败。所以选 (b) 或 (c) 时，对应钉死处的改动必须先于（或在同一个 PR 里跟着）被钉的插件迁移。(a) 没有这个约束，这也是倾向它的原因之一。
 - **授权有两层，都会变，而且对所有迁来的插件一样，不是 Todo 一个的事。**
-  1. **动作可不可用，与 `kind` 无关。** 每个经 Plugin Runtime 安装的提供方，都要求安装的 `grants` 覆盖该动作的全部 `permissions`，否则报 `actions.plugin_permission`（`packages/plugin-runtime/src/action-provider.ts` 第 10–20 行）。内核在发现（`packages/kernel/src/action-service.ts` 第 215 行）和每次调用（`action-service.ts` 第 230 行，经 `CapabilityRegistry.invoke` 的 `requireCapability`，`packages/kernel/src/index.ts` 第 152–163 行）时检查，副作用前再检查一次（`action-service.ts` 第 112 行）。构建期插件没有安装记录，所以今天不受这条约束。
+  1. **动作可不可用，与 `kind` 无关。** 每个经 Plugin Runtime 安装的提供方，都要求安装的 `grants` 覆盖该动作的全部 `permissions`，否则报 `actions.plugin_permission`（`packages/plugin-runtime/src/action-provider.ts` 第 10–20 行）。内核在发现时通过 `packages/kernel/src/action-metadata.ts` 查询注册表可用性，在每次派发时由 `packages/kernel/src/capability-registry.ts` 的 `requireCapability` 复查，副作用前再经 `action-execution-context.ts` 复核。构建期插件没有安装记录，所以今天不受这条约束。
   2. **安装时授予什么。** 非 `bundled` 的条目：监督器只授予 Manifest 里 `required: true` 的权限，除非条目传 `grants`（`packages/plugin-runtime/src/supervisor.ts` 第 37–38 行、第 559–561 行，`install-rules.ts` 的 `defaultGrants`）。`bundled` 的条目（迁来的内置插件）：全新安装时是 Manifest 声明的全部权限，可选的默认打开，条目的 `grants` 不起作用；之后同一构建的启动按记录重放，跟宿主的构建时（版本更高、更低或同版本改了清单都一样）去掉不再声明的、补上必需的、保留记录持有的、打开记录自己那个构建没声明的可选权限，人关掉的可选权限不会被打开（`install-rules.ts` 的 `bundledGrants`、`recordToFollow`、`followBundledBuild`；用户 2026-10-18 的决定，改 2026-10-10 W3-06 B，见第 5 点与 [POLICY.md](../releases/POLICY.md) 第 7.8 节）。
   3. **`kind` 只决定用户在网页里调动作时的调用者权限**：`apps/local-host/src/local-owner-permissions.ts` 把 `kind: "native"` 的目录条目的动作权限算作本机所有者的，非 native 的要求安装的 `grants` 覆盖（`local-web-actions.ts` 的 `localWebActionContext`）。保持 `kind: "native"` 不能让第 1 层放行。
   4. **后果（这是做决定前的分析，内置插件现已不受影响：第 5 点已定，`bundled` 的条目全新安装时可选权限默认打开）。** 若不改规则，动作用到的权限里有不是 `required: true` 的，迁移后这些动作就不可用：Todo 的 `todo:write`（`plugins/native/todo/src/manifest.ts` 第 20 行只把 `todo:read` 标必需，写动作要 `todo:read` 加 `todo:write`），Form 的 `model:invoke`（`plugins/native/form/src/manifest.ts` 第 26 行）。Shelf 当时能用，是因为它的三项权限都是 `required: true`，它的 Runtime 动作只用这三项（`modules/shelf/src/surface/manifest.ts`、`runtime-actions.ts`），不是因为它是 `native`。Form 是第一个样板，所以这一条要在 W4-04 之前定（已在 2026-10-10 定下）。

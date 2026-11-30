@@ -175,9 +175,9 @@ export async function refreshAccountSourceStates(ports: FeedReconcilePorts, cont
  * unassigned items (`source_id IS NULL`), and signals/revisions.
  */
 export async function holdKeptBodies(ports: FeedReconcilePorts): Promise<void> {
-  const { feed, projectId, hold } = ports;
+  const { feed, hold } = ports;
   if (!hold) return;
-  for (const batch of keptProjectBodyPages(feed, projectId)) {
+  for (const batch of keptProjectBodyPages(feed)) {
     await hold(batch.source_id, batch.refs);
   }
 }

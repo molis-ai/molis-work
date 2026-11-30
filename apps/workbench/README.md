@@ -83,7 +83,7 @@ Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区�
 
 资料导入的选择队列归工作台：进行中“停止后续”等待当前文件真实回执，再停止启动其余文件；成功项不重发，未开始和失败项保留。标题栏/Escape 只收起，空闲页脚取消才清空选择；在线单项进行中写“收起”。两种执行入口用同一批次生命周期控制，资料版本及内容复用仍由 artifacts owner 维护（QEA-23～25）。
 
-插件设置中，双实例的项目可选权限只读定位到个人空间，Home disabled/crashed 仍按安装、插件、发布者签名与信任配对；可信内部安装 ID 标识避免 Home 缺失时回落项目开关。required/requested/granted 仍表示各安装自己的声明与记录。回归：`tests/plugin-permission-switch.e2e.test.ts`（RAC-2910）。
+插件设置中，安装即授权（用户 2026-11-28）：每个插件列出它声明的权限与用途，没有逐项开关；Home disabled/crashed 仍按安装、插件、发布者签名与信任配对。回归：`tests/plugin-permission-switch.e2e.test.ts`（RAC-959、SCS-08）。
 
 目录 SSR 与目录 section 共用实际 `data-directory-panel` 身份；owner 提供的另一目录别名不代表 owner 自己有目录。已存目录宽度从同项目/collection 的 session UI 键在首绘前应用到本页 workspace，和 resizer 共用 `directory-width.ts` 的边界；嵌入 pane 跳过，缺少偏好仍由响应式 CSS 决定。回归见 `tests/declared-stages.test.ts` 与原完整 `tests/load-geometry.e2e.test.ts`。
 
@@ -99,7 +99,6 @@ Skill 草稿的未存输入归当前编辑对象：保存失败保持编辑区�
 - 依赖：组合根：按 `package.json` 装配已登记的包，只做装配与 IO，不写业务规则。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
 - 不变量：
   - 项目设置的签名插件启用提交该按钮渲染时的安装编号、代次、版本和摘要。过期响应由原请求报告，按钮不换用更新的安装重试。个人空间的启用沿现有宿主设置动作。
-  - Home 包的项目同意显示在当前项目设置的插件行；确认只提交当前选择快照，取消不发修改请求，失败重读真实状态。声明增加要重新确认，旧列表回执不能覆盖新状态；实际工作台导航和刷新都保留 iframe 的项目绑定，Home 打开则没有项目。回归：`tests/home-package-project-reach.e2e.test.ts`。
   - 窄屏仍显示完整内容（`DESIGN.md` Layout、VUX-40）：放置完成卡的长项目名在卡内换行，移动与关闭按钮留在视口内；首页对象行在窄屏与后备字体下仍保留标题和状态。回归 `tests/chinese-completion-layout.e2e.test.ts`、`tests/surface-home-workbench.e2e.test.ts`、原 `tests/chinese-layers.e2e.test.ts` 与 `tests/placement-card-clearance.e2e.test.ts`。
   - Home 工具（目录项 `runtime.keys`，现在是 Issue 的 `Mod+Shift+I`）是开关：按钮或组合键打开它的侧栏视图并把键盘送进视图文档，从视图里再按一次收起。组合键在同源框架里（侧栏视图、嵌入窗格，以及本机 Host 发的讨论页）由 `homeToolKeysScript()` 转交给外壳；从视图里收起时键盘回到打开它的地方，打开前没有焦点就离开侧栏；带组合键的视图在页面空闲时预载，第一次按下就可用。视图可回报 `molis:side-status`（`busy` / `attention`），外壳在它的页签和按钮上标点，侧栏收起时也看得到。Home 插件侧栏始终只展示当前页。验证见 `tests/issue-global-navigation.e2e.test.ts`。
   - 可见插件页面的非终端内容中，`Mod+K` 与 `Mod+F` 经同一 plugin-frame 桥进入外壳的全局搜索，分别保留开关与打开／聚焦语义。组合由可信外壳提供；子页已处理、组合输入、重复键和终端目标不转发。嵌套侧栏搜索还需核对同源、真实来源框、当前打开且可见的非 inert 页，不接受消息自报身份。原 Home 工具键与讨论页召回路径保持。回归见 `tests/global-ui-interaction.e2e.test.ts`（RAC-2800、2802）、`tests/issue-global-navigation.e2e.test.ts`（RAC-2801～2803）。

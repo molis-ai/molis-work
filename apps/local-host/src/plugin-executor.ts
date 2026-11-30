@@ -13,12 +13,14 @@ import { runWithPluginText } from "./web-locale.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { removeSandboxOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings } from "./plugin-installation-cleanup.js";
+import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetSandboxHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 
-import { commitInstalledDatabaseUpgrade } from "./plugin-sandbox-database-upgrade.js";
+import { commitInstalledDatabaseUpgrade, INSTALLED_UPGRADE_LIMITS } from "./plugin-sandbox-database-upgrade.js";
+import { upgradeSandboxPartitionLibraries } from "./plugin-sandbox-partition-library.js";
+import { projectTablesVersion, recordProjectLibraryCommit } from "./installed-library-switch-recovery.js";
 import { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 import { forgetMainOverviewRows } from "./plugin-overview-service.js";
 
@@ -43,14 +45,18 @@ export interface PluginHostExecutorOptions {
   /** The Home the platform reaches in process; absent or `null`: none (a developed plugin, a bare executor in a test). */
   home?: PluginPlatformHome | null;
   /**
+   * What `services.reviews` asks of the Agent runtime (batch 109-2), for an executor whose Agent service is not the Home's own (a Host
+   * composed without a Home side). Absent: the Home's single Agent runtime (`pluginAgentRuntime`), and no service without a Home.
+   */
+  reviewPorts?: () => import("./plugin-reviews-service.js").PluginReviewsHostPorts | undefined;
+  /**
    * The Host's own declaration of a definition's library in the Home (`databases.home`): given only for a definition object the
    * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
    * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
    * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
    * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
-   * from its install record (`record`). Only these are refused there: a Manifest that declares `project_rows` for such a library,
-   * and a missing install record or one for another plugin id. A sandboxed definition that declares a library in the Home is
-   * refused in a project's platform before this is asked, unless it is a dual project half (`openDeclaredLibrary`). Needs `home`.
+   * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
+   * refused in a project's platform before this is asked. Needs `home`.
    */
   databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;
   /**
@@ -58,8 +64,6 @@ export interface PluginHostExecutorOptions {
    * library at the scope's `<partition root>/libraries/<store>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /** The Host's checked start list identifies a dual project half; absent Home services are not redeemed for that half. */
-  dualInstance?(definition: PluginDefinition): boolean;
   /**
    * The project's library, where a plugin whose Manifest declares `databases.project` gets its own tables
    * (`services.project_database`); absent or `null`: none, and such a plugin does not start.
@@ -80,6 +84,13 @@ export interface PluginHostExecutorOptions {
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
    */
   record?(installId: string): PluginInstanceRecord | null;
+  /**
+   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table and its approval into the partition's
+   * approval store, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
+   * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
+   * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
+   */
+  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
   /**
    * The pages of a running plugin read again (`PluginPlatform.invalidateView`): what a plugin's `services.ui.invalidate` reaches
    * (PG-061). Absent: nothing watches this executor's pages (a developed plugin, a bare executor in a test), and the call does nothing.
@@ -136,7 +147,11 @@ export class PluginHostExecutor implements PluginExecutor {
     // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
     if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
     // A sandboxed installation that keeps no data keeps no files either (S-64); one that keeps it leaves its folder to the same installation id.
-    if (record.execution === "sandbox" && !record.retain_private_data) removeSandboxOwnerFiles({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
+    if (record.execution === "sandbox" && !record.retain_private_data) {
+      removeSandboxOwnerFiles({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
+      // Its image slots and model choice are the installation's, in the Home: they go once no project has it installed (S-60, S-91).
+      forgetSandboxHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record.install_id);
+    }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record);
     // Its rows in the partition's overview summary table are the platform's, like an authorization: they go on every uninstall (V17).
@@ -250,21 +265,59 @@ export class PluginHostExecutor implements PluginExecutor {
   async commitDatabaseUpgrade(definition: PluginDefinition, change: PluginDatabaseVersionSwitch): Promise<void> {
     const { home, projectLibrary, project_id: projectId, partitionScope } = this.options;
     if (definition.manifest.databases?.partition || change.previous.databases?.partition) {
-      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_id || partitionScope.install_id !== change.current.install_id) {
+      if (!home || !partitionScope || partitionScope.plugin_id !== definition.manifest.plugin_id || partitionScope.install_id !== change.current.install_id || !this.options.commitInstall) {
         throw new ActionError("actions.service_unavailable", "分区插件库升级缺少当前 Home 或分区作用域");
       }
-      // Per-partition libraries upgrade lazily per partition through the dedicated partition upgrade channel (specs/unified-partition-plugins R5), never through a single project's molis-work.db worker.
-      throw pluginErrors.upgrade_required("已安装分区插件库升级尚未接入分区惰性升级通道，不能走项目主库升级路径");
+      const previous = change.previous.databases?.partition, next = definition.manifest.databases?.partition;
+      if (!previous || !next || previous.store_name !== next.store_name) throw pluginErrors.upgrade_validation_failed("新版本换了插件库，不能直接升级");
+      // Ruling (a), batch 109-3: the confirmed switch moves the package's library in every partition that has one, each tried on a copy first,
+      // and only then writes the new edition and its approval. A library that does not pass, or a row that changed meanwhile, refuses the
+      // switch with every library put back. The package's instances in the other partitions were stopped first, so no library is open.
+      const { assertCurrent, ...expected } = change;
+      assertCurrent();
+      home.assertStorageOwner();
+      const libraries = await upgradeSandboxPartitionLibraries(home.directory, definition.manifest.plugin_id, next,
+        { install_id: expected.next.install_id, manifest_digest: expected.next.manifest_digest }, INSTALLED_UPGRADE_LIMITS);
+      try {
+        assertCurrent();
+        home.assertStorageOwner();
+        this.options.commitInstall(expected);
+      } catch (error) {
+        try { await libraries.restore(); } catch (failure) { throw new AggregateError([error, failure], "版本切换没有完成，插件库也没能全部恢复", { cause: error }); }
+        throw error;
+      } finally { libraries.close(); }
+      return;
     }
     if (!definition.manifest.databases?.project) {
       throw pluginErrors.upgrade_validation_failed("当前升级目标未声明项目库，不能走项目库升级通道");
     }
-    if (!home || !projectLibrary?.path) throw new ActionError("actions.service_unavailable", "项目库升级缺少当前 Home 或项目");
+    const commitInstall = this.options.commitInstall, declared = definition.manifest.databases.project.version;
+    if (!home || !projectLibrary?.path || !commitInstall) throw new ActionError("actions.service_unavailable", "项目库升级缺少当前 Home 或项目");
     const { assertCurrent, ...expected } = change;
-    await commitInstalledDatabaseUpgrade({
-      op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
-      platformVersion: PROJECT_DATABASE_BASELINE.version,
-    }, () => { assertCurrent(); home.assertStorageOwner(); });
+    // Batch 109-3: the installation is a row of the Home's one install table, not of the project library. The SQL Worker upgrades the
+    // package's tables, and keeps the approval in the same transaction (the Worker holds the library), then waits at the commit gate; only
+    // then is the Home row written, and the Worker told to commit. A
+    // Worker that never commits after that (killed, or its reply lost) is judged by the library itself: tables still at the earlier version
+    // put the row back, so the installation never names an edition its tables do not have.
+    // The gap itself is recorded first, so a Host that goes away inside it has the row put back at its next start the same way
+    // (`recoverInterruptedLibrarySwitches`, user decision 2026-11-28).
+    const staged: { undo?: () => void; settled?: () => void } = {};
+    try {
+      await commitInstalledDatabaseUpgrade({
+        op: "upgrade-project-database", home: home.directory, path: projectLibrary.path, projectId, target: definition.manifest, change: expected,
+        platformVersion: PROJECT_DATABASE_BASELINE.version,
+      }, () => {
+        assertCurrent();
+        home.assertStorageOwner();
+      }, INSTALLED_UPGRADE_LIMITS, () => {
+        staged.settled = recordProjectLibraryCommit(home.directory, { path: projectLibrary.path, plugin_id: definition.manifest.plugin_id, declared,
+          previous: expected.current, next: expected.next });
+        staged.undo = commitInstall({ ...expected, approval: undefined });
+      });
+    } catch (error) {
+      if (staged.undo && projectTablesVersion(projectLibrary.path, definition.manifest.plugin_id) !== declared) staged.undo();
+      throw error;
+    } finally { staged.settled?.(); }
   }
 
   async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {

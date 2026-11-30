@@ -1,10 +1,9 @@
 import { studioImageInstallation } from './fixtures/builder-workflow-design.js';
 import { openStudioChrome, dedicatedBuilderBrowser } from './fixtures/plugin-builder-browser.js';
 import { serveHomeRuntime } from './fixtures/home-runtime.js';
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
-import { verifyPluginPackageSignature } from '@molis-ai/molis-work-plugin-runtime';
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { studioHarnessRequests, framedStudioPage, isolatedStudioHarness } from "./fixtures/studio-framed-page.js";
-import { pluginPagesFor, sendLocalWebJson, authorizeLocalWebRequest, HomeConsentLedger, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor, sendLocalWebJson, authorizeLocalWebRequest, type LocalMutationState } from "@molis-ai/molis-work-app-local-host";
 import { memoryStorage, proposal, detail, experience, finding, detailUsing, proposalsUsing, detailWithFour, composition, PROPOSALS, CAPABILITY_WORDS, COMPONENT_WORDS, GOALS_CATALOG, until } from './fixtures/builder-workflow-design.js';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
@@ -12,7 +11,7 @@ import type { BuilderAgentRecord, BuilderAgentRequest } from '@molis-ai/molis-wo
 import type { BuildCheckResult } from '@molis-ai/molis-work-contracts/platform/plugin-builder';
 import { DEMO_PROJECT_ID, LocalProjectDatabase, installHostUiText, runBackgroundWork, runWithLocale, seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
 import { assertContract } from '@molis-ai/molis-work-plugin-sandbox';
-import { AgentBuilderStore, AgentBuilderWorkflow, BUILDER_CHOOSE_CAPABILITY, BUILDER_CHOOSE_COMPONENT, BUILDER_PROMPTS, setModelRetryWaits, studioBuildDiagnostic, type AgentBuild, type AgentBuilderPorts, type AgentRelease } from '@molis-ai/molis-work-plugin-studio';
+import { AgentBuilderStore, AgentBuilderWorkflow, BUILDER_CHOOSE_CAPABILITY, BUILDER_CHOOSE_COMPONENT, BUILDER_PROMPTS, setModelRetryWaits, studioBuildDiagnostic, type AgentBuild, type AgentBuilderPorts } from '@molis-ai/molis-work-plugin-studio';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, rmSync, promises as fs } from 'node:fs';
@@ -22,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { agentDefinitionsFor } from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import { builtinRegistrations } from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import { builderInstructions, builderPrompts, handleAgentStudioHttp, releaseAgentStudio } from '../apps/local-host/dist/plugin-builder/agent-surface.js';
-import { pluginControlActions, pluginInstallActions, handleInstalledPluginHttp } from '@molis-ai/molis-work-app-local-host';
+import { pluginControlActions, pluginInstallActions, handleInstalledPluginHttp, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import { currentInstalledPluginHost, ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
 import { imagesActions, IMAGES_ACTION_PERMISSIONS } from '@molis-ai/molis-work-plugin-images';
 import { signedImageService } from './fixtures/signed-image-service.js';
@@ -128,7 +127,7 @@ async function startStudioFixture(t: TestContext, setup: { plugins?: readonly st
     // This existing executable rejects Chrome flags; BuilderBrowser cannot fall back to a personal browser.
     browserExecutable: setup.browserExecutable ?? process.execPath,
     actions: { registry: actions, client: f.host.actionClient(project.reference), inspect: async caller => { const rows = await f.host.inspectActions(caller, project.reference); return reverseDirectory ? [...rows].reverse() : rows; }, project_id: project.project_id },
-    choice: { selectionAvailable: () => false, choose: async question => ({ choice: question.candidates[0]!.key, model: 'scripted', elapsedMs: 0 }) },
+    choice: { selectionAvailable: () => false, choose: async question => ({ choice: question.candidates[0]!.key, model: 'scripted', elapsedMs: 0, confidence: null }) },
     agents: async build => ({ close: async () => {}, records: async () => [], async run(request) {
       const task = JSON.parse(request.task);
       let output = '';
@@ -1583,7 +1582,7 @@ test('through the studio surface: the studio asks Jev the question the person sa
     assert.equal(asked[0], edited, 'it asked the person\'s text, which only the studio\'s ports can bring from the register');
     assert.ok(!asked.includes(COMPONENT_WORDS), 'and not the shipped sentence');
   } finally {
-    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID);
+    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
     store.close(); rmSync(home, { recursive: true, force: true });
@@ -1649,7 +1648,7 @@ test('W2-18-BUILDER-LATE-01: real Host sandbox cleanup cannot delete the resumed
     assert.deepEqual(await send('/builds/' + ready.id + '/call', { componentId: 'notes', binding: 'read', payload: {} }), preview, 'the real preview storage remains after old cleanup finishes');
   } finally {
     arm = false; release.resolve(); mock.mock.restore();
-    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID);
+    await releaseAgentStudio(store, DEMO_PROJECT_ID); await releaseInstalledPlugins(store, DEMO_PROJECT_ID); await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); store.close(); rmSync(home, { recursive: true, force: true });
   }
 });
@@ -1693,7 +1692,7 @@ for (const withdrawal of ['disconnect', 'page'] as const) test('PUB-2 actual HTT
   const options = { store, projectId: DEMO_PROJECT_ID, homeDirectory: home, routePrefix: '/projects/' + DEMO_PROJECT_ID, ...agentStudioFixture(0) };
   const installed = await ensureInstalledPlugins(options);
   installed.storage.set('plugin-builder:agent-built:v1', source.storage.get('plugin-builder:agent-built:v1')!);
-  cleanups.push(() => releaseInstalledPlugins(store, DEMO_PROJECT_ID), () => releaseAgentStudio(store, DEMO_PROJECT_ID));
+  cleanups.push(() => releaseProjectPlugins(store, DEMO_PROJECT_ID), () => releaseInstalledPlugins(store, DEMO_PROJECT_ID), () => releaseAgentStudio(store, DEMO_PROJECT_ID));
   const token = crypto.randomUUID(), mutations = new Map<string, LocalMutationState>(), pages = pluginPagesFor(home);
   const pageId = /"page_id":"([^"]+)"/.exec(isolatedStudioHarness(home, DEMO_PROJECT_ID, token))![1]!;
   cleanups.push(() => pages.close(pageId));
@@ -1732,131 +1731,6 @@ for (const withdrawal of ['disconnect', 'page'] as const) test('PUB-2 actual HTT
   assert.deepEqual(new AgentBuilderStore(installed.storage).versions(source.build.id), []);
   assert.deepEqual(await fs.readdir(join(source.root, 'releases', source.build.id)), [], 'no final version or staging directory survives');
   assert.ok(await fs.stat(join(home, 'config', 'plugin-publisher.json')), 'the identity created while authorized is preserved');
-});
-
-test('SCOPE-1 UI-1 Home checks use the actual target, then physical signed download/import/pin reaches a working Home plugin', { skip: process.platform !== 'darwin', timeout: 240_000 }, async t => {
-  const cleanups: Array<() => Promise<unknown>> = []; t.after(async () => { for (const close of cleanups) await close(); });
-  const f = await serveHomeRuntime(t, { completeText: null }), project = await f.project('Signed publishing');
-  const store = await f.host.withProject(project.reference, runtime => runtime.store), directory = join(f.home, 'browser-test');
-  const browser = await openStudioChrome(directory); assert.ok(browser, 'dedicated browser is required'); cleanups.push(() => browser.close());
-  const fixture = agentStudioFixture(0), actions = f.host.actionRegistry(project.reference), seen: Array<string | null> = [];
-  const probe = (scope: 'project' | 'home'): ActionDefinition => ({ capability_id: 'scope.read', version: 1, operation: 'query',
-    action: { title: 'Scope read', description: 'Observe trusted scope', kind: 'query', scope, audiences: ['user', 'plugin'], permissions: [], subject_kinds: [],
-      input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false }, output_schema: { type: 'string' }, execution: { cost: 'none' } } });
-  const projectProbe = probe('project');
-  const stopProjectProbe = actions.registerProvider({ provider: { provider_id: 't149-project', title: 'Project only', kind: 'system', project_id: project.project_id }, definitions: [projectProbe],
-    handlers: [{ ...projectProbe, handle(caller) { seen.push(caller.project_id ?? null); return 'observed'; } }] });
-  let modelCalls = 0, enabledProjectPlugins = 0;
-  const options: Parameters<typeof handleAgentStudioHttp>[3] & { homeDirectory: string; routePrefix: string } = { store, projectId: project.project_id, homeDirectory: f.home, routePrefix: '/projects/' + project.project_id,
-    ...fixture, browserExecutable: dedicatedBuilderBrowser(), actorId: LOCAL_PERSON_ACTOR_ID, actions: { registry: actions, client: f.host.actionClient(project.reference), inspect: caller => f.host.inspectActions(caller, project.reference), project_id: project.project_id },
-    homeActions: { registry: f.host.actionRegistry(), client: f.host.homeActionClient(), inspect: f.host.inspectActions.bind(f.host), project_id: null },
-    enablePlugin: async () => { enabledProjectPlugins++; throw new Error('A Home check cannot enable a project plugin'); },
-    agents: async (build: AgentBuild) => { const agent = await fixture.agents(build); return { ...agent, async run(request: BuilderAgentRequest) {
-      modelCalls++; const record = await agent.run(request);
-      if (request.role === 'designer') { const answer = JSON.parse(record.output);
-        if (answer.design) { answer.design.operations = answer.design.operations.filter((operation: { id: string }) => operation.id !== 'notes.expand');
-          answer.design.operations.find((operation: { id: string }) => operation.id === 'notes.list').effects.capabilities = ['scope.read'];
-          answer.design.pages[0].parts = answer.design.pages[0].parts.filter((part: { id: string }) => part.id !== 'expand');
-          answer.design.acceptance = answer.design.acceptance.filter((item: { id: string }) => item.id !== 'expand');
-          for (const words of Object.values(answer.design.uiText.locales as Record<string, Record<string, string>>)) delete words['part/expand/submitLabel'];
-          record.output = JSON.stringify(answer); }
-      } else if (request.operationIds?.includes('notes.list')) { const task = JSON.parse(request.task), file = join(build.directory!, task.implementation);
-        await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace('  const rows =', "  await sdk.capability.call('scope.read', {});\n  const rows =")); }
-      return record;
-    } }; } };
-  const mutations = new Map<string, LocalMutationState>();
-  const web = studioHarnessRequests(f.home, project.project_id, f.token);
-  const server = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://localhost');
-    web.handle(request, response, url, options.routePrefix, (local, proof, locale) => {
-      if (url.pathname === '/__t149_studio') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(isolatedStudioHarness(f.home, project.project_id, proof, locale)); return; }
-      if (!authorizeLocalWebRequest(request, response, url, f.token, mutations)) return;
-      return pluginPagesFor(f.home).bind(request, url).then(async release => {
-        if (release) response.once('close', release);
-        return (await handleInstalledPluginHttp(request, response, local, options, proof)) || await handleAgentStudioHttp(request, response, local, options, proof);
-      }).then(handled => { if (!handled) sendLocalWebJson(response, 404, { error: 'not found' }); }).catch(error => sendLocalWebJson(response, 400, { error: String(error) }));
-    });
-  });
-  server.once('close', web.close);
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  cleanups.push(async () => { await releaseAgentStudio(store, project.project_id); await releaseInstalledPlugins(store, project.project_id);
-    await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }); });
-  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port, raw = await browser.page(), page = await framedStudioPage(t, browser, raw);
-  const screenshots = join(process.cwd(), '.impeccable/qa/review/t149'); await fs.mkdir(screenshots, { recursive: true });
-  const ready = async (timeoutMs: number) => {
-    const current = async () => ((await (await fetch(origin + options.routePrefix + '/api/plugin-builder/studio/state')).json()) as { builds: AgentBuild[] }).builds[0]!;
-    const describe = async () => { const build = await current(); return JSON.stringify({ phase: build.phase, error: build.error, checks: build.checks, browser: build.browserResult, steps: build.steps.slice(-5) }); };
-    try { await page.wait(`['ready','failed','paused'].includes(document.querySelector('[data-as-phase]')?.dataset.phase)`, { timeoutMs }); }
-    catch (error) { await raw.screenshot(join(screenshots, 'not-ready.png')); throw new Error(await describe(), { cause: error }); }
-    assert.equal((await current()).phase, 'ready', await describe());
-  };
-
-  await raw.command('Page.navigate', { url: origin + '/__t149_studio' });
-  await page.wait(`document.querySelector('[data-as-model] option[value^="fixture"]')`);
-  await page.evaluate(`(()=>{const select=document.querySelector('[data-as-model]');select.value=[...select.options].find(option=>option.value.startsWith('fixture')).value;select.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-  await page.wait(`document.querySelector('[data-as-model-note]').textContent.includes('预览替身')`);
-  await page.fill('[data-as-input]', '创建一个可以保存并阅读笔记的插件'); await page.click('.as-send');
-  await page.wait(`document.querySelector('[data-as-candidate="board"]')`); await page.click('[data-as-candidate="board"]');
-  await page.wait(`document.querySelector('[data-as-choose="board"]')`); await page.click('[data-as-choose="board"]');
-  await ready(100_000);
-  assert.ok(seen.includes(project.project_id)); const before = modelCalls;
-  const buildId = await page.evaluate<string>(`document.querySelector('[data-as-builds]').value`), info = async () => await (await fetch(origin + options.routePrefix + '/api/plugin-builder/studio/builds/' + buildId)).json() as { build: AgentBuild; versions: AgentRelease[] };
-  await page.click('[data-as-scope="home"]'); await page.wait(`!!document.querySelector('[data-as-action="recheck"]')`);
-  assert.equal((await info()).build.browserResult, undefined); assert.deepEqual((await info()).build.checks, {});
-  await page.click('[data-as-action="recheck"]');
-  await page.wait(`document.querySelector('[data-as-phase]')?.dataset.phase==='failed'`);
-  const failure = (await info()).build.error;
-  assert.ok(failure && typeof failure !== 'string', JSON.stringify(failure));
-  assert.deepEqual(failure.title, { key: 'plugin-builder.agent-studio.build-target-capability-unavailable', args: [{ name: 'capability', kind: 'text', text: 'scope.read' }] });
-  assert.equal(failure.detail, '目标范围没有开放给插件的能力：scope.read');
-  await raw.screenshot(join(screenshots, 'home-check-refused.png'));
-  assert.equal((await info()).versions.length, 0); assert.equal(enabledProjectPlugins, 0); assert.equal(modelCalls, before);
-  assert.equal(await fs.stat(join(f.home, 'config', 'plugin-publisher.json')).then(() => true, () => false), false);
-  stopProjectProbe(); // The kernel intentionally forbids a global and project provider with the same capability id.
-  const homeProbe = probe('home');
-  f.host.actionRegistry().registerProvider({ provider: { provider_id: 't149-home', title: 'Home read', kind: 'system' }, definitions: [homeProbe],
-    handlers: [{ ...homeProbe, handle(caller) { seen.push(caller.project_id ?? null); return 'observed'; } }] });
-  seen.length = 0; await page.click('[data-as-action="recheck"]');
-  await page.wait(`!['failed','paused'].includes(document.querySelector('[data-as-phase]')?.dataset.phase)`);
-  await ready(60_000);
-  assert.ok(seen.length); assert.ok(seen.every(id => id === null), 'Home checks and live preview calls carry the trusted null project identity');
-  assert.equal(modelCalls, before, 'scope checks never call a model');
-  await page.click('[data-as-action="publish"]'); await page.wait(`!!document.querySelector('[data-as-download]')`);
-  await raw.screenshot(join(screenshots, 'home-published.png'));
-  const downloaded = join(directory, 'downloads'); await fs.mkdir(downloaded);
-  await browser.command('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloaded, eventsEnabled: true });
-  const completed = browser.event('Browser.downloadProgress', params => params.state === 'completed');
-  await page.click('[data-as-download]'); await completed;
-  const files = await fs.readdir(downloaded); assert.equal(files.length, 1);
-  const file = join(downloaded, files[0]!), bundle = verifyPluginPackageSignature(JSON.parse(await fs.readFile(file, 'utf8'))).bundle;
-  assert.equal(bundle.payload.manifest.runtime?.scope, 'home'); const pluginId = bundle.payload.manifest.plugin_id;
-  assert.deepEqual(new HomeConsentLedger(f.home).publishers(), []);
-  await raw.command('Page.navigate', { url: f.origin + '/projects/' + project.project_id + '/settings/plugins' });
-  await raw.wait(`!!document.querySelector('[data-plugin-trust-pick]')`);
-  const select = async () => { const doc = await raw.command<{ root: { nodeId: number } }>('DOM.getDocument');
-    const input = await raw.command<{ nodeId: number }>('DOM.querySelector', { nodeId: doc.root.nodeId, selector: '[data-plugin-trust-pick]' });
-    await raw.command('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [file] }); await raw.wait(`document.querySelector('[data-plugin-trust-preview]')?.hidden===false`); };
-  await select(); const shown = await raw.evaluate<string>(`document.querySelector('[data-plugin-trust-preview]').innerText`);
-  assert.ok(shown.includes(bundle.payload.manifest.publisher.signature)); assert.match(shown, /个人|Home/);
-  await raw.screenshot(join(screenshots, 'install-preview.png'));
-  await raw.click('[data-plugin-trust-preview] .mw-btn--secondary'); await raw.wait(`document.querySelector('[data-plugin-trust-preview]').hidden`);
-  assert.deepEqual(new HomeConsentLedger(f.home).publishers(), []); assert.equal(f.host.homePlugins!.installation(pluginId), null);
-  await select(); await raw.fill('[data-plugin-trust-preview] input', 'My local publisher'); await raw.click('[data-plugin-trust-preview] .mw-btn--primary');
-  await raw.wait(`document.querySelector('[data-plugin-trust-preview]').hidden`);
-  assert.equal(f.host.homePlugins!.installation(pluginId)!.execution, 'sandbox');
-  // Its list reads a platform capability, a switch that starts off (BL-701): the person turns it on in Settings.
-  await (await f.host.homePlugins!.ready()).runtime.regrant(f.host.homePlugins!.installation(pluginId)!.install_id, 'capabilities:call', true);
-  const installedRaw = await browser.page(), installed = await framedStudioPage(t, browser, installedRaw);
-  await installed.command('Page.enable');
-  await installed.command('Page.navigate', { url: f.origin + '/plugins/' + pluginId + '?frame=workbench' });
-  await installedRaw.wait(`!!document.querySelector('iframe[data-plugin-frame]')`);
-  await installed.wait(`!!document.querySelector('[data-component-id="editor"] [data-field]')`);
-  await installed.fill('[data-component-id="editor"] [data-field]', 'Saved through the signed Home plugin');
-  await installed.click('[data-component-id="editor"] [type=submit]');
-  await installed.wait(`document.querySelector('[data-component-id="notes"]')?.innerText.includes('Saved through the signed Home plugin')`);
-  await installedRaw.screenshot(join(screenshots, 'home-in-use.png'));
-  await installed.command('Page.reload');
-  await installed.wait(`document.querySelector('[data-component-id="notes"]')?.innerText.includes('Saved through the signed Home plugin')`);
 });
 
 test('RAC-2935 RAC-2936 RAC-2937 real Host negative trials use native refusal, one read fault, retry and isolated cleanup', { ...nativeBuildChecks, timeout: 120_000 }, async t => {

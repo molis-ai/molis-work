@@ -63,7 +63,7 @@ test("RAC-710 forged marks are refused: honest changes still bring companions an
   assert.ok(membership.plugins.includes("feed") && membership.plugins.includes("inbox"), "Inbox comes along whatever the page says");
   assert.equal(Object.hasOwn(membership, "hidden"), false);
 
-  // No built-in is personal since batch 108: whatever the page claims, taking Feed out takes it out, and nothing is listed as hidden.
+  // No built-in is personal since batch 108: whatever the page claims, taking Feed out takes it out.
   const removed = await change("DELETE", "feed", { personal: true });
   assert.equal(removed.status, 200);
   const after = await removed.json() as { plugins: string[] };

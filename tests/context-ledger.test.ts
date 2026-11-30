@@ -105,7 +105,7 @@ function feedHarness() {
   let feed: FeedModule;
   let fail = false;
   db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: (projectId, _type, itemId) => feed.query.exists(projectId, itemId) });
+  const attention = new AttentionModule(db, { exists: (_projectId, _type, itemId) => feed.query.exists(itemId) });
   const open = (api: ContextLedgerApi = ledger, observe?: (sql: string, count: number) => void) => {
     const sql = fromProjectConnection(db);
     const measured = { ...sql, all: <Row = Record<string, unknown>>(query: string, ...params: unknown[]): Row[] => {

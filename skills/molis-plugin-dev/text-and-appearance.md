@@ -2,7 +2,7 @@
 
 插件只写**说什么**；用哪种语言、什么颜色和字体，由平台从上下文给。业务代码只碰两个工具 `t`、`format`（SDK 的 `/ui` 子路径）和语义 CSS 变量：不读语言，不判断皮肤，不为它们改函数签名。
 
-内置、开发预览和签名安装都用同一份词包合同。先用 `molis-work plugin validate` 检查，再用 `molis-work plugin dev` 预览；集成插件在开发入口可选语言。正式工作台切换时，已打开的页面原地换字。
+内置、开发预览与外部安装都用同一份词包合同。先用 `molis-work plugin validate` 检查，再用 `molis-work plugin dev` 预览；集成插件在开发入口可选语言。正式工作台切换时，已打开的页面原地换字。
 
 ## 文字分四类
 
@@ -92,7 +92,7 @@
 背景说明默认收起、按需展开；做决定必需的事实直接留在操作前，不藏进帮助：
 
 - **声明按需帮助**：原生与外部插件在 Manifest 的 `ui.help` 声明主题（`default_topic` 与 `topics[].{ id, title, first_visit_tip?, sections[] }`），全部文案用本插件语言键（`TextRef`），宿主自动在插件页右上挂载统一的 `「帮助」` 入口（关闭回到入口、按 `Esc` 归还焦点、可点「在右栏继续看」移入右侧栏不挡正文）。可用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `uiHelpDeclarationProblems(manifest)` 校验声明，或用 `renderHelpButton` / `renderHelpContent` / `renderHelpFirstVisitTip` 放置自定义入口与可跳过一次的首访提示。
-- **生成与签名沙箱插件**：在 `contract.json` 的 `help` 声明同样结构（`sandboxHelpDeclarationProblems(contract)` 校验）；未单独声明时，宿主渲染器只从已声明的页面和 `effects` 推导真实范围，绝不虚构未声明的能力。
+- **创作台生成与外部插件**：第 `113-5` 批起插件创作台重塑为特化 Coding Agent，与官方及外部插件统一写标准 `PluginDefinition` 与 `manifest.ui.help`（过渡期仍沿用现役声明式合同包的插件暂在 `contract.json` 的 `help` 声明同样结构）；未单独声明时，渲染器只从已声明的能力推导真实范围，绝不虚构未声明的能力。
 - **执行前事实常驻可见**：涉及外部发送、模型/生图计费、权限范围扩大或不可逆删除的操作，用 SDK 的 `renderPreActionFacts`（`.mw-facts`）把事实直接写在按钮之前；合上帮助时这些事实依然可见。生成插件的宿主渲染器也会按操作声明的 `effects` 自动补齐执行前事实。
 - **状态沿用七义与语义令牌**：公开状态对齐平台七义（`可开始`、`进行中`、`等你`、`等别人`、`走不通`、`已完成`、`歇着`），颜色与图标由设计系统语义令牌成对给出，不靠纯色或自造缩写表达状态。
 
@@ -111,10 +111,10 @@
 }
 ```
 
-- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。用 npm 或 pnpm 发布项目时，把 `locales` 放进 `package.json` 的 `files`。[打包与签名](authoring.md#打包与签名)
+- 每种语言一个文件 `locales/<语言>.json`，路径按约定推导。`molis-work plugin pack` 自动带上。用 npm 或 pnpm 发布项目时，把 `locales` 放进 `package.json` 的 `files`。[打包与分发](authoring.md#打包与签名)
 - 语言标记写 `zh`、`en`、`zh-Hant`、`pt-BR` 这样的；`default` 在 `available` 里，不重复，最多 32 种；`ui.locales` 只有这两个键。
 - 不接受旧的 `ui.messages` 或 `ui.translations`，两者单独出现也不接受。
-- Home 库的项目清理说明（`databases.home.project_rows.label`）也可引用本插件的键。默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
+- 所有有状态插件均统一使用独立分区库（`databases.partition`，没有 `databases.home`；`databases.project` 双轨在第 113 批起废除）。删项目确认框里这个插件的那一行（`databases.partition.deletion.label`）等分区清理说明均可直接引用本插件词表键，默认语言必须有这句；它是非空单行、最多 200 字符，无参数与复数。要保留原文时写字符串或 `{ literal }`。
 - `plugin_id` 的最后一段就是键的第一段（上例是 `greeting`），所以它要以小写字母或数字开头、只含小写字母、数字和连字符，不是 `common`（[elements.md](elements.md#身份)）。也别用 `workbench`：平台自己的词用这个名字，开发路径会报 `ui.text_owner_conflict`。
 
 **2. 每种语言一个文件。** `locales/en.json`：
@@ -206,7 +206,7 @@ render() {
 plugin_project="/实际目录/greeting"
 plugin_state="$(mktemp -d)"
 "$molis_cli" plugin validate "$plugin_project/manifest.json"
-"$molis_cli" plugin dev "$plugin_project" "$plugin_state" ui:register --allow-unsigned-development --locale zh
+"$molis_cli" plugin dev "$plugin_project" "$plugin_state" ui:register --locale zh
 ```
 
 开发状态目录必须是新的、空的，或之前 `dev` 用过且带 `.molis-work-plugin-development.json` 标记。各声明语言（如 `zh`、`en`、`ja`）分别跑一次预览可以用同一个目录。普通非空目录会被拒绝，`message` 写「Plugin 开发不能使用非空的普通目录或用户项目目录」。错误码是 `host.plugin_development_directory_occupied`，目录里原有的东西不动；换一个新目录再跑。
@@ -247,7 +247,7 @@ plugin_state="$(mktemp -d)"
 
 成果库类型可以在 `artifacts.produces` 的条目上保留非空 `title` 原文，并用 `title_text` 声明本插件的 `{ "key": "greeting.artifacts.type-title" }`。默认语言文件须有这个键，文字为不超过 80 字的无参单行短句。其他语言缺词时沿默认语言显示。类型名不能取通用词、原文字面引用、参数或复数。成果内容、类型 ID 和版本照原合同写。[成果类型声明](elements.md#artifacts--ports)
 
-集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。签名沙箱集成把语言声明写进现有 `contract.json` 的 `ui.locales`，其 `manifest.json` 与之相符，语言文件同包签名。
+集成插件的连接服务标题、简介、提示、能力标签、链接标题，以及凭据和 OAuth 设置的标签与占位文字，也可以用同一份 `TextRef`。默认语言必须有本插件的每个声明键，这些字段不带参数，也不取复数词条。授权端点、域名、范围、枚举值和设置字段名照原合同写；语言切换不改变授权。所有官方与外部插件统一在 `manifest.json` 的 `ui.locales` 声明语言文件，打包随包分发（零运行期签名与沙箱双轨）。
 
 **权限、读取分组与动作的本地化字段**：除上述字段外，现行公共合同已对权限说明（`permissions[].reason_text`，≤200 字）、读取分组（`read_groups[].title_text` ≤80 字 / `description_text` ≤200 字）与能力目录动作展示（`actions[].action.title_text` ≤80 字 / `description_text` ≤400 字）统一支持可选 `TextRef`，并在 `packages/plugin-sdk` 与 `SandboxPluginContract`（`permission_reasons`、`read_groups[].{title_text,description_text}`、`operations[].{title_text,description_text}`）中对内置、创作台与第三方插件同等开放；所有键均为无参单行短句、默认语言不得缺词，且原文与多语言译文都须遵循本节的白话、无黑话写作规范。
 
@@ -263,21 +263,17 @@ Skill、方法和提示词的长正文每种语言一个文件，缺译文时用
 
 插件代码在 `molis-work` 的进程里运行，Node 版本跟它走。当前 npm 安装包要求 Node 24.15.x，源码树也锁定这个系列。源码树的 `.nvmrc` 写 24.15.0，根 `package.json` 的 `engines` 写 `>=24.15.0 <24.16.0`。contracts 和 SDK 两包自己声明 `>=24`。`import … with { type: "json" }` 在 24.15 能用。入口写成 `.mjs` 时按 ES 模块读，与 `package.json` 的 `"type"` 无关。`validate` 和 `dev` 无需手写 `package.json`，离线安装两包时 npm 会建一个。打包时用 `files` 列出分发文件，Manifest 声明的语言文件自动带上。[离线安装两包](authoring.md#安装版开发入口)
 
-`manifest.json`：
+`manifest.json`（按决定 70 目标形态：唯一 `plugin_uuid` 身份，无 `schema_version` / `host_api_version` / 插件 `version` / `publisher.signature` 与 `consumes` 二次白名单；同分区跨能力默认按 `scope_default` 放行）：
 
 ```json
 {
-  "schema_version": 1,
-  "host_api_version": 1,
   "plugin_id": "com.example.greeting",
-  "version": "1.0.0",
   "name": "Greeting",
   "kind": "integration",
-  "publisher": { "publisher_id": "local-developer", "signature": "local-development-binding" },
   "entrypoints": [{ "deployment": "local", "entrypoint": "./index.mjs" }],
-  "permissions": [{ "permission": "ui:register", "required": true, "reason": "Show the greeting page" }],
-  "capabilities": { "provides": [], "consumes": [] },
-  "artifacts": { "produces": [], "consumes": [] },
+  "permissions": [{ "permission": "ui:register", "reason": "Show the greeting page" }],
+  "capabilities": { "provides": [] },
+  "artifacts": { "produces": [] },
   "ui": {
     "contributions": ["com.example.greeting.main"],
     "locales": { "default": "en", "available": ["en", "zh", "ja"] }

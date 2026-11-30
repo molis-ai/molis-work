@@ -184,11 +184,13 @@ export async function createPackageProject(h: TestHome, name: string) {
   const { project_id } = await h.createProject(name);
   const base = `/projects/${project_id}/api/plugin-trust`;
   return {
+    project_id,
     async install(bundle: PluginPackageBundle) {
       const { preview_id } = await h.web.post<{ preview_id: string }>(base + "/install/preview", { bundle });
       await h.web.post(base + "/install/confirm", { preview_id, consent: true, pin_label: "Prompt test" });
     },
     disable: (plugin_id: string) => h.web.post(base + "/installed/disable", { plugin_id }),
+    overview: async () => (await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview")).plugins,
     async uninstall(plugin_id: string) {
       const { plugins } = await h.web.get<{ plugins: ProjectPluginInstalledView[] }>(base + "/overview");
       const target = plugins.find(row => row.plugin_id === plugin_id)?.uninstall_target;

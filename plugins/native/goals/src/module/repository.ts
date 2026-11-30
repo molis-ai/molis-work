@@ -1,4 +1,4 @@
-import { libraryPartition } from "./library-partition.js";
+import { knownLibraryPartition, libraryPartition } from "./library-partition.js";
 import { storedJson } from "../stored-json.js";
 import { goalApprovalBindings, goalApprovalHistory, type GoalApprovalRules } from "./policy-projection.js";
 import type {
@@ -66,26 +66,35 @@ export class GoalsRepository {
     return this.db.transaction(operation).immediate();
   }
 
-  boardExists(_projectId: string): boolean {
+  boardExists(): boolean {
     return Boolean(this.db.prepare("SELECT 1 AS found FROM boards").get());
   }
 
-  createBoard(_projectId: string, at: string): void {
+  createBoard(at: string): void {
     this.db.prepare("INSERT INTO boards (id, active_goal_id, created_at, updated_at) VALUES (1, NULL, ?, ?)")
       .run(at, at);
   }
 
-  setActiveGoal(_projectId: string, goalId: string | null, at: string): void {
+  setActiveGoal(goalId: string | null, at: string): void {
     this.db.prepare("UPDATE boards SET active_goal_id = ?, updated_at = ?")
       .run(goalId, at);
   }
 
-  clearActiveGoalIfMatches(_projectId: string, goalId: string, at: string): boolean {
+  clearActiveGoalIfMatches(goalId: string, at: string): boolean {
     return this.db.prepare("UPDATE boards SET active_goal_id = NULL, updated_at = ? WHERE active_goal_id = ?")
       .run(at, goalId).changes > 0;
   }
 
+  /**
+   * Whether the partition a caller names is this library's: its rows are that partition's alone, stamped with it as `getGoal` stamps them.
+   * A library that names no partition yet holds nothing for any caller.
+   */
+  private holds(projectId: string): boolean {
+    return projectId === knownLibraryPartition(this.db);
+  }
+
   getBoard(projectId: string): GoalsBoardRecord | null {
+    if (!this.holds(projectId)) return null;
     const row = this.db.prepare("SELECT * FROM boards").get() as Row | undefined;
     return row ? {
       project_id: projectId,
@@ -111,6 +120,7 @@ export class GoalsRepository {
   }
 
   listGoals(projectId: string): GoalRecord[] {
+    if (!this.holds(projectId)) return [];
     const rows = this.db
       .prepare("SELECT *, rowid AS stored_row FROM goals ORDER BY priority DESC, created_at, goal_id")
       .all() as Row[];
@@ -131,6 +141,7 @@ export class GoalsRepository {
   }
 
   listRelations(projectId: string, goalId?: string): GoalRelationRecord[] {
+    if (!this.holds(projectId)) return [];
     const rows = goalId == null
       ? this.db
         .prepare("SELECT * FROM goal_relations ORDER BY created_at, relation_id")
@@ -162,6 +173,7 @@ export class GoalsRepository {
   listPolicyHistory(projectId: string) { return goalApprovalHistory(this.approvalRules(projectId, true)); }
 
   getRelation(projectId: string, relationId: string): GoalRelationRecord | null {
+    if (!this.holds(projectId)) return null;
     const row = this.db
       .prepare("SELECT * FROM goal_relations WHERE relation_id = ?")
       .get(relationId) as Row | undefined;

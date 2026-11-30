@@ -1,4 +1,5 @@
 import { isRecord } from "./json-value.js";
+import { textRefProblems } from "./ui/text-ref.js";
 // The shape of a Manifest's `image_generation` (PG-102), `local_tools` (PG-112) and `runtime` (PG-011):
 // the image connections a plugin uses, the command-line tools it looks for and where it runs. Only the shape is checked here. Whether the Home's store registry holds the directory or namespace as
 // this plugin's own is for the Host to check when it starts the plugin.
@@ -17,6 +18,7 @@ const LOCAL_BINARY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 /** `~/…` or an absolute path; characters that are not part of a plain path are refused. */
 const LOCAL_DIRECTORY = /^(?:~\/|\/)[A-Za-z0-9._\/ -]{1,300}$/u;
 const RUNTIME_FIELDS = new Set(["scope"]);
+const LOCAL_ACCESS_FIELDS = new Set(["files", "network", "reason_text"]);
 const IMAGE_FIELDS = new Set(["store_name", "read_permission", "write_permission", "generate_permission"]);
 
 export function imageGenerationDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
@@ -79,6 +81,22 @@ export function runtimeDeclarationProblems(value: unknown): string[] {
   const unknown = Object.keys(value).filter(field => !RUNTIME_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`runtime 不认这些字段：${unknown.join("、")}`);
   if (value.scope !== "home") problems.push("runtime.scope 只能写 \"home\"（项目级插件不写 runtime）");
+  return problems;
+}
+
+/**
+ * Manifest `local_access` (batch 113): whether the plugin's own code touches this machine's files or network, and why. Only the shape is
+ * checked; the one question at install and the grant it records are the Host's.
+ */
+export function localAccessDeclarationProblems(value: unknown): string[] {
+  if (value === undefined) return [];
+  if (!isRecord(value)) return ["local_access 必须为对象"];
+  const unknown = Object.keys(value).filter(field => !LOCAL_ACCESS_FIELDS.has(field));
+  const problems = unknown.length > 0 ? [`local_access 不认这些字段：${unknown.join("、")}`] : [];
+  if ((value.files !== undefined && typeof value.files !== "boolean") || (value.network !== undefined && typeof value.network !== "boolean")) {
+    problems.push("local_access.files 与 local_access.network 只能写 true 或 false");
+  }
+  if (textRefProblems(value.reason_text).length > 0) problems.push("local_access.reason_text 要写成文字引用，说明插件为什么要直接用本机文件或网络");
   return problems;
 }
 

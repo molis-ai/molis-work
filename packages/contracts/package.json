@@ -82,6 +82,22 @@
       "types": "./dist/platform/object-link.d.ts",
       "import": "./dist/platform/object-link.js"
     },
+    "./platform/plugin-identity": {
+      "types": "./dist/platform/plugin-identity.d.ts",
+      "import": "./dist/platform/plugin-identity.js"
+    },
+    "./platform/permissions": {
+      "types": "./dist/platform/permissions.d.ts",
+      "import": "./dist/platform/permissions.js"
+    },
+    "./platform/refresh": {
+      "types": "./dist/platform/refresh.d.ts",
+      "import": "./dist/platform/refresh.js"
+    },
+    "./platform/asset-ref": {
+      "types": "./dist/platform/asset-ref.d.ts",
+      "import": "./dist/platform/asset-ref.js"
+    },
     "./platform/loopback": {
       "types": "./dist/platform/loopback.d.ts",
       "import": "./dist/platform/loopback.js"

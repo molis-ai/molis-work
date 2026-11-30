@@ -77,7 +77,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 /** 作用域的稳定字符串键，持久化与 onRevoked 事件里用这个。 */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 export function permissionScopeKey(scope: PermissionScope): PermissionScopeKey;
-/** 主体到主体键：plugin:<uuid> | assistant | coding | schedule:<task_id> | workflow:<id> | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
+/** 主体到主体键：plugin:<uuid> | assistant | subagent | scheduled_task:<task_id> | workflow:<id> | system:unbound | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
 export function subjectKeyOf(subject: PermissionSubject): string;
 /** 撤权事件的形状，onRevoked 的入参（守 C-09）。 */
 export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly grantId: string }
@@ -178,6 +178,8 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 
 - `PermissionSubject` 加 `{ kind: "workflow"; workflowId?: string }`。§2.3 把工作流列为跨时间模块，但 §2.4 的主体里没有它。
+- `PermissionSubject` 与 `CallPrincipal` 去掉 `coding`，`schedule` 改名 `scheduled_task`（2026-11-30，实施时 `pnpm health:check` 的「平台源码点名插件」一项指出）：Coding 是插件，平台合同不点名任何插件，插件发起的 AI 工作（含 Coding 的跑）一律按 `{ kind: "plugin", plugin_uuid }`，主体键 `plugin:<uuid>`，与别的插件同等；`scheduled_task` 指平台调度器的定时任务，不是 Schedule 插件。项目信任档本来就按分区与目录判，不按主体，所以去掉 `coding` 不改变「高效工作区」的效果。
+- `PermissionSubject` 加 `{ kind: "system" }`，主体键 `system:unbound`：平台自身、不持有任何授权，退到它只会落到「问」（见上文对接上游一条）。`recordGrant` 的输入加可选 `effect`，审卡上「拒绝并记住」靠它写显式拒绝。
 - 区分两种 MCP：`{ kind: "mcp"; serverId }` 指 Molis 调用的外部 MCP 服务，`{ kind: "mcp_client"; clientId }` 指从外部接进来调 Molis 的客户端（如 Claude Code，`BLIND-14` 的同域默认放行针对后者）。
 - §2.4 注释里能力名的举例 `workspace:auto`、`surface:act` 改为 `trust:workspace-auto`、`operate:surface`（第 2.3 节：`workspace:`、`surface:` 下已有插件可声明的权限，平台写入的能力不能和它们同前缀）。
 - 不加 `PermissionDecision.prompt.batchable`，总规范 §2.4 同步删掉：用户 11-29 定了，AI 连着要做几件需要同意的事时，一件一张卡、逐件按，不做「全部允许」，这个字段没有消费者（U 线请求 3）。
@@ -215,9 +217,8 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
-  | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parent_run_id: string }
-  | { readonly kind: "schedule"; readonly task_id: string }
+  | { readonly kind: "scheduled_task"; readonly task_id: string }
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }
@@ -253,6 +254,19 @@ local_access?: { readonly files?: boolean; readonly network?: boolean; readonly 
 ```
 
 SDK `manifest.ts` 接受并校验它的形状。`113-3A` 合入后没人读它，行为不变；X 线波 3 落拦法与安装时那一问，U 线照它做安装确认与「权限与放行」页。
+
+**两项授权可单项撤销（总规范 §3.4，用户 11-29；统筹 11-30 对照第 109 批后确认）。** 安装时同意的 `local:files`、`local:network` 在「权限与放行」页逐项可见、逐项可撤，插件保持启用；不是第 109 批「不想用就停用或卸载」那样只能整体处理。合同这一半如下，界面写法归 U，给作者的写法随 `113-5` 实施 PR 同步进 `skills/molis-plugin-dev/`：
+
+1. **撤销后切到无授权的运行方式。** 本人撤掉任一项（`revoke(grantId)`），插件就按 §3.4 第 3 条照没声明 `local_access` 的插件那样运行：代码碰不到那一项，其余照常，插件不停用。
+   - 即时生效，撤后零后续写入（`C-09`）：`onRevoked` 返回之前，持有授权的那份运行已停下或已碰不到文件 / 网络，之后的调用只进无授权的那份；进行中的那次调用被取消。已经交给操作系统的单次原子写可能已完成，那不算撤后写入。
+   - 怎样切（重启到无授权实例，或别的最轻做法）由 X 在 `113-5` 定，和 §3.4 第 3 条的拦法一起；本稿只定语义与归属。
+2. **插件能查到自己现在有没有这两项。** 由 X 在 `113-5` 随拦法一起给插件上下文一个只读口，形如 `localAccess(): { files: boolean; network: boolean }`，读的是统一权限服务里当下的授权（不是安装时的快照），作者据此在自己界面上说清楚「本机文件已被关掉」，而不是只等调用被拒。类型随那个 PR 进 `platform/plugin-host-services`，不进 `113-3A`（没有实现方的接口不先放）。
+3. **被拒时的错误码。** 插件代码没有授权却去碰文件或网络，拒绝是 `plugin.local_access_not_granted`（`forbidden` 类，`details.access` 为 `"files"` 或 `"network"`），归 `plugin` 前缀（`packages/plugin-runtime`，见 `tooling/gates/error-owners.json`），由宿主出口按当前语言转译为 `common.error.plugin.local_access_not_granted`，三语同加。码与词条随拦法一起在 `113-5` 落（零死代码：没人抛之前不先登记）。
+4. **「重新允许」是本人在可信界面的动作，行为即授权。** 落同一条 `recordGrant({ scope, subjectKey: "plugin:<plugin_uuid>", capability: "local:files" | "local:network", origin: "action_as_grant", source: "ui_toggle" })`，不另建表、不再弹安装那一问；切回有授权的运行方式同第 1 条反过来，由 X 定。
+5. **第 109 批要替换的地方**（P 定语义，X 让出文件，U 改界面）：
+   - 安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（「不想用时可以随时停用或卸载」，`apps/workbench/src/package-install-card.ts`，三语）：对声明了 `local_access` 的插件，改为说清这两项可以单独关掉；
+   - `apps/local-host/src/plugin-install-actions.ts` 里 `plugins.install.confirm` 的动作说明「不想用就停用或卸载」同改；
+   - 第 109 批删掉了逐项授权开关与「这项权限有没有打开」的运行时检查（安装即授权），这一条对 Manifest `permissions[]` 照旧成立；只有 `local:files`、`local:network` 两项按 §3.4 走统一权限服务的逐项撤销，不恢复别的逐项开关。
 
 ### 2.6A 资产引用
 
@@ -334,6 +348,7 @@ SDK 的 `plugin-uuid.ts` 一并给 `mintAssetUuid()`。`113-3A` 合入后没人�
 | 21 | 提示词 `override_policy`/`PromptOverridePolicy` | `platform/model-prompts.ts`、`platform/plugin-agent.ts`、`services/agent-definitions.ts` | `internal?: true`（第 12.2 节） | U（资产 ③ 提示词整片归 U：设置里的提示词页与 `apps/local-host/src/agent-definitions/`），R 合审；U 同 PR 删已无人使用的 `AgentPromptRevision`，合同台合审 | `apps/local-host/src/agent-definitions/` 4 个文件、`apps/workbench` 2 个（都是 U）、测试 3 个（含 `security-invariants-protected-prompts.test.ts`，T 合审） |
 | 22 | X 线对账点名的：`plugin-trust.ts` 整个文件、`publisher_trust`（并入第 3 行）；`actions.provider_ambiguous`（同名一并返回全部候选后不再报错）；`action-subjects.ts` 里的 `actions.subject_ambiguous`；Manifest `ui.embedded_plugins` | `platform/plugin-trust.ts`、`action-client.ts`、`action-errors.ts`、`action-subjects.ts`、`plugin-manifest.ts`、`ui.ts` | 无 | X：`plugin-trust.ts` 与 `publisher_trust` 在 W2 去签名 PR；其余在波 3，`provider_ambiguous` 与 `provider_id` 合并同 PR，`embedded_plugins` 随单扩展进程；删 `tooling/gates/error-owners.json` 与 `action-errors.ts` 里的错误码，由最后一个还在抛它的 PR 删（`subject_ambiguous` 在 `action-subjects.ts` 与 `artifact-pins.ts` 两处抛，X 与 A 的第 ⑤ 步谁后合谁删） | X 自己的宿主与目录代码；`artifact-pins.ts` 里那处 `subject_ambiguous` 随第 17 行删 |
 | 23 | 存储线对账点名的：`PluginDatabaseDeclaration` 的 `project`/`home` 两种（只留 `partition`，路径键改 `plugin_uuid`）；总览、搜索、到期读合同的上限常量（`OVERVIEW_ROW_LIMIT`、`OVERVIEW_READ_LIMIT`、`SEARCH_ENTRIES_PAGE_LIMIT`，到期的 `RUNS_UPCOMING_LIMIT`/`RUNS_MISSED_LIMIT`，以 S 线清单为准）；`PLUGIN_ROUTE_STREAM_LIMITS` | `plugin-database.ts`、`plugin-overview.ts`、`search-sources.ts`、`scheduled-runs.ts`、路由合同 | `pluginLibraryPath(uuid)`；`PageRequest`/`Page<T>`；流式路由与 `BlobHandle` | S，波 2～3，各自底座的 PR 里连消费者一起改；`BlobHandle` 先由合同台按新增类合 | S 自己的底座；X 换宿主里的调用点；B 六个迁库插件 |
+| 24 | 第 109 批「安装时同意的本机文件 / 网络不能逐项收回，只能停用或卸载」：安装单文案 `workbench.package-install-card.switch-off-or-uninstall-anytime`（三语）与 `plugins.install.confirm` 的动作说明 | `apps/workbench/src/package-install-card.ts`、三语词条、`apps/local-host/src/plugin-install-actions.ts` | `local:files`、`local:network` 在「权限与放行」页逐项可撤，插件保持启用（第 2.6 节「两项授权可单项撤销」） | P 定语义，X 在 `113-5` 随 `local_access` 的拦法让出文件，U 改安装单与权限页 | 只这两项；Manifest `permissions[]` 的安装即授权不变 |
 
 第 109 批已经删掉的不再列（2026-11-30 按合入后的 main 核过）：`project_reach`、`readable_project_ids`、`runtime.dual_instance`、权限的 `required`、`project_rows`、`artifact_join`、`PluginInstalledPermissionView`、`approved_capability_ids`、`PluginRuntimeApi.regrant`、`home_source`、`PLUGIN_REVIEW_KINDS`、退役的 `plugins.*` 动作、平台合同里的 Git 操作类型（`gitOperation*`、`GIT_RESULT_*`）。`PluginRegistration.runtime` 没删，变成了 `never`，旧形状在 `HostSurfaceRegistration.runtime`（第 13 行）。
 

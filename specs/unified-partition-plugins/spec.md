@@ -213,6 +213,8 @@
 
 ## 7. 推送（Push）契约
 
+> **2026-11-30 [决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72) ①：推送改为「发布 + 引用」，本节 7.2～7.4 中的副本复制、三步提交与私有回执、`push_superseded`、`S-push-ledger-repair`、再推覆盖与冲突规则作废**，以[第 111 批](../post-anticorruption-roadmap/reference/batches/111.md)为准；本节由 `111-3` 改写成终态。7.1 的插件声明改为「可发布的对象种类 + 按资产 UUID 只读显示 + 另存成本插件对象」。
+
 ### 7.1 插件声明（可选；纯工具插件不声明）
 
 ``ts
@@ -415,7 +417,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | **[`108`](../post-anticorruption-roadmap/reference/batches/108.md)（UPP-B2 原 Home 插件与总览）** | Todo、`112-2` 瘦身分表后的 Jelly、Cognia、Images、Issues 改分区作用域与 `databases.partition`；提醒/日程/队列改到期登记；本人级设置迁 `personSettings`；个人空间总览上线（含原 `64-3` 跨项目个人视图）与门禁 G4 | `personal:true`、`hidden`/exclusions、Todo `placement`/墓碑表（`project_reach` 与 S-74 留 `109`） | `107`、`112` |
 | **[`109`](../post-anticorruption-roadmap/reference/batches/109.md)（UPP-B3 主库、双实例归零与 Git 迁入）** | Goals、Coding、Risk、Schedule、Inbox、Feed（证据归 `horizontal/evidence`）、Work Brief、删主库业务表 `project_id`（Diff 无存储，不涉及）；**Workspace Git + `projects.workspace.writers.*` 迁入 `plugins/native/git`**（`S-git-plugin-command-scope`、开放审查种类保留第 99 批 `#2244` `install_id` 隔离、Coding/Diff 无 Git 降级）；第三方沙箱包开放 `databases.partition` | 分区主库业务表 `project_id`（U3）、**全部 `dual_instance`**、Feed/Work Brief Home 半、普通插件 `runtime.scope:"home"`、`outsideBuild`→`projectReachablePlugins`、`home-package-admission`、`databases.home.project_rows`、跨库 `artifact_join`、`project_reach`／S-74 跨项目读、旧双套装配、宿主 `workspace-git*.ts`、沙箱 `homeDatabase`/`--scope home` | `108` |
 | **[`110`](../post-anticorruption-roadmap/reference/batches/110.md)（UPP-B4 放置/同步/搜索/MCP）** | 放置删 `HOME` 分支；个人助理在个人空间传真实 `"personal"` 分区号，记忆/角色拆清本人全局层 vs 个人空间分区；同步范围收敛为 4+2、Clean v1 保 v1 拍平、分区启用清单独立种类（V4）、基于 Home 单安装表的零唤醒发现与门禁 G5；搜索分区标注；MCP `S-mcp-personal-binding` | `project_id===null` 业务含义、`home-with-projects`/`projects` 同步范围、`personal-plugin-sync`/`personal-artifact-sync` 接收自动建项目/启用 | `109` |
-| **[`111`](../post-anticorruption-roadmap/reference/batches/111.md)（UPP-C 推送、界面与收尾，允许拆 3 个串行 PR）** | 存储三库原子提交升级 + 推送全链路（不预记三步+`S-push-ledger-repair`、>256 KiB Blob Handle 分片、CAS 对副本与全部 `push_superseded` 持有保护、引用 `remap`/`strip`、仅同步最近 1 版旧版、助理按目标项目授权）；14 个有业务对象插件一次完成 `push` 声明与沙箱同路支持；界面先定样后落地（`36A` 左上角切换器置顶个人空间、首屏引导首卡壳层、8 类市场、按需懒加载推送/冲突/撤回弹窗与存储占用页、快捷记到个人空间）；焊死 **G1～G5** 门禁与文档更新；旧开发 Home 按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)直接删掉干净重建（操作线上个人云同步空间前先确认） | 剩余旧合同字段 | `110` |
+| **[`111`](../post-anticorruption-roadmap/reference/batches/111.md)（UPP-C 推送、界面与收尾，允许拆 3 个串行 PR；推送已按决定 72 改为发布 + 引用，本行原文作废，以批次文件为准）** | 存储三库原子提交升级 + 推送全链路（不预记三步+`S-push-ledger-repair`、>256 KiB Blob Handle 分片、CAS 对副本与全部 `push_superseded` 持有保护、引用 `remap`/`strip`、仅同步最近 1 版旧版、助理按目标项目授权）；14 个有业务对象插件一次完成 `push` 声明与沙箱同路支持；界面先定样后落地（`36A` 左上角切换器置顶个人空间、首屏引导首卡壳层、8 类市场、按需懒加载推送/冲突/撤回弹窗与存储占用页、快捷记到个人空间）；焊死 **G1～G5** 门禁与文档更新；旧开发 Home 按[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)直接删掉干净重建（操作线上个人云同步空间前先确认） | 剩余旧合同字段 | `110` |
 
 门禁改动要用户批的（AGENTS 红线）：新增防回流门禁（9.3）、改写 `scripts/gates/dual-instance.mjs`、页面资源单次涨超 10 KB 或新增资源（推送与冲突确认框）。工作量提示：插件里 `WHERE … project_id = ?` 约 256 处；C 批的推送声明 14 个插件，本身就是 L。
 

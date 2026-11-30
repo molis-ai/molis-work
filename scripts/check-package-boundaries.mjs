@@ -273,10 +273,8 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
       errors.push(`plugins/official-integrations/${name}/package.json: install package must include manifest.json`);
     }
     const entrypoint = fs.readFileSync(path.join(pluginRoot, "src/index.ts"), "utf8");
-    for (const identity of [manifest.plugin_id]) {
-      if (typeof identity === "string" && !hasInText(entrypoint, JSON.stringify(identity))) {
-        errors.push(`plugins/official-integrations/${name}: source Manifest differs from manifest.json identity`);
-      }
+    if (typeof manifest.plugin_id === "string" && !hasInText(entrypoint, JSON.stringify(manifest.plugin_id))) {
+      errors.push(`plugins/official-integrations/${name}: source Manifest differs from manifest.json identity`);
     }
   }
 

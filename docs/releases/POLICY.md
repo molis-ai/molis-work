@@ -22,6 +22,48 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 动作、提示词、角色、方法、库与文件格式的版本号写在用它的地方，不再有中央版本表、生成步骤或「是否绕过版本表」的检查（`tooling/versions.json`、`scripts/generate-versions.mjs`、`scripts/gates/version-declarations.mjs`、`scripts/gates/initial-versions.mjs` 随第 113 批 `113-2` G1 退役，决定 70）。代码里残留的 `/* @version <key> */` 注释只是说明、不再被任何脚本读取，随 `113` 波 1 机械清理删除；插件、Skill、Character 与动作的版本号本身随 `113-5`/`113-6` 取消。
 
+**信封前缀。** 信封前缀解封时按整串比较，升版本后旧密文打不开，所以要连同读取旧前缀一起设计。
+
+本次候选是 0.1.0。各载体：
+
+| 载体 | 位置 | 规则 | 谁核对 |
+| --- | --- | --- | --- |
+| 根包 | `package.json` | 产品版本的来源；发布核对从这里读产品版本 | 脚本 |
+| 桌面端、Tauri | `apps/desktop/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop` | 等于产品版本 | 脚本 |
+| 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`connector-mcp.ts` 的两处 `Client`）的版本、Codex 会话传输的 `clientInfo.version`（`horizontal/runtime-host` 不持有版本，宿主在 `session-runtime-resources.ts` 以 `clientVersion` 选项传入）。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
+| 发布说明与 CHANGELOG | `docs/releases/v<版本>.md`、`docs/releases/CHANGELOG.md` 里的 `[<版本>]` 一节 | 当前产品版本两者都有；CHANGELOG 第一节永远是 `[Unreleased]` | 脚本 |
+| 工作区包 | 每个 `pnpm-workspace.yaml` 列出的包 | 私有，版本固定 0.0.0；它们不单独发布，随产品一起构建 | 脚本 |
+| 内置插件 Manifest | `plugins/native/*/src/manifest.ts` 的 `version` | 等于产品版本。当前内置插件（以 `plugins/native/*` 为准，不在这里写死个数）统一为 0.1.0；Runtime 对 `bundled` 插件始终跟随当前构建（第 7 节），其安装身份与私有数据保留。官方集成、示例和第三方插件不在此范围 | 发布核对不再读它（插件版本号随第 113 批 `113-5`/`113-6` 取消）；构建后的 `BUILTIN_PLUGIN_CATALOG` 仍由 `tests/plugin-declaration-rules.test.ts` 核对 |
+| 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | 开发规范（第 113 批 `113-2` G1 起不再由门禁强制） |
+
+不属于这份策略的版本：非内置插件（第三方、生成的）的 Manifest 版本由插件自己定；`examples/plugin-sample` 是示例插件，自己的 2.0.0 不是产品版本；`vendor/` 里的包版本跟上游。官方集成（`plugins/official-integrations/*`：GitHub、Gmail、目录连接器、RSS［含 YouTube 频道］）也不属于这份策略：内置插件指 `BUILTIN_PLUGIN_CATALOG` 里的条目（`docs/system/GLOSSARY.md` 第 3.2 节），官方集成另算，它们的 Manifest 版本（写在版本表里，各自独立）。它们通过各自的 `./drivers` 导出驱动、经生成的登记清单由 `apps/local-host/src/builtin-drivers.ts` 与 `apps/local-host/src/integration-registry.ts` 统一装配，没有持久的插件安装记录；所以第 7 节的两种情形不会发生在它们身上。用户 2026-10-08 的决定没有说到它们，这个归类是起草时按上面的口径定的，等用户确认；要让它们也跟产品版本，就把它们并进上表「内置插件 Manifest」一行，并让脚本核对。
+
+## 2. 版本号怎么选
+
+1.0.0 之前按 `0.次版本.补丁` 选，1.0.0 是单独的决定，不由这份策略触发。以下是编号含义的例子，不指定下一次发版号；实际选号须核对已有 release/tag，旧 GoalBoard v0.2.0 仍保留。
+
+- **次版本**（0.1.0 → 0.2.0）：发布里有下列任何一项。对开发机或接入方有不兼容变更（MCP 工具、CLI 参数、环境变量、Skill 名称、插件 Manifest 合同，或开发前阶段 v1 基线不兼容旧开发 Home 需要清空重建）；功能被移除；名称改了。待 1.0.0 对外发布启用阶段二后，持久化库版本升级也在此列。
+- **补丁**（0.1.0 → 0.1.1）：只修问题，不动对外名称或不兼容的合同/存储结构。
+- 补丁发布仍然写 CHANGELOG 和发布说明。
+
+## 3. 什么时候改版本号
+
+常规只在发布 PR 里改，别的 PR 不碰；两次发布之间，main 上的版本是最近一次发布的版本。这条同时适用于产品版本与内置插件清单版本，两者保持统一。第 3 节和第 7 节一起定，用户 2026-10-08 两个都确认了（第 7.6 节）：内置清单等于产品版本之后，两次发布之间不会升版本，每个改了清单（或清单引进的定义）的合并都是一次「同版本不同摘要」（第 7 节的情形二），Runtime 对 `HOST_BUILD_TRUST` 内置插件自动跟随当前构建。
+
+发布 PR 一次做完：改全部载体 → 把 CHANGELOG 的 `[Unreleased]` 改成 `[<版本>] - <日期>` 并另起一个空的 `[Unreleased]` → 写 `docs/releases/v<版本>.md` → 过检查清单 → 合并后在合并提交上打 tag `v<版本>`，再在这个 tag 上手动运行发布工作流（`release-macos.yml` 只有 `workflow_dispatch`；选 tag 运行才会做 `--tag` 核对并发布 GitHub Release，选分支只构建并上传构建产物）。
+
+**同一个版本号会对应不同的构建。** main 上每个提交都叫最近一次发布的版本；安装器遇到版本相同、内容不同时会原子刷新（`docs/installation.md`「安装边界」），每次安装的 `release.json` 记下 `content_digest`（`apps/local-host/src/installer/home-release.ts`）。所以不是从 tag 构建的安装，只说「某提交的构建」，在记录里写提交与 `content_digest`，不说成某个版本。
+
+## 4. 每次发布的材料
+
+- **发布说明** `docs/releases/v<版本>.md`：概述、按主题的变化、架构与安装、**兼容与升级**、发布范围与验证（`v0.2.0.md` 的结构）。兼容与升级写清开发期 Home 是否需要干净重建、Runtime 是否需要重新接入（1.0 起列库版本变更与升级链）。发布范围与验证写真实的全量回归数字和没有验证的东西，已知失败逐条列出。GitHub Release 的正文是工作流自动生成的（`generate_release_notes`），不是这篇发布说明，需要时在 Release 页面里放链接。
+- **CHANGELOG** `docs/releases/CHANGELOG.md`：按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 的写法，每个版本一节，条目按「升级须知（需要动手）、新增、变化、移除、修复」分组。发布说明讲故事，CHANGELOG 做可查的清单；两者不互相复制。
+- **检查清单** [CHECKLIST.md](CHECKLIST.md)：每次发布复制进发布 PR 描述，逐项勾选。
+
+## 5. 数据库版本与产品版本
+
+产品版本不能告诉你一个 Home 能不能被某个构建打开，库版本和基线结构才能。每个库、每类文件的 owner、备份与卸载规则在 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。
+
 **开发前阶段规则（用户 2026-11-26 定）：**
 - 1.0.0 对外发布之前，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。
 - 所有持久化 SQLite 库、插件库与带版本文件一律固定版本 `1`（`upgrades` 保持空；第 113 批起不再由门禁强制，按开发规范守）；结构变动直接原地修改 v1 基线，版本或结构不符时直接拒绝打开（只有 `search/search.db` 这类可重建的派生索引清空重建）；旧本机开发 Home 直接删除并干净重建。

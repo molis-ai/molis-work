@@ -367,13 +367,20 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
   });
 });
 
-// RCPT-383: the new action is a command that only an Agent or an MCP session may call: not a page, a workflow or an installed plugin.
-test("RCPT-383: goals.events.acknowledge is a command for agent and mcp audiences only", () => {
+// RCPT-383: the new action is a command that only an Agent or an MCP session may call (not a page, a workflow or an installed plugin), and
+// it writes under goals:write; the three event reads stay open to the user, Agents, workflows and MCP.
+test("RCPT-383: goals.events.acknowledge is a goals:write command for agent and mcp only, and the event reads keep their audiences", () => {
   const definition = goalsActions.acknowledge;
   assert.equal(definition.capability_id, "goals.events.acknowledge");
   assert.equal(definition.operation, "command");
   assert.deepEqual(definition.action.audiences, ["agent", "mcp"], "no user, workflow or plugin audience");
   assert.equal(definition.action.plugin, false);
+  assert.deepEqual(definition.action.permissions, ["goals:write"]);
+  for (const id of ["goals.events.list", "goals.events.latest", "goals.events.read"]) {
+    const read = Object.values(goalsActions).filter(action => action.capability_id === id);
+    assert.equal(read.length, 1, `${id} is declared once`);
+    assert.deepEqual([...read[0]!.action.audiences].sort(), ["agent", "mcp", "user", "workflow"], id);
+  }
 });
 
 test("BL-1017: when the rig's first close step throws, the web server and Host still close, the directory goes and that error is reported", { timeout: 120_000 }, async () => {

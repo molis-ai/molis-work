@@ -49,6 +49,6 @@ test("UPG-07: the last-used language is a versioned file in the chain at version
   assert.deepEqual(descriptor.file.upgrades, [], "at 1 it has no steps, and the step check above runs anyway");
 });
 
-test("UPG1-07: only the map's version of the secrets file is in the chain: the sealed envelope and the Home payload stay at 1 (user 2026-11-08)", () => {
+test("UPG1-07: the secrets file is in the chain by its map version (user 2026-11-08)", () => {
   assert.ok(homeUpgradeDescriptors().some(descriptor => "file" in descriptor && descriptor.pattern === join("security", "secrets.json")));
 });

@@ -183,47 +183,25 @@ test("Runtime event tools create, configure, report and reopen without Claim or 
     assert.equal(afterInvalid.events.length, beforeInvalid.events.length);
 
     const beforeReject = afterInvalid.events.length;
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.events.report__v1", {
-        project_id: "other-board", goal_id, idempotency_key: "cross-board",
-        events: [{ type_id: "story-delivery", type_version: 1, title: "跨 board", fields: { piece: "不应写入" } }],
-      }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.events.report__v1", {
-        goal_id, idempotency_key: "override-db", database_path: "/tmp/not-this.db",
-        events: [{ type_id: "story-delivery", type_version: 1, title: "覆盖路径", fields: { piece: "不应写入" } }],
-      }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.events.report__v1", {
-        goal_id, idempotency_key: "fake-user", actor_kind: "user",
-        events: [{ type_id: "story-delivery", type_version: 1, title: "伪造用户", fields: { piece: "不应写入" } }],
-      }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.create__v1", {
-        title: "伪造身份", idempotency_key: "fake-actor", actor_id: "user-admin",
-      }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id, project_id }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id, project_id: null }),
-      { code: "actions.input_invalid" },
-    );
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.note__v1", { goal_id, body: "覆盖身份", idempotency_key: "note-undef", actor_id: undefined }),
-      { code: "actions.input_invalid" },
-    );
+    // A board, a database path, a claimed kind or a claimed actor in the arguments is dropped before Goals sees the call (W1-b): each
+    // write is the Session's own, on this project's Goal, and none of those values is kept anywhere.
+    const report = "molis_work_v1_action_goals.events.report__v1";
+    for (const extra of [{ project_id: "other-board", idempotency_key: "cross-board" }, { database_path: "/tmp/not-this.db", idempotency_key: "override-db" },
+      { actor_kind: "user", idempotency_key: "fake-user" }]) {
+      const written = JSON.parse(await mcp.callTool(report, { goal_id, ...extra,
+        events: [{ type_id: "story-delivery", type_version: 1, title: extra.idempotency_key, fields: { piece: "写在本目标" } }] })) as { events: Array<{ actor_id: string }> };
+      assert.equal(written.events.length, 1, extra.idempotency_key);
+    }
+    const madeByClaim = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.create__v1", { title: "伪造身份", idempotency_key: "fake-actor", actor_id: "user-admin" }));
+    assert.doesNotMatch(JSON.stringify(madeByClaim), /user-admin/u);
+    for (const extra of [{ project_id }, { project_id: null }]) {
+      const read = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id, ...extra }));
+      assert.deepEqual(read, JSON.parse(await mcp.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })), JSON.stringify(extra));
+    }
+    await mcp.callTool("molis_work_v1_action_goals.note__v1", { goal_id, body: "覆盖身份", idempotency_key: "note-undef", actor_id: undefined });
     const afterReject = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id }));
-    assert.equal(afterReject.events.length, beforeReject);
+    assert.ok(afterReject.events.length > beforeReject);
+    assert.doesNotMatch(JSON.stringify(afterReject), /other-board|not-this\.db|user-admin|"actor_kind":"user"/u);
 
     const persisted = await managementGoals(host.actionClient(molisWorkHostProjectReference({
       databasePath: project.database_path, projectId: project.project_id,
@@ -470,15 +448,14 @@ test("no-config note and combined report progress persist; implicit focus, illeg
       (error: unknown) => error instanceof ActionError && /幂等|重复|idempot|conflict|冲突/i.test(error.message),
     );
     const prior = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id, limit: 100 }));
-    await assert.rejects(
-      () => mcp!.callTool("molis_work_v1_action_goals.events.report__v1", {
-        goal_id, idempotency_key: "bad-progress",
-        events: [{ type_id: "story-delivery", type_version: 1, title: "应回滚", fields: { piece: "x" } }],
-        progress: { summary: "非法", extra: true },
-      }),
-      { code: "actions.input_invalid" },
-    );
-    assert.equal(JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id, limit: 100 })).events.length, prior.events.length);
+    // A field the progress does not declare is dropped before Goals sees the call (W1-b): the report and its progress are written as declared.
+    const kept = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.report__v1", {
+      goal_id, idempotency_key: "bad-progress",
+      events: [{ type_id: "story-delivery", type_version: 1, title: "进展带多余字段", fields: { piece: "x" } }],
+      progress: { summary: "多余字段被丢掉", extra: true },
+    }));
+    assert.doesNotMatch(JSON.stringify(kept), /"extra"/u);
+    assert.ok(JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id, limit: 100 })).events.length > prior.events.length);
 
     // The session's report is its own word (PWA-144): the person accepts the requirement on the platform before closing.
     await host.withProject(projectRef, runtime => goalApplicationOf(runtime).decide(project.project_id, goal_id, ["ready"]));

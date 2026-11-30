@@ -26,6 +26,13 @@ export function withoutUndeclared(schema: unknown, value: unknown, dialect?: unk
     // `additionalItems`, a 2020-12 schema `prefixItems` with `items`.
     const tuple = Array.isArray(schema.prefixItems) ? schema.prefixItems as unknown[] : Array.isArray(schema.items) ? schema.items as unknown[] : null;
     const rest = tuple ? (Array.isArray(schema.prefixItems) ? schema.items : schema.additionalItems) : schema.items;
+    // A list described only by its `oneOf`/`anyOf`/`allOf` branches (a value that is text, a number or a list of picks, say) keeps what
+    // the one branch it satisfies declares; with more than one, nothing tells which, and it is kept as given.
+    if (!tuple && !isRecord(rest)) {
+      const branches = [...(Array.isArray(schema.allOf) ? schema.allOf as unknown[] : []),
+        ...[schema.anyOf, schema.oneOf].flatMap(list => Array.isArray(list) ? list.filter(branch => satisfies(branch, value, $schema)) : [])];
+      return branches.length === 1 ? withoutUndeclared(branches[0], value, $schema) : value;
+    }
     return value.map((item, index) => tuple && index < tuple.length ? withoutUndeclared(tuple[index], item, $schema)
       : isRecord(rest) ? withoutUndeclared(rest, item, $schema) : item);
   }

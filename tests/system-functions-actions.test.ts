@@ -84,13 +84,15 @@ test("published rules become versioned system actions without a project, preserv
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, definition, { content: "no grant" }), { code: "actions.forbidden" });
     await assert.rejects(client.invoke(caller, { ...definition, version: 9 }, { content: "wrong version" }), { code: "actions.missing" });
     await assert.rejects(client.invoke({ ...caller, project_id: "forged" }, definition, { content: "scope" }), { code: "actions.scope_mismatch" });
-    await assert.rejects(client.invoke(caller, definition, { content: "text", project_id: "forged" }), { code: "actions.input_invalid" });
     options.env.TYPESAFE_API_KEY = "";
     const disconnected = (await client.discover(caller)).find(action => action.capability_id === definition.capability_id)!;
     assert.equal(disconnected.availability.available, false);
     await assert.rejects(client.invoke(caller, definition, { content: "no credential" }), { code: "actions.connection_required" });
     assert.equal(calls.value, beforeDenied);
     options.env.TYPESAFE_API_KEY = "fixture-provider-credential";
+    // A project named in the input is dropped before the judgment: it is not recorded under the project it names.
+    await client.invoke(caller, definition, { content: "text", project_id: "forged" } as never);
+    assert.equal(withFunctionsService(home, service => service.listJudgments(), options).some(row => row.subject.project_id === "forged"), false);
     const project = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project-a" });
     await host.actionClient(project).invoke({ ...caller, project_id: "project-a" }, definition, { content: "project content" });
     const history = withFunctionsService(home, service => service.listJudgments(), options);

@@ -663,4 +663,12 @@ test("W1-b: an undeclared field is dropped once, before the handler; the exits s
     assert.deepEqual(tupled.at(-1), ["runtime", { text: "hi" }], pair.capability_id);
     assert.deepEqual(settled.at(-1), { ok: true, undeclared_fields: ["[].project_id"] }, pair.capability_id);
   }
+  // A list told only by its `oneOf` branches (an answer that is text, a number or a list of picks) keeps what the branch it satisfies declares.
+  const answer = { type: "object", properties: { value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "array", items: nested }] } }, required: ["value"] };
+  const picks: ActionDefinition = { ...echo, capability_id: "judgments.picks", action: { ...echo.action, input_schema: answer } };
+  service.registerProvider({ provider: { ...provider, provider_id: picks.capability_id }, definitions: [picks], handlers: [{ ...picks, handle: (_c, input) => { tupled.push(input); return { follow_up: false }; } }] });
+  await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: [{ text: "pick", owner: "forged-owner-value" }] });
+  assert.deepEqual(tupled.at(-1), { value: [{ text: "pick" }] });
+  await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: "plain text" });
+  assert.deepEqual(tupled.at(-1), { value: "plain text" });
 });

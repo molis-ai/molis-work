@@ -86,16 +86,14 @@ test("SKC-05: an Agent or a plugin cannot change a state or import, whatever per
 });
 
 test("SKC-05: settings.set changes one Skill to one of three states from the revision read; the project and the actor never come from input", async () => {
-  const { service, calls } = serving(() => entry);
+  const received: unknown[] = [];
+  const { service, calls } = serving((_, input) => { received.push(input); return entry; });
   const refused: ReadonlyArray<readonly [string, unknown]> = [
     ["an unknown state", { ...setInput, state: "on" }],
     ["enabled as a boolean", { ...setInput, state: true }],
     ["no expected revision", { scope: setInput.scope, install_id: setInput.install_id, skill_id: setInput.skill_id, state: setInput.state }],
     ["a negative revision", { ...setInput, expected_revision: -1 }],
     ["an unknown scope", { ...setInput, scope: "everywhere" }],
-    ["a project named in input", { ...setInput, project_id: "other" }],
-    ["a scope reference named in input", { ...setInput, scope_ref: "other" }],
-    ["an actor named in input", { ...setInput, actor_id: "someone-else" }],
     ["several Skills at once", { ...setInput, skill_id: undefined, skill_ids: ["a", "b"] }],
     ["an empty skill id", { ...setInput, skill_id: "" }],
   ];
@@ -103,14 +101,17 @@ test("SKC-05: settings.set changes one Skill to one of three states from the rev
   assert.deepEqual(calls, []);
   for (const state of ["off", "auto", "manual"]) await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, state, scope: "home" });
   assert.equal(calls.length, 3);
+  // A project, a scope reference or an actor named in the input is dropped (W1-b): the change reaches the owner as the declared one.
+  for (const extra of [{ project_id: "other" }, { scope_ref: "other" }, { actor_id: "someone-else" }]) {
+    await service.invoke(person, reference(skillCatalogActions.setState), { ...setInput, ...extra });
+    assert.deepEqual(received.at(-1), setInput, JSON.stringify(extra));
+  }
 });
 
 test("SKC-05: installing and importing enable nothing: import.confirm takes no state, and a state is set only by settings.set", async () => {
-  const { service, calls } = serving(() => ({ plugin_id: "io.molis.work.import.codex", version: "1.0.0", publisher_key_id: "ed25519:sha256:home" }));
+  const received: unknown[] = [];
+  const { service, calls } = serving((_, input) => { received.push(input); return { plugin_id: "io.molis.work.import.codex", version: "1.0.0", publisher_key_id: "ed25519:sha256:home" }; });
   const confirm = { preview_id: "pv-1", skill_ids: ["meeting-notes"], scope: "project" };
-  for (const extra of [{ state: "auto" }, { enable: true }, { states: { "meeting-notes": "auto" } }]) {
-    await assert.rejects(service.invoke(person, reference(skillImportActions.confirm), { ...confirm, ...extra }), invalid, JSON.stringify(extra));
-  }
   for (const input of [{ ...confirm, skill_ids: [] }, { ...confirm, skill_ids: ["a", "a"] }, { ...confirm, scope: "everywhere" },
     { ...confirm, skill_ids: Array.from({ length: SKILL_LIMITS.skillsPerPackage + 1 }, (_, n) => `s-${n}`) }]) {
     await assert.rejects(service.invoke(person, reference(skillImportActions.confirm), input), invalid);
@@ -118,6 +119,11 @@ test("SKC-05: installing and importing enable nothing: import.confirm takes no s
   assert.deepEqual(calls, []);
   await service.invoke(person, reference(skillImportActions.confirm), confirm);
   assert.deepEqual(calls, ["skills.import.confirm"]);
+  // A state, a switch or states written beside the confirmation are dropped (W1-b): the import still enables nothing.
+  for (const extra of [{ state: "auto" }, { enable: true }, { states: { "meeting-notes": "auto" } }]) {
+    await service.invoke(person, reference(skillImportActions.confirm), { ...confirm, ...extra });
+    assert.deepEqual(received.at(-1), confirm, JSON.stringify(extra));
+  }
   // Under the three reasons that lock a state, settings.set refuses; the rest are reasons to show, not to lock.
   assert.deepEqual([...SKILL_SETTINGS_LOCKED_REASONS], ["plugin_disabled", "publisher_revoked", "resource_invalid"]);
   for (const reason of SKILL_SETTINGS_LOCKED_REASONS) assert.ok((SKILL_UNAVAILABLE_REASONS as readonly string[]).includes(reason));
@@ -130,23 +136,26 @@ test("import.preview reads from one source: a known local Runtime, or a director
     { source: { kind: "path", path: "/Users/someone/.claude/skills" } },
     { source: { kind: "runtime", runtime_id: "codex", directory_id: "d1" } },
     { source: { kind: "project_directory", directory_id: "" } },
-    { source: { kind: "project_directory", directory_id: "d1" }, project_id: "other" },
   ];
   for (const input of refused) await assert.rejects(service.invoke(person, reference(skillImportActions.preview), input), invalid, JSON.stringify(input));
   assert.deepEqual(calls, []);
   await service.invoke(person, reference(skillImportActions.preview), { source: { kind: "project_directory", directory_id: "d1" } });
   await service.invoke(person, reference(skillImportActions.preview), { source: { kind: "runtime", runtime_id: "claude-code" } });
   assert.equal(calls.length, 2);
+  // Another project named in the input is dropped (W1-b): the directory is looked up among this project's own.
+  await service.invoke(person, reference(skillImportActions.preview), { source: { kind: "project_directory", directory_id: "d1" }, project_id: "other" });
+  assert.equal(calls.length, 3);
 });
 
 test("SKC-06: what was named in this round is not an input: a body read carries references only, so no input can claim a manual Skill was named", async () => {
   const { service, calls } = serving((_, input) => ({ results: (input as { refs: SkillRef[] }).refs.map(item => ({ ref: item, ok: false, reason: "not_named" })) }));
-  for (const extra of [{ named: true }, { frozen: [ref] }, { round_skills: [ref] }, { state: "auto" }]) {
-    await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref], ...extra }), invalid, JSON.stringify(extra));
-  }
-  assert.deepEqual(calls, []);
   const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref] }) as { results: Array<{ reason: string }> };
   assert.equal(answer.results[0]!.reason, "not_named");
+  // A claim that the Skill was named, frozen or set, written beside the references, is dropped (W1-b): the answer is the same refusal.
+  for (const extra of [{ named: true }, { frozen: [ref] }, { round_skills: [ref] }, { state: "auto" }]) {
+    assert.deepEqual(await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [ref], ...extra }), answer, JSON.stringify(extra));
+  }
+  assert.equal(calls.length, 5);
 });
 
 // Leaving `off` Skills out for an Agent or a plugin is the Host's (08-7): the input shape lets anyone ask for a state, and grants nothing by it.
@@ -157,10 +166,15 @@ test("SKC-07: one catalog for the Assistant and Coding, filtered by who it appli
     assert.deepEqual(answer.skills.map(item => item.ref), [ref]);
   }
   assert.equal(calls.length, 5);
-  for (const input of [{ applies_to: "both" }, { applies_to: "Designer" }, { states: [] }, { states: ["on"] }, { states: ["auto", "auto"] }, { project_id: "other" }, { scope: "home" }]) {
+  for (const input of [{ applies_to: "both" }, { applies_to: "Designer" }, { states: [] }, { states: ["on"] }, { states: ["auto", "auto"] }]) {
     await assert.rejects(service.invoke(agent, reference(skillCatalogActions.list), input), invalid, JSON.stringify(input));
   }
   assert.equal(calls.length, 5);
+  // The catalog names no scope of its own: a project or a scope in the input is dropped (W1-b), and the list is the caller's.
+  for (const input of [{ project_id: "other" }, { scope: "home" }]) {
+    const answer = await service.invoke(agent, reference(skillCatalogActions.list), input) as { skills: SkillCatalogEntry[] };
+    assert.deepEqual(answer.skills.map(item => item.ref), [ref], JSON.stringify(input));
+  }
 });
 
 test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at once and nothing a caller could use to move a reference", async () => {
@@ -177,8 +191,6 @@ test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at 
     ["a reference with no generation", { refs: [noGeneration] }],
     ["a reference with version 0", { refs: [{ ...ref, version: 0 }] }],
     ["a reference asking for the latest version", { refs: [{ ...ref, version: "latest" }] }],
-    ["a reference claiming a project", { refs: [{ ...ref, project_id: "other" }] }],
-    ["a reference claiming an actor", { refs: [{ ...ref, actor_id: "someone-else" }] }],
     ["a source that is not a plugin", { refs: [{ ...ref, source: { ...ref.source, kind: "system" } }] }],
     ["a single reference instead of a list", { ref }],
   ];
@@ -188,6 +200,11 @@ test("SKC-08: body.read takes 1 to SKILL_BODY_READ_MAX_REFS exact references at 
   const answer = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: most }) as { results: Array<{ ref: SkillRef }> };
   assert.deepEqual(answer.results.map(item => item.ref), most);
   assert.equal(calls.length, 1);
+  // A project or an actor claimed on a reference is dropped (W1-b): the read is of the exact reference, in the caller's own scope.
+  for (const claim of [{ project_id: "other" }, { actor_id: "someone-else" }]) {
+    const read = await service.invoke(agent, reference(skillCatalogActions.readBodies), { refs: [{ ...ref, ...claim }] }) as { results: Array<{ ref: SkillRef }> };
+    assert.deepEqual(read.results.map(item => item.ref), [ref], JSON.stringify(claim));
+  }
 });
 
 test("SKC-08: a reference not read is answered with its reason, item by item, never with another version's body", async () => {
@@ -200,7 +217,6 @@ test("SKC-08: a reference not read is answered with its reason, item by item, ne
     ["a refusal with a body", { results: [{ ref, ok: false, reason: "not_current", body: "# 另一个版本" }] }],
     ["a refusal with an unknown reason", { results: [{ ref, ok: false, reason: "moved" }] }],
     ["a body without its reference", { results: [{ ok: true, name: "会议纪要", body: "# 正文" }] }],
-    ["a body with a notice that it is another version", { results: [{ ref, ok: true, name: "会议纪要", body: "# 正文", version: 3 }] }],
     ["a body over the limit", { results: [{ ref, ok: true, name: "会议纪要", body: "x".repeat(MAX_SKILL_BODY_CHARS + 1) }] }],
   ];
   for (const [what, answer] of answers) {
@@ -217,8 +233,10 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
     "skills/meeting-notes/references/a\u0000.md"]) {
     await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readResource), { ref, path }), invalid, JSON.stringify(path));
   }
-  await assert.rejects(service.invoke(agent, reference(skillCatalogActions.readResource), { ref, path: content.path, project_id: "other" }), invalid);
   assert.deepEqual(calls, []);
+  // Another project named in the input is dropped (W1-b): the resource is read by its reference and path only.
+  assert.deepEqual(await service.invoke(agent, reference(skillCatalogActions.readResource), { ref, path: content.path, project_id: "other" }), content);
+  calls.length = 0;
   for (const path of [content.path, "skills/meeting-notes/scripts/run.py", "skills/meeting-notes/assets/img/logo.png"]) {
     await service.invoke(agent, reference(skillCatalogActions.readResource), { ref, path });
   }
@@ -226,8 +244,7 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
     const { service: other } = serving(() => wrong);
     await assert.rejects(other.invoke(agent, reference(skillCatalogActions.readResource), { ref, path: content.path }), badOutput);
   }
-  const { service: leaking } = serving(() => ({ skills: [{ ...entry, body: "# 正文" }] }));
-  await assert.rejects(leaking.invoke(agent, reference(skillCatalogActions.list), {}), badOutput);
+  // The catalog's answer is the Skills service's own and not closed (W1-b): the service builds each entry from the declared fields and writes no body.
   const { service: offAsUnavailable } = serving(() => ({ skills: [{ ...entry, state: "off", availability: { available: false, reason: "off" } }] }));
   await assert.rejects(offAsUnavailable.invoke(person, reference(skillCatalogActions.list), {}), badOutput);
   const { service: validScenes } = serving(() => ({ skills: [entry], scenes: [{ scene: "coding", name: "Coding", scope: "home" }, { scene: "field-notes", name: "Field Notes", scope: "project" }] }));

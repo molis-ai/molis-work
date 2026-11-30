@@ -114,19 +114,23 @@ test("RAC-190 an input the schemas refuse never reaches the Runtime; the limits 
     ["a session missing", () => actions.invoke(agent.prioritizeSession, [RUNTIME] as never)],
     ["one more argument than declared", () => actions.invoke(agent.cancelMessage, [RUNTIME, "m1", "more"] as never)],
     ["a task id over 500 characters", () => actions.invoke(agent.stopBackground, [RUNTIME, "t".repeat(501)])],
-    ["a sender named in the letter", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, actor_id: "someone-else" } as never])],
     ["an empty letter", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, body: "" }])],
     ["a kind only a Runtime sends", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, kind: "notice" } as never])],
     ["51 attachments", () => actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments: Array.from({ length: 51 }, (_, i) => ({ kind: "artifact", id: `a${i}` })) }])],
     ["a step the letter has not got", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "approve" as never, {}])],
     ["a note over 100,000 characters", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note: "字".repeat(100_001) }])],
-    ["a field the step does not take", () => actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { by: "someone-else" } as never])],
   ];
   for (const [label, call] of refused) await assert.rejects(call(), { code: "actions.input_invalid" }, label);
   assert.deepEqual(seen, [], "no refused input reached the Runtime");
   await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { note: "字".repeat(100_000) }]);
   await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, attachments: Array.from({ length: 50 }, (_, i) => ({ kind: "artifact", id: `a${i}` })) }]);
   assert.deepEqual(seen.map(([name]) => name), ["read", "act", "send"], "the limits themselves are accepted");
+  // A sender named in the letter, or a field the step does not take, is dropped before the Runtime: it gets the declared input only.
+  const accepted = seen.length;
+  await actions.invoke(agent.sendPeopleMessage, [RUNTIME, { ...sent, actor_id: "someone-else" } as never]);
+  await actions.invoke(agent.actOnPeopleMessage, [RUNTIME, "m1", "record", { by: "someone-else" } as never]);
+  assert.ok(seen.length > accepted, "the calls reached the Runtime");
+  assert.doesNotMatch(JSON.stringify(seen), /someone-else/u, "without the undeclared fields");
 });
 
 
@@ -253,9 +257,12 @@ test("RAC-197 the project's work and the sessions' standing are plugin-only acti
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.releaseProjectRound, [RUNTIME, "w1", "x"]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.readSessionStatuses, [RUNTIME, [""]]), { code: "actions.input_invalid" });
-  await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, { ...round, actor_id: "someone-else" } as never]), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "w1"] as never), { code: "actions.input_invalid" });
   assert.equal(seen.length, before, "no refused call reached the Runtime");
+  // An identity named in the round is dropped before the Runtime: it queues the declared round only.
+  await actions.invoke(agent.queueProjectRound, [RUNTIME, { ...round, actor_id: "someone-else" } as never]);
+  assert.ok(seen.length > before);
+  assert.doesNotMatch(JSON.stringify(seen.slice(before)), /someone-else/u);
 });
 
 test("RAC-197 F-horiz-runtime-01: all seven message and background actions enforce (project_id, plugin_id, install_id, actor_id) ownership", async t => {
@@ -583,16 +590,19 @@ test("RAC-199 a round's controls, receipts, recovery, checkpoints and subtasks a
   await assert.rejects(actions.invoke(agent.readWriteChecks, [session, "elsewhere", ["w1"]]), { code: "agent.run_unknown" });
   await assert.rejects(actions.invoke(agent.commandSubagent, [session, { session_id: "s1", run_id: "elsewhere" }, "child", CHILD_STOP]), { code: "agent.run_unknown" });
   await assert.rejects(actions.invoke(agent.controlRun, [session, { session_id: "s2", run_id: "r1" }, { kind: "stop" }]), { code: "agent.run_unknown" });
-  // Nothing but a consuming plugin calls them, and the schemas refuse identity in the input and controls the Runtime has none of.
+  // Nothing but a consuming plugin calls them, and the schemas refuse arguments and controls the Runtime has none of.
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.commandSubagent, [session, run, "child", CHILD_STOP]), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.commandSubagent, [session, run, "child", CHILD_STOP]), { code: "actions.forbidden" }, audience);
   await assert.rejects(actions.invoke(agent.commandSubagent, [session, run, "child", "someone-else"] as never), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.controlRun, [session, run, { kind: "steer", text: "x" }] as never), { code: "actions.input_invalid" });
-  await assert.rejects(actions.invoke(agent.controlRun, [session, run, { kind: "pause", actor_id: "someone-else" }] as never), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.readCommandOutput, [session, { call_id: "c1" }] as never), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.recoverRun, [session, run, 1.5]), { code: "actions.input_invalid" });
   assert.equal(seen.length, before, "no refused call reached the Runtime");
+  // An identity named in a control is dropped before the Runtime: it gets the declared control only.
+  await actions.invoke(agent.controlRun, [session, run, { kind: "pause", actor_id: "someone-else" }] as never);
+  assert.ok(seen.length > before);
+  assert.doesNotMatch(JSON.stringify(seen.slice(before)), /someone-else/u);
 });
 
 /*
@@ -631,14 +641,16 @@ test("RAC-180 reading a session, its rounds, reviews and subtasks, and preparing
   await assert.rejects(actions.invoke(agent.readWriteChecks, [session, "elsewhere", ["w1"]]), { code: "agent.run_unknown" });
   for (const definition of [agent.readRun, agent.readRunReviews, agent.listSubagents] as ActionDefinition[])
     await assert.rejects(actions.invoke(definition, [session, { session_id: "s1", run_id: "elsewhere" }] as never), { code: "agent.run_unknown" }, definition.capability_id);
-  // Nothing but a consuming plugin calls them, and the schemas refuse identity in the input.
+  // Nothing but a consuming plugin calls them, and the schemas refuse arguments they do not take.
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.readSession, [session]), { code: "actions.forbidden" });
   for (const audience of ["user", "agent", "workflow", "mcp"] as const)
     await assert.rejects(localHost.actionClient(reference).invoke(person(audience), agent.readRun, [session, run]), { code: "actions.forbidden" }, audience);
-  await assert.rejects(actions.invoke(agent.readSession, [{ ...session, actor_id: "someone-else" }] as never), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.readRun, [session, run, "someone-else"] as never), { code: "actions.input_invalid" });
   await assert.rejects(actions.invoke(agent.prepareRewind, [session, "checkpoint", "reader", "someone-else"] as never), { code: "actions.input_invalid" });
   assert.equal(seen.length, before, "no refused call reached the Runtime");
+  // An identity named in the session is dropped before the Runtime: the read is of the caller's own session.
+  assert.deepEqual(await actions.invoke(agent.readSession, [{ ...session, actor_id: "someone-else" }] as never), await actions.invoke(agent.readSession, [session]));
+  assert.doesNotMatch(JSON.stringify(seen.slice(before)), /someone-else/u);
 });
 
 /*

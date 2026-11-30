@@ -448,7 +448,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.deepEqual(await actions.client.invoke(caller, readResult, {}), { count: 0, latest: null });
     await assert.rejects(actions.client.invoke({ ...caller, actor_id: "other-user" }, publishResult, {}), { code: "actions.owner_mismatch" });
     await assert.rejects(actions.client.invoke({ ...caller, permissions: [] }, publishResult, {}), { code: "actions.forbidden" });
-    await assert.rejects(actions.client.invoke(caller, publishResult, { actor_id: "developer" }), { code: "actions.input_invalid" });
+    // An identity named in the input is dropped before the plugin sees the call: the read is the caller's own, as without it.
+    assert.deepEqual(await actions.client.invoke(caller, readResult, { actor_id: "other-user" } as never), { count: 0, latest: null });
     const mcp = createActionMcpPorts({ service: actions.client, context: () => ({ actor_id: "external-client", project_id: DEMO_PROJECT_ID, audience: "mcp", permissions: [],
       allowed_actions: [{ ...publicHealth, provider_id: installId }] }), serverInfo: { name: "generated-plugin", version: "1" } });
     const mcpList = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, mcp);

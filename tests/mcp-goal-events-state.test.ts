@@ -92,22 +92,20 @@ test("Runtime state tools record progress and close without applying user identi
       () => runtime!.callTool("molis_work_v1_review_decide", { request_key: "runtime-decide", choice_id: "apply" }),
       (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied",
     );
-    await assert.rejects(
-      () => runtime!.callTool("molis_work_v1_action_goals.progress.record__v1", { goal_id, idempotency_key: "fake-user", actor_kind: "user",
-        based_on_cursor: reported.events[0].journal_seq, summary: "伪造用户",
-      }),
-      // Identity is not an input of any action: the contract rejects it before anything runs.
-      { code: "actions.input_invalid" },
-    );
+    // Identity is not an input of any action: a kind named in the arguments is dropped before Goals sees the call, and the report is the Runtime's own.
+    const faked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record__v1", { goal_id, idempotency_key: "fake-user", actor_kind: "user",
+      based_on_cursor: reported.events[0].journal_seq, summary: "伪造用户",
+    }));
+    assert.doesNotMatch(JSON.stringify(faked), /"actor_kind":"user"/u);
 
     management = new MolisWorkServer("management", connection, null, host);
     const reviews = mcpGoalReviews(management, project_id, project.database_path);
     const original = await reviews.prepare(goalsActions.decide, { goal_id, idempotency_key: "mgmt-decide",
       request_id: asked.decision_request.request_id, selected_option_id: "yes", conclusion: "管理入口确认可以试用",
       effects: [{ kind: "authorize_action", action: "complete" }], scope: { action: "complete" } });
-    // The management entry decides as the person on this machine; it takes no identity from its arguments (§9.5 #6).
-    await assert.rejects(() => reviews.submit({ ...original, actor_id: "manager" } as typeof original), { code: "actions.input_invalid" });
-    const decided = await reviews.submit<GoalEventDecisionResult>(original);
+    // The management entry decides as the person on this machine; an identity in its arguments is dropped before the decision (§9.5 #6).
+    const decided = await reviews.submit<GoalEventDecisionResult>({ ...original, actor_id: "manager" } as typeof original);
+    assert.deepEqual(await reviews.submit(original), { record: decided.record, replayed: true });
     assert.equal(decided.result?.decision.authority_source, "management");
     assert.equal(decided.result?.decision.actor_id, LOCAL_PERSON_ACTOR_ID);
     // The person accepts the requirement on the platform (contract-design §10).
@@ -159,7 +157,7 @@ test("Runtime state tools record progress and close without applying user identi
   }
 });
 
-test("Runtime agree unknown field and omitted close version are rejected with no write", async () => {
+test("Runtime agree with an unknown field and close with an omitted version are refused with no write", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-mcp-goal-events-unknown-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -194,7 +192,8 @@ test("Runtime agree unknown field and omitted close version are rejected with no
         outcome: "新结果",
         independently_verified: true,
       }),
-      { code: "actions.input_invalid" },
+      // The claim of an outside check is dropped before Goals sees the call: the change is then judged on its own, and a new outcome needs the person.
+      { code: "goals.event_agreement.unauthorized_change" },
     );
     await assert.rejects(
       () => runtime!.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-omit", kind: "complete",

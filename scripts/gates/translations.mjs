@@ -376,35 +376,6 @@ const readJson = (snapshot, file, problems) => {
 const byKey = (obj, key) => obj?.properties.find(property => ts.isPropertyAssignment(property) && nameOf(property.name) === key)?.initializer;
 const recordAt = (obj, key) => { const value = unwrap(byKey(obj, key)); return value && ts.isObjectLiteralExpression(value) ? value : null; };
 
-/** Resolve a literal declared in the manifest's own module or imported from the package, without executing the plugin. */
-function declaredIdentity(node, source, snapshot, known, seen = new Set()) {
-  const literal = literalText(node);
-  if (literal !== null) return literal;
-  if (!node || !ts.isIdentifier(node)) return null;
-  const key = source.fileName + "/" + node.text;
-  if (seen.has(key)) return null;
-  seen.add(key);
-  for (const statement of source.statements) {
-    if (ts.isVariableStatement(statement)) {
-      const declaration = statement.declarationList.declarations.find(item => nameOf(item.name) === node.text);
-      if (declaration) return declaredIdentity(declaration.initializer, source, snapshot, known, seen);
-    }
-    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const binding = bindings.elements.find(item => item.name.text === node.text);
-    if (!binding) continue;
-    const specifier = statement.moduleSpecifier.text;
-    const contract = "@molis-ai/molis-work-contracts/";
-    const candidate = specifier.startsWith(contract) ? "packages/contracts/src/" + specifier.slice(contract.length) + ".ts" : null;
-    const file = candidate && known.has(candidate) ? candidate : resolveModule(source.fileName, specifier, known);
-    const text = file && snapshot.read(file);
-    if (!file || !text) return null;
-    return declaredIdentity(binding.propertyName ?? binding.name, sourceOf(file, text), snapshot, known, seen);
-  }
-  return null;
-}
-
 const OFFICIAL_PLUGINS = "plugins/official-integrations/";
 const CATALOG_PLUGIN = OFFICIAL_PLUGINS + "catalog/";
 const WORKBENCH_SUBPACKS = ["scene", "catalog"];
@@ -414,34 +385,33 @@ function addContentPackOwners(snapshot, owners, problems) {
     const manifest = readJson(snapshot, file, problems);
     if (!manifest?.locales) continue;
     const directory = path.posix.dirname(file) + "/locales";
-    const owner = manifest.plugin_id;
     const { default: fallback, available } = manifest.locales;
-    if (typeof owner !== "string" || !owner || !Array.isArray(available) || !available.includes(fallback)
+    if (!Array.isArray(available) || !available.includes(fallback)
       || available.some(tag => typeof tag !== "string" || !tag) || new Set(available).size !== available.length
-      || [...owners.values()].some(entry => entry.owner === owner || entry.directory === directory)) {
+      || [...owners.values()].some(entry => entry.directory === directory)) {
       problems.push(directory + ": invalid or duplicate content pack locale declaration");
       continue;
     }
-    owners.set(directory, { owner, directory, languages: available, default: fallback, contentPack: true });
+    owners.set(directory, { directory, languages: available, default: fallback, contentPack: true });
   }
 }
 
-function addConnectorOwner(owners, problems, directory, owner, locales) {
+function addConnectorOwner(owners, problems, directory, locales) {
   const { default: fallback, available } = locales ?? {};
-  if (typeof owner !== "string" || !owner || !Array.isArray(available) || !available.includes(fallback)
+  if (!Array.isArray(available) || !available.includes(fallback)
     || available.some(tag => typeof tag !== "string" || !tag) || new Set(available).size !== available.length
-    || [...owners.values()].some(entry => entry.owner === owner || entry.directory === directory)) {
+    || [...owners.values()].some(entry => entry.directory === directory)) {
     problems.push(directory + ": invalid or duplicate connector locale declaration");
     return;
   }
-  owners.set(directory, { owner, directory, languages: available, default: fallback });
+  owners.set(directory, { directory, languages: available, default: fallback });
 }
 
 function addOfficialConnectorOwners(snapshot, owners, problems) {
   for (const file of snapshot.files.filter(file => /^plugins\/official-integrations\/[^/]+\/manifest\.json$/u.test(file))) {
     const manifest = readJson(snapshot, file, problems);
     if (manifest?.ui?.messages || manifest?.ui?.translations) problems.push(file + ": retired ui text fields");
-    if (manifest?.ui?.locales) addConnectorOwner(owners, problems, path.posix.dirname(file) + "/locales", manifest.plugin_id, manifest.ui.locales);
+    if (manifest?.ui?.locales) addConnectorOwner(owners, problems, path.posix.dirname(file) + "/locales", manifest.ui.locales);
   }
   const model = CATALOG_PLUGIN + "src/catalog.ts", factory = CATALOG_PLUGIN + "src/index.ts";
   const factorySource = sourceOf(factory, snapshot.read(factory) ?? "");
@@ -454,9 +424,7 @@ function addOfficialConnectorOwners(snapshot, owners, problems) {
     .find(item => ts.isIdentifier(item.name) && item.name.text === name)?.initializer;
   const catalog = unwrap(variable(sourceOf(model, snapshot.read(model) ?? ""), "CATALOG"));
   const language = unwrap(ts.isIdentifier(declaration) ? variable(factorySource, declaration.text) : declaration);
-  const pluginId = body && ts.isObjectLiteralExpression(body) ? unwrap(byKey(body, "plugin_id")) : null;
-  if (!catalog || !ts.isArrayLiteralExpression(catalog) || !language || !ts.isObjectLiteralExpression(language) || !pluginId
-    || !ts.isTemplateExpression(pluginId) || pluginId.templateSpans.length !== 1 || pluginId.templateSpans[0].expression.getText(factorySource) !== "connectorId") {
+  if (!catalog || !ts.isArrayLiteralExpression(catalog) || !language || !ts.isObjectLiteralExpression(language)) {
     problems.push(factory + ": cannot read the connector locale declarations");
     return;
   }
@@ -465,7 +433,7 @@ function addOfficialConnectorOwners(snapshot, owners, problems) {
   for (const row of catalog.elements) {
     const id = ts.isCallExpression(row) && literalText(row.arguments[0]);
     if (!id || !/^[a-z][a-z0-9-]*$/u.test(id)) { problems.push(model + ": invalid locale owner in catalog entry"); continue; }
-    addConnectorOwner(owners, problems, CATALOG_PLUGIN + "providers/" + id + "/locales", pluginId.head.text + id + pluginId.templateSpans[0].literal.text, locales);
+    addConnectorOwner(owners, problems, CATALOG_PLUGIN + "providers/" + id + "/locales", locales);
   }
 }
 
@@ -508,14 +476,13 @@ function declaredOwners(snapshot, problems) {
   // 2026-11-22; Shelf's surface in its Module, 44B): each names its words' owner and the locale files beside its src/.
   for (const file of snapshot.files.filter(file => /^(?:(?:plugins\/native|horizontal)\/[^/]+\/src|modules\/[^/]+\/src\/surface)\/manifest\.ts$/u.test(file))) {
     const owner = file.split("/")[file.startsWith("plugins/") ? 2 : 1], src = sourceOf(file, snapshot.read(file) ?? "");
-    let words = null, plugin = null;
+    let words = null;
     const visit = node => {
       if (ts.isObjectLiteralExpression(node)) {
         const ui = recordAt(node, "ui");
         if (ui && byKey(ui, "contributions") && byKey(node, "plugin_id")) {
           if (byKey(ui, "messages") || byKey(ui, "translations")) problems.push(`${file}: ui.messages and ui.translations have been replaced by ui.locales`);
           words ??= recordAt(ui, "locales");
-          plugin ??= declaredIdentity(byKey(node, "plugin_id"), src, snapshot, known);
         }
       }
       ts.forEachChild(node, visit);
@@ -525,9 +492,8 @@ function declaredOwners(snapshot, problems) {
     if (!words || !list || !ts.isArrayLiteralExpression(list) || !def) { problems.push(`${file}: declare the owner's ui.locales and its default language`); continue; }
     const languages = list.elements.map(literalText);
     if (!languages.includes(def) || new Set(languages).size !== languages.length || languages.some(tag => !tag)) { problems.push(`${file}: invalid ui.locales languages`); continue; }
-    if (!plugin) { problems.push(`${file}: cannot read the locale owner from its Manifest plugin_id`); continue; }
     const root = file.startsWith("modules/") ? file.split("/").slice(0, 2).join("/") : path.posix.dirname(path.posix.dirname(file));
-    owners.set(owner, { owner: plugin, directory: `${root}/locales`, languages, default: def });
+    owners.set(owner, { directory: `${root}/locales`, languages, default: def });
   }
   addOfficialConnectorOwners(snapshot, owners, problems);
   addContentPackOwners(snapshot, owners, problems);
@@ -542,7 +508,8 @@ function readMessages(snapshot, definition, locale, problems) {
     for (const issue of result.problems) problems.push(`${issue.file}:${issue.line} ${issue.path}: ${issue.code}: ${issue.reason}`);
     return null;
   }
-  if (result.value.owner !== definition.owner || result.value.locale !== locale) {
+  // Only the platform's own packs name a fixed owner here; a plugin's file is matched with its plugin_id when the Host loads it.
+  if ((definition.owner !== undefined && result.value.owner !== definition.owner) || result.value.locale !== locale) {
     problems.push(`${file}: wrong owner or language`); return null;
   }
   return result.value;

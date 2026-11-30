@@ -109,21 +109,16 @@ test("placement journey: no project yet — start in the personal space, finish 
     await press("[data-pages-more]");
     await press(`[data-pages-export="${format}"]`);
     await card("已导出");
-    let file = "";
-    // A brand-new Home's onboarding can download a browser component into the same download folder (a CRX). Wait for the
-    // file that carries what was written instead of taking the first name with the right extension; the assertions below
-    // still require the title and the body, so a stray download cannot satisfy this.
-    for (let tries = 0; !file; tries++) {
-      const names = (await readdir(downloads)).filter(entry => entry.endsWith("." + format));
-      for (const name of names) {
-        const text = await readFile(join(downloads, name), "utf8");
-        if (text.includes("复利来自长期坚持")) { file = text; break; }
-      }
-      if (!file) {
-        if (tries > 50) assert.fail(`no .${format} file was downloaded`);
-        else await new Promise(resolve => setTimeout(resolve, 100));
-      }
+    // The export is the only download into this folder: one file with this extension, then its contents.
+    let names: string[] = [];
+    for (let tries = 0; ; tries++) {
+      names = (await readdir(downloads)).filter(entry => entry.endsWith("." + format));
+      if (names.length) break;
+      if (tries > 50) assert.fail(`no .${format} file was downloaded`);
+      await new Promise(resolve => setTimeout(resolve, 100));
     }
+    assert.equal(names.length, 1, `one .${format} file was downloaded: ${names.join(", ")}`);
+    const file = await readFile(join(downloads, names[0]!), "utf8");
     assert.match(file, /读书笔记：长期主义/u, `the ${format} file carries the title`);
     assert.match(file, /复利来自长期坚持/u, `the ${format} file carries what was written`);
   }

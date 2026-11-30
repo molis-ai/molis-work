@@ -270,7 +270,7 @@ export class CodingSessionStore {
   }
 
   /** Record who holds the session's unfinished plan steps; null when none are open. Not a change to the session. */
-  async setSteps(beforeEffect: CodingBeforeEffect, _projectId: string, sessionId: string, steps: CodingStepHolders | null): Promise<void> {
+  async setSteps(beforeEffect: CodingBeforeEffect, sessionId: string, steps: CodingStepHolders | null): Promise<void> {
     await this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET steps_json = ? WHERE session_id = ?", [steps ? JSON.stringify(steps) : null, sessionId]);
       this.summed(tx, sessionId);
@@ -278,19 +278,19 @@ export class CodingSessionStore {
   }
 
   /** Record the background commands the session has running; null when none. Not a change to the session. */
-  async setBackground(beforeEffect: CodingBeforeEffect, _projectId: string, sessionId: string, running: CodingRunningCommand[] | null): Promise<void> {
+  async setBackground(beforeEffect: CodingBeforeEffect, sessionId: string, running: CodingRunningCommand[] | null): Promise<void> {
     await this.db.transaction(beforeEffect, tx => {
       tx.run("UPDATE coding_sessions SET background_json = ? WHERE session_id = ?", [running?.length ? JSON.stringify(running) : null, sessionId]);
       this.summed(tx, sessionId);
     });
   }
 
-  backgroundOf(_projectId: string, sessionId: string): CodingRunningCommand[] | null {
+  backgroundOf(sessionId: string): CodingRunningCommand[] | null {
     const row = this.db.get("SELECT background_json FROM coding_sessions WHERE session_id = ?", [sessionId]);
     return typeof row?.background_json === "string" ? JSON.parse(row.background_json) as CodingRunningCommand[] : null;
   }
 
-  stepsOf(_projectId: string, sessionId: string): CodingStepHolders | null {
+  stepsOf(sessionId: string): CodingStepHolders | null {
     const row = this.db.get("SELECT steps_json FROM coding_sessions WHERE session_id = ?", [sessionId]);
     return typeof row?.steps_json === "string" ? JSON.parse(row.steps_json) as CodingStepHolders : null;
   }

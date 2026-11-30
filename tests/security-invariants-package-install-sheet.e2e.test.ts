@@ -35,7 +35,7 @@ const OBSERVE = `(() => {
   };
 })();`;
 
-type Sent = { operation?: string; preview_id?: string; optional?: string[]; secrets?: Array<{ name: string; header: string; value: string }> } | null;
+type Sent = { operation?: string; preview_id?: string; secrets?: Array<{ name: string; header: string; value: string }> } | null;
 
 /** The least any wait in this file allows: a slower runner takes well over the shared 10 s for a page or a sheet to come up. */
 const WAIT_MS = 30_000;
@@ -84,12 +84,11 @@ async function open(t: TestContext) {
   const settle = (ms = 650) => new Promise(resolve => setTimeout(resolve, ms));
   /** As a person waits: the sheet has held still for the steady time and shows ready. */
   const ready = async () => { await settle(); await browser.waitFor(`document.querySelector(${JSON.stringify(SHEET)}) && !document.querySelector(${JSON.stringify(SHEET)}).hasAttribute("data-unready")`); };
-  const on = (permission: string) => browser.evaluate<string>(`document.querySelector(${JSON.stringify(control("tile:" + permission))})?.dataset.on ?? ""`);
   const installed = async () => (await client.get<{ plugins: PluginInstalledView[] }>(`/projects/${projectId}/api/plugin-trust/overview`)).plugins.find(row => row.plugin_id === SHEET_PLUGIN_ID && row.state !== "uninstalled");
-  return { browser, child, client, homeDirectory, ask, answer, sent, confirms, down, stage, staged, control, centre, press, settle, ready, on, installed };
+  return { browser, child, client, homeDirectory, ask, answer, sent, confirms, down, stage, staged, control, centre, press, settle, ready, installed };
 }
 
-test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrusted publisher is not installed from a page, and only the person's own press moves a switch or puts the install off", { timeout: 180_000 }, async t => {
+test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrusted publisher is not installed from a page, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher(), bundle = sheetPackage(publisher);
 
@@ -110,7 +109,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
   // A publisher the person has not trusted: the sheet says so and has nothing to confirm with.
   await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
   await p.staged("untrusted");
-  assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(p.control("confirm") + "," + SHEET + " [data-framed-control^='tile:']")}).length`), 0, "an untrusted publisher's sheet offers no confirmation");
+  assert.equal(await browser.evaluate(`document.querySelectorAll(${JSON.stringify(p.control("confirm"))}).length`), 0, "an untrusted publisher's sheet offers no confirmation");
   await p.ready();
   await p.press(p.control("dismiss"));
   assert.equal(await p.answer("sheet"), JSON.stringify({ status: "failed", code: "host.package_install.publisher_untrusted" }));
@@ -124,28 +123,23 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
   await p.staged("review");
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
-  const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
-    return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll("[data-framed-control^='tile:']")].map(tile => tile.dataset.framedControl + "=" + tile.dataset.on),
+  const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
+    return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
       publisher: sheet.querySelector(".install-chip").textContent, name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
-  assert.deepEqual(drawn.tiles, ["tile:network:request=false", "tile:secret:use=false"], "every optional permission starts off");
+  assert.equal(drawn.tiles.length, 3, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
+  assert.equal(drawn.switches, 0, "install means grant: no tile is a switch");
   assert.match(drawn.publisher, /Sheet publisher/u, "the publisher is the pin's own label");
   assert.ok(drawn.scrolls <= 0, "one screen: the sheet's middle does not scroll");
   await child.waitFor(`document.getElementById('sheet').getBoundingClientRect().height === ${drawn.height}`);
   assert.ok(drawn.height > 200 && drawn.height <= 580, `the page's element is as tall as the sheet (${drawn.height})`);
 
-  // A script in the outer document presses for the person: nothing it dispatches is trusted, so no switch moves and nothing is confirmed.
-  await browser.evaluate(`(() => { for (const name of ["tile:network:request", "switch:network:request", "confirm"]) document.querySelector(${JSON.stringify(SHEET)} + ' [data-framed-control="' + name + '"]').click(); })()`);
+  // A script in the outer document presses for the person: nothing it dispatches is trusted, so nothing is confirmed.
+  await browser.evaluate(`document.querySelector(${JSON.stringify(p.control("confirm"))}).click()`);
   await p.settle(250);
-  assert.equal(await p.on("network:request"), "false", "an untrusted click moves no switch");
-  assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(p.control("switch:network:request"))}).checked`), false);
   assert.equal(await p.stage(), "review");
   assert.deepEqual(await p.confirms(), [], "an untrusted click confirms nothing");
 
-  // The person's own press on the tile moves its switch, here and nowhere else; putting the install off tells the page only that.
-  await p.press(p.control("tile:network:request"));
-  await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("tile:network:request"))}).dataset.on === "true"`);
-  assert.equal(await browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(p.control("switch:network:request"))}).checked`), true, "the switch follows its tile");
-  assert.equal(await p.on("secret:use"), "false");
+  // The person's own press puts the install off; the page hears only that.
   await p.press(p.control("later"));
   assert.equal(await p.answer("sheet"), JSON.stringify({ status: "cancelled" }));
   await p.staged("line");
@@ -155,19 +149,16 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, an untrust
   // What the frame heard: heights, that the sheet shows, and one answer; no permission, preview or publisher.
   const heard = await p.down();
   for (const message of heard) assert.ok(["package-install-size", "package-install-shown", "package-install-done", "package-install-reveal"].includes(String(message.type)), JSON.stringify(message));
-  assert.equal(/network:request|secret:use|preview|publisher|calendar-key|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows or the person chose reaches the frame: " + JSON.stringify(heard));
+  assert.equal(/network:request|secret:use|preview|publisher|calendar-key|api\.example\.test/u.test(JSON.stringify(heard)), false, "nothing the sheet shows reaches the frame: " + JSON.stringify(heard));
 });
 
-test("S-package-install-sheet PBU-47-7 the person's press installs once, with the switches they turned on and the key they typed, and the page hears only the plugin and its version", mac, async t => {
+test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for and the key they typed, and the page hears only the plugin and its version", mac, async t => {
   const p = await open(t); if (!p) return;
   const { browser, child } = p, publisher = newPublisher();
   pinSheetPublisher(p.homeDirectory, publisher);
   await p.ask("sheet", "left:24px;top:24px;width:720px", sheetPackage(publisher));
   await p.staged("review");
   await p.ready();
-  await p.press(p.control("tile:network:request"));
-  await p.press(p.control("tile:secret:use"));
-  await browser.waitFor(`document.querySelector(${JSON.stringify(p.control("tile:secret:use"))}).dataset.on === "true"`);
   // The package may use a key the person has not saved: one more step in the sheet, typed here and never in the page.
   await p.press(p.control("confirm"));
   await p.staged("keys");
@@ -182,12 +173,12 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with th
   assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID, version: "1.0.0" }));
   const confirmed = await p.confirms();
   assert.equal(confirmed.length, 1, "one confirmation for the person's presses");
-  assert.deepEqual([confirmed[0]!.operation, [...confirmed[0]!.optional ?? []].sort(), confirmed[0]!.secrets], ["confirm", ["network:request", "secret:use"], [{ name: "calendar-key", header: "Authorization", value: SHEET_KEY_VALUE }]]);
+  assert.deepEqual([confirmed[0]!.operation, Object.keys(confirmed[0]!).sort(), confirmed[0]!.secrets], ["confirm", ["operation", "preview_id", "secrets"], [{ name: "calendar-key", header: "Authorization", value: SHEET_KEY_VALUE }]]);
   const row = await p.installed();
-  assert.deepEqual([row?.version, row?.permissions.filter(item => item.granted).map(item => item.permission).sort()], ["1.0.0", ["network:request", "secret:use", "storage:private"]], "installed with what the person turned on");
+  assert.deepEqual([row?.version, row?.permissions.map(item => item.permission).sort()], ["1.0.0", ["network:request", "secret:use", "storage:private"]], "installed with every permission it asked for");
   // The key stays where it was typed: not in what the frame heard, not in the frame's document, and no longer in the sheet.
   const heard = JSON.stringify(await p.down());
-  assert.equal(heard.includes(SHEET_KEY_VALUE) || /network:request|secret:use/u.test(heard), false, "neither the key nor a choice reaches the frame: " + heard);
+  assert.equal(heard.includes(SHEET_KEY_VALUE) || /network:request|secret:use/u.test(heard), false, "neither the key nor a permission reaches the frame: " + heard);
   assert.equal(await child.evaluate<boolean>(`document.documentElement.outerHTML.includes(${JSON.stringify(SHEET_KEY_VALUE)})`), false);
   assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.includes(${JSON.stringify(SHEET_KEY_VALUE)}))`), false, "the result holds no key");
 });

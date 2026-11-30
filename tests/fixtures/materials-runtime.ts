@@ -1,6 +1,8 @@
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture } from "./home-runtime.js";
 
 export function materialsProbe(name = "materialsprobe", options: { permissions?: string[]; readPermissions?: string[]; version?: string; execution?: "sandbox" } = {}) {
   const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
@@ -21,7 +23,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   const definition: PluginDefinition = { execution: options.execution, manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: options.version ?? "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `materials-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "材料服务测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "材料服务测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, source, serial, plain],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },
   }, async start(context) {
@@ -33,10 +35,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
   return { id, definition, permissions, contexts, preflight, read, source, serial, plain, behavior };
 }
 
-export async function grantMaterials(host: MolisWorkLocalHost, probe: ReturnType<typeof materialsProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id) };
+/** The probe granted everything it declares in one project's partition, where a fixture plugin runs since batch 109-3. */
+export function grantMaterials(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof materialsProbe>) {
+  return grantPartitionFixture(host, space, probe.id, probe.permissions);
 }

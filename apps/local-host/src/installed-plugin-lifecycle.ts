@@ -10,12 +10,13 @@ import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginIn
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { stageSandboxOwnerFiles } from './plugin-sandbox-owner-files.js';
+import { projectedPermissionDeclarations } from './installed-permission-projection.js';
 import { stageSandboxImageBindings } from './sandbox-image-generation.js';
 import { currentDiscardCleanup, flushPreExposeDiscardCleanup, forgetRetainedInstallationRecords } from './plugin-installation-cleanup.js';
 import { collectRetained } from './uninstall-retained.js';
 import { sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { assertUpgradeOf } from './package-upgrade.js';
-import { UNINSTALL_PENDING, type SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
+import { installIdentity, UNINSTALL_PENDING, type SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
@@ -49,6 +50,22 @@ export interface InstalledLifecycleContext {
   storage: PluginPrivateStorage;
   privateStorage: SqlitePluginPrivateStorage;
   discardDatabase(previous: PluginInstanceRecord, next: PluginManifest): { restore(): void; close(): void } | undefined;
+  /** An uninstall that does not keep the data: a sandboxed package's own library in every partition (`databases.partition`, batch 109-3). */
+  discardPartitionLibraries?(record: PluginInstanceRecord): void;
+  /** The platform a package runs on here, opened if it is its own (package, partition) instance (ruling (b)); without it, `platform`. */
+  platformOf?(pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledPluginPlatform>;
+  /**
+   * Before the one installation changes for every partition it runs in (a version switch, ruling (a), or an uninstall, batch 109-3): its instances
+   * in the other partitions stop, closing their libraries and withdrawing what they offered.
+   */
+  beforeInstallationChange?(pluginId: string): Promise<void>;
+  /**
+   * After that change, whether it went through or was refused: those instances follow the installation, starting again on whichever version is now
+   * installed (off where the person switched it off there), or letting go of an installation that is no longer installed.
+   */
+  afterInstallationChange?(pluginId: string): Promise<void>;
+  /** The verified Manifest an installation was made from, while its kept package is readable. */
+  installedManifest?(record: PluginInstanceRecord): PluginManifest | undefined;
   secrets: PluginSecrets;
   recoveryErrors: RecoveryErrors;
   closed(): boolean;
@@ -78,8 +95,7 @@ export async function finishInstalledPackage(control: InstalledPackageControl | 
     publish();
     requireSynchronous(control?.complete?.());
   };
-  if (control?.installOtherHalf) await control.installOtherHalf(commit);
-  else commit();
+  commit();
 }
 
 /** The secrets the consent dialog collected, each for a reference the release declared. */
@@ -127,14 +143,44 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     if (check().state !== 'running' || generation === undefined || generation !== platform.supervisor.generation(pluginId))
       throw new ActionError('actions.provider_replaced', '原插件已退出运行，请重新查看');
   });
-  if (enable) await enable.beforeEffect();
-  await c.expose(installed, undefined, enable && assertRunning && { beforeEffect: enable.beforeEffect, assertCurrent: assertRunning });
-  if (enable) await enable.beforeEffect();
-  assertRunning?.();
+  try {
+    if (enable) await enable.beforeEffect();
+    await c.expose(installed, undefined, enable && assertRunning && { beforeEffect: enable.beforeEffect, assertCurrent: assertRunning });
+    if (enable) await enable.beforeEffect();
+    assertRunning?.();
+  } catch (error) {
+    // An enable refused at its last checks takes back at once what it started and published here (user decision 2026-11-28): the actions it
+    // offered to the catalog and to Agents go, and the installation is off in this partition again, exactly as before the enable. Only this
+    // enable's own activation is taken back; one that has since been replaced belongs to whoever replaced it.
+    if (enable && generation !== undefined && platform.supervisor.generation(pluginId) === generation) {
+      c.withdraw(pluginId);
+      platform.supervisor.revoke(pluginId);
+      await platform.runtime.stop(record.install_id).catch(() => { /* the refusal stays what the caller is told */ });
+      c.registerPrompts(installed, 'disabled');
+    }
+    throw error;
+  }
   c.registerPrompts(installed, 'enabled'); c.recoveryErrors.delete(pluginId);
 }
 
+/**
+ * The context with the platform this plugin runs on: a package that keeps a library in each partition runs as its own (package, partition)
+ * instance (ruling (b), batch 109-3), opened here before anything acts on it; every other package on the partition's platform.
+ */
+export async function onPlatformOf(c: InstalledLifecycleContext, pluginId: string, installId: string, manifest: PluginManifest | undefined): Promise<InstalledLifecycleContext> {
+  return c.platformOf ? { ...c, platform: await c.platformOf(pluginId, installId, manifest) } : c;
+}
+
 export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifecycle {
+  return async (action, release, input) => {
+    const record = c.recordFor(release.pluginId, action === 'uninstall');
+    const manifest = action === 'install' || !record ? release.packaged?.manifest : c.installedManifest?.(record) ?? release.packaged?.manifest;
+    const installId = record?.install_id ?? (release.packaged ? installIdentity(release.packaged.manifest) : '');
+    return lifecycleOn(await onPlatformOf(c, release.pluginId, installId, manifest))(action, release, input);
+  };
+}
+
+function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
   const { platform } = c;
   /**
    * `attempt`: this is the cleanup of an install that did not finish, not the person's uninstall; `earlier` is the
@@ -152,7 +198,10 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
       }
     }
     c.withdraw(release.pluginId); platform.supervisor.revoke(release.pluginId);
-    if (!attempt) { await removeInstallation(c, release.pluginId, record, keepData); return true; }
+    if (!attempt) {
+      await removeEverywhere(c, release.pluginId, () => removeInstallation(c, release.pluginId, record, keepData));
+      return true;
+    }
     if (undone) throw undone;
     await cleanUpInstallation(c, release.pluginId, { ...record, retain_private_data: keepData === true });
     return true;
@@ -170,10 +219,11 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
   const install = async (release: InstalledRelease, grants: Grants) => {
     const pluginId = release.pluginId, secrets = secretsOf(grants.secrets, release), packaged = release.packaged;
     if (!packaged) throw pluginErrors.definition_conflict('只能安装签名的安装包');
-    // What its Manifest requires and nothing optional: a sandbox plugin's own storage, nothing for a plugin with only declarations.
-    const definition = c.definition(release, release.permissions), required = definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
-    // The Runtime refuses one the installation's declaration does not have (`plugin.grant_denied`).
-    const entry = { definition, grants: [...new Set([...required, ...grants.optional ?? []])], trust: packaged.trust };
+    // Install means grant (user decision 2026-11-28): the person's one consent gives every permission the declaration has, its Manifest's
+    // rows and the ones the Host projected from the verified release, named here so the supervisor sees a consent and not a default.
+    const definition = c.definition(release, release.permissions);
+    const declared = [...definition.manifest.permissions, ...projectedPermissionDeclarations(definition) ?? []].map(item => item.permission);
+    const entry = { definition, grants: [...new Set(declared)], trust: packaged.trust };
     const found = platform.runtime.list().find(item => item.plugin_id === pluginId && item.publisher_signature === entry.definition.manifest.publisher.signature);
     const earlier = found?.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     if (grants.expectedKeptGeneration !== undefined && (!kept || earlier?.installation_generation !== grants.expectedKeptGeneration))
@@ -191,7 +241,10 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
       const database = c.discardDatabase(previous, packaged.manifest);
       if (database) staged.push(database);
       staged.push(stageSandboxOwnerFiles(c.home, c.project_id, previous.install_id));
-      if (c.project_id === null) staged.push(stageSandboxImageBindings(c.home, previous.install_id));
+      // The discarded installation is installed nowhere, so what it kept in the Home (its image slots, S-91, and its model choice, S-60) goes
+      // whichever scope installs again.
+      staged.push(stageSandboxImageBindings(c.home, previous.install_id));
+      if (c.project_id !== null) staged.push(stageSandboxOwnerFiles(c.home, null, previous.install_id));
       c.privateStorage.deleteInstallationData(previous.install_id);
     };
     let startedGeneration: number | undefined;
@@ -201,7 +254,7 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
     try {
       const { install } = platform.runtime.install({ ...entry, deployment: 'local', ...(discard ? { discard_kept_data: true } : {}) }, stageDiscard);
       candidate = install;
-      for (const secret of secrets) c.secrets.save(pluginId, secret);
+      for (const secret of secrets) c.secrets.save(install.install_id, secret);
       c.storage.set(APPROVED_KEY + pluginId, JSON.stringify(release.permissions));
       await platform.start([entry], { assertCurrent });
       assertCurrent();
@@ -229,23 +282,13 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
         // Clear retained records after replacement startup succeeds and before exposure so no live caller can race under the same install_id.
         const clearRecords = () => forgetRetainedInstallationRecords(c.home, c.project_id, earlier, { excludeScopes: discardCtx?.excludeScopes });
         if (discardCtx) discardCtx.preExpose.push(clearRecords);
-        if (grants.installOtherHalf) {
-          await finishInstalledPackage(grants, verifyCommit, publish);
-          if (discardCtx) await flushPreExposeDiscardCleanup();
-          else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
-          if (!activationChanged()) {
-            await c.expose(release, 'caller');
-            if (grants.refresh) await grants.refresh();
-          }
-        } else {
-          if (discardCtx) await flushPreExposeDiscardCleanup();
-          else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
-          await c.expose(release, 'caller');
-          await finishInstalledPackage(grants, verifyCommit, publish);
-        }
+        if (discardCtx) await flushPreExposeDiscardCleanup();
+        else { try { await clearRecords(); } catch (err) { standaloneCleanupError = err; } }
+        await c.expose(release, 'caller');
+        await finishInstalledPackage(grants, verifyCommit, publish);
       } else {
         // Exposure leaves cleanup to the install owner, as it does for a version switch.
-        if (!grants.installOtherHalf && discardCtx) await flushPreExposeDiscardCleanup();
+        if (discardCtx) await flushPreExposeDiscardCleanup();
         await c.expose(release, 'caller');
         await finishInstalledPackage(grants, verifyCommit, publish);
       }
@@ -348,10 +391,14 @@ export function installedLifecycle(c: InstalledLifecycleContext): InstalledLifec
  * the executor's own clean-up; every step can be run again.
  */
 async function cleanUpInstallation(c: InstalledLifecycleContext, pluginId: string, record: PluginInstanceRecord): Promise<void> {
-  c.secrets.remove(pluginId);
+  c.secrets.remove(record.install_id);
   await c.forget(pluginId, record.install_id);
-  if (!record.retain_private_data) c.privateStorage.deleteInstallationData(record.install_id);
-  c.storage.delete(APPROVED_KEY + pluginId); c.recoveryErrors.delete(pluginId);
+  if (!record.retain_private_data) {
+    c.privateStorage.deleteInstallationData(record.install_id);
+    c.discardPartitionLibraries?.(record);
+  }
+  c.storage.delete(APPROVED_KEY + pluginId);
+  c.recoveryErrors.delete(pluginId);
 }
 
 /** Plugin Runtime writes the tombstone (`plugin.uninstall_cleanup_pending` until the clean-up is done) and runs the Host's clean-up under the installation's lock. */
@@ -368,8 +415,11 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
  * with its first data choice (`keepData` undefined, or the same); a finished one answers as it is. A standing 常开 agreement refuses first.
  * Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
-export async function uninstallInstalledRecord(c: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
-  if (c.closed()) throw new Error('安装运行入口已关闭');
+export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
+  if (given.closed()) throw new Error('安装运行入口已关闭');
+  const found = given.recordFor(pluginId, true);
+  // Its own instance is opened for the take-off as for any other action, from the trusted row; a package that cannot be read runs on the partition's platform.
+  const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
   const { target } = input, live = c.recordFor(pluginId, true);
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const record = live ?? (target ? c.platform.runtime.list().find(item => item.install_id === target.install_id && item.plugin_id === pluginId && item.state === 'uninstalled') : undefined);
@@ -382,5 +432,19 @@ export async function uninstallInstalledRecord(c: InstalledLifecycleContext, plu
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
   c.withdraw(pluginId); c.platform.supervisor.revoke(pluginId);
-  return await removeInstallation(c, pluginId, record, record.state === 'uninstalled' ? input.keepData : input.keepData === true, target, input.assertCurrent);
+  const keepData = record.state === 'uninstalled' ? input.keepData : input.keepData === true;
+  return await removeEverywhere(c, pluginId, () => removeInstallation(c, pluginId, record, keepData, target, input.assertCurrent));
+}
+
+/**
+ * The person's uninstall takes off the Home's one installation, whichever partition it is asked from (batch 109-3): its instances in the other
+ * partitions stop first and, once it is off, let it go there too, so no project keeps offering it. One that was refused starts there again.
+ */
+async function removeEverywhere<T>(c: InstalledLifecycleContext, pluginId: string, remove: () => Promise<T>): Promise<T> {
+  await c.beforeInstallationChange?.(pluginId);
+  try {
+    return await remove();
+  } finally {
+    await c.afterInstallationChange?.(pluginId);
+  }
 }

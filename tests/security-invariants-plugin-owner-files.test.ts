@@ -11,12 +11,11 @@ import { pluginManifestDigest, SqlitePluginRuntimeReleaseArtifactRepository, Sql
 import { homeStores, openSandboxHomeLibrary } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { grantOwnerFiles, ownerFileActions, ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("RAC-306 V-30 owner files are readable and writable by the Host's user only: created, read-only and read-write nodes carry no group or other bits, whatever the umask", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name), mode = (path: string) => statSync(join(root, path)).mode & 0o777;
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root } = await partitionOwnerFiles(f, probe), mode = (path: string) => statSync(join(root, path)).mode & 0o777;
   const umask = process.umask(0);
   try {
     await run.write(writer => {
@@ -32,10 +31,9 @@ test("RAC-306 V-30 owner files are readable and writable by the Host's user only
   } finally { process.umask(umask); }
 });
 
-test("SHF-IO-S03 SHF-IO-S06 Home owner files keep Unicode bytes, exclusive creates and copies, replacement and read-only queries", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name);
+test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates and copies, replacement and read-only queries", async t => {
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root } = await partitionOwnerFiles(f, probe);
   assert.deepEqual(await run.read(client => [client.stat("documents"), client.list("documents"), client.read("catalog.json")]), [null, [], null]);
   assert.equal(existsSync(root), false);
   const bytes = Buffer.from("中文\u0000original");
@@ -65,9 +63,8 @@ test("SHF-IO-S03 SHF-IO-S06 Home owner files keep Unicode bytes, exclusive creat
 });
 
 test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared roots remain untouched", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name);
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root } = await partitionOwnerFiles(f, probe);
   for (const relative of ["", "/tmp/escape", "../escape", "documents/../escape", "documents//file", "documents/new/.", "documents/new/", "documents/new/../file", "documents/a\\b", "documents/a\u0000b", "C:/outside", "C:outside", "other/file", "catalog.json/child"]) {
     await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), /路径|声明/u, relative);
     await assert.rejects(run.read(client => client.stat(relative)), /路径|声明/u, relative);
@@ -79,9 +76,8 @@ test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared ro
 });
 
 test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are rejected with stable disk contents", { timeout: 30_000 }, async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name), directory = join(root, "documents");
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } }), { home } = f;
+  const { run, root } = await partitionOwnerFiles(f, probe), directory = join(root, "documents");
   const outside = join(home, "outside"); mkdirSync(outside); writeFileSync(join(outside, "original"), "another owner");
   await run.write(writer => writer.mkdir("documents"));
   symlinkSync(join(outside, "original"), join(directory, "linked"));
@@ -111,9 +107,8 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
 });
 
 test("SHF-IO-S03 hard links are refused by every file primitive and unsafe removeTree preflight deletes nothing", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name), directory = join(root, "documents");
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } }), { home } = f;
+  const { run, root } = await partitionOwnerFiles(f, probe), directory = join(root, "documents");
   await run.write(writer => { writer.mkdir("documents/tree"); writer.writeFile("documents/source", Buffer.from("source"), "create"); writer.writeFile("documents/tree/good", Buffer.from("keep"), "create"); });
   const outside = join(home, "hard-original"); writeFileSync(outside, "outside"); linkSync(outside, join(directory, "tree", "hard"));
   const outsideMode = statSync(outside).mode;
@@ -134,9 +129,8 @@ test("SHF-IO-S03 hard links are refused by every file primitive and unsafe remov
 });
 
 test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temporary file; files over 32 MiB work", async t => {
-  const probe = ownerFilesProbe(), { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.entry()] } });
-  await grantOwnerFiles(host, probe);
-  const run = ownerFileActions(host, probe), root = join(home, probe.owner_files.store_name);
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root } = await partitionOwnerFiles(f, probe);
   await run.write(writer => writer.writeFile("catalog.json", Buffer.from("old catalog"), "create"));
   // Inject a real permission failure after the temporary file has been written and closed.
   const rename = fs.renameSync, targetFile = realpathSync(join(root, "catalog.json"));
@@ -196,9 +190,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     publisher: { publisher_id: "third-party", signature },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
-      { permission: "storage:private", required: true, reason: "private storage" },
-      { permission: homeDb.read_permission, required: true, reason: "read" },
-      { permission: homeDb.write_permission, required: true, reason: "write" },
+      { permission: "storage:private", reason: "private storage" },
+      { permission: homeDb.read_permission, reason: "read" },
+      { permission: homeDb.write_permission, reason: "write" },
     ],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
@@ -417,7 +411,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   const homeSandboxFilesId = "com.example.p12homesandbox";
   const hostExecFilesId = "com.example.p12hostexec";
   const multiInstallId = "com.example.p23multi";
-  const projectOnlyHomeDbId = "com.example.p23projonly";
   const hardenedDbDecl: HomePluginDatabaseDeclaration = {
     store_name: "p23multi",
     version: 1,
@@ -425,22 +418,15 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     write_permission: "p23multi:write",
     schema: "CREATE TABLE m_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
   };
-  const projectOnlyDbDecl: HomePluginDatabaseDeclaration = {
-    store_name: "p23projonly",
-    version: 1,
-    read_permission: "p23po:read",
-    write_permission: "p23po:write",
-    schema: "CREATE TABLE po_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
-  };
 
   const homeSandboxFilesManifest: PluginManifest = {
     schema_version: 1, host_api_version: 1, plugin_id: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
     kind: "app", publisher: { publisher_id: "third-party", signature: "sig-home-sandbox-files" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
-      { permission: "storage:private", required: true, reason: "storage" },
-      { permission: "owner-files:read", required: false, reason: "read" },
-      { permission: "owner-files:write", required: false, reason: "write" },
+      { permission: "storage:private", reason: "storage" },
+      { permission: "owner-files:read", reason: "read" },
+      { permission: "owner-files:write", reason: "write" },
     ],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     runtime: { scope: "home" },
@@ -460,10 +446,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     ...makeManifest(multiInstallId, "sig-multi-old", hardenedDbDecl),
     version: "0.9.0",
     owner_files: { store_name: "files", entries: [{ name: "notes", kind: "directory" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
-  };
-  const projectOnlyManifest: PluginManifest = {
-    ...makeManifest(projectOnlyHomeDbId, "sig-proj-only", projectOnlyDbDecl),
-    databases: { home: projectOnlyDbDecl },
   };
 
   {
@@ -498,26 +480,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     } finally {
       homeDb.close();
     }
-    const projDb = new DatabaseSync(project.reference.storage_key);
-    try {
-      const installs = new SqlitePluginRuntimeRepository(projDb);
-      const releases = new SqlitePluginRuntimeReleaseArtifactRepository(projDb);
-      const digest = pluginManifestDigest(projectOnlyManifest);
-      const now = new Date().toISOString();
-      releases.save({
-        plugin_id: projectOnlyManifest.plugin_id, publisher_signature: projectOnlyManifest.publisher.signature,
-        version: projectOnlyManifest.version, manifest_digest: digest, manifest: projectOnlyManifest, module_source: "export default {};",
-      });
-      installs.save({
-        install_id: "install-proj-only", installation_generation: "1", plugin_id: projectOnlyManifest.plugin_id,
-        version: projectOnlyManifest.version, publisher_id: "third-party", publisher_signature: projectOnlyManifest.publisher.signature,
-        publisher_trust: "pinned", manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js",
-        execution: "sandbox", state: "running", recovery_count: 0, last_error_code: null, grants: ["storage:private"],
-        installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: false,
-      });
-    } finally {
-      projDb.close();
-    }
   }
 
   // Write real Home sandbox owner_files for homeSandboxFilesId and multiInstallId.
@@ -545,7 +507,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   );
 
   // 7. P2-3: multi-install selection prefers active over uninstalled-retained regardless of install_id order,
-  //    and project-only installs cannot borrow projectPublisherSignature to access Home libraries.
+  //    (A project library keeps no install rows since batch 109-3, so there is no project-only install to borrow a publisher from.)
   const multiLib = await openSandboxHomeLibrary(
     f.home,
     { plugin_id: multiInstallId, publisher_signature: "sig-multi-active" },
@@ -567,21 +529,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   writeFileSync(join(oldNotesDir, "from-old.txt"), "stale-file");
   const multiExport = await homeClient.invoke(homePerson, exportRef, { plugin_id: multiInstallId }) as PluginDataExportResult;
   assert.deepEqual(multiExport.sections[0]?.files?.map(file => file.path), ["notes/from-active.txt"], "active install's sandbox files win over later install_id retained row");
-
-  const projOnlyLib = await openSandboxHomeLibrary(
-    f.home,
-    { plugin_id: projectOnlyHomeDbId, publisher_signature: "sig-proj-only" },
-    projectOnlyDbDecl,
-    homeStores(),
-    () => {},
-    { install_id: "install-proj-only", installation_generation: "1" },
-  );
-  await projOnlyLib.close();
-  await assert.rejects(
-    projectClient.invoke(basePerson, exportRef, { plugin_id: projectOnlyHomeDbId, project_id: project.project_id }),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
-    "project-only install must not borrow projectPublisherSignature to export a Home DB",
-  );
 
   // 8. P2-3: verifyInstalledHomeLibrary refuses hardlinks, symlinks, tampered user_version, and foreign storage space.
   const multiDbFile = homeSqlitePath(f.home, hardenedDbDecl.store_name);

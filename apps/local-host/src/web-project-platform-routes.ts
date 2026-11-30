@@ -14,7 +14,6 @@ import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -29,7 +28,8 @@ import { pickLocalDirectory } from "./directory-picker.js";
 import { handleFunctionsHttp } from "./judgment-rules-http.js";
 import { handleAgentReviewHttp } from "./agent-review-http.js";
 import { computerHolderFor } from "./computer/computer-surfaces.js";
-import { inspectGitIndex } from "./workspace-git-index.js";
+import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
+import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { isPluginEventManagementPath } from "./plugin-event-http.js";
 import { handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
 import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
@@ -195,7 +195,7 @@ export const pluginStudioRoute: WebRoute<ProjectRuntimeContext> = { id: "plugin-
       const home = localHost.homePlugins;
       if (!home) return [];
       await home.ready();
-      return home.installations().filter(record => record.publisher_trust === "pinned" && record.state !== "uninstalled").map(record => ({ record, error: home.packageError(record.plugin_id) }));
+      return home.installations().filter(record => record.publisher_trust === "pinned" && record.state !== "uninstalled").map(record => ({ record, error: undefined }));
     },
     // A generated plugin's design may need a built-in plugin this project has not enabled; the person enables it here.
     ...(options.project ? { enablePlugin: async (pluginId: string) => {
@@ -217,11 +217,10 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   const runtimeEntry = runtimePluginRoute
     ? builtinPluginByManifestId(runtimePluginRoute[1]!) : undefined;
   if (!runtimeUpdatesRoute && !(runtimePluginRoute && (!runtimeEntry || runtimeEntry.manifest.kind === "app" || runtimeEntry.manifest.routes?.length))) return false;
-  // The same list the action layer reads (PG-013): a personal plugin the project hides is as unreachable here as one it never enabled,
-  // a personal Home plugin outside the build included (by its plugin id, from the Host's own Home registration, #679).
-  const home = serverOptions.homeDirectory, reach = runtimePluginRoute ? reachEntry(home, runtimePluginRoute[1]!) : undefined;
+  // The same list the action layer reads (PG-013): a plugin the partition did not enable is unreachable here.
+  const home = serverOptions.homeDirectory, reach = runtimePluginRoute ? reachEntry(runtimePluginRoute[1]!) : undefined;
   const reachable = !runtimeUpdatesRoute && reach && options.project
-    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectReachablePlugins(catalog, options.project!.project_id, homePluginsOutsideBuild(home))) : null;
+    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectReachablePlugins(catalog, options.project!.project_id)) : null;
   const enabled = runtimeUpdatesRoute
     ? Boolean(options.project)
     : reach ? pluginReachable(reach, reachable) : Boolean(options.project);
@@ -257,7 +256,7 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
  * The Host's review queue, including a confirm for the round that holds the computer while another project is open.
  * Deciding sits under /api/, so the local control guard already required same-origin, the token and a one-time key.
  */
-export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, composition, serverOptions }) => {
+export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-reviews", handle: async ({ request, response, url, store, localHost, hostReference, options, agentHost, agentReady, serverOptions }) => {
   if (url.pathname !== "/api/agent/reviews" && !url.pathname.startsWith("/api/agent/reviews/")) return false;
   await agentReady();
   const projectId = options.projectId;
@@ -268,10 +267,21 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
     actorId: LOCAL_PERSON_ACTOR_ID,
     assertAccountCurrent: serverOptions.assertAccountCurrent,
     computerHolder: () => computerHolderFor(localHost)?.() ?? null,
-    observeGitIndex: review => {
-      if (review.project_id !== projectId || review.operation?.kind !== "git-index" || review.document.kind !== "git-index" || !options.project) throw new Error("原操作没有可核对的项目工作区");
-      return inspectGitIndex(review.operation.workspace_id, review.document, async () => composition.withCatalog(
-        { homeDirectory: serverOptions.homeDirectory }, catalog => catalog.listWorkspaceDirectory(options.project!.project_id)));
+    pluginWords: runningPluginTextIn({ store, localHost, projectId: hostReference.project_id }),
+    // An uncertain plugin operation is checked by the kind's own reconcile action, as the person, and only the asking installation's
+    // (batch 109-2): the platform reads no plugin's place itself. Its answer is evidence to look at, never proof of who changed it.
+    observe: async review => {
+      const operation = pluginOperationOf(review);
+      if (review.project_id !== projectId || !operation?.reconcile_action) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      const actions = bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS);
+      const view = await actions.discoverOne(operation.reconcile_action);
+      if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      const input: PluginReviewReconcileInput = { review_id: review.review_id, operation_id: operation.operation_id, workspace_id: operation.workspace_id };
+      const answer = await actions.invoke(view, input) as PluginReviewReconcileAnswer;
+      if (typeof answer?.revision !== "string" || !answer.revision || typeof answer.matches_before !== "boolean" || typeof answer.matches_after !== "boolean") {
+        throw new Error(uiText.text("workbench.agent-review.recovery-unreadable"));
+      }
+      return { revision: answer.revision, observed_at: new Date().toISOString(), matches_before: answer.matches_before, matches_after: answer.matches_after };
     },
   });
 } };

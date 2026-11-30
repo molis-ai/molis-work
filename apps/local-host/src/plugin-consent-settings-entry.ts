@@ -4,13 +4,12 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 // Only the Host's settings adapter issues these objects. Their text is audit evidence, never the credential.
 // The private membership survives Host queue snapshots; copied or serialized plugin provenance cannot acquire it.
 const entries = new WeakSet<ActionUserAction>();
-// The project settings page's own door for what a plugin installed in that project holds (PG-002, S-94): a second membership, so a credential
+// The project settings page's own door for taking a plugin installed in that project off (S-94, BL-915): a second membership, so a credential
 // the Home's consent door issued is not good for it and the other way round.
 const permissionEntries = new WeakSet<ActionUserAction>();
 const discardPreviews = new WeakMap<ActionUserAction, string>();
-// The same switch for the plugins that run as the Home's own instance (BL-700, S-94): the Host settings door, no project; a third membership.
+// The Host settings door for the plugins that run as the Home's own instance (BL-700, S-94), no project; a third membership.
 const homePermissionEntries = new WeakSet<ActionUserAction>();
-const projectReachEntries = new WeakMap<ActionUserAction, string>();
 // What a page's own entry door issued for one request (`web-entry-actions.ts`, B9): each door keeps its own membership beside this one.
 const webEntries = new WeakSet<ActionUserAction>();
 
@@ -43,22 +42,6 @@ export function assertPackageDiscardEntry(caller: ActionCallContext | undefined,
   }
 }
 
-export async function withProjectReachSettingsEntry<Result>(caller: ActionCallContext,
-  invoke: (caller: ActionCallContext) => Promise<Result>): Promise<Result> {
-  if (!caller.project_id) throw new ActionError("actions.forbidden", "项目同意需要项目设置入口");
-  const user_action: ActionUserAction = Object.freeze({ source: "web", conversation_ref: "web:settings:plugin-project-reach", message_ref: `web:request:${randomUUID()}` });
-  projectReachEntries.set(user_action, caller.project_id);
-  try { return await invoke({ ...caller, user_action }); }
-  finally { projectReachEntries.delete(user_action); }
-}
-
-export function assertProjectReachSettingsEntry(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || !caller.project_id
-    || caller.host_plugin || caller.delegated_by || !caller.user_action || projectReachEntries.get(caller.user_action) !== caller.project_id) {
-    throw new ActionError("actions.forbidden", "项目同意只接受本人在对应项目设置里的操作");
-  }
-}
-
 export async function withPluginConsentSettingsEntry<Result>(caller: ActionCallContext,
   invoke: (caller: ActionCallContext) => Promise<Result>): Promise<Result> {
   const user_action: ActionUserAction = Object.freeze({ source: "web", conversation_ref: "web:settings:plugin-consents", message_ref: `web:request:${randomUUID()}` });
@@ -85,7 +68,7 @@ export async function withHomePluginPermissionSettingsEntry<Result>(caller: Acti
 
 /** Snapshot ordinary audit locators as before; an issued, immutable credential keeps its identity through the Host's queue. */
 export function snapshotHostUserAction(action: ActionUserAction): ActionUserAction {
-  return entries.has(action) || permissionEntries.has(action) || homePermissionEntries.has(action) || projectReachEntries.has(action) || webEntries.has(action) ? action : { ...action };
+  return entries.has(action) || permissionEntries.has(action) || homePermissionEntries.has(action) || webEntries.has(action) ? action : { ...action };
 }
 
 export function assertPluginConsentSettingsEntry(caller: ActionCallContext): void {
@@ -99,14 +82,6 @@ export function assertPluginConsentSettingsEntry(caller: ActionCallContext): voi
 export function assertPluginPermissionSettingsEntry(caller: ActionCallContext): void {
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || !caller.project_id
     || caller.host_plugin || caller.delegated_by || !caller.user_action || !permissionEntries.has(caller.user_action)) {
-    throw new ActionError("actions.forbidden", "插件权限变更仅接受本人在「项目设置」中操作");
-  }
-}
-
-/** The Host settings door for the Home's own plugins: the person, with no project at all (a project in the call is a different door). */
-export function assertHomePluginPermissionSettingsEntry(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.project_id !== null
-    || caller.host_plugin || caller.delegated_by || !caller.user_action || !homePermissionEntries.has(caller.user_action)) {
-    throw new ActionError("actions.forbidden", "个人空间插件权限变更仅接受本人在「设置」中操作");
+    throw new ActionError("actions.forbidden", "卸载或恢复插件仅接受本人在「项目设置」中操作");
   }
 }

@@ -23,7 +23,7 @@
 | [src/read-actions.ts](src/read-actions.ts) | `observation.records.query@1`、`evidence.get@1`、`coverage.get@1`：查询、增量游标、证据解封、对象可解析性核对 |
 | [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set@1`、`space.get@1`、`cleanup.preview/apply@1`：暂停／恢复、用途开关、保留期限与手动清理 |
 | [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list@1`：评测样本留存登记、释放、列表与有效留存记录计算 |
-| [src/access.ts](src/access.ts) | 本人校验、用途开关即时拦截（`use_disabled`）与 S-74 跨项目读取边界 |
+| [src/access.ts](src/access.ts) | 本人校验、用途开关即时拦截（`use_disabled`）与跨项目读取边界（S-observation-records） |
 | [src/classification.ts](src/classification.ts) | 五类记录（`user`、`ai`、`content`、`flow`、`present`）与覆盖分组纯函数 |
 | [src/cleanup.ts](src/cleanup.ts) | 手动与到期自动清理：预览、单事务删除、回收无引用快照、记录 `expired` 缺口 |
 | [src/space.ts](src/space.ts) | 按记录种类＋证据快照＋项目的实际占用与容量提醒线状态 |
@@ -60,7 +60,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
 - 不变量：
   - 记录从不抛进、不等待、不拖慢它记的那件事：入队只追加，读库、加密、写盘都在写批里；写失败记成缺口（OCL-15）。
   - 主人、身份、项目、入口只从可信上下文来；写入方只能写自己前缀下的事实，外壳只经 Host 签发入口凭据的路由（安全不变量 `S-observation-records`）。
-  - 读取动作严格遵守跨项目边界（S-74）与用途开关（OCL-11）：非本人受众只能读当前项目上下文、不得跨项目或用 `lookback`；任一用途关闭后查询与凭已缓存 `record_id` 读证据立即拒 `observation.use_disabled`。
+  - 读取动作严格遵守跨项目边界（S-observation-records）与用途开关（OCL-11）：非本人受众只能读当前项目上下文、不得跨项目或用 `lookback`；任一用途关闭后查询与凭已缓存 `record_id` 读证据立即拒 `observation.use_disabled`。
   - 管理与清理动作仅对本人（`user`）开放；清理只删工作记录与无引用快照并记 `expired` 缺口，绝不删业务原内容；容量提醒线到达后只提醒不自动删记录、不阻断写入（OCL-12）。
   - 处理器开始前被拒的只留最小一行；处理器开始后任何失败都不存输入与结果（S-12、S-18）。
   - 证据先脱敏再存，摘要带密钥，正文加密；密钥只在 Home 的密钥库。

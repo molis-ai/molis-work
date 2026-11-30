@@ -2,13 +2,11 @@ import { ActionError, type ActionProviderRegistration, type ActionRegistryPort }
 import type { PluginContribution, PluginDefinition, PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { exposeInstalledPlugin, exposedActionId, exposedActionReference, type InstalledPluginActions } from './installed-plugin-exposed-actions.js';
 import type { ProjectActions } from './installed-plugin-catalog.js';
-import { withProjectReachInvocation } from './plugin-project-reach-subject.js';
 import { definitionOrigin, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease } from './installed-release.js';
 import { resolvePluginComponentCall } from '@molis-ai/molis-work-design-system';
 import { sandboxOperationEffects, sandboxOperationPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import type { SandboxIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import { operationGrantAvailability } from './installed-permission-projection.js';
 
 // Only the Host's actual sandbox definition has a released contract (the Runtime's view of it counts as it). Nothing decoded from a
 // package supplies this port.
@@ -120,32 +118,26 @@ export function followInstalledActions(scope: ActionScope, record: PluginInstanc
 
 /** Runtime has already checked complete redemption. It owns the returned disposer, including failure and disable cleanup. */
 export function registerInstalledActions(definition: PluginDefinition, contribution: PluginContribution, record: PluginInstanceRecord,
-  registration: ActionProviderRegistration, actions: ProjectActions,
-  dualBound?: { dualHomeRunning(): boolean; effectiveGrants(): readonly string[] }): (() => void) | undefined {
+  registration: ActionProviderRegistration, actions: ProjectActions): (() => void) | undefined {
   const release = sources.get(definitionOrigin(definition))?.release;
   if (!release || !definition.manifest.actions?.length || contribution.kind !== 'app') return;
   const route = contribution.routes?.find(item => item.route_id === 'studio.call');
   if (!route) throw new Error('沙箱动作没有兑现调用路由');
   let resolved = false;
   const exposed = exposeInstalledPlugin(actions, release, async (_id, operation, input, caller) => {
-    if (dualBound && !dualBound.dualHomeRunning()) return { status: 409, body: { error: '个人空间插件已停用，项目实例不可用' } };
     const execution = { signal: caller.signal, beforeEffect: caller.beforeEffect, page_context: caller.page_context,
       locale: caller.locale, assert_authority_current: caller.assert_authority_current };
-    return withProjectReachInvocation(execution, actions.project_id === null ? caller.project_id : null, record, async () => route.handle({
+    return route.handle({
       method: 'POST', pathname: '/call', params: {}, query: {}, actor_id: caller.actor_id, execution, body: { operation, input },
-    }));
+    });
   }, caller => {
     if (!resolved) return { available: false, code: 'actions.plugin_unavailable', reason: '插件的实际依赖尚未完成注册' };
-    if (dualBound && !dualBound.dualHomeRunning()) return { available: false, code: 'actions.plugin_unavailable', reason: '个人空间插件已停用或不可用' };
     return registration.availability?.(caller) ?? { available: true };
   }, record, (id, caller) => {
-    const grants = dualBound ? dualBound.effectiveGrants() : record.grants;
-    return operationGrantAvailability(release.design.contract, id, grants)
-      ?? registration.handlers.find(item => item.capability_id === exposedActionId(release, id))?.availability?.(caller) ?? { available: true };
+    return registration.handlers.find(item => item.capability_id === exposedActionId(release, id))?.availability?.(caller) ?? { available: true };
   }, registration);
   const publish = () => { resolved = true; };
-  // A disabled project package is still under its enable request. Ordinary starts, including a regrant's
-  // start from installed, complete when their live catalog policies have been restored as usual.
+  // A disabled project package is still under its enable request. Ordinary starts from installed complete when their live catalog policies have been restored as usual.
   if (record.state === 'disabled' && actions.project_id !== null && record.publisher_trust === 'pinned') exposed.publish = publish;
   else {
     const refresh = exposed.refresh;

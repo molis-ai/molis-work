@@ -3,15 +3,15 @@ import { isRecord } from "./json-value.js";
 // what the statements may create, and whether they agree with what a project's library already holds, is for the platform to check when
 // it opens the library (packages/plugin-runtime `openPluginProjectDatabase`), and whether the Home's registry holds a `home` library
 // as this plugin's own is for the Host to check when it starts the plugin. `parsePluginManifest` is the one caller.
-import { partitionDeletionProblems, pinnedRowsProblems, projectRowsProblems } from "./project-rows-declarations.js";
+import { partitionDeletionProblems, pinnedRowsProblems } from "./partition-library-declarations.js";
 
 /** The name a plugin's store goes by, the same rule as a library in the Home. */
 const STORE_NAME = /^[a-z][a-z0-9-]*$/u;
 const SCOPES = ["project", "home", "partition"] as const;
 const DECLARATION_FIELDS = new Set(["store_name", "version", "schema", "read_permission", "write_permission", "upgrades"]);
 const STEP_FIELDS = new Set(["from", "sql", "reduces_rows"]);
-/** A library in the Home may say which of its rows belong to a project; a project's library is one per project already. */
-const HOME_FIELDS = new Set([...DECLARATION_FIELDS, "project_rows", "snapshot_exclusions"]);
+/** A library in the Home may name the paths its snapshots leave out. */
+const HOME_FIELDS = new Set([...DECLARATION_FIELDS, "snapshot_exclusions"]);
 /** A partition's own library may name the table its pinned 成果 versions are recorded on, and what a project's deletion says of it. */
 const PARTITION_FIELDS = new Set([...DECLARATION_FIELDS, "pinned_rows", "deletion"]);
 const EXCLUSION_FIELDS = new Set(["path", "reason", "restore"]);
@@ -21,19 +21,18 @@ const SQL_NAME = String.raw`(?:Q|[A-Za-z_\u0080-\u{10FFFF}][\w$\u0080-\u{10FFFF}
 const PARTITION_CREATE_TABLE = new RegExp(String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s*\(`, "iu");
 const PARTITION_CREATE_INDEX = new RegExp(String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?${SQL_NAME}\s+ON\s+${SQL_NAME}\s*\(`, "iu");
 
-/** `ownerFiles`: the Manifest's `owner_files`, whose directories a library's `project_rows.files` may name. */
-export function databaseDeclarationProblems(value: unknown, permissions: ReadonlySet<string>, ownerFiles?: unknown): string[] {
+export function databaseDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
   if (value === undefined) return [];
   if (!isRecord(value)) return ["databases 必须为对象"];
   const scopes = Object.keys(value).filter(scope => !(SCOPES as readonly string[]).includes(scope));
   if (scopes.length > 0) return [`databases 只能声明 project（项目库）、home（Home 库）和 partition（分区独立库），不认 ${scopes.join(", ")}`];
-  const problems = SCOPES.flatMap(scope => value[scope] === undefined ? [] : declarationProblems(scope, value[scope], permissions, ownerFiles));
+  const problems = SCOPES.flatMap(scope => value[scope] === undefined ? [] : declarationProblems(scope, value[scope], permissions));
   // A library of its own in each partition is the plugin's whole store; it does not also keep one in the Home (§4.2 第 2 条).
   if (value.partition !== undefined && value.home !== undefined) problems.push("databases.partition 与 databases.home 不能同时声明：分区独立库就是这个插件在每个分区自己的库");
   return problems;
 }
 
-function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknown, permissions: ReadonlySet<string>, ownerFiles: unknown): string[] {
+function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknown, permissions: ReadonlySet<string>): string[] {
   const path = `databases.${scope}`;
   if (!isRecord(declaration)) return [`${path} 必须为对象`];
   const problems: string[] = [];
@@ -53,10 +52,7 @@ function declarationProblems(scope: (typeof SCOPES)[number], declaration: unknow
     if (typeof permission !== "string" || !permissions.has(permission)) problems.push(`${path}.${field} 必须是这份 Manifest 在 permissions 里声明的权限`);
   }
   problems.push(...upgradeStepsProblems(path, declaration.upgrades, declaration.version));
-  if (scope === "home") {
-    problems.push(...projectRowsProblems(`${path}.project_rows`, declaration.project_rows, declaration.schema, ownerFiles));
-    problems.push(...snapshotExclusionsProblems(`${path}.snapshot_exclusions`, declaration.snapshot_exclusions));
-  }
+  if (scope === "home") problems.push(...snapshotExclusionsProblems(`${path}.snapshot_exclusions`, declaration.snapshot_exclusions));
   if (scope === "partition" && declaration.pinned_rows !== undefined) problems.push(...pinnedRowsProblems(`${path}.pinned_rows`, declaration.pinned_rows, declaration.schema));
   if (scope === "partition") problems.push(...partitionDeletionProblems(`${path}.deletion`, declaration.deletion));
   return problems;

@@ -107,14 +107,14 @@ export interface FeedQuery {
         limit: number;
     }): FeedItemRecord;
     materials(projectId: string, itemId: string, offset: number, limit: number): FeedMaterialRecord[];
-    hasPackage(projectId: string, sourceId: string, externalId: string, hash: string): boolean;
-    facets(projectId: string): {
+    hasPackage(sourceId: string, externalId: string, hash: string): boolean;
+    facets(): {
         source_id: string;
         label: string;
         count: number;
     }[];
-    exists(projectId: string, itemId: string): boolean;
-    countBySource(projectId: string, sourceId: string): number;
+    exists(itemId: string): boolean;
+    countBySource(sourceId: string): number;
     findByLinkedGoal(projectId: string, goalId: string, itemId?: string): FeedItemRecord | null;
 }
 
@@ -158,7 +158,7 @@ export interface ListenerHostApi {
     checkpoint(projectId: string, sourceId: string): ListenerCheckpoint;
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;
     listRuns(projectId: string): ListenerRunRecord[];
-    recoverInterruptedRuns(projectId: string): number;
+    recoverInterruptedRuns(): number;
     run(input: {
         project_id: string;
         source_id: string;
@@ -217,7 +217,7 @@ export interface SignalAdapterRef {
 
 export interface SignalCommands {
     submitDraft(draft: SignalDraft): SignalReceipt;
-    deleteBySource(projectId: string, sourceId: string): void;
+    deleteBySource(sourceId: string): void;
 }
 
 export interface SignalDraft {
@@ -304,11 +304,11 @@ export interface SourceEvents {
 export type SourceHistoryDecision = "retain_history" | "delete_local_history";
 
 export interface SourceMissedPulls {
-    record(projectId: string, entry: Omit<MissedPullRecord, "decision">): void;
-    list(projectId: string, limit: number, keptAfter: string): MissedPullRecord[];
-    expired(projectId: string, bounds: RunsExpiryBounds): number;
-    get(projectId: string, runId: string): MissedPullRecord | null;
-    decide(projectId: string, runId: string, decision: "run_now" | "skip", at: string): void;
+    record(entry: Omit<MissedPullRecord, "decision">): void;
+    list(limit: number, keptAfter: string): MissedPullRecord[];
+    expired(bounds: RunsExpiryBounds): number;
+    get(runId: string): MissedPullRecord | null;
+    decide(runId: string, decision: "run_now" | "skip", at: string): void;
 }
 
 export interface SourceQuery {

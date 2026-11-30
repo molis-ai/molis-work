@@ -1,21 +1,31 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { CODING_COMPOSER, CODING_OPEN, codingAdd, codingType } from "./fixtures/coding-composer.js";
 
 test("Character and Coding discover authorized unknown actions, preserve exact selections and explain withdrawn providers", { timeout: 180_000 }, async t => {
-  const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
+  const read: ActionDefinition = { capability_id: "unknown.character-notes.read", version: 2, operation: "query", action: {
+    title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
+    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+  const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", permissions: ["notes:write"] } };
+  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.character-actions", version: "1.0.0", name: "校验笔记插件", kind: "app",
+    publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
+    async start() { return { kind: "app", actions: [read, write].map(def => ({ ...def, handle: () => "原笔记" })) }; } });
+  // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
+  const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, {}, { project: [plugin] }); if (!b) return;
   const { localHost, projectId, homeDirectory, command, sessionId } = b;
   const child = await pluginFrameBrowser(t,b,"coding");
   let active: Pick<typeof b,"evaluate" | "waitFor" | "click"> = b;
@@ -24,20 +34,7 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const click: typeof b.click = (...args) => active.click(...args);
   assert.ok(localHost); assert.ok(projectId);
   const project = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
-  const read: ActionDefinition = { capability_id: "unknown.character-notes.read", version: 2, operation: "query", action: {
-    title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
-  const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", permissions: ["notes:write"] } };
-  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.character-actions", version: "1.0.0", name: "校验笔记插件", kind: "app",
-    publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["notes:read", "notes:write"].map(permission => ({ permission, required: false, reason: "访问原笔记" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write] },
-    async start() { return { kind: "app", actions: [read, write].map(def => ({ ...def, handle: () => "原笔记" })) }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(b.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(project), project_id: projectId } });
-  const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["notes:read", "notes:write"] }).install;
-  await runtime.start(install.install_id);
-  // Stopped once in the middle of the test to withdraw the provider; the store is closed by then.
-  let stopped = false; t.after(() => stopped ? undefined : runtime.stop(install.install_id));
+  const { platform, install } = await grantPartitionFixture(localHost, { project_id: projectId, reference: project }, plugin.manifest.plugin_id);
   const ref = { capability_id: read.capability_id, version: 2, provider_id: install.install_id };
   const caller = { actor_id: "agent:prologue", project_id: projectId, audience: "agent" as const, permissions: [] };
   // The agent is granted through the access settings, as a person grants it; the Host checks each grant against what the agent can really use.
@@ -98,7 +95,13 @@ test("Character and Coding discover authorized unknown actions, preserve exact s
   const saved = await evaluate<any>(`fetch(${JSON.stringify(sessionPath)}).then(response=>response.json())`);
   assert.deepEqual(saved.action_tools, [ref]); assert.equal(saved.draft, "保留这段任务草稿");
   // Coding's rail button opens its session list; the session is opened from there, as a person does after a reload.
-  await runtime.stop(install.install_id); stopped = true; await b.reloadPage(); await open("coding");
+  // Withdrawn everywhere it runs, the way switching it off does (revoked, then stopped, so no call starts it again): this project, and the
+  // personal space, where Settings › 角色 saves the original (a Host's fixture runs in every partition, batch 109-3).
+  const personalSpace = await localHost.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
+  const withdrawn = [{ platform, install }, await grantPartitionFixture(localHost, { project_id: personalSpace.project_id,
+    reference: molisWorkHostProjectReference({ databasePath: personalSpace.database_path, projectId: personalSpace.project_id }) }, plugin.manifest.plugin_id)];
+  for (const running of withdrawn) { running.platform.supervisor.revoke(plugin.manifest.plugin_id); await running.platform.runtime.stop(running.install.install_id); }
+  await b.reloadPage(); await open("coding");
   // The list is drawn from the page first and redrawn once the state is read: click the row after it settles.
   const row = `document.querySelector('[data-coding-session="${codingId}"]') !== null`;
   await waitFor(row); await new Promise(resolve => setTimeout(resolve, 1000)); await waitFor(row); await click(`[data-coding-session="${codingId}"]`);

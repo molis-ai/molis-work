@@ -47,7 +47,7 @@ async function probeHome(t: TestContext) {
     manifest: {
       schema_version: 1, host_api_version: 1, plugin_id: "com.example.bl943", version: "1.0.0", name: "Original caller probe", kind: "app",
       publisher: { publisher_id: "fixture", signature: "fixture-bl943" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: grants.map(permission => ({ permission, required: true, reason: "Probe the library" })),
+      permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],
       databases: { project: { store_name: "bl943", version: 1, read_permission: "bl943:read", write_permission: "bl943:write",

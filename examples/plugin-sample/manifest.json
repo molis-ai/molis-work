@@ -21,7 +21,6 @@
   "permissions": [
     {
       "permission": "storage:private",
-      "required": true,
       "reason": "Save private counter data for this sample plugin",
       "reason_text": {
         "key": "notes.permission.storage-private.reason"
@@ -29,7 +28,6 @@
     },
     {
       "permission": "artifact:write",
-      "required": true,
       "reason": "Save sample results into the artifact library",
       "reason_text": {
         "key": "notes.permission.artifact-write.reason"
@@ -37,7 +35,6 @@
     },
     {
       "permission": "artifact:read",
-      "required": true,
       "reason": "Read previously saved versions of sample results",
       "reason_text": {
         "key": "notes.permission.artifact-read.reason"
@@ -45,7 +42,6 @@
     },
     {
       "permission": "ui:register",
-      "required": true,
       "reason": "Show the sample plugin page in the workbench",
       "reason_text": {
         "key": "notes.permission.ui-register.reason"

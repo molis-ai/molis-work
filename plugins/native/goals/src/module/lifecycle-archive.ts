@@ -48,7 +48,7 @@ export class GoalArchiveCommands {
         .prepare("UPDATE goals SET archived_at = ?, archived_by = ?, updated_at = ? WHERE goal_id = ?")
         .run(input.archived ? now : null, input.archived ? write.actor_id : null, now, input.goal_id);
       const activeGoalCleared = input.archived
-        ? this.context.repository.clearActiveGoalIfMatches(projectId, input.goal_id, now)
+        ? this.context.repository.clearActiveGoalIfMatches(input.goal_id, now)
         : false;
       const cursor = this.context.repository.appendEvent({
         eventId: randomUUID(),
@@ -159,7 +159,7 @@ export class GoalArchiveCommands {
           `).run(trashRecordId, relationId, now);
           deactivatedRelationIds.push(relationId);
         }
-        const activeGoalCleared = this.context.repository.clearActiveGoalIfMatches(projectId, input.goal_id, now);
+        const activeGoalCleared = this.context.repository.clearActiveGoalIfMatches(input.goal_id, now);
         const cursor = this.context.repository.appendEvent({
           eventId: randomUUID(),
           projectId,

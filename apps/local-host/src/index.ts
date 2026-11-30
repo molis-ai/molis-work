@@ -67,7 +67,7 @@ export { readMaterialLocalPage } from "./material-local-page.js";
 export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";
 export { projectWorkspaceActionProvider, type ProjectMaterialPorts } from "./project-workspace-actions.js";
 export { directoryPage } from "./project-workspace-http.js";
-export { checkWorkspaceFile, type WorkspaceFileCheck } from "./workspace-files.js";
+export { checkWorkspaceFile, readWorkspaceFile, type WorkspaceFileCheck } from "./workspace-files.js";
 export { isHostEndpointPort, trackHostChildEndpoint, trackHostPort } from "./host-endpoints.js";
 export { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "./material-original-files.js";
 export type { PluginPlatform, PluginPlatformDatabase, PluginPlatformEntry, PluginPlatformOptions } from "./plugin-platform.js";
@@ -239,6 +239,8 @@ export { intakeKey } from "./contextual/contextual-choice.js";
 export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-data.js";
 export { scheduleServiceFor } from "./project-clock.js";
+/** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
+export { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
 export { createLocalWebAssets } from "./web-assets.js";
@@ -257,7 +259,6 @@ export * from "./web-project-settings.js";
 export * from "./web-project-presentation.js";
 export * from "./project-host.js";
 export { projectActionAvailability } from "./project-action-availability.js";
-export { homeProjectReach } from "./project-reach.js";
 export { AccountRefreshPages } from "./account-refresh-pages.js";
 export { runLocalPluginDevelopment, developInPrivateHost, createPrivateDevelopmentHost } from "./local-plugin-development.js";
 export { createLocalOnboardingHttp } from "./web-onboarding.js";
@@ -294,7 +295,7 @@ export { handlePluginTrustHttp } from "./plugin-trust-http.js";
 export { collectRetained } from "./uninstall-retained.js";
 export { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, refreshRunningProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform, runningProjectPluginState, startPartitionPluginInstance } from "./project-plugins.js";
 export { existingPartitionPluginHost, partitionChanged, type PartitionPluginInstance } from "./partition-plugin-host.js";
-export { pluginInstallRecords } from "./plugin-install-records.js";
+export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
 export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 export { forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
@@ -304,8 +305,8 @@ export { builtinMarketDirectory, homePluginDirectory, mergePluginDirectories, ru
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./review-settlement-events.js";
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
-export { createGitWorktreePort, hostWriterId, type GitWorktreePort } from "./workspace-git-worktrees.js";
-export { readWriterIntegration, prepareWriterIntegration } from "./workspace-git-integration.js";
+export { pluginReviewsFor, pluginSourceRunResolver, type PluginReviewVcsExecution, type PluginReviewsHostPorts, type PluginReviewsServiceOptions } from "./plugin-reviews-service.js";
+export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./folder-busy.js";
 export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
@@ -344,7 +345,7 @@ export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant
 export { roundStartInput } from "./assistant/assistant-round-start.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelActions, assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { assistantSurroundings, repositoryName } from "./assistant/assistant-surroundings.js";
+export { assistantSurroundings } from "./assistant/assistant-surroundings.js";
 export { AssistantFollowUps, AssistantFollowUpRecords, FOLLOW_UP_KIND, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
 export { agentQuestionHtml, questionErrors } from "./agent-question-card.js";
 export { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard, type NextStepReview, type OutcomeCard } from "./agent-next-steps.js";
@@ -431,6 +432,14 @@ export { bindSavedHistory } from "./saved-history-host.js";
 
 export { directoryForHome, DIRECTORY_READ_PERMISSION, type DirectoryGrantService } from "./plugin-directory-service.js";
 export { HOST_SERVICE_PERMISSIONS } from "./plugin-service-permissions.js";
+export {
+  createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
+  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
+  type VcsDirectoryPort, type VcsInstall, type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
+  type VcsReviewBinding, type VcsSourceRunCaller, type VcsSourceRunPort, type VcsWriteClientInput,
+} from "./plugin-vcs-service.js";
+export { checkIndexInfo, gitSegmentRefused, planVcsRun, validBranchName as vcsValidBranchName, validRefname as vcsValidRefname, validRepoPath as vcsValidRepoPath } from "./plugin-vcs-arguments.js";
+export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
 export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";

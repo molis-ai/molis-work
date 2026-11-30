@@ -36,7 +36,7 @@ export class GoalEventReads {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
     }
-    const rows = this.records.workEvents.listWorkEvents(projectId, goalId, afterCursor, limit);
+    const rows = this.records.workEvents.listWorkEvents(goalId, afterCursor, limit);
     return {
       events: rows.map((row) => mapStoredWorkEvent(this.records, row)),
       next_cursor: rows.length === limit ? rows[rows.length - 1]!.journal_seq : null,
@@ -69,21 +69,21 @@ export class GoalEventReads {
       throw goalErrors["goals.event_list.invalid_limit"](`最新报告最多 ${MAX_LATEST_REPORTS} 条`);
     }
     return {
-      reports: this.records.workEvents.listLatestReportEvents(projectId, goalId, limit).map((row) => mapReportEvent(this.records, row)),
+      reports: this.records.workEvents.listLatestReportEvents(goalId, limit).map((row) => mapReportEvent(this.records, row)),
       observed_event_cursor: this.context.repository.eventCursor(projectId),
     };
   }
 
   readEvent(projectId: string, goalId: string, eventId: string): GoalWorkEventRecord {
     this.context.requireGoal(projectId, goalId);
-    const row = this.records.workEvents.getWorkEvent(projectId, goalId, eventId);
+    const row = this.records.workEvents.getWorkEvent(goalId, eventId);
     if (!row) throw goalErrors["goals.event.not_found"](`事件不存在: ${eventId}`);
     return mapStoredWorkEvent(this.records, row);
   }
 
   readIntentSourceKind(projectId: string, goalId: string): GoalIntentSourceKind | null {
     this.context.requireGoal(projectId, goalId);
-    const row = this.records.workEvents.getIntentCreatedEvent(projectId, goalId);
+    const row = this.records.workEvents.getIntentCreatedEvent(goalId);
     const value = row?.payload.source_kind;
     if (value === "web" || value === "onboarding" || value === "feed" || value === "runtime" || value === "tree") {
       return value;
@@ -101,6 +101,6 @@ export class GoalEventReads {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
       throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
     }
-    return this.records.workEvents.listLatestWorkEvents(projectId, goalId, beforeCursor ?? null, limit);
+    return this.records.workEvents.listLatestWorkEvents(goalId, beforeCursor ?? null, limit);
   }
 }

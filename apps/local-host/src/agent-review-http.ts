@@ -2,7 +2,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentReviewStatus, AgentGitIndexObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewStatus, AgentReviewObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
 import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
@@ -20,6 +20,9 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 import { reviewPresentation, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
+import { runWithRegisteredText } from "./web-locale.js";
 
 /**
  * The Host's review queue over HTTP.
@@ -36,12 +39,32 @@ export interface AgentReviewHttpPorts {
   agentHost: AgentHost;
   /** Who the decision is recorded against. */
   actorId: string;
-  observeGitIndex?: (request: AgentReviewRequest) => Promise<AgentGitIndexObservation>;
+  /** Asks the kind's reconcile action about an uncertain plugin operation (batch 109-2); absent, nothing can be checked. */
+  observe?: (request: AgentReviewRequest) => Promise<AgentReviewObservation>;
   /** The round holding the computer, when this process has a desk. Absent on a forwarder. */
   computerHolder?: () => ComputerRoundHolder | null;
   assertAccountCurrent?: () => void;
   /** Clock for the self-approval quiet period. Defaults to the wall clock. */
   now?: () => number;
+  /** The running release behind a plugin's card, whose language files word it (`runningPluginTextIn`); absent, a plugin's words cannot be shown. */
+  pluginWords?: (release: RunningRelease) => Promise<RunningPluginText | null>;
+}
+
+type RowWords = (row: AgentReviewRow, draw: () => string) => string;
+
+/** Each asking installation's language files, read once for the rows drawn now: only the very installation that asked words its cards. */
+async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentReviewHttpPorts["pluginWords"]): Promise<RowWords | undefined> {
+  if (!words) return undefined;
+  const readers = new Map<string, PluginTextReader | null>();
+  for (const { request: { reference: { owner } } } of rows) {
+    if (owner.kind !== "agent-review" || readers.has(owner.install_id)) continue;
+    readers.set(owner.install_id, (await words({ plugin_id: owner.plugin_id, install_id: owner.install_id }))?.reader ?? null);
+  }
+  return (row, draw) => {
+    const owner = row.request.reference.owner;
+    const reader = owner.kind === "agent-review" ? readers.get(owner.install_id) : null;
+    return reader ? runWithRegisteredText(reader, draw) : draw();
+  };
 }
 
 /** What the route knows about one request: its ports, and the plugin page's fence when a plugin page asked. */
@@ -126,9 +149,9 @@ export const agentReviewActions = {
     await ports.agentHost.reviews.refresh(ports.projectId);
     assertCurrent();
     if (ports.agentHost.reviews.get(input.review_id)?.project_id !== ports.projectId) throw missing(uiText.text("workbench.agent-review.operation-missing"));
-    const observe = ports.observeGitIndex;
+    const observe = ports.observe;
     try {
-      if (!observe) throw new Error(uiText.text("workbench.agent-review.index-unavailable"));
+      if (!observe) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
       if (input.action === "not-happened" && input.confirmed !== true) throw new Error(uiText.text("workbench.agent-review.must-confirm"));
       return { view: await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
         ...(input.revision !== undefined ? { revision: input.revision } : {}), ...(input.reason !== undefined ? { reason: input.reason } : {}) }, observe, {
@@ -270,9 +293,9 @@ export async function handleAgentReviewHttp(
     if (typeof reviewId !== "string" || ports.agentHost.reviews.get(reviewId)?.project_id !== ports.projectId) {
       sendLocalWebJson(response, 404, { error: uiText.text("workbench.agent-review.operation-missing") }); return true;
     }
-    if (!ports.observeGitIndex) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.index-unavailable") }); return true; }
+    if (!ports.observe) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.reconcile-unavailable") }); return true; }
     try {
-      const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observeGitIndex);
+      const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observe);
       sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escape) });
     } catch (error) {
       const message = error instanceof Error ? localizeWebErrorMessage(error, "common.error.conflict") : uiText.text("workbench.agent-review.check-failed");
@@ -313,9 +336,10 @@ export async function handleAgentReviewHttp(
         ? { ...projectedRow, work_permission_available: true as const }
         : projectedRow;
     });
+    const rowWords = await reviewRowWords(rows, ports.pluginWords);
     const html = renderAgentReviewSurface({ rows, primitives: {
       escape: value => String(value).replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!),
-      icon, formatDate: value => format.date(value, "datetime-with-seconds"),
+      icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
     } });
     sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
     return true;
@@ -372,5 +396,6 @@ export async function handleUnscopedAgentReviews(
     computerHolder: ports.computerHolder,
     assertAccountCurrent: ports.assertAccountCurrent,
     now: ports.now,
+    pluginWords: runningHomePluginText(ports.host),
   });
 }

@@ -135,7 +135,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     }
   };
   const handlers: ActionHandlerBinding[] = [
-    ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: goalId => boundGoalObjects(collection.inputs.list(projectId), goalId) }),
+    ...createGoalsDeliverableActionHandlers({ ...deliverables, projectId, goalExists, boundObjects: goalId => boundGoalObjects(collection.inputs.list(), goalId) }),
     ...createGoalsInputActionHandlers(projectId, collection.inputs, goalId => Boolean(readGoal(goalId) && events.readDirectoryItem(projectId, goalId)),
       { read: deliverables.read, write: deliverables.write, ...materials }),
     { ...goalsActions.subject, handle: (_caller, input) => {

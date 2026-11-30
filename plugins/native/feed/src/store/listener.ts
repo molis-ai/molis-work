@@ -115,7 +115,7 @@ export function writeListenerCursor(
   cursor: unknown,
   at = new Date().toISOString(),
 ): ListenerCheckpoint {
-  ensureCheckpointRow(db, projectId, sourceId, at);
+  ensureCheckpointRow(db, sourceId, at);
   db.run(`
     UPDATE listener_instances SET cursor_json = ?, updated_at = ?
     WHERE source_id = ?
@@ -193,7 +193,6 @@ export function saveListenerRun(
 
 export function recoverInterruptedListenerRuns(
   db: FeedSql,
-  _projectId: string,
   at = new Date().toISOString(),
 ): number {
   const result = db.run(`
@@ -270,8 +269,8 @@ export class ListenerHost implements ListenerHostApi {
     return saveListenerRun(this.db, run);
   }
 
-  recoverInterruptedRuns(projectId: string): number {
-    return recoverInterruptedListenerRuns(this.db, projectId, this.now().toISOString());
+  recoverInterruptedRuns(): number {
+    return recoverInterruptedListenerRuns(this.db, this.now().toISOString());
   }
 
   async run(input: ListenerRunInput): Promise<ListenerRunReceipt> {
@@ -299,7 +298,7 @@ export class ListenerHost implements ListenerHostApi {
       updated_at: this.now().toISOString(),
     };
     // The lease and the running record are one write: a lease without a run, or a run without its lease, is not a state anyone reads.
-    run = await this.write(() => { this.acquireLease(input.project_id, input.source_id, input.operation_id); return this.saveRun(run); });
+    run = await this.write(() => { this.acquireLease(input.source_id, input.operation_id); return this.saveRun(run); });
     let leased = true;
     const accepted: ListenerRunReceipt["accepted"] = [];
 
@@ -311,7 +310,7 @@ export class ListenerHost implements ListenerHostApi {
         if (processed.receipt.created) run.created_count += 1;
         else run.deduped_count += 1;
       }
-      if (this.hasQuarantinedDelivery(input.project_id, input.source_id, input.operation_id)) {
+      if (this.hasQuarantinedDelivery(input.source_id, input.operation_id)) {
         throw listenerErrors.delivery_quarantined("Raw Event 已隔离，必须先处理或替换 Adapter，不能继续拉取 Provider");
       }
 
@@ -344,7 +343,7 @@ export class ListenerHost implements ListenerHostApi {
             failure.retry_after_at ?? null,
             failure.failure === "rate_limited" ? "retry_wait" : "idle",
           );
-          this.releaseLease(input.project_id, input.source_id, input.operation_id);
+          this.releaseLease(input.source_id, input.operation_id);
           leased = false;
           return saved;
         });
@@ -381,8 +380,8 @@ export class ListenerHost implements ListenerHostApi {
           completed_at: completedAt,
           updated_at: completedAt,
         });
-        this.resetCheckpoint(input.project_id, input.source_id, completedAt);
-        this.releaseLease(input.project_id, input.source_id, input.operation_id);
+        this.resetCheckpoint(input.source_id, completedAt);
+        this.releaseLease(input.source_id, input.operation_id);
         leased = false;
         return saved;
       });
@@ -406,7 +405,7 @@ export class ListenerHost implements ListenerHostApi {
           null,
           code === "listener.delivery_quarantined" ? "quarantined" : "retry_wait",
         );
-        this.releaseLease(input.project_id, input.source_id, input.operation_id);
+        this.releaseLease(input.source_id, input.operation_id);
         leased = false;
       });
       throw listenerFailures[code === "listener.delivery_quarantined" ? code : code === "listener.delivery_failed" ? code : "listener.connector_failed"](code === "listener.delivery_quarantined"
@@ -415,7 +414,7 @@ export class ListenerHost implements ListenerHostApi {
     } finally {
       // The terminal writes release the lease themselves. A run that never reached one lost its authority, and a commit would need it:
       // there the lease expires by itself, and this operation can take it again.
-      if (leased && !this.options.commit) this.releaseLease(input.project_id, input.source_id, input.operation_id);
+      if (leased && !this.options.commit) this.releaseLease(input.source_id, input.operation_id);
     }
   }
 
@@ -460,7 +459,7 @@ export class ListenerHost implements ListenerHostApi {
     `, sourceId, operationId) as Row[]).map(row => mapDelivery(row, projectId));
   }
 
-  private hasQuarantinedDelivery(_projectId: string, sourceId: string, operationId: string): boolean {
+  private hasQuarantinedDelivery(sourceId: string, operationId: string): boolean {
     return Boolean(this.db.get(`
       SELECT 1 FROM listener_deliveries
       WHERE source_id = ? AND operation_id = ? AND state = 'quarantined'
@@ -477,9 +476,9 @@ export class ListenerHost implements ListenerHostApi {
     return mapDelivery(row, projectId);
   }
 
-  private acquireLease(projectId: string, sourceId: string, operationId: string): void {
+  private acquireLease(sourceId: string, operationId: string): void {
     const at = this.now();
-    ensureCheckpointRow(this.db, projectId, sourceId, at.toISOString());
+    ensureCheckpointRow(this.db, sourceId, at.toISOString());
     const expiresAt = new Date(at.getTime() + (this.options.leaseMs ?? 60_000)).toISOString();
     const result = this.db.run(`
       UPDATE listener_instances
@@ -492,7 +491,7 @@ export class ListenerHost implements ListenerHostApi {
     }
   }
 
-  private releaseLease(_projectId: string, sourceId: string, operationId: string): void {
+  private releaseLease(sourceId: string, operationId: string): void {
     this.db.run(`
       UPDATE listener_instances
       SET lease_owner = NULL, lease_expires_at = NULL
@@ -504,7 +503,7 @@ export class ListenerHost implements ListenerHostApi {
     writeListenerCursor(this.db, projectId, sourceId, cursor, this.now().toISOString());
   }
 
-  private resetCheckpoint(_projectId: string, sourceId: string, at: string): void {
+  private resetCheckpoint(sourceId: string, at: string): void {
     this.db.run(`
       UPDATE listener_instances
       SET state = 'idle', attempt = 0, retry_at = NULL, last_error_code = NULL, updated_at = ?
@@ -519,7 +518,7 @@ export class ListenerHost implements ListenerHostApi {
     retryAt: string | null,
     state: ListenerCheckpoint["state"],
   ): void {
-    ensureCheckpointRow(this.db, projectId, sourceId, this.now().toISOString());
+    ensureCheckpointRow(this.db, sourceId, this.now().toISOString());
     const checkpoint = this.checkpoint(projectId, sourceId);
     const computedRetry = retryAt ?? new Date(
       this.now().getTime() + Math.min(300_000, 1_000 * (2 ** Math.min(checkpoint.attempt, 8))),
@@ -637,7 +636,6 @@ function assertRunTransition(
 
 function ensureCheckpointRow(
   db: FeedSql,
-  _projectId: string,
   sourceId: string,
   at: string,
 ): void {

@@ -75,7 +75,7 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
     sql, appendEvent,
     attention: subjects => feedOwnedAttention(new AttentionModule(db, {
       exists: (projectId, subjectType, subjectId) => {
-        if (subjectType === "feed_item") return subjects.feedItemExists(projectId, subjectId);
+        if (subjectType === "feed_item") return subjects.feedItemExists(subjectId);
         if (subjectType === "source_fault") return subjects.sourceExists(projectId, subjectId);
         return false;
       },

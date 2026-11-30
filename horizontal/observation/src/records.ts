@@ -14,7 +14,7 @@ export interface ObservationEnvironment {
   now(): Date;
   /** The project's data class from the catalog; undefined for the Home itself or a project the catalog does not have. */
   projectClass(projectId: string): "user" | "regenerable_demo" | undefined;
-  /** Live non-closing project ids the person may read across right now (S-74); worked out on every call. */
+  /** Live non-closing project ids the person may read across right now (S-observation-records); worked out on every call. */
   readableProjects?(): Promise<readonly string[] | undefined> | readonly string[] | undefined;
   /** Check whether a recorded subject or owner version reference still exists in its owner (contract-design §13, §16.3.5). */
   resolveSubject?(

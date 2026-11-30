@@ -13,14 +13,22 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // its libraries under `<partition root>/libraries/`, its plugin files under `<partition root>/plugin-files/<install>/`. Which plugins a partition
 // runs is `partition_plugins` (`partitions.plugins.set@1`); which are installed is the Home's one install table (`plugin-runtime.db`).
 //
-// It runs alongside the old assemblies until batch 109 merges them (V1: add, then move, then delete). Since batch 107 the Host builds one for
-// each Home (`partition-plugin-host.ts`): a plugin whose Manifest declares `databases.partition` runs only here, never in the project platform
-// or the Home-level one (`assembledPerPartition`). It reads none of the old assemblies' records.
+// Since batch 109 it is the only plugin assembly (`partition-plugin-host.ts` builds one for each Home). Its start/stop unit is an instance:
+// a plugin whose Manifest declares `databases.partition` (built-in or a signed package) is one instance per (plugin, partition); every other
+// plugin of a partition, its main-library plugins and the library-less ones (Git, Diff) among them, runs in that partition's one main-library
+// group instance (`PARTITION_MAIN_GROUP`, user 2026-11-28): one platform over the partition's main library, so same-connection transactions
+// (C7), the event bus and the default port wiring hold among them. Which members the group runs is still `partition_plugins`, one by one.
 
-/** Whether a plugin keeps a library in each partition (`databases.partition`). The Home-level platform skips it. */
+/** Whether a plugin keeps a library in each partition (`databases.partition`): its own (plugin, partition) instance, else the main-library group's member. */
 export function assembledPerPartition(manifest: { readonly databases?: { readonly partition?: unknown } }): boolean {
   return manifest.databases?.partition !== undefined;
 }
+
+/**
+ * The unit id of a partition's main-library group instance (user 2026-11-28): started and stopped as one, while its members are enabled and
+ * removed one by one through `partition_plugins`. Not a plugin id (it has no dot), so no plugin can stand in for it.
+ */
+export const PARTITION_MAIN_GROUP = "partition-main";
 
 /** Why an instance is started: the four events that may wake a dormant partition (S-partition-wake-scope). */
 export type PartitionWakeReason = "open" | "due" | "push" | "sync";
@@ -56,6 +64,8 @@ export interface PartitionPluginAssemblyOptions<Handle extends PartitionPluginHa
   members(partitionId: string): Promise<readonly string[]> | readonly string[];
   /** The plugin's installation in the Home's one install table, or null when it is not installed. */
   installation(pluginId: string): { readonly install_id: string } | null;
+  /** Whether the partition's main-library group instance runs here (`PARTITION_MAIN_GROUP`); its members are its own refresh's to decide. */
+  readonly group?: boolean;
   /** Starts the instance with its scope; production gives it a platform of its own over the partition's files. */
   start(scope: PartitionPluginScope, reason: PartitionWakeReason): Promise<Handle>;
   /** How long an instance with no lease stays up after its last use; the platform's policy, the same for every plugin. */
@@ -127,6 +137,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    * here declares the same library name (S-partition-isolation).
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
+    if (pluginId === PARTITION_MAIN_GROUP) return this.acquireGroup(partitionId, reason);
     const library = this.options.library(pluginId);
     if (library === null) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const record = this.options.installation(pluginId);
@@ -147,9 +158,31 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       if (this.stops === seen && !this.closed) break;
       if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
     }
+    return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
+  }
+
+  /**
+   * The partition's main-library group instance, started if it is not running: every partition has one while anything of it is in use, whatever
+   * it enables (an empty group runs no plugin). Two never run at once for one partition, as for a plugin's instance.
+   */
+  private async acquireGroup(partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
+    if (!this.options.group) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    const key = keyOf(PARTITION_MAIN_GROUP, partitionId);
+    for (let read = 0; ; read += 1) {
+      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+      const seen = this.stops;
+      const stopping = this.stopping.get(key);
+      if (stopping) await stopping.catch(() => {});
+      if (this.stops === seen && !this.closed) break;
+      if (read + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+    }
+    return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, PARTITION_MAIN_GROUP, PARTITION_MAIN_GROUP), reason);
+  }
+
+  private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     let entry = this.running.get(key);
     if (!entry) {
-      const scope = partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id);
+      const scope = scopeOf();
       const began = this.now();
       const ready = this.options.start(scope, reason);
       const created: Running<Handle> = { key, scope, ready, leases: 0, pending: 0, lastUsed: began };
@@ -253,6 +286,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       stops.push(tracked.catch(error => { failures.push(error); }));
     }
     await Promise.all(stops);
+    if (failures.length === 1) throw failures[0];
     if (failures.length) throw new AggregateError(failures, "分区插件实例停止失败");
     return stopped;
   }

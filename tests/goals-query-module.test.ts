@@ -119,6 +119,13 @@ test("Goals public Query API owns list, detail, relation, policy, trash, and sna
     assert.deepEqual(compatibility.resolved_policy, detail.resolved_policy);
 
     assert.equal(goals.query.getGoal("another-board", "goal-child"), null);
+    // Batch 109: the library is one partition's alone, so a caller naming another partition reads nothing of it.
+    const relationId = detail.relations[0]!.relation_id;
+    assert.ok(goals.query.getBoard("board-query") && goals.query.getRelation("board-query", relationId));
+    assert.equal(goals.query.getBoard("another-board"), null);
+    assert.equal(goals.query.getRelation("another-board", relationId), null);
+    assert.deepEqual(goals.query.listGoals("another-board", { include_archived: true, include_trashed: true }), []);
+    assert.deepEqual(goals.query.listRelations("another-board"), []);
     assert.throws(
       () => goals.query.readGoal("board-query", "missing"),
       (error: unknown) => error instanceof ActionError && error.code === "goals.not_found",

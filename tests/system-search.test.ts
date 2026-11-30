@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -22,10 +22,13 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, homeSqlitePath, openTextSearchIndex } from "@molis-ai/molis-work-storage";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { SearchService } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
+import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 
 /** `refuse`: the object is still listed, but its reader will not hand it over now (a locked document, a version kept only as a file reference). */
 type Note = { id: string; title: string; body: string; version: number; secret?: boolean; refuse?: { code: string; text: string } | Error };
@@ -876,4 +879,67 @@ for (const scope of ["project", "home"] as const) test(`D0244-03 ${scope} indexe
   assert.throws(() => snapshot.assertCurrent(), { code: "actions.forbidden" });
   assert.throws(() => snapshot.catalog("a"), { code: "actions.forbidden" });
   const fresh = await f.search.indexedCatalog({ client: f.actions, caller: owner("a") }); fresh.assertCurrent();
+});
+
+test("T405-FULL-08 closing search waits for knowledge's real Catalog borrow and stops catch-up after its owner context returns", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "reach-knowledge-close-"));
+  const entered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  let host: MolisWorkLocalHost | undefined, served: TestHostServer | undefined;
+  let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
+  let heldProject: string | undefined, armed = false, closingStarted = false, lateCatchUps = 0;
+  t.after(async () => {
+    resume.resolve(); t.mock.timers.reset();
+    await served?.close();
+    await host?.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const policy = projectActionAvailability((settings, operation) => withCatalog(settings, operation), home);
+  const snapshotForDiscovery = policy.snapshotForDiscovery;
+  policy.snapshotForDiscovery = async caller => {
+    if (armed && caller.project_id === heldProject) {
+      armed = false;
+      await withCatalog({ homeDirectory: home }, async catalog => {
+        assert.equal(catalog.getProject(heldProject!).project_id, heldProject);
+        entered.resolve(); await resume.promise;
+      });
+    }
+    return snapshotForDiscovery(caller);
+  };
+  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: policy });
+  withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  served = await serveTestHost(null, { home, host });
+  const project = await served.createProject("Knowledge close");
+  await host.withProject(project.reference, () => undefined);
+  heldProject = project.project_id;
+  const search = host.search!;
+  const query = search.service.query.bind(search.service);
+  search.service.query = (...args) => { if (closingStarted) lateCatchUps++; return query(...args); };
+  // The Host later awaits this same close, so the test never closes its actual stores twice.
+  const closeSearch = search.close.bind(search);
+  let searchClosing: Promise<void> | undefined;
+  search.close = () => searchClosing ??= closeSearch();
+  const root = join(home, "agent-runtime"), lock = join(root, ".molis-runtime-owner.db");
+  const inode = statSync(lock).ino;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  armed = true;
+  search.changed("io.molis.work.todo", project.project_id);
+  t.mock.timers.tick(2_000);
+  await entered.promise;
+  t.mock.timers.reset();
+  closingStarted = true;
+  let searchReturned = false;
+  const closing = search.close();
+  void closing.then(() => { searchReturned = true; }, () => { searchReturned = true; });
+  // With ownerContext suspended, there is no sync or organizer work: an early close would already have returned.
+  await setImmediate();
+  assert.equal(searchReturned, false, "search cannot finish while its started knowledge preparation still borrows the Catalog");
+  assert.throws(() => acquireStorageOwner(root), { code: "storage.owner.busy" });
+  resume.resolve();
+  await closing;
+  assert.equal(lateCatchUps, 0, "a context that returns after close starts must not start another search catch-up");
+  await served.close();
+  await host.close();
+  const nextOwner = acquireStorageOwner(root);
+  try { assert.equal(statSync(lock).ino, inode, "actual shutdown returns the original owner inode for reuse"); }
+  finally { nextOwner.release(); }
 });

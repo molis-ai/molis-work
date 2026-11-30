@@ -33,7 +33,7 @@ const source: PluginDefinition & { outputs?: PluginOutputsClient } = {
     schema_version: 1, host_api_version: 1, plugin_id: SOURCE, version: "1.0.0", name: SOURCE, kind: "app",
     publisher: { publisher_id: "molis", signature: `${SOURCE}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:write", required: true, reason: "Hand on a snapshot" }],
+    permissions: [{ permission: "artifact:write", reason: "Hand on a snapshot" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     process_items: { produces: [type], consumes: [] }, ui: { contributions: [], views: [] },
     ports: { inputs: [], outputs: [{ port: "after", ...type }] },

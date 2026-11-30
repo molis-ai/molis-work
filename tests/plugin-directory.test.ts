@@ -257,6 +257,18 @@ test("RAC-619 the directory keeps declared companions and Home scope, and strips
   assert.deepEqual(JSON.parse(directoryData(renderPluginDirectoryData(perProject))).find((entry: { id: string }) => entry.id === "per-project"), { id: "per-project", accepts_objects: false, hue: null });
 });
 
+// V10 (batch 109): a chosen entry keeps its one-line reason for each dependency, so removing Git can say what Coding loses; a page's own entry keeps none.
+test("the directory keeps a chosen entry's dependency reasons as one line per plain key, and none on an entry the project does not choose", () => {
+  const given: Record<string, unknown> = { "io.molis.work.git": "子任务的独立工作树\n由 Git 提供", 'bad"key': "dropped", "io.example.empty": "   ", "io.example.number": 7 };
+  const reasons = given as Record<string, string>;
+  const [chosen, other] = sanitizePluginDirectory([
+    { ...installed("coding"), chosen: true, companions: ["git"], requires: [], dependency_reasons: reasons },
+    { ...installed("page-own"), chosen: false, dependency_reasons: reasons },
+  ]);
+  assert.deepEqual(chosen!.dependency_reasons, { "io.molis.work.git": "子任务的独立工作树 由 Git 提供" });
+  assert.equal("dependency_reasons" in other!, false);
+});
+
 test("RAC-605 the Host reads the directory from the Manifests the project's Runtime runs, built-in and installed alike", async () => {
   const home = mkdtempSync(join(tmpdir(), "plugin-directory-"));
   const database = join(home, "project.db");

@@ -6,8 +6,8 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 
 // specs/plugin-builder-upgrade/spec.md §7.0, PBU-47-5: the install sheet the shell draws on a plugin page, every stage as the component
 // board shows it (原处的安装单 · 平台区域版, drawn with the sheet's own markup, styles and counted height). One screen: at the height the
-// shell gives it nothing in the sheet scrolls and nothing is cut by its edge, with the two lists side by side (720), stacked (560) and
-// at the narrow step (375), in Chinese, English and Japanese, light and dark. MOLIS_WORK_SAVE_SCREENSHOTS=1 writes each specimen into the ignored
+// shell gives it nothing in the sheet scrolls and nothing is cut by its edge, with its one list of permissions (install means grant: no
+// switches) at 720, 560 and the narrow step (375), in Chinese, English and Japanese, light and dark. MOLIS_WORK_SAVE_SCREENSHOTS=1 writes each specimen into the ignored
 // review folder.
 
 const CJK = /[㐀-鿿]/u;
@@ -61,17 +61,16 @@ test("PBU-47-5 every stage of the install sheet stands in one screen at the heig
     const at = `${lang} ${theme}`;
     assert.deepEqual([...new Set(found.map(card => card.stage))].sort(), ["discard", "done", "failed", "keys", "line", "loading", "review", "untrusted", "working"], `${at}: every stage is on the board`);
     for (const card of found) assert.deepEqual(card.problems, [], `${at} ${card.stage} ${card.width}×${card.height}`);
-    // The two lists stand side by side from 640, and one under the other below it; a package with nothing optional has one list.
+    // Install means grant: every permission is in one list at every width.
     const first = found.filter(card => card.stage === "review").slice(0, 3);
-    assert.deepEqual(first.map(card => [card.width, card.columns]), [[720, 2], [560, 1], [375, 1]], `${at}: the lists follow the width`);
-    assert.ok(first[0]!.height < first[1]!.height, `${at}: side by side is the shorter sheet (${first.map(card => card.height)})`);
+    assert.deepEqual(first.map(card => [card.width, card.columns]), [[720, 1], [560, 1], [375, 1]], `${at}: one list at every width`);
     for (const card of found) assert.ok(card.height <= 640, `${at} ${card.stage}: no taller than the cap (${card.height})`);
     if (lang === "en") assert.equal(CJK.test(await evaluate<string>(`[...document.querySelectorAll('#install-sheet .mw-platform-area')].map(card => card.textContent).join(" ")`)), false, "in English the sheets have no Chinese");
-    // An optional permission is one press on the whole tile, and the switch inside holds the keyboard: both named, the switch by the permission.
-    const picks = await evaluate<Array<{ tile: string; input: string; label: string }>>(`[...document.querySelectorAll('#install-sheet .install-tile[data-pick]')].map(tile => { const input = tile.querySelector('input[role=switch]');
-      return { tile: tile.dataset.framedControl || '', input: input ? input.dataset.framedControl || '' : '', label: input ? input.getAttribute('aria-label') || '' : '' }; })`);
-    assert.ok(picks.length >= 6, "the optional tiles are on the board");
-    for (const pick of picks) assert.ok(pick.tile.startsWith("tile:") && pick.input === "switch:" + pick.tile.slice(5) && pick.label, `${at}: ${JSON.stringify(pick)}`);
+    // A permission tile is something to read, not to press: no switch, no pick, and it still takes focus so a cut name shows whole.
+    const tiles = await evaluate<{ count: number; switches: number; unfocusable: number }>(`(() => { const tiles = [...document.querySelectorAll('#install-sheet .install-tiles .install-tile, #install-sheet .install-sheet__tiles .install-tile')];
+      return { count: tiles.length, switches: document.querySelectorAll('#install-sheet .install-tile input, #install-sheet .install-tile [role=switch], #install-sheet .install-tile[data-pick]').length, unfocusable: tiles.filter(tile => tile.tabIndex !== 0).length }; })()`);
+    assert.ok(tiles.count >= 6, `${at}: the permission tiles are on the board`);
+    assert.deepEqual([tiles.switches, tiles.unfocusable], [0, 0], `${at}: ${JSON.stringify(tiles)}`);
     if (shots) {
       // The board scrolls inside its own column, so each figure is brought to the top of a tall window and cut out of what shows.
       await command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 1900, deviceScaleFactor: 1, mobile: false }, sessionId);

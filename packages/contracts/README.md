@@ -9,7 +9,7 @@
 包名：`@molis-ai/molis-work-contracts`。工作区内部包，通过仓库构建和 Host 装配使用。
 
 
-Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plugin` 导出，`PluginStartContext.provider_id` 区分公共提供方与安装身份；`services.artifacts` 可缺省，Home 没有项目成果服务。`BoundActionClient.invoke` 支持仅限可信 Host 的控制参数，保留父子取消和 beforeEffect 授权链，页面来源通过 `page_context` 单独传递。详见 [作者合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#个人-home-runtime-与插件-sqlite)。
+Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plugin` 导出，`PluginStartContext.provider_id` 区分公共提供方与安装身份；`services.artifacts` 可缺省，Home 没有项目成果服务。`BoundActionClient.invoke` 支持仅限可信 Host 的控制参数，保留父子取消和 beforeEffect 授权链，页面来源通过 `page_context` 单独传递。详见 [作者合同](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite)。
 
 `platform/app-host` 的 `HostPluginCaller.project_id` 为 `string | null`：项目执行器给真实项目，Home 执行器给 `null`，插件、安装、操作者与生命周期仍由 Host 绑定。消费方必须先拒绝不适用的 scope；Agent 项目入口拒绝 Home caller，不能从输入补项目。
 
@@ -100,7 +100,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
 - 不变量：
   - 公开状态表在 `/platform/state-vocabulary`，消费者的状态类型从它派生。家族由 `/platform/ui` 提供。 回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
-  - `PluginConsentRecord` 的 `project_reach` 保存同一行的、排序去重的 `approved_capability_ids`；其它 kind 必须为 null。安装同意不能生成项目同意，项目授权只接受本人从项目设置的确认。
+  - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；签名包按空间安装与运行，没有跨空间的项目同意（第 109-3 批）。
   - 不依赖任何其他工作区包；按显式子路径导出，不做根 barrel。
   - 结果合同读写都只认现行取值：开发前阶段直接改 v1 基线与所有消费者，不做旧数据迁移，schema 里不留历史取值。
   - 动作的 `effect` 按 id 推断会误判时用 `withActionEffect` 显式声明（比如 `delete_preview` 只存确认凭证）。

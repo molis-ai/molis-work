@@ -47,10 +47,10 @@ test("public Query preserves complete rule history and Runtime dependency/replac
     relation.run("replacement-z", "replacement-z", "subject", "replaces", "active", at);
     store.db.prepare("UPDATE goals SET archived_at = ? WHERE goal_id = 'dep-a'").run(at);
     store.db.prepare("UPDATE goals SET trashed_at = ? WHERE goal_id = 'dep-z'").run(at);
-    assert.deepEqual(goals.query.listDependencies("query-main", "subject"), ["dep-a", "dep-z"].map(goal_id => ({
+    assert.deepEqual(goals.query.listDependencies("subject"), ["dep-a", "dep-z"].map(goal_id => ({
       goal_id, title: goal_id, fulfillment_state: "unmet", validity_state: "valid",
     })), "Existing dependency reads include archived/trashed facts; migration must not silently filter them");
-    assert.deepEqual(goals.query.activeReplacement("query-main", "subject"), {
+    assert.deepEqual(goals.query.activeReplacement("subject"), {
       relation_id: "replacement-z", replacement_goal_id: "replacement-z", replacement_goal_title: "replacement-z",
     });
 

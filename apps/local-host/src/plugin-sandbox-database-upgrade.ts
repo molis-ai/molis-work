@@ -14,11 +14,21 @@ import type { DatabaseUpgradeCall } from "./project-statement-protocol.js";
 /** Upgrades can rewrite entire tables. Use a separate bound from ordinary, interactive writes (S-59). */
 export const INSTALLED_UPGRADE_LIMITS: Partial<StatementLimits> = { transactionMs: 45_000, rssMb: 512, heapMb: 128 };
 
+/**
+ * `authorize` runs before the Worker starts and again at its commit gate; `atCommitGate` runs only at the gate, after `authorize`, while the
+ * Worker holds its transaction, and a throw there keeps the transaction from committing.
+ */
 export async function commitInstalledDatabaseUpgrade(request: DatabaseUpgradeCall, authorize: () => void,
-  limits: Partial<StatementLimits> = INSTALLED_UPGRADE_LIMITS): Promise<void> {
+  limits: Partial<StatementLimits> = INSTALLED_UPGRADE_LIMITS, atCommitGate?: () => void): Promise<void> {
   const worker = new ProjectStatementProcess("", null, limits);
+  let started = false;
   try {
-    const result = await worker.prepareHome(request, undefined, authorize);
+    const result = await worker.prepareHome(request, undefined, () => {
+      authorize();
+      // `prepareHome` authorizes once before it starts the Worker, then once at the gate.
+      if (started) atCommitGate?.();
+      started = true;
+    });
     if (!result.ok) throw result.error;
   } finally { await worker.close(); }
 }

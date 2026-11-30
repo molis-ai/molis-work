@@ -144,14 +144,12 @@ export class PluginRouteRouter {
   readonly #routes: CompiledRoute[];
   readonly #lifecycle: PluginHostLifecycle;
   readonly #timers: InstanceWatchTimers | undefined;
-  readonly #capturePermission: ((pluginId: string, permission: string) => () => void) | undefined;
 
   /** `timers` is the clock a streamed route's instance watch runs on; omitted, the real one. */
-  constructor(lifecycle: PluginHostLifecycle, manifests: readonly PluginManifest[], options: { timers?: InstanceWatchTimers; capturePermission?(pluginId: string, permission: string): () => void } = {}) {
+  constructor(lifecycle: PluginHostLifecycle, manifests: readonly PluginManifest[], options: { timers?: InstanceWatchTimers } = {}) {
     this.#lifecycle = lifecycle;
     this.#routes = manifests.flatMap(compile);
     this.#timers = options.timers;
-    this.#capturePermission = options.capturePermission;
   }
 
   match(method: string, pathname: string): PluginRouteMatch | null {
@@ -170,20 +168,14 @@ export class PluginRouteRouter {
       return actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件"));
     }
 
-    let permissionCheck: (() => void) | undefined;
-    try { permissionCheck = match.permission ? this.#capturePermission?.(match.plugin_id, match.permission) : undefined; }
-    catch (error) { if (isCodedFailure(error)) return actionErrorResponse(error); throw error; }
     const instance = await this.#lifecycle.ensureStarted(match.plugin_id);
-    try { permissionCheck?.(); }
-    catch (error) { if (isCodedFailure(error)) return actionErrorResponse(error); throw error; }
     if (!instance || !instance.active()) {
       return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件未运行或已停用"));
     }
     const binding = (instance.contribution.routes ?? [])
       .find((candidate) => candidate.route_id === match.route_id);
     if (!binding) {
-      // A full redemption refuses this shape at start; a partial half (S0-2) may leave the route to its other half,
-      // which this router does not reach. Either way the caller did nothing wrong, and the call fails closed.
+      // Redemption refuses this shape at start; should it happen anyway the caller did nothing wrong, and the call fails closed.
       return actionErrorResponse(new ActionError("actions.execution_failed", "能力执行失败"));
     }
 
@@ -196,15 +188,13 @@ export class PluginRouteRouter {
       body: input.body ?? null,
       actor_id: input.actor_id,
       ...(input.execution ? { execution: input.execution } : {}),
-      ...(match.stream && input.emit ? { emit: liveEmit(instance, event => { lifetime?.assertActive(); permissionCheck?.(); input.emit!(event); }) } : {}),
+      ...(match.stream && input.emit ? { emit: liveEmit(instance, event => { lifetime?.assertActive(); input.emit!(event); }) } : {}),
     };
     const unwatch = match.stream && input.stopped ? watchInstance(instance, input.stopped, this.#timers) : undefined;
     try {
       lifetime?.assertActive();
       const result = binding.handle(request);
-      const response = await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
-      permissionCheck?.();
-      return response;
+      return await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
     } catch (error) {
       if (isCodedFailure(error)) return actionErrorResponse(error);
       throw error;

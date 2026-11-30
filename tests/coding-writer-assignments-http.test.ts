@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
-import { writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
@@ -30,7 +30,7 @@ test("parallel assignment routes retain drafts, freeze trusted roots and task bo
   const starts: AgentStartRequest[] = []; let created = 0;
   // The writer directories the Host lists under the main workspace; the other writer actions are not asked here.
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), (definition, input) => {
-    if (definition.capability_id !== writerDirectoryCapabilities.list.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
+    if (definition.capability_id !== gitActions.writersList.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
     assert.equal((input as { workspace_id: string }).workspace_id, "main");
     return structuredClone(owned);
   });
@@ -108,12 +108,12 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
   const ran: Array<{ ref: { session_id: string; run_id: string }; execution: { kind: "output" } | { kind: "worktree"; worktree_id: string } }> = [];
   const note = { path: ["note.txt"], target: "added", selectable: true, revision: "1", before_text: null, after_text: "写在独立工作树里\n" };
   const writerActions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), (definition, input) => {
-    if (definition.capability_id === writerIntegrationCapabilities.read.capability_id || definition.capability_id === writerIntegrationCapabilities.prepare.capability_id) {
+    if (definition.capability_id === gitActions.integrationRead.capability_id || definition.capability_id === gitActions.integrationPrepare.capability_id) {
       integrations.push([definition.capability_id, structuredClone(input)]);
-      if (definition.capability_id === writerIntegrationCapabilities.prepare.capability_id) return { review_id: "bring-back" };
+      if (definition.capability_id === gitActions.integrationPrepare.capability_id) return { review_id: "bring-back" };
       return { workspace_id: "main", worktree_id: tree.worktree_id, source_path: tree.canonical_path, target_path: output.canonical_path, branch: tree.branch, base_commit: tree.base_commit, files: [structuredClone(note)] };
     }
-    if (definition.capability_id !== writerDirectoryCapabilities.list.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
+    if (definition.capability_id !== gitActions.writersList.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
     listed.push(input);
     return structuredClone(owned);
   });
@@ -169,8 +169,8 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal(read.status, 200, JSON.stringify(read.body)); assert.equal(typeof read.body.files[0].diff_html, "string", "drawn like a writer's result");
     const choice = { operation_id: "bring-back-1", files: [{ path: ["note.txt"], revision: "1" }] };
     assert.equal((await integration(tree.worktree_id, choice)).status, 200);
-    assert.deepEqual(integrations, [[writerIntegrationCapabilities.read.capability_id, { session_id: "sdk", run_id: "run-2" }],
-      [writerIntegrationCapabilities.prepare.capability_id, { session_id: "sdk", run_id: "run-2", ...choice }]]);
+    assert.deepEqual(integrations, [[gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }],
+      [gitActions.integrationPrepare.capability_id, { session_id: "sdk", run_id: "run-2", ...choice }]]);
     // CODING-WORKTREE-08: a worktree the session never ran a round in has nothing of the session's to bring back; nothing is asked of the Host.
     const elsewhere = await integration("writer-ffffffffffffffffffffffff");
     assert.equal(elsewhere.status, 400); assert.match(JSON.stringify(elsewhere.body), /还没在这个独立工作树里跑过一轮/u); assert.equal(integrations.length, 2);
@@ -195,7 +195,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal((await request()).body.configuration.worktree, undefined);
     assert.equal((await start()).status, 200); assert.equal(where(2), output.canonical_path);
     assert.equal((await integration(tree.worktree_id)).status, 200);
-    assert.deepEqual(integrations.at(-1), [writerIntegrationCapabilities.read.capability_id, { session_id: "sdk", run_id: "run-2" }]);
+    assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
     // CODING-WORKTREE-04: a folder that is only an input stays one; the Host refuses the round there (tests/security-invariants-directory-output-only.test.ts).
     assert.deepEqual(sessions, [{ canonical_path: output.canonical_path, realpath_verified: true }]);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }

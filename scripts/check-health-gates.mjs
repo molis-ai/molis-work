@@ -46,7 +46,6 @@ import { checkApiSnapshots } from "./gates/api-snapshot.mjs";
 import { docGateInputs, docGateMetrics, docGateProblems } from "./gates/doc-gates.mjs";
 import { DOCS_JSON_LIMIT_KEY } from "./gates/doc-raw-data.mjs";
 import { domEventProblems } from "./gates/dom-events.mjs";
-import { dualInstanceProblems } from "./gates/dual-instance.mjs";
 import { kernelContextualProblems } from "./gates/kernel-contextual.mjs";
 import { createTranslationMetric } from "./gates/translations.mjs";
 import { createImpeccableMetric } from "./gates/impeccable-files.mjs";
@@ -59,7 +58,7 @@ import { structureMetrics, structureWantsText } from "./gates/structure.mjs";
 import { hostLineDetails, hostLineSummary, hostLinesWantText, reportHostLines } from "./gates/host-lines.mjs";
 import { hostEntryWidthSummary, measureHostEntryWidth } from "./gates/host-entry-exports.mjs";
 import { tableOwnerProblems } from "./gates/table-owners.mjs";
-import { pluginNameExceptionProblems } from "./gates/plugin-name-exceptions.mjs";
+import { pluginNameExceptionProblems, sameWordExceptionFiles } from "./gates/plugin-name-exceptions.mjs";
 import { versionOriginProblems } from "./gates/initial-versions.mjs";
 import { measureSchemaExecs, measureSchemaPatches, schemaExecsWantText, schemaPatchesWantText } from "./gates/schema-patches.mjs";
 import { specCoverageLine } from "./gates/spec-coverage.mjs";
@@ -421,7 +420,13 @@ const sourceCounts = SOURCE_COUNT_RULES.map((rule) => ({
   absolute: rule.absolute,
   toBaseline: (counts) => ({ [`${rule.id}Total`]: sumOf(counts), [rule.id]: counts }),
   fromBaseline: (json) => perFile.fromBaseline(json, rule.id),
-  grew: perFile.grew(rule.what, rule.hint),
+  grew: rule.id === "platformPluginNames"
+    // A same-word row is checked against the measured count instead of the merge-base (plugin-name-exceptions.mjs, user 2026-11-28).
+    ? (head, ref, env) => {
+      const exempt = sameWordExceptionFiles(headSnapshot);
+      return perFile.grew(rule.what, rule.hint)(Object.fromEntries(Object.entries(head).filter(([file]) => !exempt.has(file))), ref, env);
+    }
+    : perFile.grew(rule.what, rule.hint),
   lowered: perFile.lowered,
   lines: (head, ref, env) => perFile.lines(rule.title, head, ref, env),
   summary: (counts) => `${sumOf(counts)} ${rule.summary}`,
@@ -595,7 +600,7 @@ const retiredRecordErrors = () => [
   ...headSnapshot.files.filter(file => ["tooling/gates/baseline.json", "tooling/gates/page-assets.json", "tooling/gates/giant-exceptions.json"].includes(file)).map(file => `${file}: retired shared record; use checkout-local state or independent records`),
   ...headSnapshot.files.filter(file => file.startsWith("tooling/gates/page-asset-allowances/") && file.endsWith(".json")).map(file => `${file}: retired per-byte page-asset allowance; use route budgets in tooling/gates/page-asset-budgets.json`),
 ];
-const absolute = () => [...retiredRecordErrors(), ...METRICS.flatMap((metric) => metric.absolute?.(head[metric.id]) ?? []), ...specProblems(), ...exceptionErrors(), ...(packageRegistry ? inventoryProblems(headSnapshot, packageRegistry) : []), ...(packageRegistry ? pluginRegistryProblems(headSnapshot, packageRegistry) : []), ...docGateProblems(headSnapshot), ...domEventProblems(headSnapshot), ...vendoredProvenanceProblems(root), ...tableOwnerProblems(headSnapshot, { isSource }), ...pluginNameExceptionProblems(headSnapshot, head.platformPluginNames ?? {}, { required: isOwnRepository(root, import.meta.url) }), ...kernelContextualProblems(headSnapshot), ...dualInstanceProblems(headSnapshot), ...productSubsetProblems(root), ...testAssertMatcherProblems(headSnapshot)];
+const absolute = () => [...retiredRecordErrors(), ...METRICS.flatMap((metric) => metric.absolute?.(head[metric.id]) ?? []), ...specProblems(), ...exceptionErrors(), ...(packageRegistry ? inventoryProblems(headSnapshot, packageRegistry) : []), ...(packageRegistry ? pluginRegistryProblems(headSnapshot, packageRegistry) : []), ...docGateProblems(headSnapshot), ...domEventProblems(headSnapshot), ...vendoredProvenanceProblems(root), ...tableOwnerProblems(headSnapshot, { isSource }), ...pluginNameExceptionProblems(headSnapshot, head.platformPluginNames ?? {}, { required: isOwnRepository(root, import.meta.url) }), ...kernelContextualProblems(headSnapshot), ...productSubsetProblems(root), ...testAssertMatcherProblems(headSnapshot)];
 // The public API of the contracts and the plugin SDK against the snapshots in tooling/gates/api (scripts/gates/api-snapshot.mjs):
 // not a number that falls but a list that never changes silently. With a merge-base it also lists what changed against it.
 const apiSnapshots = () => checkApiSnapshots({ root, git, mergeBase });

@@ -7,10 +7,11 @@ import { t as uiText, renderButton, renderSettingsSection, type PluginIconName }
  * off (BL-623); taking an agreement back. What it shows and installs goes through
  * `/projects/<id>/api/plugin-trust/*`, which invokes the shared `plugins.*` actions as the person; an agreement is taken back through the
  * Host's one settings door for it, `/api/settings/plugin-consents/revoke` (S-77), never through a route of the plugin page's own; taking a publisher back goes through the same door (`/api/settings/plugin-publishers/revoke`, S-87).
- * Each optional permission an installed plugin asked for is a switch (`permissions/set`, PG-002, S-94); turning on one of the four that reach out or
- * spend (`actions:delegate`, `network:*`, `secret:*`, `model:invoke`) asks first, in the platform's own words for it. The plugins that run as the
- * Home's own instance, shared by every project, are listed below the project's with the same rows; their switch goes through the Host settings
- * door for them, `/api/settings/plugin-permissions/set` (BL-700, S-94), as an agreement is taken back through the Host's, and so do switching a signed one off and on and taking it off (`/api/settings/plugin-permissions/{disable,enable,uninstall}`, BL-715).
+ * Installing is the one consent for every permission a plugin declares (install means grant, user decision 2026-11-28): the page lists what each
+ * plugin holds, and the way not to use one is switching the plugin off or taking it off. The plugins that run as the Home's own instance, shared
+ * by every project, are listed below the project's with the same rows, read through the Host settings door for them,
+ * `/api/settings/plugin-permissions/list` (BL-700, S-94). A signed package is installed in a partition (batch 109-3) and is switched off, on and
+ * taken off at that partition's door.
  */
 /** The mark each kind of thing an uninstall left behind is shown with (BL-915); the page draws them from these templates. */
 export const PLUGIN_RETAINED_ICONS = { home_library: "database", owner_files: "folder", network_credential: "key", installation_binding: "link", task_grant: "shield", declared_rule: "tune" } as const satisfies Record<PluginRetainedKind, PluginIconName>;
@@ -75,8 +76,6 @@ const badPackage = (failure) => failure && (failure.code === "plugin.declaration
 const toast = (text) => { const box = board(); if (!box) return; box.textContent = text; box.classList.remove("is-error"); box.classList.add("is-visible"); setTimeout(() => box.classList.remove("is-visible"), 2600); };
 const api = (path, payload) => molisWorkRequest(base + path, { body: payload });
 const homeApi = (name, payload = {}) => molisWorkRequest("/api/settings/plugin-permissions/" + name, { body: payload });
-const reachApi = (name, payload = {}) => molisWorkRequest("/projects/" + encodeURIComponent(root.dataset.project) + "/api/settings/plugin-project-reach/" + name, { body: payload });
-let reachViews = new Map(), reachCapabilities = new Map(), projectName = "";
 const ask = (title, description, yesLabel) => new Promise((resolve) => {
 const dialog = el("dialog", "mw-dialog mw-dialog--alert"); dialog.dataset.slot = "alert-dialog";
 const form = el("form", "mw-form mw-dialog__shell"); form.method = "dialog";
@@ -97,35 +96,10 @@ if (!rows.length) box.append(el("span", "settings-muted", empty)); else { const 
 return box;
 };
 const row = (head, ...notes) => { const item = el("li"); item.append(el("span", "", head)); notes.filter(Boolean).forEach((note) => item.append(el("span", "settings-muted", note))); return item; };
-// What a plugin asked for: its own reason, and what the platform itself says the permission is.
-const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) =>
-row(item.permission + (item.requested ? (item.required ? "" : " · " + readText("workbench.settings-plugins.optional")) : " · " + readText("workbench.settings-plugins.not-requested-time")), item.reason, item.meaning)));
-// A job whose permission the person switched off is paused: its activation needs the grant at every step.
-const jobs = (items, held) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) => {
-const off = (held || []).filter((view) => !view.granted && item.permissions.includes(view.permission)).map((view) => view.permission);
-return row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: item.permissions.join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"), off.length ? globalThis.t.text("workbench.settings-plugins.paused-permissions-switched-off", { permissions: off.join(globalThis.t.text("common.list.separator")) }) : "");
-}));
-// The four that reach out of the project or spend money are confirmed before they are switched on; the rest take one click.
-const WIDE = (permission) => permission === "actions:delegate" || permission === "model:invoke" || /^(network|secret):/.test(permission);
-const grants = (plugin, repaint, send, managed) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), plugin.permissions.map((item) => {
-const line = row(item.permission + " · " + (!item.requested ? readText("workbench.settings-plugins.not-requested-time") : item.required ? readText("workbench.settings-plugins.required") : readText("workbench.settings-plugins.optional")), item.reason, item.meaning);
-if (item.required || !item.requested) return line;
-if (managed) { line.append(el("span", "settings-muted", readText(managed))); return line; }
-const control = el("span", "mw-switch"), toggle = el("input"), track = el("span", "mw-switch__track");
-toggle.type = "checkbox"; toggle.setAttribute("role", "switch"); toggle.checked = item.granted; toggle.setAttribute("aria-label", item.permission);
-track.setAttribute("aria-hidden", "true"); control.append(toggle, track); line.append(control);
-toggle.addEventListener("change", async () => {
-const on = toggle.checked;
-if (on && WIDE(item.permission) && !await ask(readText("workbench.settings-plugins.turn-permission"), readText("workbench.settings-plugins.plugin-would-use-permission-meaning", { plugin: plugin.name, permission: item.permission, meaning: item.meaning || item.reason }), readText("workbench.settings-plugins.turn"))) { toggle.checked = false; return; }
-error.hidden = true; toggle.disabled = true;
-try {
-plugin.permissions = (await send({ install_id: plugin.install_id, permission: item.permission, granted: on })).permissions;
-toast(on ? readText("workbench.settings-plugins.permission-turned", { permission: item.permission }) : readText("workbench.settings-plugins.permission-turned-off", { permission: item.permission }));
-} catch (failure) { toggle.checked = !on; fail(failure); }
-toggle.disabled = false; repaint();
-});
-return line;
-}));
+// What a plugin asked for: its own reason, and what the platform itself says the permission is. Installing granted every one of them.
+const permissions = (items) => group(readText("workbench.settings-plugins.what-asks"), readText("workbench.settings-plugins.asks-no-permissions"), items.map((item) => row(item.permission, item.reason, item.meaning)));
+const jobs = (items) => group(readText("workbench.settings-plugins.what-keeps-doing-background"), readText("workbench.settings-plugins.no-background-jobs"), items.map((item) =>
+row(item.job_id, item.reason, item.permissions.length ? globalThis.t.text("workbench.settings-plugins.uses-permissions", { permissions: item.permissions.join(globalThis.t.text("common.list.separator")) }) : globalThis.t.text("workbench.settings-plugins.needs-no-extra-permission"))));
 const draw = (target, empty, nodes) => { target.replaceChildren(...(nodes.length ? nodes : [el("li", "settings-muted", empty)])); };
 // A bundled plugin's default that now reads the platform's materials is the person's to agree to; the Host never does it on an upgrade (BSH-06).
 const pending = (plugin, wait) => {
@@ -154,40 +128,7 @@ item.append(revoke);
 }
 return item;
 })));
-const projectReach = (plugin, view) => {
-const box = el("div", "plugin-trust-group"); box.dataset.projectReach = plugin.plugin_id; box.style.overflowWrap = "anywhere";
-box.append(el("strong", "", readText("workbench.settings-plugins.read-write-project")), el("span", "settings-muted", projectName));
-const status = { unapproved: "workbench.settings-plugins.not-approved", approved: "workbench.settings-plugins.approved", expanded: "workbench.settings-plugins.declared-actions-have-increased", unavailable: "workbench.settings-plugins.signed-package-approval-record-could-not-be-read" };
-box.append(el("p", "", readText(status[view.state])), el("p", "settings-muted", readText("workbench.settings-plugins.approval-applies-only-project-installation-can-withdraw-any")));
-if (view.error) box.append(el("p", "settings-form-error", view.error));
-const describe = (id) => {
-const item = reachCapabilities.get(id);
-return row(item ? item.title : id, item ? item.description : "", item?.available ? "" : readText("workbench.settings-plugins.unavailable-now"));
-};
-const added = view.added_capability_ids;
-const remaining = view.capability_ids.filter(id => !added.includes(id));
-if (added.length) box.append(group(readText("workbench.settings-plugins.newly-declared-actions"), "", added.map(describe)));
-if (remaining.length) box.append(group(readText("workbench.settings-plugins.declared-actions"), "", remaining.map(describe)));
-const actions = el("div", "plugin-trust-actions"); actions.style.flexWrap = "wrap";
-const add = (name, label, title, detail) => {
-const node = button(readText(label), name === "grant" ? "mw-btn--primary" : "mw-btn--ghost"); node.dataset.projectReachAction = name;
-node.style.whiteSpace = "normal"; node.style.maxWidth = "100%";
-node.addEventListener("click", async () => {
-const controls = Array.from(actions.querySelectorAll("button")); controls.forEach((item) => { item.disabled = true; });
-try {
-if (!await ask(readText(title), readText(detail, { plugin: plugin.name, project: projectName }), readText(label))) return;
-error.hidden = true;
-await reachApi(name, { plugin_id: plugin.plugin_id, snapshot: view.snapshot });
-await load(); toast(readText(name === "grant" ? "workbench.settings-plugins.access-project-approved" : "workbench.settings-plugins.approval-project-withdrawn"));
-} catch (failure) { fail(failure); try { await load(); } catch (refresh) { fail(refresh); } }
-finally { controls.forEach((item) => { item.disabled = false; }); }
-}); actions.append(node);
-};
-if (view.state === "unapproved" || view.state === "expanded") add("grant", "workbench.settings-plugins.allow-access-project", "workbench.settings-plugins.allow-access-project-2", "workbench.settings-plugins.allow-plugin-read-write-project-through-its-declared");
-if (view.state !== "unapproved") add("revoke", "workbench.settings-plugins.withdraw-approval-project", "workbench.settings-plugins.withdraw-approval-project-2", "workbench.settings-plugins.plugin-will-no-longer-be-able-read-write");
-box.append(actions); return box;
-};
-// A signed plugin is switched off and on and taken off here (BL-623), one of the Home's through the Host settings door (BL-715); a publisher taken back leaves only taking it off.
+// A signed plugin is switched off and on and taken off here (BL-623), in the partition it is installed in; a publisher taken back leaves only taking it off.
 const controls = (plugin, revoked, act = (name, payload) => api("/installed/" + name, payload)) => {
 const box = el("div", "plugin-trust-actions");
 const step = (text, variant, name, payload, done, title, detail, into = box) => {
@@ -200,7 +141,7 @@ try {
 const answer = await act(name, { plugin_id: plugin.plugin_id, ...payload });
 broken = null;
 // What an uninstall left stays where its row was until 「知道了」 (BL-915, option A); nothing left is the usual toast.
-if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, fresh: true };
+if (answer && answer.retained && answer.retained.length) outcome = { list, index: row ? [...row.parentNode.children].indexOf(row) : 0, name: plugin.name, retained: answer.retained, kept: payload.keep_data === true, fresh: true };
 else toast(done);
 await load();
 } catch (failure) {
@@ -225,13 +166,13 @@ return alert;
 if (plugin.state === "running") step(readText("workbench.settings-plugins.deactivate"), "mw-btn--secondary", "disable", {}, readText("workbench.settings-plugins.switched-off"), readText("workbench.settings-plugins.switch-plugin-off"), readText("workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data", { plugin: name }));
 else if (plugin.state === "disabled" && !revoked.has(plugin.publisher_signature)) {
 const { install_id, installation_generation, version, manifest_digest } = plugin;
-step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", act === homeApi ? {} : { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
+step(readText("workbench.settings-plugins.enable"), "mw-btn--secondary", "enable", { expected_installation: { scope: "project", install_id, installation_generation, version, manifest_digest } }, readText("workbench.settings-plugins.enabled"));
 }
 step(readText("workbench.settings-plugins.uninstall-keep-data"), "mw-btn--ghost", "uninstall", { keep_data: true, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-kept-installing-same-plugin", { plugin: name }));
 step(readText("workbench.settings-plugins.uninstall-delete-data"), "mw-btn--ghost", "uninstall", { keep_data: false, target }, readText("workbench.settings-plugins.uninstalled"), readText("workbench.settings-plugins.uninstall-plugin"), readText("workbench.settings-plugins.plugin-uninstalled-its-data-deleted-cannot-be-undone", { plugin: name }));
 return box;
 };
-const installed = (plugin, send = (payload) => api("/permissions/set", payload), revoked = null, act, managed) => {
+const installed = (plugin, revoked = null, act) => {
 const box = el("details", "settings-advanced plugin-trust-item"), summary = el("summary"), copy = el("span", "setting-copy");
 const status = el("span");
 status.append(pluginWord(el("span"), TRUST[plugin.trust] || plugin.trust), " · ");
@@ -252,13 +193,10 @@ const pending = plugin.pending_keep_data !== undefined;
 if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
 else if (revoked && revoked.has(plugin.publisher_signature)) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.trust-its-publisher-was-revoked-no-longer-runs")));
 else if (plugin.recovery_error) body.append(el("span", "settings-form-error", readText("workbench.settings-plugins.could-not-start-error", { error: readText(plugin.recovery_error === "plugin.publisher_revoked" ? "workbench.settings-plugins.publisher-revoked" : plugin.recovery_error === "plugin.manifest_version_invalid" ? "workbench.settings-plugins.platform-version-mismatch" : plugin.recovery_error === "plugin.package_missing" ? "workbench.unavailable-plugin-stage.package-damaged" : plugin.recovery_error === "plugin.integration_declaration_conflict" ? "workbench.settings-plugins.integration-id-taken" : "workbench.settings-plugins.retry-start") })));
-const work = el("div"), repaint = () => work.replaceChildren(jobs(plugin.jobs, plugin.permissions));
-if (plugin.manifest_available) { body.append(grants(plugin, repaint, send, managed)); repaint(); body.append(work); } else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
-const reach = act === homeApi ? reachViews.get(plugin.plugin_id) : null;
-const agreements = plugin.consents.filter((consent) => consent.kind !== "project_reach");
-if (agreements.length || plugin.pending_defaults?.length || !reach) body.append(consents(plugin, agreements));
-if (reach) body.append(projectReach(plugin, reach));
-if (plugin.trust === "pinned" && revoked) body.append(controls(plugin, revoked, act)); box.append(summary, body);
+if (plugin.manifest_available) body.append(permissions(plugin.permissions), jobs(plugin.jobs)); else if (!pending) body.append(el("span", "settings-muted", readText("workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read")));
+body.append(consents(plugin, plugin.consents));
+// A signed package is switched off, on and taken off in the partition it is installed in (batch 109-3); the Home's own plugins have no such step.
+if (plugin.trust === "pinned" && revoked && act !== homeApi) body.append(controls(plugin, revoked, act)); box.append(summary, body);
 const item = el("li"); item.append(box); return item;
 };
 const publisher = (pin) => {
@@ -290,7 +228,8 @@ done.addEventListener("click", () => { const was = outcome; outcome = null; load
 const target = $(was.list), rows = [...target.children], next = (rows[was.index] ?? rows[was.index - 1])?.querySelector("summary");
 if (next) next.focus(); else { target.tabIndex = -1; target.focus(); }
 }).catch(fail); });
-actions.append(done); alert.append(list, el("p", "settings-muted", readText("workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
+// Taken off in a project with its data kept (user decision 2026-11-28), the rest stays there for the same plugin; otherwise the rest is gone.
+actions.append(done); alert.append(list, el("p", "settings-muted", readText(outcome.kept ? "workbench.settings-plugins.everything-else-kept" : "workbench.settings-plugins.everything-else-deleted")), actions); item.tabIndex = -1; item.append(alert);
 const target = $(outcome.list), empty = target.children.length === 1 && !target.firstElementChild.querySelector("details");
 if (empty) target.replaceChildren(item); else target.insertBefore(item, target.children[outcome.index] || null);
 if (outcome.fresh) { outcome.fresh = false; item.focus(); }
@@ -301,20 +240,15 @@ const revision = ++loading;
 const data = await api("/overview");
 const revoked = new Set(data.publishers.filter((pin) => pin.revoked_at).map((pin) => pin.key_id));
 const homeData = (await homeApi("list")).plugins;
-const reachData = await reachApi("list");
 if (revision !== loading) return;
-current = data.plugins; personal = homeData; projectName = reachData.project_name;
-reachViews = new Map(reachData.plugins.map((item) => [item.plugin_id, item])); reachCapabilities = new Map(reachData.capabilities.map((item) => [item.capability_id, item]));
-const managed = new Set(data.home_managed_install_ids || []);
+current = data.plugins; personal = homeData;
 draw($("list"), readText("workbench.settings-plugins.no-plugins-installed-project"), data.plugins.map((plugin) => {
-const paired = personal.some((home) => home.install_id === plugin.install_id && home.plugin_id === plugin.plugin_id && home.publisher_signature === plugin.publisher_signature && home.trust === plugin.trust);
-const item = installed(plugin, undefined, revoked, undefined, managed.has(plugin.install_id) ? paired ? "workbench.settings-plugins.manage-plugin-s-optional-permissions-personal-space" : "workbench.settings-plugins.plugin-s-permissions-currently-unavailable-personal-space" : undefined);
+const item = installed(plugin, revoked);
 // A plugin that also runs in the personal space is listed in both groups (F-20): say why on the project's row.
 if (personal.some((home) => home.plugin_id === plugin.plugin_id)) item.querySelector(".setting-copy")?.append(el("span", "settings-muted", readText("workbench.settings-plugins.also-personal-space-project-s-content-here")));
 return item;
 }));
-const homeSend = (payload) => homeApi("set", payload);
-draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, homeSend, revoked, homeApi)));
+draw($("home"), readText("workbench.settings-plugins.no-plugins-personal-space"), personal.map((plugin) => installed(plugin, revoked, homeApi)));
 draw($("publishers"), readText("workbench.settings-plugins.have-not-pinned-publisher"), data.publishers.map(publisher));
 if (outcome) result();
 };

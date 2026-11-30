@@ -59,17 +59,9 @@ function parseFeedGmailScope(value: string): string | null {
 const idOf = (value: { capability_id: string; version: number }) => `${value.capability_id}@${value.version}`;
 /** The source actions after which an account source holds no account any more. */
 const RELEASES_ACCOUNT = new Set([feedSourceActions.disconnect.capability_id, feedSourceActions.delete.capability_id]);
+/** What Feed runs without: its pages and actions follow whether the installation holds these, so starting needs none of them. */
+const RUNS_WITHOUT: ReadonlySet<string> = new Set(["goals:read", "goals:write", "functions:manage"]);
 /** Commands whose writes can change whether or when a Feed source needs an automatic scheduled wakeup. */
-// Feed's open pages read again after each of its commands that succeeds, as the Home half's did before batch 109-1 (the Host refreshed
-// that instance's views); a scheduled pull that found nothing says `view_changed: false` and tells no page.
-const COMMANDS = new Set(FEED_PROJECT_ACTIONS.filter(definition => definition.operation === "command").map(idOf));
-function tellOpenPages(ui: { invalidate(): void } | undefined, caller: Pick<ActionExecutionContext, "signal" | "assert_authority_current">): void {
-  if (!ui || caller.signal?.aborted) return;
-  try { caller.assert_authority_current?.(); } catch { return; }
-  // A courtesy after the work is done: a plugin being stopped cannot be told, and that never changes the result.
-  try { ui.invalidate(); } catch { /* the pages read again on their own */ }
-}
-
 const WAKE_SENSITIVE = new Set([
   feedSourceActions.register.capability_id,
   feedSourceActions.update.capability_id,
@@ -89,7 +81,7 @@ const WAKE_SENSITIVE = new Set([
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest, instructions: FEED_INSTRUCTIONS, async start(context) {
-    for (const permission of feedManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of feedManifest.permissions) if (!RUNS_WITHOUT.has(permission.permission)) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
     const database = services?.project_database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");
@@ -184,7 +176,7 @@ export function createFeedPlugin(): PluginDefinition {
         };
         return input.holding
           ? releaseHeldHistory(input.holding, releasePorts)
-          : releaseHistoryPages(feed, input.project_id, input.source_id, releasePorts);
+          : releaseHistoryPages(feed, input.source_id, releasePorts);
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
       if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Feed 没有使用账号来源的权限");
@@ -275,11 +267,8 @@ export function createFeedPlugin(): PluginDefinition {
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         (capabilityId, transaction) => { if (WAKE_SENSITIVE.has(capabilityId)) wakeup.sync(transaction); }),
+      // The Host has Feed's open pages read again after each command that succeeds (batch 109, user 2026-11-28).
       ...mine.filter(binding => own.has(idOf(binding))),
-    ].map(binding => COMMANDS.has(idOf(binding)) ? { ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => {
-      const result = await binding.handle(caller, input);
-      if ((result as { view_changed?: unknown } | null | undefined)?.view_changed !== false) tellOpenPages(services?.ui, caller);
-      return result;
-    } } : binding) };
+    ] };
   } };
 }

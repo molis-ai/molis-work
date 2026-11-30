@@ -7,7 +7,9 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // GITREF-02 QEA-133: real Host confirmation, refusal, index and commit, including an already prepared review through two Settings covers.
-for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git reviews remain Host-owned and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 90_000 }, async t => {
+// Batch 109-2: the review kinds and the Git operations are the Git plugin's (`services.vcs`, plugin review kinds); the card is still drawn
+// only in the Host's slot, never in the plugin's frame, and only the person's real click in the Host's own dialog decides it.
+for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show only in the Host's slot and require a real Host confirmation${holdLayout ? " (T405-GIT-04 show before layout)" : ""}`, { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "git");
   let indexPreparations = 0, commitPreparations = 0;
@@ -60,8 +62,10 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git reviews remain
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   await child.waitFor("[...document.querySelectorAll('[data-git-path]')].some(node=>node.textContent.includes('note.md'))");
   await browser.waitFor("!document.querySelector('[data-host-review-slot] [data-agent-review-approve]')");
-  assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "real confirmation stages the exact requested file");
+  // Batch 109-2: the review is Git's own kind, and Git publishes the index after the person's decision settles it, so the card can leave
+  // before the write lands (note.md is listed as a change before and after). Wait for the page to show it staged, then read the index.
   await child.waitFor("!document.querySelector('[data-git-refresh]').disabled && [...document.querySelectorAll('[data-git-path]')].some(node=>JSON.parse(node.dataset.gitPath)[1]==='index')");
+  assert.equal(git("diff", "--cached", "--name-only").trim(), "note.md", "real confirmation stages the exact requested file");
   await child.waitFor("document.querySelector('[data-git-notice]').dataset.decisionNoticed==='1' && !document.querySelector('[data-git-refresh]').disabled");
   await child.click("[data-git-close]");
   await child.click("[data-git-path]");

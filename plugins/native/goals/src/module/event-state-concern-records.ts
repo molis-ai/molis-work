@@ -37,7 +37,7 @@ export class GoalEventConcernRecords {
     );
   }
 
-  getConcern(_projectId: string, goalId: string, concernId: string): GoalEventConcernView | null {
+  getConcern(goalId: string, concernId: string): GoalEventConcernView | null {
     const row = this.db.prepare(
       "SELECT *, rowid AS stored_row FROM goal_event_concerns WHERE concern_id = ? AND goal_id = ?",
     ).get(concernId, goalId) as Row | undefined;
@@ -64,15 +64,15 @@ export class GoalEventConcernRecords {
     );
   }
 
-  listConcerns(_projectId: string, goalId: string): GoalEventConcernView[] {
+  listConcerns(goalId: string): GoalEventConcernView[] {
     return (this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_concerns WHERE goal_id = ?
       ORDER BY created_at ASC, concern_id ASC
     `).all(goalId) as Row[]).map(mapConcern);
   }
 
-  openBlockingConcerns(projectId: string, goalId: string): GoalEventConcernView[] {
-    return this.listConcerns(projectId, goalId).filter((concern) =>
+  openBlockingConcerns(goalId: string): GoalEventConcernView[] {
+    return this.listConcerns(goalId).filter((concern) =>
       concern.status === "open" && concern.blocks_closure);
   }
 }

@@ -12,7 +12,7 @@ export const observationErrors = defineErrorCodes("observation", {
   report_too_large: "too_large",
   /** The reporter has had its day's facts or bytes (`OBSERVATION_LIMITS.*_per_reporter_day`); reports are turned down until the UTC day ends. */
   report_quota_exceeded: "rate_limited",
-  /** The caller asked to read outside its project reach, or asked for a person-only read or management surface (S-74, §16.3). */
+  /** The caller asked to read outside its project reach, or asked for a person-only read or management surface (S-observation-records, §16.3). */
   forbidden: "forbidden",
   /** The requested observation use (`assistant`, `evaluation`, `export`, `upload`) is turned off or not offered in this version (OCL-11). */
   use_disabled: "forbidden",

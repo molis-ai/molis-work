@@ -41,7 +41,7 @@ async function fixture(t: TestContext) {
     let context: PluginStartContext, work: (directory: PluginActionDirectory) => Promise<unknown> = async () => null, borrowed: PluginActionDirectory | undefined;
     const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture-" + name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []].map(permission => ({ permission, required: true, reason: "Call a public dependency" })),
+      permissions: [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []].map(permission => ({ permission, reason: "Call a public dependency" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },
       async start(value) { context = value; return { kind: "app", actions: [command, read].map(action => ({ ...action, handle: () => work(borrowed ?? value.services!.actions!.dependencies!) })) }; } };
     const report = await platform.start([{ definition, trust: { level: "host" } }]); assert.deepEqual(report.failed, []);

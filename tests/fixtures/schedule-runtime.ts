@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
 import { reminderActions, scheduledOperationActions, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
 import { openTestHome } from "./test-home.js";
 import { createLocalFeedApplication } from "./feed-library.js";
@@ -33,7 +32,8 @@ export async function scheduleRuntimeFixture(t: TestContext, plugins: readonly s
   const prepare = () => client.discover({ actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [] });
   await prepare(); owner.context(project.project_id);
   const store = () => f.host.withProject(project.reference, runtime => runtime.store);
-  const record = async () => new SqlitePluginRuntimeRepository((await store()).db).list().find(row => row.plugin_id === id)!;
+  // The installation is the Home's one (batch 109), read as this project sees it.
+  const record = async () => pluginInstallRecords((await store()).db).list().find(row => row.plugin_id === id)!;
   const inbox = async () => {
     const feed = createLocalFeedApplication((await store()).db);
     // FBR-02: the directory carries metadata; delivery assertions read each notice's exact persisted body.

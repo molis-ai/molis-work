@@ -1,72 +1,79 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { effectsFromContract, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { chooseWithKeyboard, checkDiscardChoice, retainedSheetNotes, switchSettingsLanguage } from "./fixtures/install-sheet.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { fixture, homePackage, mac, operate, operationsOf } from "./fixtures/home-sandbox.js";
+import { captureHostLog, molisWorkHostProjectReference, withConnectorConnections, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { fixture, mac } from "./fixtures/home-sandbox.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 // BL-915 (specs/visual-ui-experience/work-items/batch27-sandbox-recovery/spec.md, option A chosen by the user 2026-11-11): on the 插件 page, an
-// uninstall that deleted data but left something in place says so where the row was: each kind with why, that the rest is gone, and 「知道了」.
-// A clean-up that stopped part way is said and retried in the same row. Real Host, real signed packages, the person's own clicks.
+// uninstall that left something in place says so where the row was: each kind with why, what became of the rest, and 「知道了」. A clean-up
+// that stopped part way is said and retried in the same row. Real Host, real signed packages, the person's own clicks.
+// Batch 109-3 (user decision 2026-11-28): a signed package is installed into a project and taken off there, so what it left is said in that
+// project's 插件 settings, in its own list; taken off with its data kept, the rest is said to be kept for the same plugin.
 
-const LIBRARY_ID = "com.example.kept", LIBRARY_EN_ID = "com.example.kept-en";
-const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);";
-const libraryPackage = (pluginId = LIBRARY_ID) => signedPackage(newPublisher(), (files, manifest) => {
-  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
-  contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], homeDatabase: ["read", "write"] };
-  Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: "Kept notes", version: manifest.version, publisher: manifest.publisher, presentation: false,
-    runtime: { scope: "home" }, effects: effectsFromContract(contract), homeDatabase: { version: 1, schema: SCHEMA } }));
-  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-  files[SANDBOX_PACKAGE_FILES.entrypoint] = `export const operations = { 'notes.list': async () => [], 'notes.add': async (input, sdk) => { await sdk.homeDatabase.transaction([{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [input.text] }]); return true; } };\n`;
-}, { pluginId });
-const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: null, permissions: ["storage:private", "home-database:read", "home-database:write"] };
-
-test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 the 插件 page shows what an uninstall left in place of its row until 「知道了」, and a stopped clean-up is said and retried in its row, for the Home and a project, by pointer and by keyboard", { ...mac, timeout: 240_000 }, async t => {
+test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a project shows what it left in place of its row in that project's 插件 list until 「知道了」, and a stopped clean-up is said and retried in its row, by pointer and by keyboard", { ...mac, timeout: 240_000 }, async t => {
   const h = await fixture(t), served = await serveTestHost(null, { home: h.home, host: h.host });
   const directory = await mkdtemp(join(tmpdir(), "b27-uninstall-retained-")), shots = fileURLToPath(reviewEvidenceUrl("b27-uninstall-retained"));
   let browser: ChromeHarness | undefined;
   t.after(async () => { try { await browser?.close(); await served.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   await mkdir(shots, { recursive: true });
 
-  // A Home package with its own library, written once; a file the Host never made sits beside its database, so the library is kept and said so.
-  const keep = async (pluginId: string) => {
-    await h.install(libraryPackage(pluginId));
-    const install = h.host.homePlugins!.installation(pluginId)!.install_id;
-    for (const permission of ["home-database:read", "home-database:write"]) await served.web.post("/api/settings/plugin-permissions/set", { install_id: install, permission, granted: true });
-    await operate(h.homeClient(), caller, await operationsOf(h.homeClient(), caller, pluginId), "notes.add", { text: "one" });
-    const library = join(h.home, "sbxdb-" + createHash("sha256").update(pluginId).digest("hex").slice(0, 32));
-    writeFileSync(join(library, "notes.txt"), "not the Host's");
-    return library;
+  const project = await served.createProject("插件设置"), settings = `/projects/${project.project_id}/settings/plugins`;
+  const trust = `/projects/${project.project_id}/api/plugin-trust`;
+  /** Installs a signed package into this project through the project's own doors, as the 插件 page does. */
+  const installHere = async (bundle: PluginPackageBundle) => {
+    const pending = await served.web.post(`${trust}/install/preview`, { bundle }) as { preview_id: string };
+    await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true, pin_label: "Test publisher" });
+    return (await served.web.get(`${trust}/overview`) as { plugins: Array<{ plugin_id: string; install_id: string }> })
+      .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_id)!.install_id;
   };
-  const library = await keep(LIBRARY_ID);
+  // An account bound to the installation (S-71): an uninstall takes the binding off with the last installation, unless the Home's install table
+  // cannot be read to tell; then it is kept, and said so (RAC-863).
+  const connection = withConnectorConnections(h.home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
+  const keep = async (pluginId: string) => {
+    const bundle = signedPackage(newPublisher(), undefined, { pluginId });
+    const installId = await installHere(bundle);
+    withConnectorConnections(h.home, store => store.bind({ scopeId: pluginBindingScope({ install_id: installId }), pluginId, slotId: "account", serviceId: "github", connectionId: connection.connection_id }));
+    return { name: bundle.payload.manifest.name, bound: () => withConnectorConnections(h.home, store => store.binding(pluginBindingScope({ install_id: installId }), pluginId, "account")) !== null };
+  };
+  /** The Home's install table cannot be opened afresh until the uninstall has asked who still holds the installation (the running Host's own connection stays). */
+  const holdersUnreadable = () => {
+    const table = join(h.home, "plugin-runtime", "plugin-runtime.db"), seen: HostLogEntry[] = [];
+    let readable = false;
+    const restore = () => { if (!readable) { readable = true; chmodSync(table, 0o600); } };
+    const stopLog = captureHostLog(Object.assign(seen, { push(entry: HostLogEntry) { if (entry.event === "installation_holders_unreadable") restore(); return Array.prototype.push.call(seen, entry); } }));
+    chmodSync(table, 0o000);
+    let stopped = false;
+    const done = () => { restore(); if (!stopped) { stopped = true; stopLog(); } return seen.some(entry => entry.event === "installation_holders_unreadable"); };
+    t.after(done);
+    return done;
+  };
+  const kept = await keep("com.example.kept");
 
   browser = await ChromeHarness.start(directory, { executable: requiredHeadlessTestBrowser() });
   const page = await browser.page();
   await page.command("Runtime.enable");
   await page.viewport(1024, 900);
-  const project = await served.createProject("插件设置"), settings = `/projects/${project.project_id}/settings/plugins`;
-  /** Load a page and wait until the old document is gone and the plugin lists are drawn. */
+  /** Load a page and wait until the old document is gone and the project's plugin list is drawn. */
   const go = async (path: string | null) => {
     await page.evaluate("window.beforeLoad = true").catch(() => undefined);
     await page.command(path === null ? "Page.reload" : "Page.navigate", path === null ? {} : { url: served.origin + path });
     for (let tries = 0; ; tries++) {
-      try { if (await page.evaluate<boolean>("!window.beforeLoad && document.readyState === 'complete' && !!document.querySelector('[data-plugin-trust-home] details')")) break; } catch { /* the page is between documents */ }
+      try { if (await page.evaluate<boolean>("!window.beforeLoad && document.readyState === 'complete' && !!document.querySelector('[data-plugin-trust-list] details')")) break; } catch { /* the page is between documents */ }
       assert.ok(tries < 150, `the page loads: ${path}`); await new Promise(resolve => setTimeout(resolve, 100));
     }
   };
@@ -91,44 +98,52 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 the 插件 page shows what an uninsta
     }
     assert.fail(`the keyboard reaches ${label}`);
   };
-  const open = (name: string) => page.evaluate(`[...document.querySelectorAll('[data-plugin-trust-home] details')].find(d => d.querySelector('summary').textContent.includes(${JSON.stringify(name)})).open = true`);
+  const list = "[data-plugin-trust-list]", result = list + " .plugin-trust-result";
+  const open = (name: string) => page.evaluate(`[...document.querySelectorAll('${list} details')].find(d => d.querySelector('summary').textContent.includes(${JSON.stringify(name)})).open = true`);
 
-  await open("Kept notes");
-  // B47-K3: switch the same open Settings page across all three languages without replacing either installation row.
-  const { plugins } = await served.web.get<{ plugins: { install_id: string; trust: string; state: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`);
+  await open(kept.name);
+  // B47-K3: switch the same open Settings page across all three languages without replacing either row.
+  const { plugins } = await served.web.get<{ plugins: { install_id: string; plugin_id: string; trust: string; state: string }[] }>(`${trust}/overview`);
   const shipped = plugins.find(row => row.trust === "host" && (row.state === "running" || row.state === "installed"));
-  assert.ok(shipped);
+  const signed = plugins.find(row => row.plugin_id === "com.example.kept");
+  assert.ok(shipped && signed);
   await page.evaluate(`window.projectStatus = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + shipped.install_id)}).querySelector("span");
-    window.keptSummary = document.querySelector('[data-plugin-trust-home] details[open] summary'); window.keptSummary.focus();`);
-  for (const [lang, trust, pinned, running, installed] of [
+    window.keptSummary = document.getElementById(${JSON.stringify("plugin-trust-description-project-" + signed.install_id)}).closest('summary'); window.keptSummary.focus();`);
+  for (const [lang, host, pinned, running, installed] of [
     ["en", "Shipped with Molis Work", "A publisher you pinned", "Running", "Installed"],
     ["ja", "Molis Work同梱", "固定済みの公開者", "実行中", "インストール済み"],
     ["zh", "随 Molis Work 提供", "你固定的发布者", "运行中", "已安装"],
   ] as const) {
     await switchSettingsLanguage(page, lang);
-    const projectText = trust + " · " + (shipped.state === "running" ? running : installed);
-    const homeText = pinned + " · Test publisher · " + running;
+    const projectText = host + " · " + (shipped.state === "running" ? running : installed);
+    const signedText = pinned + " · Test publisher · " + running;
     await page.wait(`document.documentElement.lang.startsWith(${JSON.stringify(lang)}) && window.projectStatus.isConnected &&
       window.projectStatus.textContent === ${JSON.stringify(projectText)} &&
-      window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(homeText)}`,
+      window.keptSummary.querySelector(".setting-copy > span").textContent === ${JSON.stringify(signedText)}`,
       { describe: '[window.projectStatus?.textContent, window.keptSummary?.textContent, document.documentElement.lang]' });
     assert.ok(await page.evaluate("document.activeElement === window.keptSummary && window.keptSummary.closest('details').open"));
   }
-  await press("[data-plugin-trust-home]", "卸载并删除数据");
-  await press("dialog[open]", "卸载并删除数据");
-  await page.wait("document.querySelector('[data-plugin-trust-home] .plugin-trust-result') !== null", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
+  // Taken off keeping its data: what was left is said in this project's list, and the rest is said to be kept, not deleted.
+  let unreadable = holdersUnreadable();
+  await press(list, "卸载并保留数据");
+  await press("dialog[open]", "卸载并保留数据");
+  await page.wait(`document.querySelector('${result}') !== null`, { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
+  assert.equal(unreadable(), true, "the uninstall could not read who still holds the installation");
   const shown = await page.evaluate<{ text: string; tone: string; focused: boolean; kinds: number; marks: number; rows: number }>(`(() => {
-    const result = document.querySelector('[data-plugin-trust-home] .plugin-trust-result'), alert = result.querySelector('.mw-alert');
+    const result = document.querySelector('${result}'), alert = result.querySelector('.mw-alert');
     return { text: result.innerText, tone: alert.className, focused: document.activeElement === result, kinds: result.querySelectorAll('.plugin-trust-kept > li').length,
-      marks: result.querySelectorAll('.plugin-trust-kept svg').length, rows: [...document.querySelectorAll('[data-plugin-trust-home] summary')].filter(s => s.textContent.includes('Kept notes')).length };
+      marks: result.querySelectorAll('.plugin-trust-kept svg').length, rows: [...document.querySelectorAll('${list} summary')].filter(s => s.textContent.includes(${JSON.stringify(kept.name)})).length };
   })()`);
-  assert.match(shown.text, /已卸载 Kept notes · 有 1 项留下了/u);
-  assert.match(shown.text, /它的个人库/u); assert.match(shown.text, /核实不了是不是它的，为稳妥没有删/u); assert.match(shown.text, /其余数据已经删除。/u);
-  assert.doesNotMatch(shown.text, /sbxdb-|notes\.txt|io\.molis/u, "no store name, path or id is shown");
+  assert.match(shown.text, new RegExp(`已卸载 ${kept.name} · 有 1 项留下了`, "u"));
+  assert.match(shown.text, /连接账号的绑定/u); assert.match(shown.text, /有的资料读不了，没法确认还有没有在用，先留着/u);
+  assert.match(shown.text, /其余数据都保留着，以后再装同一个插件时会接着用。/u);
+  assert.doesNotMatch(shown.text, /其余数据已经删除/u, "data kept is not said to be deleted");
+  assert.doesNotMatch(shown.text, /plugin-install-|github|com\.example/u, "no id or account reference is shown");
   assert.match(shown.tone, /mw-alert--warning/u, "something to check is a warning, not just information");
   assert.deepEqual([shown.focused, shown.kinds, shown.marks, shown.rows], [true, 1, 1, 0], "focus moves to the result, one kind with its mark, the row is gone");
+  assert.equal(await page.evaluate("document.querySelector('[data-plugin-trust-home] .plugin-trust-result')"), null, "said in the project's own list, not the Home's");
   assert.equal(await page.evaluate("document.querySelector('[data-settings-toast], [data-toast]')?.classList.contains('is-visible') ?? false"), false, "no toast competes with it");
-  assert.equal(existsSync(join(library, "notes.txt")), true);
+  assert.equal(kept.bound(), true);
   await page.screenshot(join(shots, "kept-1024-zh-light.png"));
   await page.viewport(390, 844, true);
   assert.equal(await page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll at 390");
@@ -136,85 +151,53 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 the 插件 page shows what an uninsta
   // B27-UN-05: at 1440 the result keeps its row's place and width, inside the page's column.
   await page.viewport(1440, 950);
   const wide = await page.evaluate<{ fits: boolean; inColumn: boolean }>(`(() => {
-    const result = document.querySelector('[data-plugin-trust-home] .plugin-trust-result').getBoundingClientRect(), list = document.querySelector('[data-plugin-trust-home]').getBoundingClientRect();
+    const result = document.querySelector('${result}').getBoundingClientRect(), list = document.querySelector('${list}').getBoundingClientRect();
     return { fits: document.documentElement.scrollWidth <= window.innerWidth, inColumn: result.left >= list.left - 1 && result.right <= list.right + 1 };
   })()`);
   assert.deepEqual(wide, { fits: true, inColumn: true }, "at 1440 the result sits in the list's column, no sideways scroll");
   await page.screenshot(join(shots, "kept-1440-zh-light.png"));
   await page.viewport(1024, 900);
-  await press("[data-plugin-trust-home]", "知道了");
-  await page.wait("document.querySelector('[data-plugin-trust-home] .plugin-trust-result') === null");
-  assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-plugin-trust-home]').innerText"), /Kept notes/u, "put away, and the plugin is not listed");
+  await press(list, "知道了");
+  await page.wait(`document.querySelector('${result}') === null`);
+  assert.doesNotMatch(await page.evaluate<string>(`document.querySelector('${list}').innerText`), new RegExp(kept.name, "u"), "put away, and the plugin is not listed");
 
-  // The same in English and dark, for a second package of the same name (an uninstalled plugin id is not installed again here).
-  await keep(LIBRARY_EN_ID);
+  // Taken off deleting its data, in English and dark, by keyboard alone from the row's own summary: open it, reach the button, confirm in the
+  // dialog, put the result away. The rest is said to be deleted.
+  const deleted = await keep("com.example.kept-en");
   await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
   await go(`/locale?lang=en&next=${encodeURIComponent(settings)}`);
-  // B27-UN-05: this time by keyboard alone, from the row's own summary: open it, reach the button, confirm in the dialog, put the result away.
-  await page.evaluate(`[...document.querySelectorAll('[data-plugin-trust-home] summary')].find(s => s.textContent.includes('Kept notes')).focus()`);
+  await page.evaluate(`[...document.querySelectorAll('${list} summary')].find(s => s.textContent.includes(${JSON.stringify(deleted.name)})).focus()`);
   await key("Enter");
   assert.equal(await page.evaluate("document.activeElement.closest('details').open"), true, "Enter on the summary opens the row");
-  await tabTo("Uninstall and delete data", "[data-plugin-trust-home] details[open]");
+  await tabTo("Uninstall and delete data", `${list} details[open]`);
+  unreadable = holdersUnreadable();
   await key("Enter");
   await page.wait("!!document.querySelector('dialog[open]') && !!document.activeElement?.closest('dialog[open]')", { describe: "document.activeElement?.outerHTML" });
   await tabTo("Uninstall and delete data", "dialog[open]");
   await key("Enter");
-  await page.wait("document.querySelector('[data-plugin-trust-home] .plugin-trust-result') !== null", { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
-  assert.equal(await page.evaluate("document.activeElement === document.querySelector('[data-plugin-trust-home] .plugin-trust-result')"), true, "the result takes the focus");
-  const english = await page.evaluate<string>("document.querySelector('[data-plugin-trust-home] .plugin-trust-result').innerText");
-  for (const words of ["Kept notes is uninstalled · 1 left in place", "Its library", "Couldn’t confirm it was this plugin’s, so it was left in place", "Everything else was deleted.", "Got it"]) assert.ok(english.includes(words), words);
+  await page.wait(`document.querySelector('${result}') !== null`, { describe: "document.querySelector('[data-plugin-trust-error]')?.innerText" });
+  assert.equal(unreadable(), true);
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector('${result}')`), true, "the result takes the focus");
+  const english = await page.evaluate<string>(`document.querySelector('${result}').innerText`);
+  for (const words of [`${deleted.name} is uninstalled · 1 left in place`, "Account connections", "Some data couldn’t be read to check whether it’s still in use, so it was kept", "Everything else was deleted.", "Got it"]) assert.ok(english.includes(words), words);
   assert.equal(english.match(/[㐀-鿿]/u), null, "no Chinese is left in English");
+  assert.equal(deleted.bound(), true);
   await page.screenshot(join(shots, "kept-1024-en-dark.png"));
   await page.viewport(1440, 950);
   await page.screenshot(join(shots, "kept-1440-en-dark.png"));
   await page.viewport(1024, 900);
-  await tabTo("Got it", "[data-plugin-trust-home] .plugin-trust-result");
+  await tabTo("Got it", result);
   await key("Enter");
-  await page.wait("document.querySelector('[data-plugin-trust-home] .plugin-trust-result') === null");
+  await page.wait(`document.querySelector('${result}') === null`);
   assert.equal(await page.evaluate("!!document.activeElement && document.activeElement !== document.body && !!document.activeElement.closest('[data-plugin-trust-settings]')"), true,
     "put away by keyboard, the focus stays in the plugin settings, not lost to the page");
   await page.command("Emulation.setEmulatedMedia", { features: [] });
   await go(`/locale?lang=zh&next=${encodeURIComponent(settings)}`);
 
-  // An uninstall whose clean-up stops part way (its files' folder now points outside the Home): said in its row, opened, retried there.
-  const publisher = newPublisher(), broken = homePackage(publisher), brokenName = broken.payload.manifest.name;
-  await h.install(broken);
-  const installId = h.host.homePlugins!.installation(broken.payload.manifest.plugin_id)!.install_id;
-  const outside = mkdtempSync(join(tmpdir(), "b27-outside-")), parent = join(h.home, "plugin-files"), held = parent + "-held";
-  t.after(() => rmSync(outside, { recursive: true, force: true }));
-  mkdirSync(join(outside, installId));
-  const moved = existsSync(parent);
-  if (moved) renameSync(parent, held);
-  symlinkSync(outside, parent);
-  await go(null);
-  await page.wait(`[...document.querySelectorAll('[data-plugin-trust-home] summary')].some(s => s.textContent.includes(${JSON.stringify(brokenName)}))`);
-  await open(brokenName);
-  await press("[data-plugin-trust-home]", "卸载并删除数据");
-  await press("dialog[open]", "卸载并删除数据");
-  await page.wait("document.querySelector('[data-plugin-trust-home] .mw-alert--danger') !== null && document.activeElement?.textContent === '重试卸载'", { describe: "document.querySelector('[data-plugin-trust-home]')?.innerText" });
-  const failed = await page.evaluate<{ text: string; open: boolean; role: string | null; top: boolean; retry: number; focused: string | null; seen: boolean }>(`(() => {
-    const alert = document.querySelector('[data-plugin-trust-home] .mw-alert--danger');
-    return { text: alert.innerText, open: alert.closest('details').open, role: alert.getAttribute('role'), top: !document.querySelector('[data-plugin-trust-error]').hidden,
-      retry: alert.querySelectorAll('.mw-btn--primary').length, focused: document.activeElement?.textContent ?? null,
-      seen: (() => { const box = alert.getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight; })() };
-  })()`);
-  assert.match(failed.text, /卸载没做完/u); assert.match(failed.text, /重试卸载/u);
-  assert.deepEqual([failed.open, failed.role, failed.top, failed.retry], [true, "alert", false, 1], "said in its own opened row, not at the top of the page");
-  assert.deepEqual([failed.focused, failed.seen], ["重试卸载", true], "brought into view with the retry under the person's hand");
-  await page.screenshot(join(shots, "failed-1024-zh-light.png"));
-  unlinkSync(parent); if (moved) renameSync(held, parent);
-  await press("[data-plugin-trust-home] .mw-alert--danger", "重试卸载");
-  await page.wait(`![...document.querySelectorAll('[data-plugin-trust-home] summary')].some(s => s.textContent.includes(${JSON.stringify(brokenName)}))`, { describe: "document.querySelector('[data-plugin-trust-home]')?.innerText" });
-  assert.equal(await page.evaluate("document.querySelector('[data-plugin-trust-home] .plugin-trust-result')"), null, "nothing was left, so nothing is listed");
-
-  // B27-UN-05, the project's half: a package installed in this project whose clean-up stops part way is said and retried in the project's list,
-  // and once nothing is left it goes with the usual short note, nothing listed in its place.
+  // B27-UN-05: a package installed in this project whose clean-up stops part way is said and retried in the project's list, and once nothing is
+  // left it goes with the usual short note, nothing listed in its place.
   const projectPackage = signedPackage(newPublisher(), undefined, { pluginId: "com.example.project-notes" }), projectName = projectPackage.payload.manifest.name;
-  const trust = `/projects/${project.project_id}/api/plugin-trust`;
-  const pending = await served.web.post(`${trust}/install/preview`, { bundle: projectPackage }) as { preview_id: string };
-  await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true, pin_label: "Test publisher" });
-  const projectInstall = (await served.web.get(`${trust}/overview`) as { plugins: Array<{ plugin_id: string; install_id: string }> })
-    .plugins.find(plugin => plugin.plugin_id === "com.example.project-notes")!.install_id;
+  const projectInstall = await installHere(projectPackage);
   const projectFiles = join(h.home, "projects", project.project_id, "plugin-files"), projectHeld = projectFiles + "-held", projectOutside = mkdtempSync(join(tmpdir(), "b27-outside-project-"));
   t.after(() => rmSync(projectOutside, { recursive: true, force: true }));
   mkdirSync(join(projectOutside, projectInstall));

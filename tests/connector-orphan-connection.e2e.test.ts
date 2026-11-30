@@ -35,7 +35,7 @@ function packageManifest(): PluginManifest {
     schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: "Orphan probe", kind: "integration",
     publisher: { publisher_id: "example", signature: newPublisher().identity },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
-    permissions: [{ permission: "storage:private", required: true, reason: "保存这个插件自己的数据" }],
+    permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" },
     connection_services: [{ service_id: SERVICE, title: "Example orphan", group_id: "work", summary: "Orphan connection fixture", auth_kind: "token",
       auth: { methods: [{ kind: "token", label: "Example token" }] }, capabilities: [{ label: "内容拉取", fulfillment: "live" }], origins: ["https://api.example-orphan.com"] }],

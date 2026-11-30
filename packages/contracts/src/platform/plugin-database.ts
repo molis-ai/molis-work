@@ -228,10 +228,18 @@ export interface PluginPinnedRowsDeclaration {
 export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclaration {
   readonly pinned_rows?: PluginPinnedRowsDeclaration;
   /**
-   * What a project's deletion confirmation says goes with this library, and where its step runs among the others, as `project_rows` says
-   * it of a library in the Home. The platform removes the whole file; omitted, the confirmation names the plugin.
+   * What a project's deletion confirmation says goes with this library, and where its step runs among the others. The platform removes
+   * the whole file; omitted, the confirmation names the plugin.
    */
-  readonly deletion?: Pick<PluginProjectRowsDeclaration, "label" | "order">;
+  readonly deletion?: PluginPartitionDeletionDeclaration;
+}
+
+/** The line a project's deletion confirmation shows for a partition library, and where its step runs among the others. */
+export interface PluginPartitionDeletionDeclaration {
+  /** A fixed label in this plugin's default language file, or the author's original single line. */
+  readonly label: string | TextRef;
+  /** Where this owner's step runs among the others, ascending; omitted, it runs after every numbered one. */
+  readonly order?: number;
 }
 
 /** A top-level relative subdirectory inside a Home store excluded from snapshots (rebuildable cache or machine-local locks). */
@@ -243,52 +251,9 @@ export interface HomeStoreSnapshotExclusion {
 
 /** The library a Home-level instance is given (`services.database`): one file in the Home, `<home>/<store_name>/<store_name>.db`. */
 export interface HomePluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-  /** The rows of this library that belong to a project, which the platform deletes with the project. */
-  readonly project_rows?: PluginProjectRowsDeclaration;
   /** Top-level transient/lock paths under this store omitted from Home snapshots. */
   readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
 }
-
-/**
- * What a library in the Home keeps of each project, for the project's deletion (PG-024): the platform deletes these rows itself,
- * on its own connection to this plugin's own library, in one transaction and in the order written, and runs none of the
- * plugin's code to do it. Tables are named without a schema (`main.`, an attached library's) and must be this declaration's own.
- */
-export interface PluginProjectRowsDeclaration {
-  /** A fixed label in this plugin's default language file, or the author's original single line. */
-  readonly label: string | TextRef;
-  /** Where this owner's step runs among the others, ascending; omitted, it runs after every numbered one. */
-  readonly order?: number;
-  /** Children before their parent: a child's rows go by the ids of the parent's rows of the project, so it is cleared first. */
-  readonly tables: readonly PluginProjectRowsTable[];
-  /** A direct root table eligible for atomic pins with this project's artifact library. Its project column comes from `tables`. */
-  readonly artifact_join?: PluginPinnedRowsDeclaration;
-  /**
-   * The plugin's own files (`owner_files`) that these rows name: the platform reads the names before it deletes the rows, and once
-   * the rows are gone it removes each named file from the declared directory. It removes only a regular file whose name is one
-   * plain path segment there; any other name, a link or a folder is left alone.
-   */
-  readonly files?: readonly PluginProjectRowsFiles[];
-}
-
-/**
- * Files named in one column of a table of `tables` that names no parent: the column holds a JSON array of file names, or, with
- * `key`, of objects whose `key` field is the file name. `directory` is a directory entry of the Manifest's `owner_files`.
- */
-export interface PluginProjectRowsFiles {
-  readonly table: string;
-  readonly column: string;
-  readonly key?: string;
-  readonly directory: string;
-}
-
-/**
- * One table of a project's rows: those whose `column` is the project's id, or, with `parent`, those whose `column` holds the `key`
- * (default `id`) of the parent's rows of the project. The parent is a table of this list that names no parent, written after it.
- */
-export type PluginProjectRowsTable =
-  | { readonly table: string; readonly column: string }
-  | { readonly table: string; readonly column: string; readonly parent: string; readonly key?: string };
 
 /**
  * The plugin's own tables, one declaration per scope. `project`: tables in each project's library, which the platform makes from
@@ -309,7 +274,7 @@ export interface PluginManifestDatabases {
    * A library of the plugin's own in every partition it is enabled in, the personal space as well as each project
    * (specs/unified-partition-plugins §5, U2): `<partition root>/libraries/<store_name>.db`, given to the (plugin, partition) instance as
    * `services.database`. Each instance reaches only its own partition's file (S-partition-isolation), which the Host derives from the call's
-   * trusted partition, never from an input; deleting a partition deletes the file, so there is no `project_rows`. A plugin that declares it
+   * trusted partition, never from an input; deleting a partition deletes the file. A plugin that declares it
    * does not also declare `home` or `project`, and records its pins on `pinned_rows`.
    */
   readonly partition?: PartitionPluginDatabaseDeclaration;

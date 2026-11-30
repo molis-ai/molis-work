@@ -68,13 +68,17 @@ if (root && request) {
   const paint = () => {
     if (!view) return;
     body.innerHTML = renderHome(view, !view.updating && hadMissed && !view.missed.length, expiredUpdated);
-    if (view.updating) {
+    // 「正在刷新」 never opens the panel on its own: it says nothing, yet would push the list below by a line and back again a moment
+    // later, under a pointer on its way to the filter. For the same reason it keeps an open panel open (the last missed run handled
+    // mid-refresh) until the refresh says what is left.
+    const shown = Boolean(body.innerHTML) || (Boolean(view.updating) && !root.hidden);
+    if (view.updating && shown) {
       const status = document.createElement("p");
       status.setAttribute("role", "status");
       status.textContent = globalThis.t.text("workbench.home.refreshing");
       body.append(status);
     }
-    root.hidden = !body.innerHTML;
+    root.hidden = !shown;
   };
   const load = async (updated = false): Promise<boolean> => {
     // The Host is not answering: the Home page says nothing.

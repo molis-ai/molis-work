@@ -3,15 +3,19 @@ import test from "node:test";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
-test("the review queue takes a Git operation only as a Host operation with a known tool, asked by the installation that holds its kind", () => {
+test("the review queue takes a Git operation only as a declared plugin operation in a platform shape, asked by the installation that holds its kind", () => {
+  // Batch 109-2: the queue reads no kind by name. A plugin operation is one of the asking installation's declared kinds (`reviews.kinds`),
+  // in one of the platform's two document shapes; the Host's closed list of Git tools is gone.
   const queue = new AgentReviewQueue();
-  const base = { reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "io.molis.work.git", install_id: "install" }, id: "r1", version: "proposal-1" }, review_id: "r1", run: null, project_id: "b", plugin_id: "io.molis.work.git", kind: "tool-operation" as const,
-    operation: { kind: "git-operation" as const, operation_id: "op-12345678", workspace_id: "w" },
-    document: { kind: "tool-operation" as const, tool: "git-commit", summary: "提交暂存区的 1 个文件", fields: [] }, requested_at: "2026-09-25T00:00:00Z", expires_at: null };
-  const held = { plugin_id: "io.molis.work.git", install_id: "install", holds: () => true };
+  const base = { reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "io.molis.work.git", install_id: "install" }, id: "r1", version: "proposal-1" }, review_id: "r1", run: null, project_id: "b", plugin_id: "io.molis.work.git", kind: "operation" as const,
+    operation: { kind: "git-operation", operation_id: "op-12345678", workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "io.molis.work.git", key: "git.plugin.name" } },
+    document: { kind: "operation" as const, title_text: { owner: "io.molis.work.git", key: "git.review.title.operation" }, action_text: { owner: "io.molis.work.git", key: "git.review.commit.action" }, fields: [] }, requested_at: "2026-09-25T00:00:00Z", expires_at: null };
+  const held = { plugin_id: "io.molis.work.git", install_id: "install", kind: "git-operation", holds: () => true };
   assert.equal(queue.request(base, held).review_id, "r1");
   assert.throws(() => queue.request({ ...base, review_id: "r2", plugin_id: "io.molis.work.coding" }, held), { code: "agent.review_not_permitted" }, "the review names the installation that asked");
-  assert.throws(() => queue.request({ ...base, review_id: "r3", document: { ...base.document, tool: "git-reset-hard" } }, held), /审查必须属于/, "only the tools the Host implements");
+  assert.throws(() => queue.request({ ...base, review_id: "r5", operation: { ...base.operation, kind: "git-worktree" } }, held), { code: "agent.review_not_permitted" }, "the authority holds only the kind it was built for");
+  assert.throws(() => queue.request({ ...base, review_id: "r6" }, { ...held, holds: () => false }), { code: "agent.review_not_permitted" }, "an installation that no longer holds the kind cannot ask");
+  assert.throws(() => queue.request({ ...base, review_id: "r3", kind: "tool-operation", document: { kind: "tool-operation", tool: "git-reset-hard", summary: "Reset", fields: [] } } as never, held), /审查必须属于/, "only the platform's two shapes");
   assert.throws(() => queue.request({ ...base, review_id: "r4", operation: { ...base.operation, workspace_id: "" } }, held), /审查必须属于/);
 });
 
@@ -19,11 +23,11 @@ test("the review queue takes a Git operation only as a Host operation with a kno
 test("QEA-21 review choices follow current owner facts without writing decisions or granting execution", async () => {
   let now = new Date("2026-11-16T10:00:00Z"), held = true, effects = 0;
   const queue = new AgentReviewQueue({ now: () => now, decisions: reviewDecisionStorage().store });
-  const request = { reference: { owner: { kind: "agent-review" as const, project_id: "project", plugin_id: "example.git", install_id: "original" }, id: "current", version: "proposal-1" }, review_id: "current", run: null, project_id: "project", plugin_id: "example.git", kind: "tool-operation" as const,
-    operation: { kind: "git-operation" as const, operation_id: "operation-123", workspace_id: "main" },
-    document: { kind: "tool-operation" as const, tool: "git-commit", summary: "Commit", fields: [] },
+  const request = { reference: { owner: { kind: "agent-review" as const, project_id: "project", plugin_id: "example.git", install_id: "original" }, id: "current", version: "proposal-1" }, review_id: "current", run: null, project_id: "project", plugin_id: "example.git", kind: "operation" as const,
+    operation: { kind: "git-operation", operation_id: "operation-123", workspace_id: "main", writes_workspace: true, directory: "/main", plugin_text: { owner: "example.git", key: "example.git.name" } },
+    document: { kind: "operation" as const, title_text: { owner: "example.git", key: "example.git.review.operation" }, action_text: { owner: "example.git", key: "example.git.review.commit" }, fields: [] },
     requested_at: now.toISOString(), expires_at: "2026-11-16T10:10:00Z" };
-  queue.request(request, { plugin_id: request.plugin_id, install_id: "original", holds: () => held });
+  queue.request(request, { plugin_id: request.plugin_id, install_id: "original", kind: "git-operation", holds: () => held });
   assert.equal((await queue.decisions(request.review_id)).approve.available, false);
   assert.equal((await queue.decisions(request.review_id)).reject.available, false);
   queue.registerDecisionHandler(request.review_id, async (input, commit) => {
@@ -47,7 +51,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
 
   held = true;
   const next = { ...request, reference: { ...request.reference, id: "next", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "next", expires_at: null };
-  queue.request(next, { plugin_id: request.plugin_id, install_id: "next", holds: () => held });
+  queue.request(next, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
   queue.registerDecisionHandler(next.review_id, async (input, commit) => {
     const receipt = await commit(); queue.consumeApproval(input.review_id); effects++; return receipt;
   });
@@ -58,7 +62,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   await assert.rejects(queue.respond({ version: "proposal-1", review_id: next.review_id, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   assert.equal(effects, 1);
   const cancelled = { ...request, reference: { ...request.reference, id: "cancelled", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "cancelled", expires_at: null };
-  queue.request(cancelled, { plugin_id: request.plugin_id, install_id: "next", holds: () => held });
+  queue.request(cancelled, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
   queue.cancel(cancelled.review_id, "Stopped by owner");
   assert.equal((await queue.decisions(cancelled.review_id)).approve.available, false);
   assert.equal((await queue.decisions(cancelled.review_id)).reject.available, false);

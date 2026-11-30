@@ -9,10 +9,10 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
-import { writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
-// BL-359 / S-50: a real Host-issued caller, reached through a plugin SDK, not an object forged to resemble one.
+// BL-359 / S-50: a real Host-issued caller, reached through a plugin SDK, not an object forged to resemble one. Since batch 109-2 the plugin
+// asks for its own declared kind through `services.reviews` from inside one of its commands (the Host's worktree action is gone).
 const root = await realpath(await mkdtemp(join(tmpdir(), "review-caller-gc-"))), repo = join(root, "repo");
 await mkdir(repo); await writeFile(join(repo, "README.md"), "fixture\n");
 const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args]);
@@ -34,31 +34,39 @@ const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: {
   project_id: "project", actor_id: LOCAL_PERSON_ACTOR_ID, ui: new UiHost(), dependencyCheck: hostDependencyCheck(host.client(reference)),
   artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
   processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
-  privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-}), { hostIds: new Set() });
-const permission = "review:git-worktree", queue = composition.agentHost.reviews;
-const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission], definition: {
+  privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), reviewPorts: () => composition.pluginReviews,
+}), { hostIds: new Set(), actions: { registry, project_id: "project" } });
+const kind = "caller-write", permission = `review:${kind}`, askPermission = "review-caller:ask", queue = composition.agentHost.reviews;
+const ask = { capability_id: "review-caller.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", scope: "project",
+  audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
+let services;
+const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission, askPermission], definition: {
   manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.review-caller", version: "1.0.0", name: "Review caller", kind: "app",
     publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
-    permissions: [{ permission, required: true, reason: "Review a worktree" }], capabilities: { provides: [], consumes: [peek.capability_id, writerDirectoryCapabilities.prepare.capability_id] },
-    artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-  async start(context) { actions = context.services.actions; return { kind: "app", stop() { actions = undefined; } }; },
+    permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
+    capabilities: { provides: [], consumes: [peek.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
+    reviews: { kinds: [{ kind, document: "operation", title_text: { key: "review-caller.review.title" }, writes_workspace: true }] } },
+  async start(context) {
+    actions = context.services.actions; services = context.services;
+    // The approved write starts and its receipt is lost: the platform keeps the outcome unknown instead of retrying it.
+    const handle = () => services.reviews.prepare({ kind, operation_id: "gc-operation", workspace_id: "main", proposal_fingerprint: "gc-operation-1",
+      document: { shape: "operation", action_text: { owner: context.plugin_id, key: "review-caller.review.action" }, fields: [] } },
+    { check: () => {}, execute: async () => { await writeFile(join(repo, "partial.txt"), "started"); throw Object.assign(new Error("lost receipt"), { code: "EFFECT_RECONCILE_REQUIRED" }); } });
+    return { kind: "app", actions: [{ ...ask, handle }], stop() { actions = undefined; services = undefined; } };
+  },
 } });
 const events = [];
 const unsubscribe = observeReviewSettlements(queue, "project", event => events.push(event));
 try {
   await runtime.start(install.install_id);
   await actions.invoke(peek, {});
-  const request = await actions.invoke(writerDirectoryCapabilities.prepare, { workspace_id: "main", operation_id: "gc-operation" });
+  const request = await host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", audience: "user", permissions: [askPermission] }, ask, {});
   const presented = queue.get(request.review_id);
-  // Block only provenance registration after Git has created the actual worktree.
-  await writeFile(join(repo, ".git", "config.lock"), "held by fixture");
   await queue.respond({ review_id: request.review_id, version: presented.reference.version, decision: "approve", actor_id: "person" });
-  assert.ok(queue.receipt(request.review_id).effect_uncertain, "a partial Git effect retains its original settlement provenance");
-  await rm(join(repo, ".git", "config.lock"));
+  assert.ok(queue.receipt(request.review_id).effect_uncertain, "a partial effect retains its original settlement provenance");
   assert.equal(events.at(-1).recipient.install_id, install.install_id);
   await runtime.stop(install.install_id, { preserve_enabled: true });
-  actions = undefined;
+  actions = undefined; services = undefined;
   let collected = false;
   for (let attempt = 0; attempt < 30; attempt++) {
     await nextTurn(); globalThis.gc();

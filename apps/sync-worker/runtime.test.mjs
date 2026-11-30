@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { MolisWorkLocalHost, createPersonalSync, discoverRuntimeSyncCollections } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, createPersonalSync, discoverRuntimeSyncCollections, molisWorkHostProjectReference, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { createPersonalNotesSample } from '../../examples/personal-sync-plugin/plugin.ts';
 import { cloudFixture } from './testing.mjs';
@@ -14,10 +15,16 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const cloud = await cloudFixture(t), root = mkdtempSync(join(tmpdir(), 'molis-runtime-cloud-'));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice'), homes = ['a', 'b', 'c'].map(name => join(root, name));
   homes.forEach(home => ensureStorageSpace(home, space));
-  const samples = homes.map(() => createPersonalNotesSample()), hosts = homes.map((home, i) => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: [samples[i].definition] } }));
+  const samples = homes.map(() => createPersonalNotesSample()), hosts = homes.map((home, i) => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [samples[i].definition] } }));
   const catalogs=hosts.map((host,i)=>host.ensureWebCatalog(homes[i],openMolisWorkProjectCatalog));
   const readers=hosts.map((host,i)=>host.configurePersonalPlanning(homes[i],catalogs[i].withCatalog));
   await Promise.all(catalogs.map(catalog=>catalog.warm()));
+  // A test fixture runs in each partition it is opened in (batch 109-3, no Home instance): the sample is the personal space's own, started
+  // when that partition opens with its plugins, as a person's personal space does.
+  const personal = await Promise.all(readers.map((withCatalog, i) => withCatalog({ homeDirectory: homes[i] },
+    catalog => catalog.listPartitions().find(row => row.project_id === PERSONAL_SPACE_PROJECT_ID))));
+  const references = personal.map(row => molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id }));
+  for (const [i, host] of hosts.entries()) await host.withProject(references[i], () => {}, { activatePlugins: true });
   const previous = { origin: process.env.MOLIS_WORK_SYNC_ORIGIN, local: process.env.MOLIS_WORK_SYNC_LOCAL };
   process.env.MOLIS_WORK_SYNC_ORIGIN = 'https://sync.example.test'; delete process.env.MOLIS_WORK_SYNC_LOCAL;
   t.after(async () => {
@@ -42,25 +49,25 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   await clients[0].run(); await clients[1].run();
   clients.forEach(client => assert.equal(client.status().error, null));
   assert.deepEqual(samples[1].read(), samples[0].read()); assert.ok((await cloud.bucket.list()).objects.length > 0);
-  const namespace = syncNamespace(selection), key = JSON.stringify([null, 'portable']);
+  const namespace = syncNamespace(selection), key = JSON.stringify([PERSONAL_SPACE_PROJECT_ID, 'portable']);
   const before = (await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;
   await clients[0].run(); await clients[1].run();
   assert.equal((await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n, before, 'restoration and ACK do not echo');
   samples[0].edit('portable', { text: 'source edit', attachment: null }); samples[1].edit('portable', { text: 'target unique edit', attachment: null });
   await clients[0].run(); await clients[1].run();
   const comparison = clients[1].inspectConflict(namespace, key);
-  assert.deepEqual(comparison.local,{sync_runtime:1,spaceId:space.spaceId,projectId:null,value:{text:'target unique edit',attachment:null}});
-  assert.deepEqual(comparison.remote,{sync_runtime:1,spaceId:space.spaceId,projectId:null,value:{text:'source edit',attachment:null}});
+  assert.deepEqual(comparison.local,{sync_runtime:1,spaceId:space.spaceId,projectId:PERSONAL_SPACE_PROJECT_ID,value:{text:'target unique edit',attachment:null}});
+  assert.deepEqual(comparison.remote,{sync_runtime:1,spaceId:space.spaceId,projectId:PERSONAL_SPACE_PROJECT_ID,value:{text:'source edit',attachment:null}});
   samples[1].edit('portable', { text: 'newer unique target edit', attachment: bytes.toString('base64') });
   await assert.rejects(() => clients[1].resolve(namespace, key, 'remote', comparison.revision, comparison.state), /比较内容已变化/);
   const current = clients[1].inspectConflict(namespace, key); await clients[1].resolve(namespace, key, 'remote', current.revision, current.state);
   assert.equal(samples[1].read().notes.portable.text, 'source edit');
   const retained = clients[1].recoveries(namespace)[0]; assert.deepEqual(clients[1].inspectRecovery(namespace, retained.id).local,current.local);
   const archived=await cloud.db.prepare("SELECT revision,value FROM sync_events WHERE namespace=? AND key=? AND action='archive'").bind(namespace,key).all();assert.equal(archived.results.length,1);
-  const wire=JSON.parse(archived.results[0].value);assert.equal(wire.sync_runtime,1);assert.equal(wire.spaceId,space.spaceId);assert.equal(wire.projectId,null);
+  const wire=JSON.parse(archived.results[0].value);assert.equal(wire.sync_runtime,1);assert.equal(wire.spaceId,space.spaceId);assert.equal(wire.projectId,PERSONAL_SPACE_PROJECT_ID);
   assert.ok(!archived.results[0].value.includes(bytes.toString('base64')),'R2 projection does not expand raw attachment bytes in D1');
   const downloaded=await(await cloud.call('/v1/changes?namespace='+encodeURIComponent(namespace)+'&after='+current.revision,'alice')).json();assert.ok(!downloaded.events.some(event=>event.revision===archived.results[0].revision),'cloud backup is not a new normal head');
-  const platform = await hosts[1].homePlugins.ready();
+  const platform = await hosts[1].withProject(references[1], runtime => runningPluginPlatform(runtime.store, PERSONAL_SPACE_PROJECT_ID, selection.plugin_id));
   platform.supervisor.revoke(selection.plugin_id); await clients[1].run();
   assert.deepEqual(clients[1].status().unavailable, [selection]);
   samples[0].edit('portable', null); await clients[0].run(); assert.equal(clients[0].status().error, null); assert.equal(clients[0].status().collections.find(row => syncNamespace(row.selection) === namespace).pending, 0);

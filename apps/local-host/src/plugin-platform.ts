@@ -6,7 +6,8 @@ import { installedArtifacts, supervisedArtifacts } from "./artifact-type-registr
 import { declarationOwnersFor } from "./declaration-owners.js";
 import { bindProjectArtifacts } from "./declared-types.js";
 import { PluginViewRevisions } from "./plugin-view-revisions.js";
-import { pluginInstallRecords } from "./plugin-install-records.js";
+import { homelessInstallDatabase, partitionHomeOf, pluginInstallRecords } from "./plugin-install-records.js";
+import { openHomePluginStore } from "./home-plugin-store.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type {
   PluginDefinition,
@@ -19,7 +20,6 @@ import type {
   PluginRuntimeRepository,
   PluginUpgradeContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -31,7 +31,9 @@ import {
   PluginRuntime,
   PluginSupervisor,
   SqlitePluginEventsRepository,
+  SqlitePluginPrivateStorage,
   SqlitePluginRuntimeReleaseArtifactRepository,
+  pluginManifestDigest,
   SqlitePluginWiringRepository,
   outsidePluginAction,
   resolveActionProviderId,
@@ -54,11 +56,11 @@ import { registerInstalledActions } from './installed-action-registration.js';
 import { HOST_PLUGIN_IDS, releasePackagesFor } from "./host-plugin-ids.js";
 import { localPublisherKeyId } from "./installed-plugin-publisher.js";
 import type { ProjectLibrary } from "./plugin-project-library.js";
-import { assertOwnerFilesEntries, homeOwnerFilesEntries, type PluginOwnerFilesEntry } from "./plugin-owner-files-entries.js";
+import { assertOwnerFilesEntries, homeOwnerFilesEntries } from "./plugin-owner-files-entries.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { hostReservedRuleKeys } from "./scene-rule-admission.js";
 import { assertSurfacePresentation } from "./surface-installation.js";
-import { projectedPermissionDeclarations, projectedPermissionsOf } from "./installed-permission-projection.js";
+import { projectedPermissionDeclarations } from "./installed-permission-projection.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { forgetInstalledMemoryScene, rememberInstalledMemoryScene } from "./memory/memory-plugin-scene.js";
 
@@ -85,7 +87,7 @@ export type PluginPlatformDatabase = PluginEventsDatabase & PluginWiringDatabase
  * One entry of the Host's own start list. A plugin on it is given the library in the Home its Manifest declares
  * (`databases.home`, as `services.database`); `assertDatabaseEntries` says what a list may declare.
  */
-export interface PluginPlatformEntry extends PluginSupervisorEntry, Pick<PluginOwnerFilesEntry, "dual_instance"> {
+export interface PluginPlatformEntry extends PluginSupervisorEntry {
   readonly localePacks?: PluginHostExecutorOptions["localePacks"];
 }
 
@@ -162,11 +164,7 @@ export interface PluginPlatform {
    * Answers its outcome, or undefined when it gives no handler; refused when the plugin is not running here.
    */
   deliverDue(pluginId: string, delivery: PluginDueDelivery): Promise<PluginDueOutcome | undefined>;
-  dualInstance(pluginId: string): boolean;
-  /** Whether a dual-instance plugin's matching Home half is currently running (always true for non-dual plugins). */
-  dualHomeRunning(record: PluginInstanceRecord): boolean;
-  /** Grants effective right now for an installation (intersects dual-instance project halves with Home S-48 ceiling). */
-  effectiveGrants(record: PluginInstanceRecord): readonly string[];
+  /** Grants effective right now for an installation. */
   readonly supervisor: PluginSupervisor;
   readonly events: PluginEventBus;
   /** What the Host itself tells one running installation (X-6, S-54): not stored, never replayed. */
@@ -197,44 +195,11 @@ export interface PluginPlatform {
   rollback(pluginId: string, definition: PluginDefinition): Promise<ReturnType<PluginSupervisor["state"]>>;
 }
 
-const isDualSandboxDefinition = (definition: PluginDefinition): boolean =>
-  definition.execution === "sandbox" && definition.manifest.runtime?.scope === "home" && definition.manifest.runtime.dual_instance === true;
-
-function isDualSandboxPlugin(supervisor: PluginSupervisor, records: ReturnType<typeof pluginInstallRecords>, pluginId: string): boolean {
-  const state = supervisor.state(pluginId);
-  const record = state?.install_id ? records.get(state.install_id) : undefined;
-  return Boolean(record && record.execution === "sandbox" && record.publisher_trust === "pinned" && supervisor.manifest(pluginId)?.runtime?.dual_instance === true);
-}
-
-function dualHomeRunningFor(home: PluginPlatformHome | null, isDualId: (pluginId: string) => boolean, record: PluginInstanceRecord): boolean {
-  if (!isDualId(record.plugin_id)) return true;
-  if (!home) return false;
-  if (home.dualHomeRunning) return home.dualHomeRunning(record);
-  try { home.capturePermission(record, "storage:private"); return true; } catch { return false; }
-}
-
-function effectiveGrantsFor(runtime: PluginRuntime, isDualId: (pluginId: string) => boolean, dualHomeRunning: (record: PluginInstanceRecord) => boolean, record: PluginInstanceRecord): readonly string[] {
-  if (!isDualId(record.plugin_id)) return record.grants;
-  if (!dualHomeRunning(record)) return [];
-  return record.grants.filter(permission => {
-    try { runtime.capturePermission(record.install_id, permission); return true; } catch { return false; }
-  });
-}
-
-function buildPlatformRouter(supervisor: PluginSupervisor, runtime: PluginRuntime, records: ReturnType<typeof pluginInstallRecords>, isDualId: (pluginId: string) => boolean): PluginRouteRouter {
+function buildPlatformRouter(supervisor: PluginSupervisor): PluginRouteRouter {
   return new PluginRouteRouter(supervisor, supervisor.states().flatMap(state => {
     const manifest = supervisor.manifest(state.plugin_id);
     return manifest ? [manifest] : [];
-  }), {
-    capturePermission: (pluginId, permission) => {
-      const state = supervisor.state(pluginId);
-      const current = state?.install_id ? records.get(state.install_id) : undefined;
-      const allPermissions = [...(supervisor.manifest(pluginId)?.permissions ?? []), ...(current ? projectedPermissionsOf(current) : [])];
-      if (!isDualId(pluginId) || !allPermissions.some(item => item.permission === permission && item.required === false)) return () => {};
-      if (!state?.install_id) throw pluginErrors.grant_denied("插件权限当前不可用");
-      return runtime.capturePermission(state.install_id, permission);
-    },
-  });
+  }));
 }
 
 async function startPlatformEntries(ctx: {
@@ -252,8 +217,8 @@ async function startPlatformEntries(ctx: {
     if (listed.has(definition.manifest.plugin_id)) throw new Error(`插件 ${definition.manifest.plugin_id} 在同一份启动名单里出现了两次`);
     listed.add(definition.manifest.plugin_id);
   }
-  assertDatabaseEntries(entries, ctx.options.home, "project");
-  assertOwnerFilesEntries(homeOwnerFilesEntries(ctx.options.home?.directory ?? null), entries, ctx.options.home);
+  assertDatabaseEntries(entries, ctx.options.home);
+  assertOwnerFilesEntries(homeOwnerFilesEntries(), entries, ctx.options.home);
   ctx.identity.remember(entries);
   const report = await ctx.supervisor.start(entries.map(entry => rememberingRestored(entry, ctx.identity.remember)), control);
   control?.assertCurrent?.();
@@ -275,28 +240,32 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   if (options.home === undefined) throw new Error("插件平台要说明它的 Home：给出进程内的 Home，或明确给 null");
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
-  // One install table in the Home (batch 106, §4.2): a partition instance keeps its durable installation records, install directory
-  // and signed release packages there with it, while keeping its own per-partition runtime state (`running`/`crashed`/idle stop) in
-  // memory so stopping or crashing partition B never corrupts partition A's running state or skips A's cleanup.
-  const installDb = options.installDatabase ?? options.db;
+  // One install table in the Home (§4.2 第 1 条, batch 109): every instance, a partition's main-library group and a (plugin, partition) one,
+  // keeps its durable installation records, install directory and signed release packages there, while keeping its own per-partition
+  // runtime state (`running`/`crashed`/idle stop) in memory so stopping or crashing partition B never corrupts partition A's running state or
+  // skips A's cleanup; a person's 「停用」 in a partition is kept in its `partition_plugins` row as well, so it outlives a restart. A platform
+  // given no install table runs over a partition of a Home (a test's) with the Home's own, opened here; or without a Home at all (a test's
+  // standalone library) with one beside its data (`homelessInstallDatabase`).
+  const partitionHome = options.installDatabase ? undefined : partitionHomeOf(options.db);
+  const ownedInstalls = partitionHome === undefined ? undefined : openHomePluginStore(partitionHome).db;
+  const homeInstalls = options.installDatabase ?? ownedInstalls;
+  const installDb = homeInstalls ?? homelessInstallDatabase(options.db);
   // A per-partition instance reads the Home's one install table, and only for the partition it was started for.
-  if (options.partitionScope && (!options.installDatabase || options.installDatabase === options.db || options.partitionScope.partition_id !== options.project_id)) {
+  if (options.partitionScope && (!homeInstalls || homeInstalls === options.db || options.partitionScope.partition_id !== options.project_id)) {
     throw new Error("分区插件实例要用 Home 的安装表，且只在它自己的分区里运行");
   }
-  const records = options.installDatabase && options.partitionScope
-    ? partitionInstanceInstallRecords(installDb)
-    : pluginInstallRecords(installDb);
+  const records = homeInstalls ? partitionInstanceInstallRecords(installDb) : pluginInstallRecords(installDb);
   let closed = false;
   const views = new PluginViewRevisions(id => !closed && supervisor.state(id)?.status === "running");
   const { invalidateView, viewRevision, waitForView } = views;
   const installations = openPluginInstallationDirectory(installDb, records, pluginId => supervisor.manifest(pluginId));
-  const isDualDefinition = (definition: PluginDefinition): boolean => identity.dualInstance(definition) || isDualSandboxDefinition(definition);
-  const isDualId = (pluginId: string): boolean => identity.dualInstanceId(pluginId) || isDualSandboxPlugin(supervisor, records, pluginId);
   const executor = new PluginHostExecutor({
     installations: installations.client, record: installId => records.get(installId), invalidateView,
-    localePacks: identity.localePacks, databaseFor: identity.databaseFor, dualInstance: isDualDefinition,
+    localePacks: identity.localePacks, databaseFor: identity.databaseFor,
     projectLibrary: projectLibraryOf(options), scheduler: options.scheduler,
-    ...(options.partitionScope ? { partitionScope: options.partitionScope } : {}),
+    // A version switch that moves a package's library writes its new edition into this platform's install table (ruling (a), batch 109-3).
+    commitInstall: commitPartitionInstall(records, options.db),
+    ...(options.partitionScope && homeInstalls ? { partitionScope: options.partitionScope } : {}),
     ...(options.projects ? { projects: options.projects } : {}),
     ...(options.sourcePullFetch ? { sourcePullFetch: options.sourcePullFetch } : {}),
     ...(options.sourcePullGit ? { sourcePullGit: options.sourcePullGit } : {}),
@@ -305,22 +274,16 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     actions: options.actions, home: options.home, ui: options.ui, privateStorageFor: options.privateStorageFor,
     deleteInstallationData: options.deleteInstallationData, capturePrivateData: options.capturePrivateData, restorePrivateData: options.restorePrivateData,
   });
-  const dualHomeRunning = (record: PluginInstanceRecord) => dualHomeRunningFor(options.home, isDualId, record);
-  const effectiveGrants = (record: PluginInstanceRecord) => effectiveGrantsFor(runtime, isDualId, dualHomeRunning, record);
   const runtime: PluginRuntime = new PluginRuntime(records, executor,
-    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: options.installDatabase ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId), options.home?.settingsVersionClaims), redemption: definition => ({ partial: isDualDefinition(definition) }), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
+    { inProcess: options.inProcess, declarationOwners: declarationOwnersFor(options.home?.directory ?? null, { db: installDb, scope: homeInstalls ? { kind: "home" } : { kind: "project", project_id: options.project_id } }, (pluginId: string): PluginManifest | undefined => supervisor.manifest(pluginId)), scope: "project", hostIds: HOST_PLUGIN_IDS, releaseIds: releasePackagesFor(bundledDirectoryFor(options.home?.directory), () => options.home ? localPublisherKeyId(options.home.directory) : null), ...consents ? { consents } : {}, reservedRuleKeys: hostReservedRuleKeys, permissionDeclarations: projectedPermissionDeclarations,
       assertPresentation: (manifest, rollback) => assertSurfacePresentation(manifest, { db: installDb, home: options.home?.directory, projectId: options.project_id, registry: options.actions.registry }, runtime, rollback),
-      permissionBound: (record, definition) => isDualDefinition(definition) ? permission => { if (!options.home) throw pluginErrors.grant_denied("个人空间插件权限当前不可用"); return options.home.capturePermission(record, permission); } : undefined,
       actions: { ...options.actions,
-        register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions, {
-          dualHomeRunning: () => { const now = records.get(record.install_id); return Boolean(now && dualHomeRunning(now)); },
-          effectiveGrants: () => { const now = records.get(record.install_id); return now ? effectiveGrants(now) : []; },
-        }) } });
+        register: (definition, contribution, record, registration) => registerInstalledActions(definition, contribution, record, registration, options.actions) } });
   const supervisor = new PluginSupervisor(runtime, {
     releaseArtifacts: new SqlitePluginRuntimeReleaseArtifactRepository(installDb),
     hostCapabilities: [PLUGIN_PRESENTATION_CAPABILITY],
   });
-  const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.installDatabase ? null : options.project_id);
+  const artifactView = supervisedArtifacts(supervisor, runtime, () => !closed && options.db.open !== false, options.partitionScope ? null : options.project_id);
   const unwatchArtifacts = installedArtifacts.watch(artifactView), unbindArtifacts = bindProjectArtifacts(options.db, artifactView);
   const wiring = new PluginInputGraph({
     projectId: options.project_id, lifecycle: supervisor, canReadCommitted: () => options.db.inTransaction !== true,
@@ -380,8 +343,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
         return outcome ?? undefined;
       } finally { controller.abort(); }
     },
-    dualInstance: isDualId, dualHomeRunning, effectiveGrants,
-    router: () => buildPlatformRouter(supervisor, runtime, records, isDualId),
+    router: () => buildPlatformRouter(supervisor),
     consents, upgradeCandidates: () => supervisor.upgradeCandidates(),
     upgrade: (pluginId, definition, opt) => supervisor.upgrade(pluginId, definition, opt),
     rollback: (pluginId, definition) => supervisor.rollback(pluginId, definition),
@@ -391,7 +353,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
 
 /**
  * A definition the supervisor restores from a kept release stands in for the listed one, so the Host's marks on the listed entry
- * (its `trust`, `dual_instance`, its declarations) carry over to it, as the Home side does for its own (BL-394).
+ * (its `trust`, its declarations) carry over to it, as the Home side does for its own (BL-394).
  */
 function rememberingRestored(entry: PluginPlatformEntry, remember: (entries: readonly PluginPlatformEntry[]) => void): PluginPlatformEntry {
   const release = entry.releaseArtifact;
@@ -434,12 +396,40 @@ function durableInstallFieldsChanged(stored: PluginInstanceRecord, next: PluginI
 }
 
 /**
+ * The commit point of a signed package's version switch whose partition library moved (ruling (a), batch 109-3), or whose project library
+ * tables wait at their Worker's commit gate: the Home's install row is still exactly the edition the switch started from, and becomes the new
+ * one; the approval the person gave, when given here, is kept in this partition's approval store (the partition's main library, where the
+ * installed-plugin host reads it). A project library's Worker keeps the approval in its own transaction instead, since it holds that library.
+ */
+function commitPartitionInstall(records: PluginRuntimeRepository, db: PluginPlatformOptions["db"]): NonNullable<PluginHostExecutorOptions["commitInstall"]> {
+  return ({ current, next, previous, approval }) => {
+    const stored = records.get(current.install_id);
+    if (!stored || JSON.stringify(stored) !== JSON.stringify(current) || current.execution !== "sandbox" || current.manifest_digest !== pluginManifestDigest(previous)
+      || next.install_id !== current.install_id || next.installation_generation !== current.installation_generation || next.plugin_id !== current.plugin_id
+      || next.publisher_signature !== current.publisher_signature) {
+      throw new ActionError("actions.provider_replaced", "安装记录或原发行版已变化，升级没有提交");
+    }
+    records.save(next);
+    if (approval) new SqlitePluginPrivateStorage(db as ConstructorParameters<typeof SqlitePluginPrivateStorage>[0]).saveValue(approval.installId, approval.key, approval.value);
+    // Puts the row back only while it is still exactly the edition written here: a project library whose own commit did not happen (S-59).
+    return () => {
+      const now = records.get(current.install_id);
+      if (now && JSON.stringify(now) === JSON.stringify(next)) records.save(current);
+    };
+  };
+}
+
+/**
  * Splits durable Home installation facts (`plugin-runtime.db`) from one `(plugin, partition)` instance's ephemeral runtime state.
  * Durable installation changes (install, upgrade, grants, uninstall) persist to Home; per-partition start/stop/crash stays local to
  * this platform instance so another partition stopping or crashing never invalidates this instance's running state or skips cleanup.
  * Durable Home `disabled` / `uninstalled` and generation/edition changes still take immediate effect on reads.
+ *
+ * Only the stops the system makes (an error, idle) are this memory alone. A person's 「停用」 in a partition is also kept in that partition's
+ * member row (`partition_plugins.disabled_at`, user decision 2026-11-28), never in the Home row: after a restart the partition's installed
+ * plugins restore it off from there (`installedPackageRecovery`'s `heldOffHere`), recorded here as `disabled` again, until the person enables it.
  */
-function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
+export function partitionInstanceInstallRecords(db: NonNullable<PluginPlatformOptions["installDatabase"]>): PluginRuntimeRepository {
   const base = pluginInstallRecords(db);
   const local = new Map<string, PartitionInstanceState>();
   const project = (stored: PluginInstanceRecord | null): PluginInstanceRecord | null => {

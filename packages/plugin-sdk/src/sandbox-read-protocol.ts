@@ -16,7 +16,7 @@ import { canonicalJsonText, isRecord } from './json-value.js';
 
 interface Identity { pluginId?: string; stationId?: string; capabilityId: string; version: number; title: string; scope: ActionMetadata['scope']; permissions: readonly string[] }
 const schemaIdentity: Identity = { capabilityId: 'sandbox.protocol', version: 1, title: 'Sandbox read protocol', scope: 'project', permissions: [] };
-const localStores = new Set(['storage', 'artifacts', 'projectDatabase', 'homeDatabase', 'ownerFiles']);
+const localStores = new Set(['storage', 'artifacts', 'projectDatabase', 'database', 'ownerFiles']);
 const invalid = (message: string) => pluginErrors.declaration_invalid(message);
 const subjectKind = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const validRelation = (value: unknown): value is string => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,63}$/.test(value);
@@ -71,10 +71,7 @@ export function sandboxReadProtocolAction(operation: SandboxReadOperation, ident
     || canonicalJsonText(operation.output) !== canonicalJsonText(definition.action.output_schema)) {
     throw invalid('read_protocol input and output must be the platform schemas');
   }
-  const { project_reach, ...action } = definition.action;
-  // The package's Home overview uses its own data. This declaration cannot give it cross-project reach.
-  void project_reach;
-  return { ...definition, action: { ...action, effect: 'read', scheduling: 'concurrent', execution: { cost: 'none' } } };
+  return { ...definition, action: { ...definition.action, effect: 'read', scheduling: 'concurrent', execution: { cost: 'none' } } };
 }
 
 function actionProtocolDefinitionOf(protocol: unknown, operation: SandboxProtocolOperation, { stationId, capabilityId, version, title, scope, permissions }: Identity): ActionDefinition {

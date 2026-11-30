@@ -80,7 +80,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
       status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision: { type: "integer" } } }, output_schema: { type: "boolean" } } };
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, required: true, reason: "写自己的数据" })),
+    permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
     // Batch 44 C8: each type in the plugin's own words, with the object kind it refers to and the reasons it may give.
     ...(subjects.length > 0 ? { attention: { subjects: subjects.map(declaredSubject) } } : {}),
@@ -582,7 +582,7 @@ test("S-68 a Manifest declares attention subjects only with attention:write, in 
     publisher: { publisher_id: "molis", signature: "probe-subjects" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
-  const permission = (name: string) => ({ permission: name, required: true, reason: "测试" });
+  const permission = (name: string) => ({ permission: name, reason: "测试" });
   const parse = (permissions: string[], attention: unknown) => parsePluginManifest({ ...base, permissions: permissions.map(permission), attention });
   const own = declaredSubject("goal_decision");
   assert.deepEqual(parse([A_WRITE], { subjects: [own] }).attention?.subjects[0], own);

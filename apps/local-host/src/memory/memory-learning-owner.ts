@@ -152,8 +152,16 @@ export function pluginMemoryLearning(input: {
       { signal: context.signal, beforeCommit: async () => { await beforeEffect(); return current; } });
     return { outcome: "queued" as const, task_key: task.key };
   };
+  const runningSchedule = () => {
+    try { return input.adapter().schedule; }
+    catch (error) {
+      if ((error as { code?: unknown } | null)?.code === "agent.runtime_unknown") return undefined;
+      throw error;
+    }
+  };
   const form = async (context: ActionExecutionContext, request: MemoryLearningTaskRequest) => {
-    const task = input.adapter().schedule?.find(request.task_key);
+    // With no Agent runtime here no learning task is running, so the caller is refused as for any task not in this run.
+    const task = runningSchedule()?.find(request.task_key);
     if (!task || task.kind !== "memory.learn" || task.state !== "running") throw memoryErrors.forbidden("这份原学习任务不在本次运行中");
     const payload = payloadOf(task), { owner } = payload, scope = currentPluginAction();
     if (request.session_id !== payload.session_id || request.run_id !== payload.run_id || !scope || scope.install_id !== owner.install_id

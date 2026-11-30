@@ -268,7 +268,7 @@ export class FeedApplication {
   }
 
   private isArchived(projectId: string, itemId: string): boolean {
-    return this.ports.feed.query.exists(projectId, itemId) && isIgnored(this.getFeedItem(projectId, itemId));
+    return this.ports.feed.query.exists(itemId) && isIgnored(this.getFeedItem(projectId, itemId));
   }
 
   /** An ignored item comes back through restore, never by being admitted, reopened or reported on in the Inbox. */

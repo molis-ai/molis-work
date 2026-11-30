@@ -13,6 +13,8 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBo
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
+import { grantPartitionFixture, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P2a: a plugin's files in the Home are declared in its
 // Manifest (`owner_files`) and nowhere else.
@@ -21,7 +23,7 @@ const FILES = { store_name: "notes", entries: [{ name: "catalog.json", kind: "fi
 const manifest = (owner_files: unknown, permissions = ["storage:private", "notes:read", "notes:write"]) => ({
   schema_version: 1, host_api_version: 1, plugin_id: "com.example.notes-probe", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: permissions.map(permission => ({ permission, required: true, reason: "自己的文件" })),
+  permissions: permissions.map(permission => ({ permission, reason: "自己的文件" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   ...(owner_files === undefined ? {} : { owner_files }),
 });
@@ -61,17 +63,21 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
 });
 
 test("RAC-308 a definition that declares owner_files and is not on the Host's start list is refused to start with its own code, and reads and writes nothing", async t => {
-  const listed = ownerFilesProbe("listedowner"), beside = ownerFilesProbe("besideowner"), installed = new Set([beside.definition]);
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [listed.entry()], installed } });
-  const platform = await host.homePlugins!.ready();
+  // Batch 109-3: fixtures run in each partition, and a partition's files are given to the per-partition instances on its start list
+  // (`databases.partition`). A definition installed beside them by hand that declares files is given none and does not start.
+  const listed = partitionOwnerFilesProbe("listedowner"), beside = ownerFilesProbe("besideowner", "project"), installed = new Set([beside.definition]);
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [listed.definition], installed } });
+  const space = await f.project("Owner files");
+  const { platform } = await grantPartitionFixture(f.host, space, listed.id);
   const { install } = platform.runtime.install({ trust: { level: "unsigned" }, definition: beside.definition, deployment: "local", grants: beside.permissions });
   await assert.rejects(platform.runtime.start(install.install_id), /启动失败/u);
   assert.equal(beside.contexts.length, 0, "its code never ran");
   assert.equal(platform.runtime.get(install.install_id).last_error_code, "plugin.declaration_invalid", "not the Runtime's generic executor failure");
-  assert.equal(existsSync(`${home}/${beside.owner_files.store_name}`), false);
+  assert.equal(existsSync(join(partitionRoot(f.home, space.project_id), "plugin-files", install.install_id)), false, "no files of its own in the partition");
+  assert.equal(existsSync(join(f.home, beside.owner_files.store_name)), false, "nor in the Home");
 });
 
-test("RAC-322 on a project's platform with no Home, a project plugin that is not a dual-instance half and declares owner_files is refused", async () => {
+test("RAC-322 on a project's platform with no Home, a project plugin that declares owner_files is refused", async () => {
   const directory = mkdtempSync(join(tmpdir(), "owner-files-no-home-"));
   const file = join(directory, "board.db");
   seedDemoBoard(file);
@@ -99,9 +105,9 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
   // The sample appears on the first start and not again after the person removed it: tests/shelf-owner-files.test.ts, "the first start writes the sample".
 });
 
-test("RAC-328 Images' generated images are written through ownerFiles under a required images:files:write: jobs.start and jobs.delete use the reset version 1, both carry it, and no second files service is left", () => {
+test("RAC-328 Images' generated images are written through ownerFiles under a declared images:files:write: jobs.start and jobs.delete use the reset version 1, both carry it, and no second files service is left", () => {
   const permission = imagesManifest.permissions.find(item => item.permission === "images:files:write");
-  assert.equal(permission?.required, true, "without it a job cannot save its images, so it is not one the person can leave out");
+  assert.ok(permission, "the Manifest declares it, so installing grants it");
   assert.deepEqual(imagesManifest.owner_files, { store_name: "images", entries: [{ name: "assets", kind: "directory" }], read_permission: "images:read", write_permission: "images:files:write" });
   assert.equal(imagesActions.start.version, 1); assert.equal(imagesActions.delete.version, 1);
   for (const action of [imagesActions.start, imagesActions.delete]) assert.ok(action.action.permissions.includes("images:files:write"), action.capability_id);

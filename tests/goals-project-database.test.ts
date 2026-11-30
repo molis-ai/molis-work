@@ -57,12 +57,12 @@ test("PLIB-12 Goals' Manifest declares its project library: the plugin entry's d
   // A plugin's own tables in the library are its private storage (D23), and the Manifest declares that permission.
   assert.equal(GOALS_PROJECT_DATABASE.read_permission, "storage:private");
   assert.equal(GOALS_PROJECT_DATABASE.write_permission, "storage:private");
-  assert.deepEqual(manifest.permissions.filter(permission => permission.permission === "storage:private").map(permission => permission.required), [true]);
+  assert.equal(manifest.permissions.filter(permission => permission.permission === "storage:private").length, 1);
 });
 
-test("RAC-797 every permission is required, and every permission an action asks of its caller is declared in the Manifest's written-out list", () => {
+test("RAC-797 every permission is a plain declaration (installing grants them all), and every permission an action asks of its caller is declared in the Manifest's written-out list", () => {
   const manifest = parsePluginManifest(structuredClone(goalsManifest));
-  assert.ok(manifest.permissions.every(permission => permission.required === true), "a dual-instance plugin has no optional permission");
+  assert.ok(manifest.permissions.every(permission => !("required" in permission)), "no permission of the Manifest carries a required flag");
   const declared = new Set(manifest.permissions.map(permission => permission.permission));
   const asked = actionPermissionDeclarations(manifest.actions ?? [], "x").map(permission => permission.permission);
   assert.deepEqual(asked.filter(permission => !declared.has(permission)), [], "an action's permission missing from the list the Manifest writes out");

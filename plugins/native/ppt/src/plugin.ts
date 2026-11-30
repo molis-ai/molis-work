@@ -17,7 +17,7 @@ import { PPT_INSTRUCTIONS } from "./prompts.js";
  */
 export function createPptPlugin(): PluginDefinition {
   return { manifest: pptManifest, instructions: PPT_INSTRUCTIONS, async start(context) {
-    for (const permission of pptManifest.permissions) if (permission.required) context.requireGrant(permission.permission);
+    for (const permission of pptManifest.permissions) context.requireGrant(permission.permission);
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
     if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");

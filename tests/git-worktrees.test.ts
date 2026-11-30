@@ -6,15 +6,18 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { createGitWorktreePort } from "@molis-ai/molis-work-app-local-host";
+// Git's writer worktrees over a stand-in executor (batch 109-2); the port moved from the Host into the Git plugin.
+import { testWorktreePort as portOf } from "./fixtures/test-vcs.js";
 
 const run = promisify(execFile);
 
 test("APR-08: worktree creation rechecks the original review after its own asynchronous preview", async t => {
   const repo = await repository(); t.after(() => rm(repo.home, { recursive: true, force: true }));
-  const port = createGitWorktreePort(repo.directory), proposed = await port.preview("reviewed");
+  const port = portOf(repo.directory), proposed = await port.preview("reviewed");
   let current = true;
-  const creating = port.create("reviewed", proposed.base_commit, () => assert.ok(current, "original approval revoked")); current = false;
+  // The platform checks the review again before the execution writes; here the first write (allocating the directory) asks.
+  const writer = port.vcs.writer({ workspace_id: "out" });
+  const creating = port.create("reviewed", proposed.base_commit, { ...writer, allocate: async input => { assert.ok(current, "original approval revoked"); return writer.allocate(input); } }); current = false;
   await assert.rejects(creating, /original approval revoked/);
   assert.deepEqual(await port.list(), []); assert.equal((await repo.git(["branch", "--list", proposed.branch])).stdout, "");
   assert.equal(await readFile(join(repo.directory, "connect.ts"), "utf8"), "const retries = 0;\n");
@@ -31,10 +34,10 @@ test("准备独立工作树不执行 hooks、fsmonitor 或内容过滤器，批�
     await repo.git(["config", "core.hooksPath", join(repo.home, "hooks")]);
     await repo.git(["config", "core.fsmonitor", probe]);
     await repo.git(["config", "filter.unused.smudge", probe]);
-    const port = createGitWorktreePort(repo.directory), preview = await port.preview("safe");
+    const port = portOf(repo.directory), preview = await port.preview("safe");
     assert.equal((await port.list()).length, 0, "preview does not create a directory");
     const created = await port.create("safe", preview.base_commit);
-    assert.equal(await readFile(join(repo.directory, created.directory, "connect.ts"), "utf8"), "const retries = 0;\n");
+    assert.equal(await readFile(join(created.directory, "connect.ts"), "utf8"), "const retries = 0;\n");
     await assert.rejects(readFile(marker), { code: "ENOENT" });
     await writeFile(join(repo.directory, ".gitattributes"), "connect.ts filter=unused\n");
     await writeFile(join(repo.directory, "connect.ts"), "dirty filter input\n");
@@ -64,7 +67,7 @@ async function repository() {
 test("非 git 目录如实报不支持，而不是装作可以", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-plain-"));
   try {
-    assert.equal(await createGitWorktreePort(directory).supported(), false);
+    assert.equal(await portOf(directory).supported(), false);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -74,7 +77,7 @@ test("还没有提交的仓库也报不支持——没有基线可分叉", async
   const directory = await mkdtemp(join(tmpdir(), "coding-empty-"));
   try {
     await run("git", ["init", "-q"], { cwd: directory });
-    assert.equal(await createGitWorktreePort(directory).supported(), false,
+    assert.equal(await portOf(directory).supported(), false,
       "在这里说支持，会在第一次建工作树时才失败");
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -84,7 +87,7 @@ test("还没有提交的仓库也报不支持——没有基线可分叉", async
 test("建出真实工作树，分支与基线提交对得上", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory);
+    const port = portOf(repo.directory);
     assert.equal(await port.supported(), true);
 
     const worktree = await port.create("w1");
@@ -104,9 +107,9 @@ test("建出真实工作树，分支与基线提交对得上", async () => {
 test("一个写入者目录被手动切了分支：它单独列为不可用，不再让其他写入者整体列不出来", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory);
+    const port = portOf(repo.directory);
     const kept = await port.create("w1"), switched = await port.create("w2");
-    const moved = join(repo.directory, switched.directory);
+    const moved = switched.directory;
     await run("git", ["-C", moved, "checkout", "-q", "-b", "feature/by-hand"]);
     const { owned, unavailable } = await port.inspect();
     assert.deepEqual(owned.map(entry => entry.worktree_id), ["w1"]);
@@ -123,9 +126,9 @@ test("一个写入者目录被手动切了分支：它单独列为不可用，�
 test("只报这个写入者自己改了什么，不掺主工作区的改动", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory);
+    const port = portOf(repo.directory);
     const worktree = await port.create("w1");
-    const cwd = join(repo.directory, worktree.directory);
+    const cwd = worktree.directory;
 
     await writeFile(join(cwd, "connect.ts"), "const retries = 3;\n");
     await mkdir(join(cwd, "src"), { recursive: true });
@@ -152,7 +155,7 @@ test("只报这个写入者自己改了什么，不掺主工作区的改动", as
 test("不合法的写入者 id 被拒，不会变成 git 参数", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory);
+    const port = portOf(repo.directory);
     for (const bad of ["../escape", "a b", "--upload-pack=evil", "A"]) {
       await assert.rejects(() => port.create(bad), /不合法/, `${bad} 应当被拒`);
     }
@@ -164,14 +167,14 @@ test("不合法的写入者 id 被拒，不会变成 git 参数", async () => {
 test("重开保留原基线，新文件与特殊文件名完整进入改动清单", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory), original = await port.create("w1");
-    const cwd = join(repo.directory, original.directory);
+    const port = portOf(repo.directory), original = await port.create("w1");
+    const cwd = original.directory;
     assert.equal(cwd.startsWith(repo.directory + "/"), false, "子目录应在父工作区之外");
     await writeFile(join(cwd, "connect.ts"), "const retries = 2;\n");
     await repo.git(["add", "connect.ts"], cwd);
     await repo.git(["commit", "-qm", "child committed change"], cwd);
     for (const name of ["中文 空格.ts", "tab\tname.ts", "line\nname.ts"]) await writeFile(join(cwd, name), "new\n");
-    const reopened = createGitWorktreePort(repo.directory);
+    const reopened = portOf(repo.directory);
     assert.deepEqual(await reopened.list(), [original], "孩子提交后的 HEAD 不能替代原始基线");
     const changes = await reopened.changes((await reopened.list())[0]!);
     assert.deepEqual(new Map(changes.map(item => [item.path.join("/"), item.target])), new Map([
@@ -185,10 +188,11 @@ test("重开保留原基线，新文件与特殊文件名完整进入改动清�
 test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目录授权", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory), worktree = await port.create("w1");
+    const port = portOf(repo.directory), worktree = await port.create("w1");
     await mkdir(join(repo.directory, "nested"));
-    assert.equal(await createGitWorktreePort(join(repo.directory, "nested")).supported(), false);
-    await assert.rejects(createGitWorktreePort(join(repo.directory, "nested")).create("w2"), /仓库根/);
+    assert.equal(await portOf(join(repo.directory, "nested")).supported(), false);
+    // The platform's executor runs only at a repository's own root (batch 109-2): a subfolder is not a repository it serves.
+    await assert.rejects(portOf(join(repo.directory, "nested")).create("w2"), { code: "vcs.not_a_repository" });
     for (const forged of [
       { ...worktree, directory: "." },
       { ...worktree, branch: "main" },
@@ -201,7 +205,8 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
     const foreignDirectory = join(repo.home, "foreign");
     await repo.git(["worktree", "add", "-b", "molis-work/writer/foreign", foreignDirectory, "HEAD"]);
     assert.deepEqual(await port.list(), [worktree], "同前缀的外部工作树不能被接管");
-    await assert.rejects(port.remove({ ...worktree, directory: "../foreign", worktree_id: "foreign", branch: "molis-work/writer/foreign" }), /不属于/);
+    // Git's own refusal of a worktree it did not make (batch 109-2): the first fact that differs is its missing origin.
+    await assert.rejects(port.remove({ ...worktree, directory: "../foreign", worktree_id: "foreign", branch: "molis-work/writer/foreign" }), { code: "git.worktree.not_owned" });
     await repo.git(["config", "--unset", "branch.molis-work/writer/w1.molisWorkOrigin"]);
     assert.deepEqual(await port.list(), [], "a writer without its origin is no longer offered");
     assert.match((await port.inspect()).unavailable.find(entry => entry.branch === "molis-work/writer/w1")?.reason ?? "", /缺少原始来源/, "and says why");
@@ -216,7 +221,7 @@ test("清理拒绝忽略文件和未提交修改，干净移除仍保留未整�
   try {
     await writeFile(join(repo.directory, ".gitignore"), "cache/\n");
     await repo.git(["add", ".gitignore"]); await repo.git(["commit", "-qm", "ignore cache"]);
-    const port = createGitWorktreePort(repo.directory), worktree = await port.create("w1"), cwd = join(repo.directory, worktree.directory);
+    const port = portOf(repo.directory), worktree = await port.create("w1"), cwd = worktree.directory;
     await mkdir(join(cwd, "cache")); await writeFile(join(cwd, "cache", "local.txt"), "must not disappear\n");
     await assert.rejects(port.remove(worktree), /请先保存成果/);
     await rm(join(cwd, "cache"), { recursive: true });
@@ -238,7 +243,7 @@ test("创建拒绝被符号链接替换的工作树容器，不在别处留下�
     const foreign = join(repo.home, "outside");
     await mkdir(foreign);
     await symlink(foreign, join(repo.home, ".molis-work-writers"));
-    await assert.rejects(createGitWorktreePort(repo.directory).create("w1"), /符号链接/);
+    await assert.rejects(portOf(repo.directory).create("w1"), { code: "vcs.link_refused" });
     assert.deepEqual(await readdir(foreign), []);
     assert.doesNotMatch((await repo.git(["worktree", "list", "--porcelain"])).stdout, /molis-work\/writer\/w1/);
   } finally { await rm(repo.home, { recursive: true, force: true }); }
@@ -247,7 +252,7 @@ test("创建拒绝被符号链接替换的工作树容器，不在别处留下�
 test("主工作区有未提交内容时拒绝从旧 HEAD 分叉，不遗漏用户当前工作", async () => {
   const repo = await repository();
   try {
-    const port = createGitWorktreePort(repo.directory);
+    const port = portOf(repo.directory);
     await writeFile(join(repo.directory, "connect.ts"), "const retries = 9;\n");
     await assert.rejects(port.create("w1"), /遗漏当前工作/);
     await repo.git(["add", "connect.ts"]); await repo.git(["commit", "-qm", "save current work"]);

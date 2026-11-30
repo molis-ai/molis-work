@@ -75,7 +75,7 @@ molis-work plugin trust list | revoke <publisher_identity>
 | 验签 | 不需要 | 每次安装、升级都验，每次启动重验包与入口代码（用户主动回滚不支持，见 [插件开发](../platform/PLUGIN-DEVELOPMENT.md#沙箱包格式与安装)） | 不适用 |
 | 首次确认 | 不弹窗；宿主按声明代为同意并记账（`granted_by: "host_build"`） | 发布者首次出现：显示指纹，人固定后才继续；同一发布者之后的包不再重复固定，权限提升与需要同意的声明仍要确认 | 每次安装都确认，权限逐项给，没有「全部允许」 |
 | 执行 | 宿主进程（`execution: "host"`） | 沙箱（`execution: "sandbox"`） | 沙箱；唯一的进程内例外是 `plugin dev` 刚加载出的那一个定义对象（`inProcess.admit`，S-75 ⑥） |
-| 权限 | 必需的总有，可选的按人留下的给，全新安装可选的默认全开（`docs/releases/POLICY.md` 第 7.8 节） | 必需的，加人确认的可选权限 | 同 `pinned` |
+| 权限 | 安装即授权：声明的全部（`docs/releases/POLICY.md` 第 7.8 节） | 安装即授权：本人同意安装时给出声明的全部 | 同 `pinned` |
 | 默认连线、默认输入组 | 默认同意 | 必须显式同意 | 必须显式同意 |
 | 动作提供方身份 | `plugin_id` | `plugin-install-<sha256(plugin_id, publisher.signature) 前 32 位>`（`installIdentity`） | 同 `pinned` |
 | 升级与版本 | 一律跟宿主构建（`recordToFollow`，`docs/releases/POLICY.md` 第 7.9 节） | 同发布者、版本更高、授权不扩 | 同 `pinned` |

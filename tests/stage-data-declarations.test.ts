@@ -12,7 +12,7 @@ import { BUILTIN_PLUGIN_CATALOG, stageDataAction, renderStagePage } from "@molis
 import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { MolisWorkLocalHost, declaredStageData, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -190,13 +190,16 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
 
 
 test("QEA-94 a Goal refresh reads its owner without rereading another shown plugin's stage", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("fragmentcreate"), contribution_id = `${probe.id}.stage`, start = probe.definition.start;
+  // The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = homeProbe("fragmentcreate", undefined, "project"), contribution_id = `${probe.id}.stage`, start = probe.definition.start;
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [contribution_id], views: [{ view_id: "notes", slot: "navigator", title: "Fragment notes", contribution_id,
     creates: { station: "fragment-notes", title: "Fragment note" } }] } };
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
-  const { host, scheduled, actions, base, web } = await servedHome(t, { pluginFixtures: { home: [probe.definition] } });
-  await addProjectPlugin(web, scheduled.project_id, probe.id);
+  const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
+  // A Host fixture runs in every partition without being added to the project. A project offers a view's `creates` only for a plugin it
+  // shows, and a fixture cannot be added to it, so the creation entry the Home fixture contributed is not asserted here any more (batch
+  // 109-3); `project-page-shown-plugins` and `work-placement-plugins.e2e` cover a shown plugin's creation entry.
   await actions.invoke(scheduleActions.createTask, { title: "Unrelated stage", instructions: "Keep the actual Schedule consumer", time: "08:00" });
   const calls: string[] = [], actionClient = host.actionClient.bind(host);
   t.mock.method(host, "actionClient", (reference: Parameters<typeof actionClient>[0]) => {
@@ -221,7 +224,6 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
     if (path.includes("refresh")) assert.match(html, /id="molis-work-data"/);
     if (!path.includes("momentum")) {
       assert.match(html, /Actual Goal owner/);
-      assert.match(html, /data-placement-create="fragment-notes"/, "the actual installed Home plugin still contributes its input creation entry");
     }
     assert.equal(calls.filter(id => id === "goals.stage.read").length, 1, `${path}: the Goal fragment retains its actual owner read`);
     assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 0, `${path}: a Goal fragment must not read the unrelated Schedule stage`);

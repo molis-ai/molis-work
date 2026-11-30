@@ -212,12 +212,3 @@ function sourceConnections(connections: CallConnectionsPort, manifest: PluginMan
       SANDBOX_INTEGRATION_SOURCE_SLOT, { signal: control.signal,
         current: () => { control.current(); live(); }, beforeEffect: async () => { await control.beforeEffect(); control.current(); live(); } });
 }
-
-/** The application already has a running sandbox. Only its Home caller can lend a source-bound connection. */
-export function installedAppSource(connections: CallConnectionsPort, release: InstalledRelease, context: PluginStartContext,
-  live: () => void, call: SandboxIntegrationProxyInput['call']): PluginIntegrationContribution {
-  const manifest = release.packaged!.manifest;
-  if (context.project_id != null || !release.design.contract.home_source) throw staleInstallation('个人来源只能在 Home 的安装内运行');
-  return sandboxIntegrationContribution({ manifest, operations: release.design.contract.operations.map(item => item.id),
-    connections: sourceConnections(connections, manifest, context, live), call });
-}

@@ -48,7 +48,7 @@ export function pageTerminalOwnership(home?: string) {
         if (page.project_id === null && owner.project_id !== null) {
           const catalog = pluginCatalogFor(home);
           const allowed = catalog
-            ? await catalog({ homeDirectory: home }, projects => projectPluginJudge(projects, owner.project_id!, home)(page.plugin_id) === true)
+            ? await catalog({ homeDirectory: home }, projects => projectPluginJudge(projects, owner.project_id!)(page.plugin_id) === true)
             : false;
           if (allowed) return;
         }

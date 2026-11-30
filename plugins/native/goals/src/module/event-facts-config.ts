@@ -37,7 +37,7 @@ export class GoalEventFactsConfig {
         throw goalErrors["goals.event_config.duplicate_type_id"](`同一配置不能重复提交类型: ${type.type_id}`);
       }
       seen.add(type.type_id);
-      const latest = this.records.config.latestType(goal.project_id, goal.goal_id, type.type_id);
+      const latest = this.records.config.latestType(goal.goal_id, type.type_id);
       if (!latest) {
         if (type.version !== 1) {
           throw goalErrors["goals.event_config.invalid_type_version"](`新类型 ${type.type_id} 必须从版本 1 开始`);
@@ -77,7 +77,7 @@ export class GoalEventFactsConfig {
       const binding = normalizeBinding(raw);
       this.requireTypeOnGoal(goal, binding.type_id, addedTypes);
       this.requireRequirementOnGoal(goal, binding.requirement_id, input.acceptance);
-      if (this.records.requirements.bindingExists(goal.project_id, goal.goal_id, binding.type_id, binding.requirement_id)) continue;
+      if (this.records.requirements.bindingExists(goal.goal_id, binding.type_id, binding.requirement_id)) continue;
       this.records.requirements.insertBinding({
         ...binding,
         project_id: goal.project_id,
@@ -96,7 +96,7 @@ export class GoalEventFactsConfig {
     if (!Number.isInteger(input.type_version) || input.type_version < 1) {
       throw goalErrors["goals.event_type.version_not_found"](`批次第 ${index + 1} 条的类型版本无效`);
     }
-    const type = this.records.config.getType(goal.project_id, goal.goal_id, typeId, input.type_version);
+    const type = this.records.config.getType(goal.goal_id, typeId, input.type_version);
     if (!type) {
       throw goalErrors["goals.event_type.version_not_found"](`类型 ${typeId} v${input.type_version} 不属于当前 Goal`);
     }
@@ -108,7 +108,7 @@ export class GoalEventFactsConfig {
 
   private requireTypeOnGoal(goal: GoalRecord, typeId: string, addedTypes: GoalEventTypeDefinition[]): void {
     if (addedTypes.some((type) => type.type_id === typeId)) return;
-    if (this.records.config.typeExistsOnGoal(goal.project_id, goal.goal_id, typeId)) return;
+    if (this.records.config.typeExistsOnGoal(goal.goal_id, typeId)) return;
     throw goalErrors["goals.event_type.not_found"](`类型不属于当前 Goal: ${typeId}`);
   }
 
@@ -119,7 +119,7 @@ export class GoalEventFactsConfig {
   private requireRequirementOnGoal(goal: GoalRecord, requirementId: string, reading: GoalAcceptanceReading | undefined): void {
     if (reading?.requirements.some((requirement) => requirement.id === requirementId)) return;
     if (goal.acceptance_criteria.some((criterion) => criterion.criterion_id === requirementId)) return;
-    const linked = this.records.requirements.linkedGoal(goal.project_id, requirementId);
+    const linked = this.records.requirements.linkedGoal(requirementId);
     if (linked === goal.goal_id) return;
     if (linked || this.context.repository.criterionGoalId(requirementId)) {
       throw goalErrors["goals.event_config.cross_goal_requirement"](`要求 ${requirementId} 不属于当前 Goal`);

@@ -62,16 +62,16 @@ function rowAuthorizer(codes: NonNullable<typeof sqliteRowAuthorizerCodes>, root
   };
 }
 
-/** SQL and schema names come exclusively from the checked Manifest. Every caller value is bound to this one row, of this one project in a shared library. */
+/** SQL and schema names come exclusively from the checked Manifest. Every caller value is bound to this one row of the partition's library. */
 export function boundArtifactRootRow(db: SqliteDatabase, root: ProjectArtifactRoot, expected: ReadonlyMap<string, string>, replication: Replication,
-  projectId: string, id: string): ArtifactRootRow {
+  id: string): ArtifactRootRow {
   const codes = sqliteRowAuthorizerCodes;
   if (!codes) throw new ActionError("actions.service_unavailable", "当前宿主缺少 SQLite 原生语句授权");
   const { table, id_column, version_column, artifact_id_column, artifact_version_column, write_columns, pending_column } = root.declaration;
   const programs = rootPrograms(db, table, expected);
-  // A Home library shared by every project names the row's project; a partition's own library is that partition's alone.
-  const where = (root.projectColumn === undefined ? "" : `${quoted(root.projectColumn)} COLLATE BINARY=? AND `) + `${quoted(id_column)} COLLATE BINARY=?`;
-  const keys = root.projectColumn === undefined ? [id] : [projectId, id];
+  // A partition's own library is that partition's alone: the row is found by its key.
+  const where = `${quoted(id_column)} COLLATE BINARY=?`;
+  const keys = [id];
   const guarded = <T>(run: () => T, columns?: ReadonlySet<string>): T => {
     db.setAuthorizer(rowAuthorizer(codes, root, programs, replication, columns));
     try { return run(); } finally { db.setAuthorizer(null); }

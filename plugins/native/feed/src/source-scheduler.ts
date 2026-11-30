@@ -47,12 +47,12 @@ export class FeedSourceScheduler {
       // The row keeps the time as an ISO instant (a connector may set the next pull with an offset), so its seven days compare as text.
       const due = Date.parse(schedule.next_pull_at), dueAt = Number.isFinite(due) ? new Date(due).toISOString() : schedule.next_pull_at;
       if (runIsMissed(dueAt, at.getTime())
-        && service.feed.sources.missed.get(this.projectId, missedPullRunId(source.source_id, dueAt))?.decision !== "run_now") {
+        && service.feed.sources.missed.get(missedPullRunId(source.source_id, dueAt))?.decision !== "run_now") {
         const plannedAt = schedule.next_pull_at, guard = createFeedSourceSyncGuard(service.feed, source, authority);
         await guard();
         await this.write(service, () => {
           guard.check();
-          service.feed.sources.missed.record(this.projectId, { run_id: missedPullRunId(source.source_id, dueAt), source_id: source.source_id,
+          service.feed.sources.missed.record({ run_id: missedPullRunId(source.source_id, dueAt), source_id: source.source_id,
             title: [...source.name].slice(0, 300).join("") || source.source_id, due_at: dueAt, missed_at: at.toISOString() });
           return service.advanceSchedule(source.source_id, plannedAt, at);
         });

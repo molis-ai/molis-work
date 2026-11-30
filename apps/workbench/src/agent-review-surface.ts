@@ -1,9 +1,12 @@
 import { dateArg, say, t as uiText, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
+  AgentPluginOperation,
   AgentReviewDocument,
   AgentReviewRow,
   AgentReviewStatus,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { TextDiffRow } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { compareTexts, textDiffRow } from "@molis-ai/molis-work-plugin-sdk";
 import { reviewChecks } from "./agent-review-checks.js";
@@ -16,12 +19,30 @@ import { reviewChecks } from "./agent-review-checks.js";
  * Host's protected person entries can submit a decision to the review queue.
  */
 
-const GIT_TOOL_TITLES: Record<string, string> = { "git-commit": "workbench.agent-review.git-commit", "git-branch-create": "workbench.agent-review.new-branch", "git-branch-switch": "workbench.agent-review.switch-branch", "git-push": "workbench.agent-review.push", "git-pr-create": "workbench.agent-review.create-pr" };
+/** A plugin's own words on its card: a key it owns, or its literal text (`OwnedTextRef`). */
+const ownedText = (value: unknown): value is OwnedTextRef => typeof value === "object" && value !== null
+  && (typeof (value as { literal?: unknown }).literal === "string" || typeof (value as { owner?: unknown }).owner === "string" && typeof (value as { key?: unknown }).key === "string");
+const fileMode = (value: unknown) => value === "100644" || value === "100755";
+/** A card field: the plugin's label with either data shown as it is (`value`) or the plugin's own words for it (`value_text`). */
+const reviewField = (field: unknown): field is PluginReviewField => typeof field === "object" && field !== null && ownedText((field as { label_text?: unknown }).label_text)
+  && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined
+    : (field as { value?: unknown }).value === undefined && ownedText((field as { value_text?: unknown }).value_text));
+
+/** The plugin operation a row is (batch 109-2), or null for a round's own review or a checkpoint rewind. */
+function pluginOperation(row: Pick<AgentReviewRow, "request">): AgentPluginOperation | null {
+  const operation = row.request.operation;
+  return operation && operation.kind !== "checkpoint-rewind" && operation.session_id === undefined && typeof operation.workspace_id === "string" ? operation as AgentPluginOperation : null;
+}
 
 export interface AgentReviewPrimitives {
   escape(value: unknown): string;
   icon(name: string): string;
   formatDate(value: string): string;
+  /**
+   * Draws one row in the words of the plugin that asked it (batch 109-2 cards are worded by their plugin): the Host runs `draw` with that
+   * installation's language files. Absent, a plugin's words show as the platform's "cannot be shown".
+   */
+  rowWords?(row: AgentReviewRow, draw: () => string): string;
 }
 
 export type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -46,7 +67,7 @@ export const AGENT_REVIEW_STYLES = `
 .agent-review-row > details > summary .agent-review-head { flex:1 1 auto; min-width:0; flex-wrap:nowrap; }
 .agent-review-row > details > summary .agent-review-head .mw-status,.agent-review-row > details > summary .agent-review-head time { flex:none; }
 .agent-review-row > details[open] { padding-bottom:8px; }
-.agent-review-plugin { display:none; }
+.agent-review-plugin { flex:none; color:var(--muted); font-size:12px; white-space:nowrap; }
 .agent-review-title { min-width:0; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
 .agent-review-title--code { font:12px/1.6 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); }
 .agent-review-head time { margin-left:auto; font-size:11px; }
@@ -131,12 +152,15 @@ export function isDecidable(row: AgentReviewRow): boolean {
 
 export function isReviewDocumentReadable(document: AgentReviewDocument): boolean {
   switch (document.kind) {
-    case "git-integration": return typeof document.source?.directory === "string" && typeof document.target_directory === "string"
-      && typeof document.source?.base_commit === "string" && isReviewDocumentReadable({ kind: "git-index", action: "stage", workspace_name: document.target_directory, files: document.files });
-    case "git-index": return ["stage", "unstage"].includes(document.action) && typeof document.workspace_name === "string"
+    // A plugin's card, in one of the two shapes the platform draws (batch 109-2); its words are the plugin's own.
+    case "file-changes": return ownedText(document.title_text) && ownedText(document.action_text)
+      && [document.boundary_text, document.before_label_text, document.after_label_text].every(text => text === undefined || ownedText(text))
+      && (document.fields === undefined || Array.isArray(document.fields) && document.fields.every(reviewField))
       && Array.isArray(document.files) && document.files.length > 0 && document.files.every(file => typeof file.path === "string"
-        && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && ["100644", "100755"].includes(file.before_mode ?? ""))
-        && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && ["100644", "100755"].includes(file.after_mode ?? "")));
+        && (file.before_text === null ? file.before_mode === null : typeof file.before_text === "string" && fileMode(file.before_mode))
+        && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode)));
+    case "operation": return ownedText(document.title_text) && ownedText(document.action_text) && (document.boundary_text === undefined || ownedText(document.boundary_text))
+      && Array.isArray(document.fields) && document.fields.every(reviewField);
     case "text-edit": return typeof document.target_path === "string" && typeof document.after_text === "string"
       && (document.workspace_path === undefined || typeof document.workspace_path === "string")
       && (document.exists ? typeof document.before_text === "string" : document.before_text === null);
@@ -182,7 +206,7 @@ export function renderAgentReviewSurface(model: AgentReviewSurfaceModel): string
     </section>`;
   }
   return `<section class="agent-review" data-agent-review>
-    ${[...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at)).map((row) => renderRow(row, p)).join("")}
+    ${[...model.rows].sort((a, b) => reviewPriority(a) - reviewPriority(b) || b.request.requested_at.localeCompare(a.request.requested_at)).map((row) => p.rowWords ? p.rowWords(row, () => renderRow(row, p)) : renderRow(row, p)).join("")}
   </section>`;
 }
 
@@ -202,14 +226,11 @@ function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
     : undefined;
   return document.kind === "text-edit" ? document.target_path
     : document.kind === "command" && documentReadable ? [document.command, ...document.args].map(shellWord).join(" ")
-    : document.kind === "git-index" ? (document.action === "stage" ? uiText.text("workbench.agent-review.stage") : uiText.text("workbench.agent-review.unstage"))
-    : document.kind === "git-integration" ? uiText.text("workbench.agent-review.integrate")
+    // A plugin's operation is named by the title its kind declared, in that plugin's words.
+    : (document.kind === "file-changes" || document.kind === "operation") && documentReadable ? say.text(document.title_text)
     : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind") : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
     : document.kind === "tool-operation" && document.tool === "dispatch-subagent" ? uiText.text("workbench.agent-review.dispatch") + (roleField ? " · " + roleField.value : "")
-    : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer")
-    // A Git operation is named by what it does, with its own summary (branch, remote, file count) beside it.
-    : document.kind === "tool-operation" && GIT_TOOL_TITLES[document.tool] ? uiText.text("workbench.agent-review.tool-with-summary", { name: uiText.text(GIT_TOOL_TITLES[document.tool]!), summary: document.summary })
-    : document.kind === "tool-operation" && document.tool === "git-worktree-create" ? uiText.text("workbench.agent-review.worktree") : uiText.text("workbench.agent-review.tool");
+    : document.kind === "tool-operation" && document.tool === "steer-subagent" ? uiText.text("workbench.agent-review.steer") : uiText.text("workbench.agent-review.tool");
 }
 
 function reviewMark(row: Pick<AgentReviewRow, "request" | "receipt">, phase: AgentReviewPhase) {
@@ -247,7 +268,7 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   return `<article class="agent-review-row" data-agent-review-item="${p.escape(row.request.review_id)}" data-agent-review-version="${p.escape(row.request.reference.version)}" data-agent-review-phase="${phase}">
     ${history ? '<details data-review-detail="history"><summary>' : ""}<header class="agent-review-head">
       <span class="mw-status" data-tone="${mark.tone}">${renderStateRing({ state: mark.state })}${p.escape(uiText.text(mark.label))}</span>
-      <span class="${labelClass}"${document.kind === "command" || document.kind === "text-edit" ? ' translate="no"' : ""}>${p.escape(label)}</span><span class="agent-review-plugin">${p.escape(row.request.plugin_id)}</span>
+      <span class="${labelClass}"${document.kind === "command" || document.kind === "text-edit" ? ' translate="no"' : ""}>${p.escape(label)}</span>${renderOrigin(row, p)}
       <time>${p.escape(p.formatDate(row.request.requested_at))}</time>
     </header>${history ? "</summary>" : ""}
     ${documentReadable ? renderAgentReviewDocument(document, p) : `<div class="agent-review-doc" data-agent-review-kind="${p.escape(document.kind)}"><p>${p.escape(uiText.text("workbench.agent-review.unreadable"))}</p></div>`}
@@ -261,6 +282,22 @@ function renderRow(row: AgentReviewRow, p: AgentReviewPrimitives): string {
  */
 export function leakedMarkup(text: string): boolean {
   return /<\/?(?:[a-z]+:)?(?:arg[a-z_]*|item|invoke|parameter|tool_call|tool_use|function_calls?|antml[a-z_:]*)\b[^>]*>/i.test(text);
+}
+
+/** A plugin card's labelled values: labels in the plugin's words, values as data or, for `value_text`, in the plugin's words too. */
+function renderFields(fields: readonly PluginReviewField[], p: Pick<AgentReviewPrimitives, "escape">): string {
+  return fields.length ? `<dl class="agent-review-fields">${fields.map(field => `<dt>${say(field.label_text)}</dt>${field.value_text
+    ? `<dd>${say(field.value_text)}</dd>` : `<dd translate="no">${p.escape(field.value)}</dd>`}`).join("")}</dl>` : "";
+}
+
+/**
+ * Who a plugin's operation is from (S-review-decision-provenance): the asking plugin's name as its Manifest words it, recorded by the
+ * platform when the review was asked, never by the plugin's card. A round's own review shows none: the session already says whose it is.
+ */
+function renderOrigin(row: Pick<AgentReviewRow, "request">, p: Pick<AgentReviewPrimitives, "escape">): string {
+  const operation = pluginOperation(row);
+  if (!operation || !ownedText(operation.plugin_text)) return "";
+  return `<span class="agent-review-plugin" data-agent-review-origin="${p.escape(row.request.plugin_id)}">${p.escape(uiText.text("workbench.agent-review.origin", { plugin: say.text(operation.plugin_text) }))}</span>`;
 }
 
 function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPrimitives): string {
@@ -295,7 +332,7 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPri
     ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
     ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
     ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
-    ${row.receipt?.effect_uncertain && row.request.kind === "git-index" ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.check-index")}</button><div data-review-recovery></div>` : ""}
+    ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
     ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p><p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}
     ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + row.receipt.delivery_error)}</p>` : ""}
     ${row.receipt?.decision_save_error ? `<p class="agent-review-error">${p.escape(row.receipt.decision_save_error)}</p>` : ""}
@@ -305,18 +342,14 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, p: AgentReviewPri
 
 export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick<AgentReviewPrimitives, "escape" | "icon">): string {
   switch (document.kind) {
-    case "git-integration": return `<div class="agent-review-doc" data-agent-review-kind="git-integration">
-      <p>${uiText("workbench.agent-review.integrate-workspace")}</p><dl><dt>${uiText("workbench.agent-review.source-directory")}</dt><dd>${p.escape(document.source.directory)}</dd><dt>${uiText("workbench.agent-review.destination-directory")}</dt><dd>${p.escape(document.target_directory)}</dd><dt>${uiText("workbench.agent-review.source-base")}</dt><dd>${p.escape(document.source.branch)} · ${p.escape(document.source.base_commit)}</dd></dl>
-      <p>${uiText("workbench.agent-review.integrate-boundary")}</p>
-      ${document.files.map(file => `<section><p class="agent-review-target">${p.escape(file.path)}</p><p>${uiText("workbench.agent-review.file-mode")}${p.escape(file.before_mode ?? uiText.text("workbench.agent-review.missing"))} → ${p.escape(file.after_mode ?? uiText.text("workbench.agent-review.missing"))}</p>
-      <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${uiText("workbench.agent-review.workspace-before")}</summary><pre>${p.escape(file.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
-      <p>${uiText("workbench.agent-review.integrated-content")}</p><pre>${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.delete-file") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
-    case "git-index": return `<div class="agent-review-doc" data-agent-review-kind="git-index">
-      <p>${p.escape(document.workspace_name)} · ${document.action === "stage" ? uiText.text("workbench.agent-review.stage-fixed") : uiText.text("workbench.agent-review.unstage-to-head")}</p><p>${uiText("workbench.agent-review.index-boundary")}</p>
-      ${document.files.map(file => `<section><p class="agent-review-target">${p.escape(file.path)}</p>
+    // A plugin's cards (batch 109-2): drawn by shape, every sentence and label in the plugin's own words, file names and contents as data.
+    case "file-changes": return `<div class="agent-review-doc" data-agent-review-kind="file-changes">
+      <p>${say(document.action_text)}</p>${renderFields(document.fields ?? [], p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}
+      ${document.files.map(file => `<section><p class="agent-review-target" translate="no">${p.escape(file.path)}</p>
         <p>${uiText("workbench.agent-review.file-mode")}${p.escape(file.before_mode ?? uiText.text("workbench.agent-review.missing"))} → ${p.escape(file.after_mode ?? uiText.text("workbench.agent-review.missing"))}</p>
-        <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${uiText("workbench.agent-review.index-before")}</summary><pre>${p.escape(file.before_text ?? uiText.text("workbench.agent-review.not-staged"))}</pre></details>
-        <p>${uiText("workbench.agent-review.index-after")}</p><pre>${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.unstage-keep-disk") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
+        <details data-review-detail="${p.escape("before:" + file.path)}"><summary>${document.before_label_text ? say(document.before_label_text) : uiText("workbench.agent-review.before-full")}</summary><pre translate="no">${p.escape(file.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
+        <p>${document.after_label_text ? say(document.after_label_text) : uiText("workbench.agent-review.after-full")}</p><pre translate="no">${p.escape(file.after_text === null ? uiText.text("workbench.agent-review.delete-file") : file.after_text || uiText.text("workbench.agent-review.empty-file"))}</pre></section>`).join("")}</div>`;
+    case "operation": return `<div class="agent-review-doc" data-agent-review-kind="operation"><p>${say(document.action_text)}</p>${renderFields(document.fields, p)}${document.boundary_text ? `<p>${say(document.boundary_text)}</p>` : ""}</div>`;
     case "text-edit": {
       const diff = renderTextDiff(document.before_text, document.after_text, p), checks = reviewChecks(document);
       const asWritten = document.checks?.formatting.state === "formatted" ? renderTextDiff(document.before_text, document.checks.formatting.as_written, p).html : "";

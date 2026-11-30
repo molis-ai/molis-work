@@ -5,6 +5,7 @@ import { directoryInputOnly, type ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { openCharacterRuns, type CharactersImportPorts, type CharacterRunRecord } from "@molis-ai/molis-work-module-characters";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
+import { folderBusyNotice } from "./folder-busy.js";
 
 const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模型与权限，并读取电脑上的规则、插件和扩展连接。Molis Work 会传入本次角色配置与补充要求；请在下方终端中确认权限与回答提问（内置工具限制仅对 Molis Work 内置 AI 生效）。";
 
@@ -114,7 +115,9 @@ export function characterNativeExecution(options: { home: string; actorId: strin
           store.settle(run, "failed", `原生进程启动失败：${error instanceof Error ? error.message : String(error)}。修复后可明确创建新任务重试。`);
           throw error;
         }
-        return { run: store.settle(run, "dispatched", "原生进程已派发。固定角色包读取指令已提供；实际加载与执行结果以终端为准。"), spawn };
+        // A plugin's approved operation changing this folder right now is told, never refused: the person decides (batch 109-2 B4).
+        const busy = folderBusyNotice(options.home, cwd);
+        return { run: store.settle(run, "dispatched", "原生进程已派发。固定角色包读取指令已提供；实际加载与执行结果以终端为准。"), spawn, ...(busy ? { folder_busy: busy } : {}) };
       });
     },
   };

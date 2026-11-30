@@ -5,8 +5,16 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
 import { isHostEndpointPort, readMaterialLocalPage, trackHostChildEndpoint, trackHostPort } from "@molis-ai/molis-work-app-local-host";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantLocalOriginal, localOriginalProbe } from "./fixtures/materials-local-original.js";
+
+/** The probes run in each partition (batch 109-3: no Home runtime runs an ordinary plugin); their actions are called as the person in one project. */
+async function serve(t: TestContext, definitions: PluginDefinition[]) {
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: definitions } });
+  const space = await served.project("Local pages");
+  return { ...served, space, client: served.host.actionClient(space.reference), as: (permissions: readonly string[]) => person(permissions, space.project_id) };
+}
 
 const PAGE = `<html><head><title>本机页面</title></head><body><article><p>${"这是一个只在本机提供的页面，正文足够长，用来检查读取。".repeat(6)}</p></article></body></html>`;
 
@@ -26,8 +34,8 @@ async function listen(t: TestContext, route: (path: string) => { status?: number
 
 test("S-44 a plugin that did not declare materials:fetch_local has no local-page method, and one that declared only materials:fetch still reads public addresses only", { timeout: 60_000 }, async t => {
   const none = localOriginalProbe("localnone", { permissions: [] }), fetchOnly = localOriginalProbe("localfetchonly", { permissions: ["materials:fetch"] });
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [none.definition, fetchOnly.definition] } });
-  await grantLocalOriginal(host, none); await grantLocalOriginal(host, fetchOnly);
+  const { host, space, client, as } = await serve(t, [none.definition, fetchOnly.definition]);
+  await grantLocalOriginal(host, space, none); await grantLocalOriginal(host, space, fetchOnly);
   const page = await listen(t);
   assert.equal(none.contexts.at(-1)!.services!.materials, undefined);
   const service = fetchOnly.contexts.at(-1)!.services!.materials!;
@@ -35,28 +43,28 @@ test("S-44 a plugin that did not declare materials:fetch_local has no local-page
   assert.deepEqual(Object.keys(service), ["readSource"]);
   // The public reader, which the plugin did declare, is as before: this machine's address is not public.
   for (const [url, code] of [["http://127.0.0.1/", "material.source.private_address"], [`http://127.0.0.1:${page.port}/page`, "material.source.invalid_url"], [`http://localhost:${page.port}/page`, "material.source.invalid_url"]] as const) {
-    await assert.rejects(host.homeActionClient().invoke(person(fetchOnly.permissions), fetchOnly.source, { url }), { code }, url);
+    await assert.rejects(client.invoke(as(fetchOnly.permissions), fetchOnly.source, { url }), { code }, url);
   }
   assert.deepEqual(page.hits, [], "nothing reached the local server");
 });
 
 test("S-44 a plugin that declared materials:fetch_local but was not granted it is refused before any request", { timeout: 60_000 }, async t => {
-  const probe = localOriginalProbe("localungranted"), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const { platform, install } = await grantLocalOriginal(host, probe), page = await listen(t);
+  const probe = localOriginalProbe("localungranted"), { host, space, client, as } = await serve(t, [probe.definition]);
+  const { platform, install } = await grantLocalOriginal(host, space, probe), page = await listen(t);
   const url = `http://127.0.0.1:${page.port}/page`;
-  assert.equal(((await host.homeActionClient().invoke(person(probe.permissions), probe.local, { url })) as { text: string }).text.includes("只在本机提供"), true, "granted: the page is read");
+  assert.equal(((await client.invoke(as(probe.permissions), probe.local, { url })) as { text: string }).text.includes("只在本机提供"), true, "granted: the page is read");
   assert.equal(page.hits.length, 1);
   await platform.runtime.stop(install.install_id);
   platform.runtime.grant(install.install_id, ["storage:private", "materials:fetch"]);
   await platform.supervisor.restart(probe.id);
-  await assert.rejects(host.homeActionClient().invoke(person(probe.permissions), probe.local, { url }), { code: "actions.plugin_permission" });
+  await assert.rejects(client.invoke(as(probe.permissions), probe.local, { url }), { code: "actions.plugin_permission" });
   assert.equal(page.hits.length, 1, "revoked: no second request");
 });
 
 test("S-44 only plain http to 127.0.0.1, [::1] or localhost without credentials is a local page; every other address is refused before anything is sent", { timeout: 60_000 }, async t => {
-  const probe = localOriginalProbe("localrange"), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantLocalOriginal(host, probe);
-  const page = await listen(t), caller = person(probe.permissions);
+  const probe = localOriginalProbe("localrange"), { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantLocalOriginal(host, space, probe);
+  const page = await listen(t), caller = as(probe.permissions);
   const refused = [
     "http://192.168.1.10/", "http://10.0.0.5/", "http://172.16.0.1/", "http://169.254.169.254/latest/meta-data/", "http://100.64.0.1/",
     `http://127.0.0.2:${page.port}/page`, `http://127.1.2.3:${page.port}/page`, `http://0.0.0.0:${page.port}/page`,
@@ -65,28 +73,28 @@ test("S-44 only plain http to 127.0.0.1, [::1] or localhost without credentials 
     `https://127.0.0.1:${page.port}/page`, `http://user:secret@127.0.0.1:${page.port}/page`, `http://user@localhost:${page.port}/page`,
     "ftp://127.0.0.1/", "file:///etc/hosts", "javascript:void(0)",
   ];
-  for (const url of refused) await assert.rejects(host.homeActionClient().invoke(caller, probe.local, { url }), { code: "material.local_page.not_local" }, url);
-  await assert.rejects(host.homeActionClient().invoke(caller, probe.local, { url: "not a url" }), { code: "material.url" });
+  for (const url of refused) await assert.rejects(client.invoke(caller, probe.local, { url }), { code: "material.local_page.not_local" }, url);
+  await assert.rejects(client.invoke(caller, probe.local, { url: "not a url" }), { code: "material.url" });
   assert.deepEqual(page.hits, [], "not one of them reached the local server");
   for (const url of [`http://127.0.0.1:${page.port}/page`, `http://localhost:${page.port}/page`]) {
-    const read = await host.homeActionClient().invoke(caller, probe.local, { url }) as { text: string };
+    const read = await client.invoke(caller, probe.local, { url }) as { text: string };
     assert.ok(read.text.includes("只在本机提供"), url);
   }
   assert.equal(page.hits.length, 2);
 });
 
 test("S-44 the Host's own port is refused under every loopback spelling, while another local port is read", { timeout: 60_000 }, async t => {
-  const probe = localOriginalProbe("localown"), { host, origin } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantLocalOriginal(host, probe);
-  const own = new URL(origin).port, page = await listen(t), caller = person(probe.permissions);
+  const probe = localOriginalProbe("localown"), { host, origin, space, client, as } = await serve(t, [probe.definition]);
+  await grantLocalOriginal(host, space, probe);
+  const own = new URL(origin).port, page = await listen(t), caller = as(probe.permissions);
   assert.equal(isHostEndpointPort(Number(own)), true, "the Host's web entry is recorded while it listens");
   assert.equal(isHostEndpointPort(page.port), false);
   for (const spelling of ["127.0.0.1", "localhost", "[::1]"]) {
     for (const path of ["/", "/api/projects", "/assets/workbench.js"]) {
-      await assert.rejects(host.homeActionClient().invoke(caller, probe.local, { url: `http://${spelling}:${own}${path}` }), { code: "material.local_page.own_endpoint" }, `${spelling}${path}`);
+      await assert.rejects(client.invoke(caller, probe.local, { url: `http://${spelling}:${own}${path}` }), { code: "material.local_page.own_endpoint" }, `${spelling}${path}`);
     }
   }
-  assert.equal(((await host.homeActionClient().invoke(caller, probe.local, { url: `http://127.0.0.1:${page.port}/page` })) as { text: string }).text.includes("只在本机提供"), true);
+  assert.equal(((await client.invoke(caller, probe.local, { url: `http://127.0.0.1:${page.port}/page` })) as { text: string }).text.includes("只在本机提供"), true);
 });
 
 test("S-44 a Host port stops being the Host's when its server closes, and a port two owners hold is kept until both release", () => {
@@ -115,8 +123,8 @@ test("S-44 the debugging port of a browser the Host started is the Host's own un
 });
 
 test("S-44 a redirect from a local page is held to the same rules, so a page cannot lead the reader anywhere else", { timeout: 60_000 }, async t => {
-  const probe = localOriginalProbe("localredirect"), { host, origin } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantLocalOriginal(host, probe);
+  const probe = localOriginalProbe("localredirect"), { host, origin, space, client, as } = await serve(t, [probe.definition]);
+  await grantLocalOriginal(host, space, probe);
   const target = await listen(t), own = new URL(origin).port;
   const to = (location: string) => ({ status: 302, headers: { location, "content-type": "text/html" }, body: "" });
   const start = await listen(t, path => ({
@@ -124,7 +132,7 @@ test("S-44 a redirect from a local page is held to the same rules, so a page can
     "/to-127-2": to(`http://127.0.0.2:${target.port}/landed`), "/to-own": to(`http://127.0.0.1:${own}/api/projects`), "/to-credentials": to(`http://user:pw@127.0.0.1:${target.port}/landed`),
     "/to-private": to("http://192.168.1.10/"), "/loop": to("/loop"),
   } as Record<string, ReturnType<typeof to>>)[path] ?? {});
-  const caller = person(probe.permissions), read = (path: string) => host.homeActionClient().invoke(caller, probe.local, { url: `http://127.0.0.1:${start.port}${path}` });
+  const caller = as(probe.permissions), read = (path: string) => client.invoke(caller, probe.local, { url: `http://127.0.0.1:${start.port}${path}` });
   const followed = await read("/to-other") as { text: string };
   assert.ok(followed.text.includes("只在本机提供")); assert.deepEqual(target.hits, ["/landed"]);
   target.hits.length = 0;

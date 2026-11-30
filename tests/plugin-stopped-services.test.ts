@@ -18,7 +18,7 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
  * was given, outside any call. Those calls do nothing: a refused synchronous call returns undefined and a refused asynchronous one
  * never settles, so nothing reaches the Home's process; the executor counts them and logs the first of each method. A call made
  * while the activation ran, one from its own `stop` hook, and one made inside an action whose handler still runs, is answered as
- * before. The Home side is PG061-05 in tests/plugin-ui-invalidate.test.ts and DUAL-13 in tests/dual-instance-lifecycle.test.ts.
+ * before. The Home side is PG061-05 in tests/plugin-ui-invalidate.test.ts.
  */
 
 /** Runs `run` from a timer, the way a plugin's leftover code does; what it returns is handed back as it is (a promise is not awaited). */
@@ -41,7 +41,7 @@ function stopProbe(name: string) {
   const contexts: PluginStartContext[] = [], ran: number[] = [], atStop: unknown[] = [];
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `stopped-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: write, required: true, reason: "改动自己的内容" }],
+    permissions: [{ permission: write, reason: "改动自己的内容" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },
   async start(context) {

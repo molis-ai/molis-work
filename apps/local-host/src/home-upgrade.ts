@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assertNoPendingArtifactRows, recoverHomeLibraryTransactions } from "./home-library-recovery.js";
 import { recoverInstalledHomeUpgrade } from "./installed-home-upgrade-recovery.js";
+import { recoverInterruptedLibrarySwitches } from "./installed-library-switch-recovery.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import {
@@ -400,6 +401,7 @@ export function ensureHomeUpgraded(home: string, owner: StorageOwner, options: {
     if (installed.unavailable === 0) writeUpgradeNotice(root, installed);
     options.onUnitDone?.();
   }
+  recoverInterruptedLibrarySwitches(root);
   recoverHomeLibraryTransactions(root, owner, options.expectedSpace);
   assertNoPendingArtifactRows(root, owner);
   const fingerprint = upgradeFingerprint(descriptors), identity = homeIdentity(root), stamp = readUpgradeStamp(root, identity);

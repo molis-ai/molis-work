@@ -8,9 +8,9 @@ import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runti
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-  writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
  * Built-in plugins reach the product one way: a supervisor starts them from their registration's `runtime` (the Home) or
@@ -178,8 +178,8 @@ test("the lists name exactly what exists: no id, route file or Runtime plugin is
  * 2026-10-08; a plugin leaves this list when its Host code is gone, and none joins.
  * PG-036 C9: Coding left with coding-surface.ts. Its page and its Git/Diff companion stages are the plugins' own
  * contributions, which the Host draws through the generic stage channel (project-plugin-stages.ts).
- * W5-01-GIT-04: Git left with G5. What ran git for it in the Host is the platform's workspace Git service (workspace-git*.ts,
- * the projects.workspace.git.* and projects.workspace.writers.* actions only plugins call); the next test pins what is left.
+ * W5-01-GIT-04: Git left with G5; since batch 109-2 the Host's workspace Git service is gone too (the Git plugin runs git through the
+ * platform's vcs executor); the next test pins that nothing is left.
  * RAC-70: Characters left with CHR-1: it is no plugin any more; its handlers are in modules/characters and its page is a section of
  * the Host's Settings.
  * Shelf left with S4: its actions, model calls and routes are the plugin's Runtime instances (S2, S3), and the demo puts its sample
@@ -214,7 +214,7 @@ test("Runtime plugins that the Host also assembles by hand are named, and no plu
 // Git's exit from the hybrid list (G5, privileges.md PG-035, PG-044, PG-061, PG-099): the Host runs git for plugins as the platform's
 // workspace Git service and keeps no Git wiring of its own. The hybrid check above sees only file names and providers; these see the
 // imports, the supervisor entry and the typed registry.
-test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own; its workspace Git service imports no plugin and registers actions only", async () => {
+test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace Git service; Git's actions are the plugin's", async () => {
   const sources = await hostSourceFiles();
   const text = new Map(await Promise.all(sources.map(async file => [file, await readFile(join(repoRoot, file), "utf8")] as const)));
   // W5-01-GIT-01: only the project supervisor starts Git, from its registration's project_runtime (PG-067); its companion stage in
@@ -228,24 +228,18 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own; its workspace G
   assert.equal(git?.factory_export, "createGitPlugin", "the supervisor starts Git from its declared factory");
   assert.equal(git!.create.length, 0, "with no Host ports");
   assert.deepEqual(sources.filter(file => /\bgitPorts\b|observeGitOperations/.test(text.get(file)!)), [], "no Host-written Git port");
-  // W5-01-GIT-02: the workspace Git service is the platform's, so it depends on no plugin package. The SDK, Runtime and sandbox
-  // share the prefix but are the platform's own packages: the porcelain parse comes from the SDK, as it does for the Git plugin.
-  const service = sources.filter(file => /\/workspace-git[a-z-]*\.ts$/.test(file));
-  assert.ok(service.length >= 7, `the workspace Git service files are found: ${service.join(", ")}`);
-  const platformPackages = new Set(["sdk", "runtime", "sandbox"]);
-  assert.deepEqual(service.filter(file => [...text.get(file)!.matchAll(/["']@molis-ai\/molis-work-plugin-([a-z0-9-]+)/g)]
-    .some(match => !platformPackages.has(match[1]!))), [], "a workspace Git file imports a plugin package");
-  // W5-01-GIT-03: Git's and the parallel writers' Host side are plugin-only actions, none a typed capability.
+  // W5-01-GIT-02: since batch 109-2 the Host has no workspace Git service: the repository code is the Git plugin's, run through the
+  // platform's `vcs` executor and `reviews` queue (git-plugin-contract-design §1). No Host file is one of its old files.
+  assert.deepEqual(sources.filter(file => /\/workspace-git[a-z-]*\.ts$/.test(file)), [], "a workspace Git file is back in the Host");
+  // W5-01-GIT-03: the Host registers no Git action and none of the old projects.workspace.git.* / .writers.* ids; Git's own are its
+  // Runtime's, and the writer and integration ones only plugins call.
   const home = await mkdtemp(join(tmpdir(), "git-host-wiring-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     const registered = host.status().capabilities;
-    assert.deepEqual(registered.filter(row => !row.action && /^projects\.workspace\.(git|writers)\./.test(row.capability_id)).map(row => row.capability_id), [],
-      "a workspace Git entry is registered as a typed capability");
-    for (const definition of [prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-      ...Object.values(writerDirectoryCapabilities), ...Object.values(writerIntegrationCapabilities)]) {
-      const row = registered.find(entry => entry.capability_id === definition.capability_id);
-      assert.deepEqual(row?.action?.audiences, ["plugin"], `${definition.capability_id} is an action only plugins call`);
-    }
+    assert.deepEqual(registered.filter(row => /^(git\.|projects\.workspace\.(git|writers)\.)/.test(row.capability_id)).map(row => row.capability_id), [],
+      "the Host registers a Git action of its own");
+    for (const definition of [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare, gitActions.integrationResults])
+      assert.deepEqual(definition.action.audiences, ["plugin"], `${definition.capability_id} is an action only plugins call`);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -275,12 +269,14 @@ test("RAC-44: the Host keeps no Cognia wiring of its own; Cognia is assembled on
   assert.doesNotMatch(await readFile(join(repoRoot, "apps/local-host/src/project-host.ts"), "utf8"), /registerProvider\(\s*cognia/i);
 });
 
-// A catalog declaration only counts as Runtime assembly when the real Home supervisor activates its exact factory.
+// A hosted surface's Home code only counts as Runtime assembly when the real Home supervisor activates its exact factory (no catalog plugin
+// names Home code since batch 109-3).
 test("Home Runtime declarations resolve shipped factories and start once without a project", async () => {
+  assert.deepEqual(HOME_RUNTIME_ENTRIES, [], "no catalog plugin runs in the Home");
   const home = await mkdtemp(join(tmpdir(), "home-assembly-")), host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     const platform = await host.homePlugins!.ready();
-    for (const entry of HOME_RUNTIME_ENTRIES) {
+    for (const entry of HOST_FRAMED_SURFACES.filter(surface => surface.runtime)) {
       const declaration = entry.runtime!;
       const module = await import(declaration.package_name);
       assert.equal(module[declaration.factory_export], declaration.create);
@@ -300,7 +296,7 @@ test("RAC-571 a project's Runtime installs every registration's project_runtime,
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     await host.localPersonContext(reference);
-    const records = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db).list());
+    const records = await host.withProject(reference, runtime => installRecordsOf(runtime.store.db).list());
     // A plugin with a library in each partition (batch 107) is installed once in the Home's install table, and runs in each partition.
     const installs = openHomePluginStore(home);
     const homeRecords = (() => { try { return new SqlitePluginRuntimeRepository(installs.db).list(); } finally { installs.db.close(); } })();

@@ -7,8 +7,8 @@ const LEDGER_HOLDER_MAX_LENGTH = 200;
 const PROJECT_BODY_BATCH_SIZE = 200;
 
 /** One stable-key page, with duplicates across materials and receipts removed by the owner database. */
-export function* keptBodyPages(feed: FeedApplication, projectId: string, sourceId: string): Generator<string[]> {
-  for (const page of feed.reads.history(projectId, sourceId, "refs")) {
+export function* keptBodyPages(feed: FeedApplication, sourceId: string): Generator<string[]> {
+  for (const page of feed.reads.history(sourceId, "refs")) {
     const refs = page.filter(isFeedBodyRef);
     if (refs.length) yield refs;
   }
@@ -20,11 +20,10 @@ export function* keptBodyPages(feed: FeedApplication, projectId: string, sourceI
  */
 export function* keptProjectBodyPages(
   feed: FeedApplication,
-  projectId: string,
 ): Generator<{ source_id: string; refs: string[] }> {
   let currentSourceId: string | null = null;
   let batch: string[] = [];
-  for (const page of feed.reads.projectBodyRefs(projectId)) {
+  for (const page of feed.reads.projectBodyRefs()) {
     for (const row of page) {
       if (!isFeedBodyRef(row.ref)) continue;
       const trimmed = row.source_id.trim();
@@ -45,24 +44,24 @@ export function* keptProjectBodyPages(
 }
 
 /** Collects every kept body reference and pull operation id of one source before its rows are deleted. */
-export function collectSourceHistoryHolding(feed: FeedApplication, projectId: string, sourceId: string): FeedSourceHistoryHolding {
+export function collectSourceHistoryHolding(feed: FeedApplication, sourceId: string): FeedSourceHistoryHolding {
   const content_refs: string[] = [];
-  for (const batch of keptBodyPages(feed, projectId, sourceId)) {
+  for (const batch of keptBodyPages(feed, sourceId)) {
     content_refs.push(...batch);
   }
   const operation_ids: string[] = [];
-  for (const batch of feed.reads.history(projectId, sourceId, "operations")) {
+  for (const batch of feed.reads.history(sourceId, "operations")) {
     operation_ids.push(...batch);
   }
   return { content_refs, operation_ids };
 }
 
 /** Rows stay until all batches finish. The final release is never issued for an incomplete traversal. */
-export async function releaseHistoryPages(feed: FeedApplication, projectId: string, sourceId: string, ports: FeedHistoryReleasePorts): Promise<FeedSourceHistoryRelease> {
+export async function releaseHistoryPages(feed: FeedApplication, sourceId: string, ports: FeedHistoryReleasePorts): Promise<FeedSourceHistoryRelease> {
   let deleted = 0;
   let kept = 0;
   let records = 0;
-  for (const batch of keptBodyPages(feed, projectId, sourceId)) {
+  for (const batch of keptBodyPages(feed, sourceId)) {
     const outcome = await ports.reclaim(batch);
     deleted += outcome.bodies_deleted;
     kept += outcome.bodies_kept;
@@ -71,7 +70,7 @@ export async function releaseHistoryPages(feed: FeedApplication, projectId: stri
   deleted += last.bodies_deleted;
   kept += last.bodies_kept;
   if (ports.forget) {
-    for (const batch of feed.reads.history(projectId, sourceId, "operations")) {
+    for (const batch of feed.reads.history(sourceId, "operations")) {
       records += (await ports.forget(batch)).records_deleted;
     }
   }

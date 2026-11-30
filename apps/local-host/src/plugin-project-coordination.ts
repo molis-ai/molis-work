@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 /**
  * Whether a Manifest declares what only a project's plugin platform serves: ports, events, and 成果 or process items it pins. Their
  * wiring, journals and event queues live in a project's database and under its supervisor, so a Home instance is given none of them;
- * a plugin that needs them runs as a dual-instance plugin and its project half gets them (specs/archive/dual-instance-plugins, PG-025).
+ * a plugin that needs them runs in each partition (PG-025, batch 109-3).
  * Reading what it consumes is not among them: a Home instance reads the 成果 of the project each call is for (`homePluginArtifactsFor`, 44B).
  */
 export function declaresProjectHalf(manifest: PluginManifest): boolean {

@@ -46,9 +46,9 @@ export const imagesManifest: PluginManifest = {
   permissions: localizeManifestPermissions([
     // Without it a job cannot save its images, so it is not one the person can leave out.
     ...IMAGES_ACTION_PERMISSIONS.map(permission => permission === IMAGES_FILES_WRITE
-      ? { permission, required: true, reason: "保存和删除本机生成的图片文件" } : { permission, required: false, reason: "图片动作" }),
-    { permission: "storage:private", required: true, reason: "保存生图配置、项目生成记录和本机图片" },
-    { permission: "actions:delegate", required: false, reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
+      ? { permission, reason: "保存和删除本机生成的图片文件" } : { permission, reason: "图片动作" }),
+    { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
+    { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   artifacts: { produces: [], consumes: [] },

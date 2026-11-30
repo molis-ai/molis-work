@@ -10,17 +10,20 @@ import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/ser
 import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./home-runtime.js";
+import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./home-runtime.js";
+import { partitionStop } from "./partition-stop.js";
 
 export const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 export const gif = Buffer.from("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==", "base64");
 type ModelRequest = { model: string; messages: { role: string; content: unknown }[] };
 type Run = (model: PluginModelClient, caller: ActionExecutionContext) => Promise<string>;
 
-/** A real Home Runtime and SDK with a controllable HTTP provider, never a fabricated model receipt. */
+/** A real partition Runtime and SDK with a controllable HTTP provider, never a fabricated model receipt. */
 export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-completions" | "anthropic-messages" = "openai-chat-completions") {
   const probe = homeProbe("model-materials");
   let run: Run = async model => (await model.complete(instructed(probe.instruction, "材料"))).text;
+  // It runs in a partition (batch 109-3): its stop hook expects the partition executor's refusal.
+  partitionStop(probe, probe.behavior.stop);
   const start = probe.definition.start!;
   const definition = { ...probe.definition, async start(context: Parameters<typeof start>[0]) {
     const contribution = await start(context);
@@ -28,8 +31,12 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
     return { ...contribution, actions: contribution.actions?.map(action => action.capability_id === probe.ask.capability_id
       ? { ...action, handle: (caller: ActionExecutionContext) => run(context.services!.model!, caller) } : action) };
   } };
-  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { home: [definition] } });
-  const { platform, install } = await grantHomeProbe(f.host, probe);
+  // The probe runs in a project's partition (batch 109-3), granted everything it declares; its `ask` is a project action there.
+  const f = await serveHomeRuntime(t, { completeText: undefined, pluginFixtures: { project: [definition] } });
+  const project = await f.project("Plugin model materials");
+  await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
+  const { platform, install, regrant } = await partitionInstallation(f.host, project, probe.id);
+  await regrant(probe.permissions);
   const requests: ModelRequest[] = [], receipts: BoundedInferenceReceipt[] = [];
   const sources: { root: string; label?: string; bytes: Buffer; mode: number; directoryMode: number }[] = [];
   let answer: () => Promise<{ text: string; status?: number }> = async () => ({ text: '{"answer":"original"}' });
@@ -79,8 +86,8 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
     } catch (error) { if (error instanceof PrologueInferenceError && error.execution) receipts.push(error.execution); throw error; }
   });
   const complete = (model: PluginModelClient, request: PluginModelRequest = {}) => model.complete(instructed(probe.instruction, "材料"), { selection, ...request });
-  const invoke = (next: Run, context: Partial<ActionCallContext> = {}) => { run = next; return f.host.homeActionClient().invoke({ ...person(probe.permissions), ...context }, probe.ask, {}); };
-  return { ...f, probe, platform, install, selection, connectionId: connection.connection_id, requests, receipts, sources, save, complete, invoke,
+  const invoke = (next: Run, context: Partial<ActionCallContext> = {}) => { run = next; return f.host.actionClient(project.reference).invoke({ ...person(probe.permissions, project.project_id), ...context }, probe.ask, {}); };
+  return { ...f, project, probe, platform, install, selection, connectionId: connection.connection_id, requests, receipts, sources, save, complete, invoke,
     base: `http://127.0.0.1:${address.port}`,
     model: () => probe.contexts.at(-1)!.services!.model!,
     answer: (next: typeof answer) => { answer = next; },

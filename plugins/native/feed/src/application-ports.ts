@@ -29,10 +29,10 @@ export interface FeedApplicationPorts {
     listRuns(projectId: string, page?: { source_id?: string; after_id?: string; limit: number; summaries?: boolean }): ListenerRunRecord[];
     getRunByOperationId(projectId: string, operationId: string): ListenerRunRecord | null;
     saveRun(run: ListenerRunRecord): ListenerRunRecord;
-    recoverInterruptedRuns(projectId: string): number;
+    recoverInterruptedRuns(): number;
     checkpoint(projectId: string, sourceId: string, at: string): ListenerCheckpoint;
     writeCursor(projectId: string, sourceId: string, cursor: unknown, at: string): void;
-    deleteSourceState(projectId: string, sourceId: string): void;
+    deleteSourceState(sourceId: string): void;
   };
   transaction<T>(operation: () => T): T;
   appendEvent(projectId: string, objectType: string, objectId: string, type: string,

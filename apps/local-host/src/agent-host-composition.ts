@@ -31,9 +31,7 @@ import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/pl
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
-import { registerWorkspaceGitActions } from "./workspace-git-actions.js";
-import { registerWorkspaceGitWriters } from "./workspace-git-writers.js";
-import { createGitWorktreePort } from "./workspace-git-worktrees.js";
+import { readDerivedDirectories } from "./plugin-vcs-derived.js";
 import { draftText } from "./model-draft.js";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentHostCapabilities, type AgentMcpLibrary, type AgentRuntimeDescriptor, type AgentSkillOwner, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -46,6 +44,7 @@ import { currentNamedSkills, ownSkillSource, roundSkillCatalog } from "./agent-r
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
+import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 
 /**
  * Wires the Agent Host into a running Host.
@@ -90,6 +89,8 @@ export interface AgentHostComposition {
   refreshExternalMcp(owner: AgentSkillOwner): Promise<void>;
   createBuilderAgent: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["createBuilderAgent"];
   readonly agentHost: AgentHost;
+  /** What `services.reviews` needs of the Agent runtime and the project's folders (batch 109-2); the runtime starts on first use. */
+  readonly pluginReviews: PluginReviewsHostPorts;
   /**
    * What Characters asks of the built-in Agent in one project: the engines and the actions a round may be given. Characters is a
    * provider the Host registers itself, with no plugin caller, so it is answered here rather than through the plugin-only actions.
@@ -168,13 +169,6 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       writeCheckers: async (runtime) => ({ workspaces: await workspaceGrants(options, runtime.project_id), store: keptWriteCheckers(prologue) }),
     },
   );
-  // A default output directory not made yet is no repository: Git answers so without running (§3 「碰磁盘的调用方」).
-  const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
-  const unregisterGit = registerWorkspaceGitActions({ localHost: options.localHost, homeDirectory: options.homeDirectory ?? resolveConfiguredHome(),
-    gitReviews: async () => { await initialize(); return prologue?.gitReviews; }, reviews: async () => { await initialize(); return agentHost.reviews; },
-    workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made });
-  const unregisterWriters = registerWorkspaceGitWriters({ localHost: options.localHost, runtime: async () => { await initialize(); return prologue; },
-    workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made });
   // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
   const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
     if (!options.prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草");
@@ -183,6 +177,18 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), pluginId: invocation.plugin?.plugin_id });
   });
   const inference = inferenceClient(initialize, () => prologue);
+  const afterStart = async <T>(read: () => T): Promise<T> => {
+    await initialize();
+    return read();
+  };
+  // A default output directory not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
+  const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
+  const pluginReviews: PluginReviewsHostPorts = {
+    operations: () => afterStart(() => prologue?.pluginOperations),
+    queue: () => afterStart(() => agentHost.reviews),
+    runtime: () => afterStart(() => prologue),
+    workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made,
+  };
   const createBuilderAgent: AgentHostComposition["createBuilderAgent"] = async input => { await initialize(); if (!prologue) throw hostErrors.builder_unavailable("Prologue 构建服务未装配"); return prologue.createBuilderAgent(input); };
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
@@ -195,13 +201,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  createBuilderAgent, restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  createBuilderAgent, restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     unregister();
-    unregisterGit();
     unregisterDraft();
-    unregisterWriters();
     externalMcp.close();
     return disposal = (async () => {
       await ready?.catch(() => undefined);
@@ -246,20 +250,21 @@ async function workspaceGrants(options: Pick<AgentHostCompositionOptions, "works
  * Where a round may run in this project now (specs/shared-sources-and-surfaces §3, SSC-15): the output, verified, and the Host's own
  * worktrees of it. An input folder is read, never run in: it is named only so a request for it is refused as input-only.
  */
-async function runPlaces(options: Pick<AgentHostCompositionOptions, "workspaceFor" | "directoriesFor">, projectId: string) {
+async function runPlaces(options: Pick<AgentHostCompositionOptions, "workspaceFor" | "directoriesFor" | "localHost">, projectId: string) {
   const found = await options.workspaceFor(projectId), output = found?.realpath_verified ? found : null;
   const listed = output && options.directoriesFor ? await options.directoriesFor(projectId) : undefined;
   const directories = output && listed ? { revision: listed.revision, output: { workspace_id: output.workspace_id, canonical_path: output.canonical_path },
     inputs: listed.directories.filter(row => row.roles.includes("input")).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path })),
     instructions_trusted: listed.instructions.trusted } : undefined;
-  return { output, directories, worktrees: (): Promise<readonly AgentHostWorktree[]> => output ? hostWorktrees(output.canonical_path) : Promise.resolve([]) };
+  return { output, directories, worktrees: (): Promise<readonly AgentHostWorktree[]> => Promise.resolve(output ? derivedWorktrees(options.localHost, projectId, output.canonical_path) : []) };
 }
 
-/** The worktrees the Host made of this output, as Git reports them now; reading them runs Git, so only when a round needs one. */
-async function hostWorktrees(outputPath: string): Promise<readonly AgentHostWorktree[]> {
-  try {
-    return (await createGitWorktreePort(outputPath).inspect()).owned.map(tree => ({ worktree_id: tree.worktree_id, canonical_path: path.resolve(outputPath, tree.directory) }));
-  } catch { return []; } // Not a repository, or Git cannot be run: none of its directories is a worktree the Host made.
+/**
+ * The derived directories plugins allocated of this output (Git's writers among them), read from the directory tree that is their only
+ * registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
+ */
+function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
+  return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 
 async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, subject?: string) {
@@ -522,7 +527,7 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   };
   const beforeEffect = async () => {
     assertCurrent();
-    if (worktree && !(await hostWorktrees(output)).some(row => row.worktree_id === worktree && row.canonical_path === directory)) {
+    if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) {
       throw new ActionError("actions.conflict", "原命令的工作树已不可用");
     }
     assertCurrent();

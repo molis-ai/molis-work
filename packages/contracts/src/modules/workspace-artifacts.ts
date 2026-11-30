@@ -1,8 +1,6 @@
 import { defineErrorCodes } from "../platform/action-errors.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionMetadata } from "../platform/actions.js";
-import { object, id, path as filePath, operationId, gitOperation, gitOperationRecord, gitReviewedResult } from "./workspace-action-schemas.js";
-import { gitHostAction, reviewIdentity } from "./workspace-writers.js";
 
 /** Host reads are always scoped to a currently linked workspace, never an absolute path. */
 export interface WorkspaceFileQuery {
@@ -32,123 +30,8 @@ export type WorkspaceFileResult =
   /** `unsupported` with no fingerprint is not a regular file: there was no content to read. */
   | { outcome: "unsupported" | "missing" | "denied" | "changed" };
 
-/** Git reads are scoped by the current project grant, never by a caller path. */
+/** A file's mode as a folder read reports it, and as a change set carries it (`file_meta`): plain or executable. */
 export type GitFileMode = "100644" | "100755";
-export type WorkspaceGitQuery = { workspace_id: string } & (
-  | { kind: "status" }
-  /** Branch, upstream, remotes and what is staged: where committing, branching, pushing or a PR starts. */
-  | { kind: "summary" }
-  /** Whether a pull request can be opened from here (GitHub CLI installed and signed in). Reads only. */
-  | { kind: "pr-support" }
-  | { kind: "diff"; path: readonly string[]; side: "index" | "worktree" }
-  /** A file left conflicted by a merge or pull: its current text with the conflict markers. Reads only. */
-  | { kind: "conflict"; path: string }
-);
-export type WorkspaceGitResult =
-  | { outcome: "status"; porcelain: string; head_commit: string | null }
-  | WorkspaceGitSummary
-  | { outcome: "pr-support"; tool: "ready" | "missing" | "unauthenticated" | "unsupported"; host: string | null; message: string;
-      /** The exact remote already described in message, present only when it is a local path. */
-      local_remote?: { name: string; url: string } }
-  | { outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }
-  | { outcome: "diff"; path: readonly string[]; previous_path?: readonly string[]; side: "index" | "worktree";
-      before_exists: boolean; after_exists: boolean; before: string; after: string;
-      before_mode: GitFileMode | null; after_mode: GitFileMode | null; revision: string }
-  | { outcome: "not-a-repository"; message: string; reason?: "directory_not_created" }
-  | { outcome: "denied" | "unavailable" | "changed" | "unsupported" | "binary" | "too-large" | "conflict" | "missing" | "error"; message: string };
-export interface WorkspaceGitSummary {
-  outcome: "summary";
-  /** Null on a detached HEAD. */
-  branch: string | null;
-  head_commit: string | null;
-  upstream: string | null;
-  ahead: number;
-  behind: number;
-  branches: readonly string[];
-  remotes: readonly { name: string; url: string }[];
-  staged: readonly { path: string; status: string }[];
-  /** Files changed but not staged, untracked ones included. */
-  unstaged: number;
-  conflicted: readonly string[];
-  merging: boolean;
-  /** HEAD, branch, upstream and staged content: an operation prepared against it is refused once it moves. */
-  revision: string;
-}
-
-/** One Git operation a person asks for; each goes through Host review and runs only as reviewed. */
-export type GitOperation =
-  | { action: "commit"; message: string }
-  | { action: "branch-create"; name: string; checkout: boolean }
-  | { action: "branch-switch"; name: string }
-  | { action: "push"; remote: string; set_upstream: boolean }
-  | { action: "pr-create"; base: string; title: string; body: string; draft: boolean }
-  /** Merge a local branch into the current one; conflicts stop it for resolving, file by file. */
-  | { action: "merge"; branch: string }
-  /** Fetch and merge the current branch's upstream (never rebase); conflicts stop it the same way. */
-  | { action: "pull" }
-  /** Write one conflicted file as resolved (no markers left) and stage it. */
-  | { action: "resolve"; path: string; content: string }
-  | { action: "merge-abort" };
-/**
- * Git's Host side, as actions only a plugin calls (PG-035): through its Manifest `capabilities.consumes` and `services.actions`,
- * holding the permission each names, under the Host-issued caller (S-15). No person, Agent, workflow or MCP client sees them.
- * Preparing starts a Host review and returns its identity, never permission to execute: a person approves each one.
- */
-export const prepareGitOperationCapability = {
-  capability_id: "projects.workspace.git.operation.prepare", version: /* @version action.projects.workspace.git.operation.prepare */ 1, operation: "command",
-  action: /* @__PURE__ */ gitHostAction("发起 Git 操作的审查", "按调用方看到的仓库修订，为一次提交、分支、推送、PR、合并、拉取或解决冲突发起宿主审查；只返回审查身份，用户批准后才执行，期间仓库变化会被拒绝", "operation", "review:git-operation",
-    /* @__PURE__ */ object({ workspace_id: id, operation_id: operationId, revision: id, operation: gitOperation }), reviewIdentity),
-} as ActionDefinition<{ workspace_id: string; operation_id: string; revision: string; operation: GitOperation }, { review_id: string }>;
-/** What became of each Git operation in a workspace, from its Host review and what it produced. */
-export interface GitOperationRecord {
-  operation_id: string;
-  review_id: string;
-  tool: string;
-  summary: string;
-  outcome: "pending" | "running" | "succeeded" | "failed" | "denied" | "cancelled" | "expired" | "unknown";
-  /** What the operation produced (a commit, a push, a PR address), when it succeeded and this was recorded. */
-  detail?: string;
-  failure_reason?: string;
-  requested_at: string;
-  decided_by: string | null;
-  decided_at: string | null;
-}
-export const readGitOperationsCapability = {
-  capability_id: "projects.workspace.git.operations", version: /* @version action.projects.workspace.git.operations */ 1, operation: "query",
-  action: /* @__PURE__ */ gitHostAction("读取 Git 操作记录", "读取一个已授权工作目录里各次 Git 操作的审查结果和产出；不把等待或未知当作成功", "query", "workspace:read",
-    /* @__PURE__ */ object({ workspace_id: id }), { type: "array", items: gitOperationRecord }),
-} as ActionDefinition<{ workspace_id: string }, readonly GitOperationRecord[]>;
-
-/** Preparing returns a Host review identity, never permission to execute. */
-export const prepareGitIndexCapability = {
-  capability_id: "projects.workspace.git.prepare-index", version: /* @version action.projects.workspace.git.prepare-index */ 1, operation: "command",
-  action: /* @__PURE__ */ gitHostAction("发起暂存审查", "按调用方看到的修订，为暂存或取消暂存一个文件发起宿主审查；只返回审查身份，用户批准后才改动暂存区，磁盘文件不改写", "operation", "review:git-index",
-    /* @__PURE__ */ object({ workspace_id: id, path: filePath, action: { enum: ["stage", "unstage"] }, revision: id, operation_id: id }), reviewIdentity),
-} as ActionDefinition<{ workspace_id: string; path: readonly string[]; action: "stage" | "unstage"; revision: string; operation_id: string }, { review_id: string }>;
-
-/** Parallel writers' Host side, on the same terms (`workspace-writers.ts`). */
-export { writerIntegrationCapabilities, writerDirectoryCapabilities } from "./workspace-writers.js";
-export type { WriterWorktree, WriterFileTarget, PreparedWriterDirectory, WriterIntegrationFile, WriterIntegrationView, WriterIntegrationSource } from "./workspace-writers.js";
-
-/** Read-only, project-scoped projections of terminal SDK-backed Git reviews. */
-export const readGitResultsCapability = {
-  capability_id: "projects.workspace.git.results", version: /* @version action.projects.workspace.git.results */ 1, operation: "query",
-  action: /* @__PURE__ */ gitHostAction("读取暂存审查结果", "读取一个已授权工作目录里已经结束的暂存与取消暂存审查；等待中或结果未知的不列出", "query", "workspace:read",
-    /* @__PURE__ */ object({ workspace_id: id }), { type: "array", items: gitReviewedResult }),
-} as ActionDefinition<{ workspace_id: string }, readonly GitReviewedResult[]>;
-
-export interface GitReviewedResult extends GitOperationResult {
-  review: {
-    review_id: string;
-    action: "stage" | "unstage";
-    paths: readonly string[];
-    requested_at: string;
-    decided_by: string | null;
-    decided_at: string | null;
-    failure_reason?: string;
-    reconciliation?: { actor_id: string; at: string; reason: string };
-  };
-}
 
 /**
  * What Plugins working on one workspace exchange.
@@ -545,8 +428,8 @@ export interface ChangeSet {
   before: string;
   after: string;
   source: ChangeSetSource;
-  /** Absent when the producer only supplies text: the Git metadata is unknown then. */
-  git?: { before_mode: GitFileMode | null; after_mode: GitFileMode | null; previous_path?: readonly string[] };
+  /** Absent when the producer only supplies text: the file modes and an earlier name are unknown then. */
+  file_meta?: { before_mode: GitFileMode | null; after_mode: GitFileMode | null; previous_path?: readonly string[] };
 }
 
 export function parseChangeSet(content: unknown): ChangeSet {
@@ -577,12 +460,12 @@ export function parseChangeSet(content: unknown): ChangeSet {
     before: content.before_exists ? content.before : "",
     after: content.after_exists ? content.after : "",
     source: parseChangeSetSource(content.source),
-    ...(content.git === undefined ? {} : { git: parseGitMetadata(content.git, content.before_exists, content.after_exists) }),
+    ...(content.file_meta === undefined ? {} : { file_meta: parseFileMeta(content.file_meta, content.before_exists, content.after_exists) }),
   };
 }
 
-function parseGitMetadata(value: unknown, beforeExists: boolean, afterExists: boolean): NonNullable<ChangeSet["git"]> {
-  if (!isRecord(value)) throw workspaceArtifactErrors.invalid_payload("Git 元数据无效");
+function parseFileMeta(value: unknown, beforeExists: boolean, afterExists: boolean): NonNullable<ChangeSet["file_meta"]> {
+  if (!isRecord(value)) throw workspaceArtifactErrors.invalid_payload("文件元数据无效");
   const mode = (input: unknown, exists: boolean): GitFileMode | null => {
     if (exists ? input === "100644" || input === "100755" : input === null) return input as GitFileMode | null;
     throw workspaceArtifactErrors.invalid_payload("文件权限与存在状态不一致");
@@ -606,60 +489,6 @@ function parseChangeSetSource(value: unknown): ChangeSetSource {
     return { kind: "operation", operation_id: requiredText(value.operation_id, "source.operation_id", 256) };
   }
   throw workspaceArtifactErrors.invalid_payload("source.kind 无效");
-}
-
-/* ------------------------------------------------------------------ *
- * Git operation receipts
- * ------------------------------------------------------------------ */
-
-export const GIT_RESULT_TYPE = /* @version type.git.result "git.result.v{version}" */ "git.result.v1";
-export const GIT_RESULT_SCHEMA_VERSION = /* @version type.git.result */ 1;
-
-export type GitResultOutcome =
-  | "succeeded"
-  | "failed"
-  /** A required approval was refused. */
-  | "denied"
-  | "cancelled"
-  /** The approval was granted but expired before the operation ran. */
-  | "expired"
-  /**
-   * Git and the Host disagree about what happened and a person must settle it.
-   * Folding this into `failed` would hide that the work may have partly landed.
-   */
-  | "reconcile"
-  | "conflict";
-
-export interface GitOperationResult {
-  workspace_id: string;
-  operation_id: string;
-  outcome: GitResultOutcome;
-  /** One user-safe sentence. Never a raw git stderr dump. */
-  summary: string;
-}
-
-const GIT_RESULT_OUTCOMES: readonly GitResultOutcome[] = [
-  "succeeded", "failed", "denied", "cancelled", "expired", "reconcile", "conflict",
-];
-
-export function parseGitResult(content: unknown): GitOperationResult {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("Git 结果不是对象");
-  const outcome = content.outcome;
-  if (typeof outcome !== "string" || !GIT_RESULT_OUTCOMES.includes(outcome as GitResultOutcome)) {
-    throw workspaceArtifactErrors.invalid_payload("outcome 无效");
-  }
-  return {
-    workspace_id: requiredText(content.workspace_id, "workspace_id", 512),
-    operation_id: requiredText(content.operation_id, "operation_id", 512),
-    outcome: outcome as GitResultOutcome,
-    summary: requiredText(content.summary, "summary", 512),
-  };
-}
-
-/** Whether this outcome leaves the working tree possibly changed. */
-export function mayHaveChangedFiles(outcome: GitResultOutcome): boolean {
-  // `reconcile` and `conflict` count: both mean something may have landed.
-  return outcome === "succeeded" || outcome === "reconcile" || outcome === "conflict";
 }
 
 /* ------------------------------------------------------------------ *
@@ -744,8 +573,9 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
 /**
  * The project-folder reads: one id each, for every caller. The person, the built-in Agent, workflows and granted MCP
  * clients reach them as actions that need `workspace:read` (an MCP client only by an exact grant); the Files, Git and
- * Coding plugins reach the same two ids through their Manifest `capabilities.consumes` and the `workspace:read` grant,
- * and declare them as `required_actions` where an action cannot work without the read.
+ * Coding plugins reach the same id through their Manifest `capabilities.consumes` and the `workspace:read` grant,
+ * and declare it as `required_actions` where an action cannot work without the read. A repository read is the Git plugin's
+ * own inspect action (batch 109-2).
  */
 const workspaceRead = (title: string, description: string, input: Record<string, unknown>, required: readonly string[]): ActionMetadata => ({
   title, description, kind: "query", scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
@@ -757,9 +587,4 @@ export const workspaceReadActions = {
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
         kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, ["workspace_id", "path", "kind"]),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
-  git: { capability_id: "projects.workspace.git.inspect", version: /* @version action.projects.workspace.git.inspect */ 1, operation: "query",
-    action: /* @__PURE__ */ workspaceRead("读取项目仓库状态", "读取当前项目已关联工作目录的 Git 状态、摘要、差异或冲突文件；只读，不改变仓库",
-      { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, kind: { enum: ["status", "summary", "pr-support", "diff", "conflict"], title: "读取什么" },
-        path: { type: ["array", "string"], title: "路径" }, side: { enum: ["index", "worktree"], title: "差异一侧" } }, ["workspace_id", "kind"]),
-  } as ActionDefinition<WorkspaceGitQuery, WorkspaceGitResult>,
 } as const;

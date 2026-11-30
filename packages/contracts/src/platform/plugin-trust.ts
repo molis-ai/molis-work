@@ -53,7 +53,7 @@ export type PluginTrust =
   | { readonly level: "unsigned" };
 
 /** The declarations of a Manifest that change what the plugin does elsewhere; each is agreed to, or not, on its own. */
-export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory" | "project_reach";
+export type PluginConsentKind = "default_wiring" | "default_group" | "local_directory";
 
 /** Who recorded a consent: a person, or the Host on a `host` install's behalf from the Manifest it ships. */
 export type PluginConsentGranter = "user" | "host_build";
@@ -69,7 +69,7 @@ export interface PluginDeclarationNeedingConsent {
 
 /** A consent given with an install: which declaration, nothing more. The plugin, publisher and Manifest digest come from the install. */
 export interface PluginConsentGrant {
-  readonly kind: Exclude<PluginConsentKind, "project_reach">;
+  readonly kind: PluginConsentKind;
   readonly subject: string;
 }
 
@@ -85,11 +85,7 @@ interface PluginConsentRecordFields {
   readonly revoked_at: string | null;
 }
 
-/** Project consent keeps the exact declaration set approved by the person; other agreements carry no such set. */
-export type PluginConsentRecord = PluginConsentRecordFields & (
-  | { readonly kind: "project_reach"; readonly granted_by: "user"; readonly approved_capability_ids: readonly string[] }
-  | { readonly kind: Exclude<PluginConsentKind, "project_reach">; readonly granted_by: PluginConsentGranter; readonly approved_capability_ids: null }
-);
+export type PluginConsentRecord = PluginConsentRecordFields & { readonly kind: PluginConsentKind; readonly granted_by: PluginConsentGranter };
 
 /** A publisher a person pinned: the key fingerprint, its public key, and when and by whom it was pinned or revoked. */
 export interface PluginPublisherPin {
@@ -115,19 +111,14 @@ export interface PluginInstallPreview {
   readonly jobs: readonly PluginJobView[];
 }
 
-/** One permission as a person reads it: the plugin's own reason, and what the platform itself says it lets a plugin do (null for a permission the platform does not define). */
+/**
+ * One permission as a person reads it: the plugin's own reason, and what the platform itself says it lets a plugin do (null for a permission
+ * the platform does not define). Install means grant (user decision 2026-11-28): an enabled installation holds every permission it lists.
+ */
 export interface PluginPermissionView {
   readonly permission: string;
-  readonly required: boolean;
-  /** False for a resource's shape-only permission which no validated operation requests. It cannot be granted. */
-  readonly requested: boolean;
   readonly reason: string;
   readonly meaning: string | null;
-}
-
-/** An installed plugin's permission: what the Manifest asks for, and whether this installation holds it now (a required one always does). */
-export interface PluginInstalledPermissionView extends PluginPermissionView {
-  readonly granted: boolean;
 }
 
 /**
@@ -155,7 +146,7 @@ export interface PluginInstalledView {
   /** The name the person gave the publisher when pinning it; null for a publisher that is not pinned. */
   readonly publisher_label: string | null;
   readonly manifest_available: boolean;
-  readonly permissions: readonly PluginInstalledPermissionView[];
+  readonly permissions: readonly PluginPermissionView[];
   readonly jobs: readonly PluginJobView[];
   readonly consents: readonly PluginConsentRecord[];
   /**
@@ -231,7 +222,7 @@ const PLATFORM_PERMISSION_MEANINGS_BY_LOCALE: Readonly<Record<string, Permission
       "model:invoke": "调用你配置的模型来生成内容，可能产生模型费用",
       "model:read": "查看有哪些模型、能不能用，不调用模型",
       "surface:browser": "在侧栏浏览器里打开它声明的网站",
-      // A sandboxed package's switches (BL-701): the targets are the exact ones approved at installation, named in its install preview.
+      // A sandboxed package's projected rows (BL-701): the targets are the exact ones approved at installation, named in its install preview.
       "network:request": "访问这个插件安装时获准的网站；可以访问哪些网站，以安装时的批准为准",
       "secret:use": "在已获准的请求中使用为这个插件保存的密钥，插件本身读不到密钥的值",
       "capabilities:call": "调用安装时获准的那几项平台能力，不能借此调用别的动作",

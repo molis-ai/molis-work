@@ -7,7 +7,8 @@ import type { Socket } from "node:net";
 import { WebSocket } from "ws";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, WORK_TERMINAL_PROVIDER_ID, workTerminalActions, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
 test("SYS-15-F3 S-47 Shelf opens the backend program in its owner directory, reconnects once and kills it on revocation RAC-2559", { timeout: 20_000 }, async t => {
   const f = await serveHomeRuntime(t), bin = join(f.home, "bin"); await mkdir(bin);
@@ -45,7 +46,7 @@ test("SYS-15-F3 S-47 Shelf opens the backend program in its owner directory, rec
 });
 
 function terminalProbe(name: string, launch: () => string) {
-  const probe = homeProbe(name), start = probe.definition.start;
+  const probe = partitionProbe(name), start = probe.definition.start;
   probe.definition.start = async context => {
     const contribution = await start(context);
     assert.equal(contribution.kind, "app");
@@ -80,8 +81,9 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   let pty: ReturnType<typeof attachMolisWorkPtySocket>, directory = "";
   const launch = () => { pty.spawn({ panelId: "owned-terminal", command: "/bin/cat", cwd: directory }); return "owned-terminal"; };
   const a = terminalProbe("terminala", launch), b = terminalProbe("terminalb", launch);
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [a.definition, b.definition] } }); directory = f.home;
-  await grantHomeProbe(f.host, a); await grantHomeProbe(f.host, b);
+  // The probes run in each partition (batch 109-3): the terminal is made, and its pages opened, in one project; another project is the crossing.
+  const f = await servePartition(t, [a.definition, b.definition], {}, "Terminal owner"); directory = f.home;
+  await f.grant(a); await f.grant(b);
   const server = createServer(), connections = new Set<Socket>();
   server.on("connection", socket => { connections.add(socket); socket.once("close", () => connections.delete(socket)); });
   pty = attachMolisWorkPtySocket(server, "fixture-terminal-owner", f.home);
@@ -89,8 +91,8 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   t.after(async () => { pty.killAll(); for (const socket of connections) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
   const address = server.address(); assert.ok(address && typeof address === "object");
   const url = `ws://127.0.0.1:${address.port}/pty`;
-  const page = async (id: string, prefix = "") => {
-    const response = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: id } });
+  const page = async (id: string, prefix = f.prefix) => {
+    const response = await f.homeRequest(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: id } });
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json()).page_id as string;
   };
@@ -112,7 +114,9 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   assert.match(String((await own.wait(message => message.type === "error")).message), /只能连接/);
   assert.equal(pty.alive("invented"), false);
   assert.equal((await f.request(`/api/plugins/${b.id}/ask`, { method: "POST", body: {} })).status, 403, "another Runtime invocation cannot take the existing panel");
-  const project = await f.project("Terminal boundary", [a.id, b.id]), projectPage = await socketClient(t, url, await page(a.id, `/projects/${project.project_id}`));
+  const project = await f.project("Terminal boundary");
+  await grantPartitionFixture(f.host, project, a.id);
+  const projectPage = await socketClient(t, url, await page(a.id, `/projects/${project.project_id}`));
   projectPage.send({ type: "spawn", panelId: "owned-terminal", attachOnly: true });
   assert.match(String((await projectPage.wait(message => message.type === "error")).message), /不属于/);
   await f.request(`/api/host/plugin-pages/${aPage}`, { method: "DELETE" });

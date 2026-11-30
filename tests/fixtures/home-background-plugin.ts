@@ -54,8 +54,8 @@ export function backgroundPlugin(answer: (projectId: string) => unknown, { reade
   const relation = (["list", "bind", "release", "create"] as const).map(role => defineTaskServesAction(role, `homebg.serves.${role}`, 1, ["homebg_task"], `示例任务的去处（${role}）`, [READ]));
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: BACKGROUND_PLUGIN_ID, version: "1.0.0", name: "homebg", kind: "app",
     publisher: { publisher_id: "example", signature: "home-background" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: READ, required: true, reason: "读自己的后台任务" },
-      ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, required: true, reason: "把要求交给平台" }] : [])],
+    permissions: [{ permission: READ, reason: "读自己的后台任务" },
+      ...(relay ? [{ permission: ACCEPTANCE_REPORT_PERMISSION, reason: "把要求交给平台" }] : [])],
     capabilities: { provides: [], consumes: relay ? [acceptanceActions.set.capability_id] : [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [declared, stop, answering, events, ...relation, ...(reader ? [read] : []), ...(relay ? [relaySet] : [])] },
   async start(context: PluginStartContext) {

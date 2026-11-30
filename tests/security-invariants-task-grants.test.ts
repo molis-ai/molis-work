@@ -26,7 +26,7 @@ import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin
 import { addProjectPlugin, isLocalHostHttpError, readMcpActionAccess } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { JELLY_ACTION_PERMISSIONS, JELLY_PLUGIN_ID, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
 import { TODO_ACTION_PERMISSIONS, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { homePackage, mac, person as installer, ref } from "./fixtures/home-sandbox.js";
+import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
 
@@ -50,8 +50,8 @@ function taskReader() {
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: READER, version: "1.0.0", name: "Task reader", kind: "app",
     publisher: { publisher_id: "example", signature: "taskreader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // `projects:settings` is held so that a plugin's set is refused for its audience, not for a permission it lacks.
-    permissions: [{ permission: "agent:run", required: true, reason: "Run its background tasks" },
-      { permission: "projects:settings", required: true, reason: "Reach the person's settings action, to be refused it" }],
+    permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
+      { permission: "projects:settings", reason: "Reach the person's settings action, to be refused it" }],
     capabilities: { provides: [], consumes: [agentTaskGrantActions.set.capability_id, agentTaskGrantActions.clear.capability_id, agentTaskGrantActions.list.capability_id, agentHostCapabilities.listActions.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, loose, brief],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
@@ -647,7 +647,7 @@ test("S-task-grant-subjects S-08 a task's subject is no client of 对外接入 a
   assert.equal((await w.records(subject)).length, 1, "its grant stays the task's");
 });
 
-test("S-task-grant-subjects a task reads a partition plugin's items only in its own project (C2, S-74)", { timeout: 120_000 }, async t => {
+test("S-task-grant-subjects a task reads a partition plugin's items only in its own project (C2)", { timeout: 120_000 }, async t => {
   // Todo is a partition plugin (batch 108): each project keeps its own to-dos, and nothing reads across projects for a task.
   const w = await world(t), a = await w.open("Partition reads"), b = await w.open("Other partition");
   for (const project of [a, b]) {
@@ -678,10 +678,13 @@ test("S-task-grant-subjects deleting a project takes its tasks' grants with it a
 test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with it", mac, async t => {
   const home = await openTestHome(t), project = await home.createProject("Uninstalled");
   const client = home.host.actionClient(project.reference);
-  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: homePackage() }) as { preview_id: string };
+  // A signed package is installed in a project (batch 109-3: a Home-scope package is refused), its row in the Home's one install table.
+  const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: signedPackage(newPublisher()) }) as { preview_id: string };
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
-  const install = home.host.homePlugins?.installation(PACKAGE_PLUGIN_ID)?.install_id;
-  assert.ok(install, "the package is installed in the Home");
+  const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as
+    { plugins: Array<{ plugin_id: string; install_id: string; uninstall_target: unknown }> };
+  const row = installed.plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID), install = row?.install_id;
+  assert.ok(row && install, "the package is installed");
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["projects:settings"] };
   const listed = await client.invoke(caller, ref(agentTaskGrantActions.list), {}) as TaskGrantListResult;
   const category = listed.categories[0];
@@ -690,7 +693,7 @@ test("S-task-grant-subjects uninstalling a plugin takes its tasks' grants with i
     categories: [categoryReference(category)] });
   const subjects = async () => (await readMcpToolPreference(home.home)).action_grants.filter(grant => grant.client_id.startsWith(`agent:task:${project.project_id}:${install}:`));
   assert.ok((await subjects()).length > 0);
-  await home.web.post(`/api/plugins/${PACKAGE_PLUGIN_ID}/uninstall`, { keep_data: true });
+  await home.web.post(`/projects/${project.project_id}/api/plugin-trust/installed/uninstall`, { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
   assert.deepEqual(await subjects(), [], "kept data or not, what its tasks could read goes with it");
 });
 

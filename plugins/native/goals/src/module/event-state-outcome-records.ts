@@ -35,7 +35,7 @@ export class GoalEventOutcomeRecords {
     );
   }
 
-  latestProgress(_projectId: string, goalId: string): Omit<GoalEventProgressSummaryView, "stale" | "stale_because_cursor"> | null {
+  latestProgress(goalId: string): Omit<GoalEventProgressSummaryView, "stale" | "stale_because_cursor"> | null {
     const row = this.db.prepare(`
       SELECT s.* FROM goal_event_progress_summaries s
       JOIN goal_work_events e ON e.event_id = s.event_id AND e.goal_id = s.goal_id
@@ -86,7 +86,7 @@ export class GoalEventOutcomeRecords {
     );
   }
 
-  latestClosure(_projectId: string, goalId: string): GoalEventClosureView | null {
+  latestClosure(goalId: string): GoalEventClosureView | null {
     const row = this.db.prepare(`
       SELECT c.*, c.rowid AS stored_row FROM goal_event_closures c
       JOIN goal_work_events e ON e.event_id = c.event_id AND e.goal_id = c.goal_id
@@ -107,14 +107,14 @@ export class GoalEventOutcomeRecords {
     return row ? mapClosure(row) : null;
   }
 
-  closureByEventId(_projectId: string, goalId: string, eventId: string): GoalEventClosureView | null {
+  closureByEventId(goalId: string, eventId: string): GoalEventClosureView | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_closures WHERE event_id = ? AND goal_id = ?
     `).get(eventId, goalId) as Row | undefined;
     return row ? mapClosure(row) : null;
   }
 
-  supersedeAppliedClosures(_projectId: string, goalId: string, reason: string): void {
+  supersedeAppliedClosures(goalId: string, reason: string): void {
     this.db.prepare(`
       UPDATE goal_event_closures SET superseded = 1, superseded_reason = ?
       WHERE goal_id = ? AND completion_applied = 1 AND superseded = 0

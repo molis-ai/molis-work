@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const endpoint = "/api/host/surface-home";
 const owner = (id: string) => "io.molis.work." + id;
@@ -141,7 +142,7 @@ test("WBR-24 SCS-08: Feed reads the personal partition and discards the whole re
     const feed = createLocalFeedApplication(runtime.store.db);
     const source = createLocalFeedSourceService(runtime.store.db, "personal").register({ kind: "custom_rss", feed_url: "https://example.com/personal-home.xml" }).source;
     const itemId = feed.ingestItem({ source, externalId: "personal", title: "Personal material", summary: "", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
-    const records = new SqlitePluginRuntimeRepository(runtime.store.db);
+    const records = installRecordsOf(runtime.store.db);
     const install = records.list().find(record => record.plugin_id === owner("feed"));
     assert.ok(install?.grants.includes("feed:read"));
     return { itemId, records, install };

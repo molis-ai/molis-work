@@ -132,7 +132,7 @@ test("SCS-11 signed sandbox presentation uses the same three fixed action protoc
   for (const operation of contract.operations.filter((item): item is SandboxReadOperation => item.read_protocol !== undefined)) {
     const action = loaded.manifest.actions?.find(definition => definition.action.local_id === operation.id)?.action;
     assert.deepEqual([action?.input_schema, action?.output_schema], [operation.input, operation.output]);
-    assert.deepEqual([action?.kind, action?.effect, action?.execution?.cost, action?.project_reach], ["query", "read", "none", undefined]);
+    assert.deepEqual([action?.kind, action?.effect, action?.execution?.cost], ["query", "read", "none"]);
   }
   const { payload } = structuredClone(bundle);
   payload.manifest.actions = payload.manifest.actions?.map(definition => definition.action.local_id === "notes.context"

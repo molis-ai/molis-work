@@ -60,7 +60,7 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
     });
     return mutateGoalEventState(this.writes, input, "acknowledge_goal_event", hash, (goal, actorKind) => {
       const note = requiredText(input.note, "goals.event_note.body_required", "处理说明需要原文").trim();
-      const reference = this.reference(goal.project_id, goal.goal_id, input.event_id);
+      const reference = this.reference(goal.goal_id, input.event_id);
       this.assertCursor(goal.project_id, input.read_cursor, reference);
       const event = insertGoalSystemEvent(this.context, this.facts, goal, input.actor_id, actorKind, [...note].slice(0, 80).join(""), {
         operation: "input_acknowledged",
@@ -75,8 +75,8 @@ export class GoalEventAcknowledgements implements GoalEventAcknowledgementsApi {
   }
 
   /** The record on this Goal the caller named. One refusal covers a record that does not exist, is on another Goal or in another project. */
-  private reference(projectId: string, goalId: string, eventId: string): GoalEventAcknowledgementReference {
-    const event = this.facts.workEvents.getWorkEvent(projectId, goalId, eventId);
+  private reference(goalId: string, eventId: string): GoalEventAcknowledgementReference {
+    const event = this.facts.workEvents.getWorkEvent(goalId, eventId);
     if (!event) throw goalErrors["goals.event_acknowledgement.reference_missing"]("这个 Goal 上没有这条记录");
     const kind = acknowledgeable(event);
     if (!kind) throw goalErrors["goals.event_acknowledgement.reference_kind"]("只能对笔记、要求或本人的决定说明处理方式");

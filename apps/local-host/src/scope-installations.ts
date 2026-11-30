@@ -12,7 +12,9 @@ import type { PluginPublisherPin } from "@molis-ai/molis-work-contracts/platform
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import { directoryWordResolver } from "./ui-text-provider.js";
+import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
+import { isPersonalSkillPack } from "./installed-plugin-common.js";
+import { SandboxPackageStore } from "./sandbox-package-store.js";
 
 /** One installation a call's scope reaches: the Home's, or the calling project's, with a check that it is still the one read. */
 export interface ScopeInstallation extends InstalledPluginEntry {
@@ -33,14 +35,19 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
   };
 }
 
-function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[]) {
+/**
+ * The words of an installation: its running instance's, else, for a part this build ships, its registered language files when the
+ * installed declaration is the build's (`registeredInstallationText`). Since 109-3 no Home host runs a hosted surface such as Shelf, and a
+ * partition may list its installation without running it there, so a running instance alone would leave its name and summary unread.
+ */
+function currentWords(record: PluginInstanceRecord, supervisors: readonly (PluginHostLifecycle | undefined)[]): PluginTextReader | null {
   for (const supervisor of supervisors) {
     const source = supervisor?.activeInstance?.(record.plugin_id)?.source?.();
     if (source && source.activation.install_id === record.install_id && source.activation.installation_generation === record.installation_generation
       && source.manifest.version === record.version && source.manifest.publisher.signature === record.publisher_signature
       && pluginManifestDigest(source.manifest) === record.manifest_digest) return pluginTextReader(source.activation);
   }
-  return null;
+  return registeredInstallationText(record);
 }
 
 /**
@@ -88,18 +95,39 @@ async function collectInstallations(source: ProjectPluginHost, homeRows: Install
     try { return pluginInstallRecords(runtime.store.db).get(installId); }
     catch { return null; }
   };
+  // A personal Skill pack runs in the partition as a member of every partition, and is the person's (user decision 2026-11-28): its scope is the Home's.
   const projectInstallations: ScopeInstallation[] = (project?.rows ?? []).map((row): ScopeInstallation => ({
-    ...row, scope: "project",
+    ...row, scope: isPersonalSkillPack(row.manifest) ? "home" : "project",
     readLocalePacks: () => currentWords(row.record, project!.supervisors),
     assertCurrent: currentInstallation(row.record, () => liveProjectRecord(row.record.install_id)),
   }));
+  // A personal Skill pack runs in the partitions, not in the Home's own host (user decision 2026-11-28): a Home-level read takes its verified
+  // Manifest from its kept package, so the person's own Skills are offered without a project too.
+  const packages = source.options.homeDirectory ? new SandboxPackageStore(source.options.homeDirectory) : undefined;
+  const personal = (record: PluginInstanceRecord) => {
+    const manifest = packages?.installedManifest(record);
+    return isPersonalSkillPack(manifest) ? manifest : undefined;
+  };
+  // Its Home row stays `installed` (a partition's running state is the partition's own): installed and not switched off, it is offered here.
+  const offered = (record: PluginInstanceRecord): PluginInstanceRecord => record.state === "installed" && personal(record) ? { ...record, state: "running" } : record;
   const installations = new Map<string, ScopeInstallation>([
-    ...homeRows.map(row => [row.record.install_id, { ...row, scope: "home" as const,
+    ...homeRows.map(row => [row.record.install_id, { ...row, record: offered(row.record), manifest: row.manifest ?? personal(row.record), scope: "home" as const,
       readLocalePacks: () => currentWords(row.record, [homeSupervisor]),
-      assertCurrent: currentInstallation(row.record, () => source.homePlugins()?.installation(row.record.install_id) ?? null) }] as const),
+      assertCurrent: currentInstallation(offered(row.record), () => {
+        const now = source.homePlugins()?.installation(row.record.install_id);
+        return now ? offered(now) : null;
+      }) }] as const),
     ...projectInstallations.map(row => [row.record.install_id, row] as const),
   ]);
-  return { reference, installations: [...installations.values()] };
+  // Decision 67: in a partition, a catalog plugin that partition has not enabled offers nothing there. Its installation is the Home's, so
+  // without this its methods, roles and Agent declarations would be listed in every partition; the judgement is the one actions use
+  // (`projectPluginReach`), read now. Packages outside the catalog are not its to judge (`undefined`) and stay. A Host with no project catalog
+  // has no partition plugins to enable, so nothing there is the catalog's to judge either.
+  const reaches = reference && source.localHost ? await source.localHost.projectPluginReach(reference.project_id).catch((error: unknown) => {
+    if ((error as { code?: string })?.code === "host.catalog_unavailable") return undefined;
+    throw error;
+  }) : undefined;
+  return { reference, installations: [...installations.values()].filter(row => reaches?.(row.record.plugin_id) !== false) };
 }
 
 /**

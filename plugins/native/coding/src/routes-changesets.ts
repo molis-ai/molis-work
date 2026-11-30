@@ -16,6 +16,13 @@ import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingFailure } from "./words.js";
+import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
+
+/** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
+async function integrationResults(a: CodingActivation, beforeWrite: CodingBeforeWrite): Promise<readonly WriterIntegrationResult[]> {
+  if (!gitAnswers(a.context.services?.actions, GIT_ACTIONS.integrationResults)) return [];
+  return codingActions(a.context, beforeWrite).invoke(GIT_ACTIONS.integrationResults, {});
+}
 
 /** Coding routes for what a round fixes: its change set, its report, their outputs, the outputs listed, and a commit message drafted from them. */
 
@@ -86,7 +93,7 @@ const ROUTES: RouteMaker[] = [
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]), ref = snapshot.runs.find(run => run.run_id === runId);
       if (!ref) throw codingFailure("coding.server.run-elsewhere");
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
-      const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]));
+      const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), await integrationResults(a, beforeWrite));
       if (stats) return codingChangeStats(change);
       if (!save) return { change, reference: null, saved_at: null, output: context.services!.outputs!.reference("changeset") };
       await beforeWrite(); beforeWrite.assert_current();
@@ -155,11 +162,12 @@ const ROUTES: RouteMaker[] = [
       const at = snapshot.runs.findIndex(run => run.run_id === runId);
       if (at < 0) throw codingFailure("coding.server.run-elsewhere");
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
+      const integrations = await integrationResults(a, beforeWrite);
       for (let index = at; index >= 0 && rounds.length < COMMIT_DRAFT_ROUNDS; index--) {
         const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]);
         if (!isTerminalAgentPhase(run.phase)) continue;
         let change: ReturnType<typeof createCodingChangeSet>;
-        try { change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref])); } catch { continue; }
+        try { change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
         if (change.files.some(file => file.review.execution === "applied")) rounds.unshift({ number: index + 1, run, change });
       }
       if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");

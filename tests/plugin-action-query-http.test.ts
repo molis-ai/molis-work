@@ -62,12 +62,15 @@ test("AQD-04 standalone database root does not manufacture a catalog Runtime plu
 });
 
 test("AQD-04 real Home root HTTP has no project fallback and text-only input needs no Pages grant", async t => {
-  const probe = queryProbe("queryhomehttp"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [probe.definition] } } });
-  await s.host.homePlugins!.ready();
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), here one without Pages: the query still
+  // falls back to no other project's Pages, and text-only input still needs no Pages grant.
+  const probe = queryProbe("queryhomehttp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await s.createProject("No project fallback");
+  await s.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", permissions: [] });
   probe.target.current = pagesContentActions.list;
-  const response = await request(s, `/api/plugins/${probe.id}/read`, {});
+  const response = await request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, {});
   assert.notEqual(response.status, 200);
-  const text = await request(s, `/api/plugins/${probe.id}/read`, { text: "Only direct text" });
+  const text = await request(s, `/projects/${project.project_id}/api/plugins/${probe.id}/read`, { text: "Only direct text" });
   assert.equal(text.status, 200, await text.clone().text()); assert.equal(await text.json(), "Only direct text");
 });
 
@@ -102,8 +105,9 @@ test("AQD-04 forged own metadata cannot drop source grants required by the actua
 });
 
 
-for (const scope of ["home", "project"] as const) test(`AQD-07 ${scope} HTTP disconnect before background acceptance creates no execution or business record`, async t => {
-  const probe = backgroundProbe(`query-early-${scope}`, scope), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
+// Only a project's partition runs an ordinary plugin (batch 109-3): the Home variant of this case went with the Home plugin runtime.
+test("AQD-07 project HTTP disconnect before background acceptance creates no execution or business record", async t => {
+  const probe = backgroundProbe("query-early-project", "project"), entered = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>(), over = Promise.withResolvers<void>();
   probe.behavior.beforeStart = async caller => {
     assert.ok(caller.signal); caller.signal.addEventListener("abort", () => cancelled.resolve(), { once: true });
@@ -116,10 +120,10 @@ for (const scope of ["home", "project"] as const) test(`AQD-07 ${scope} HTTP dis
       handle: async (caller, input) => { try { return await binding.handle(caller, input); } finally { over.resolve(); } },
     }) };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { [scope]: [probe.definition] } });
-  const project = scope === "project" ? await f.project("Before acceptance", ["pages"]) : undefined;
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const project = await f.project("Before acceptance", ["pages"]);
   const abort = new AbortController();
-  const pending = f.request(`${project ? `/projects/${project.project_id}` : ""}/api/plugins/${probe.id}/background`, { method: "POST", body: { id: "early" }, signal: abort.signal });
+  const pending = f.request(`/projects/${project.project_id}/api/plugins/${probe.id}/background`, { method: "POST", body: { id: "early" }, signal: abort.signal });
   const rejected = assert.rejects(pending);
   try { await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed acceptance wait"); })]); abort.abort(); await cancelled.promise; await rejected; }
   finally { release.resolve(); }

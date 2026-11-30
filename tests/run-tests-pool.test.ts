@@ -370,7 +370,7 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   const ciWorkflow = readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
   const disk = readdirSync(path.join(root, "tests")).map(name => `tests/${name}`);
   const gateRules = gateRuleFiles(disk, "");
-  for (const file of ["tests/secret-scan.test.ts", "tests/health-gates-dual-instance.test.ts"]) {
+  for (const file of ["tests/secret-scan.test.ts"]) {
     assert.equal(gateRules.includes(file), false, `${file} runs exactly once in the invariant step`);
   }
   assert.ok(ciWorkflow.includes('run: node scripts/run-tests.mjs --gate-rules "$SELECTED_GATE_TESTS"'));

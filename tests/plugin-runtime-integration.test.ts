@@ -31,6 +31,7 @@ import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEve
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const SOURCE_ID = "source-fd3-github";
 const CONNECTION_ID = "connection-fd3-github";
@@ -128,17 +129,13 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       const install = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });
       const installId = install.install.install_id;
 
-      await assert.rejects(
-        runtime.start(installId),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-          && error.code === "plugin.grant_denied",
-      );
+      // Install means grant (batch 109): the install holds every permission its Manifest declares, so no separate grant precedes its start.
+      assert.deepEqual([...runtime.get(installId).grants].sort(), githubIntegrationManifest.permissions.map(permission => permission.permission).sort());
       assert.throws(
         () => runtime.grant(installId, ["filesystem:all"]),
         (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
           && error.code === "plugin.grant_denied",
       );
-      runtime.grant(installId, ["network:github.com", "secret:github"]);
       await runtime.start(installId);
 
       const firstContribution = runtime.contribution(installId);
@@ -249,7 +246,7 @@ test("installation generations survive restart but change on same-millisecond re
   const repository = new MemoryPluginRuntimeRepository();
   let clock = new Date('2026-09-28T00:00:00.000Z');
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, now: () => clock });
-  const grants = definition.manifest.permissions.filter(item => item.required).map(item => item.permission);
+  const grants = definition.manifest.permissions.map(item => item.permission);
   const input = { definition, deployment: 'local' as const, grants, trust: { level: 'unsigned' as const } };
   const first = runtime.install(input).install, originalGeneration = first.installation_generation;
   assert.ok(first.installation_generation);
@@ -295,7 +292,7 @@ function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): P
     kind: "app",
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: PROBE_PERMISSION, required: true, reason: "探针" }],
+    permissions: [{ permission: PROBE_PERMISSION, reason: "探针" }],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
@@ -375,7 +372,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(new SqlitePluginRuntimeRepository(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
       maxRecoveryAttempts: 1,
     });
     const supervisorA = new PluginSupervisor(runtimeA);
@@ -409,7 +406,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
     failRecovery = false;
     const dbB = openTestSqlite(databasePath);
     try {
-      const runtimeB = new PluginRuntime(new SqlitePluginRuntimeRepository(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
         maxRecoveryAttempts: 1,
       });
       const supervisorB = new PluginSupervisor(runtimeB);
@@ -503,7 +500,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
   };
   const dbA = openRuntimeDatabase(directory, "runtime.sqlite");
   try {
-    const runtimeA = new PluginRuntime(new SqlitePluginRuntimeRepository(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtimeA = new PluginRuntime(installRecordsOf(dbA), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const supervisorA = new PluginSupervisor(runtimeA);
     await supervisorA.start([{ definition: failing }, { definition: parked }]);
     const failingInstall = supervisorA.state(failingId)?.install_id;
@@ -515,7 +512,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
     allow = false;
     const dbB = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeB = new PluginRuntime(new SqlitePluginRuntimeRepository(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeB = new PluginRuntime(installRecordsOf(dbB), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
       const supervisorB = new PluginSupervisor(runtimeB);
       const report = await supervisorB.start([{ definition: failing }]);
       assert.deepEqual(report.running, []);
@@ -542,7 +539,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
 
     const dbC = openTestSqlite(join(directory, "runtime.sqlite"));
     try {
-      const runtimeC = new PluginRuntime(new SqlitePluginRuntimeRepository(dbC), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtimeC = new PluginRuntime(installRecordsOf(dbC), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
       runtimeC.install({ trust: { level: "unsigned" }, definition: parked, deployment: "local", grants: [PROBE_PERMISSION] });
       const stopped = await runtimeC.stop(parkedInstall);
       assert.equal(stopped.install.state, "disabled");
@@ -624,7 +621,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   let routes = 0;
   const producer: PluginDefinition = {
     manifest: probeManifest(producerId, {
-      permissions: [{ permission: "artifact:write", required: true, reason: "发布探针成果" }],
+      permissions: [{ permission: "artifact:write", reason: "发布探针成果" }],
       ports: {
         inputs: [],
         outputs: [{ port: "project", artifact_type_id: "audit.project", schema_version: 1 }],
@@ -643,7 +640,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   };
   const consumer: PluginDefinition = {
     manifest: probeManifest(consumerId, {
-      permissions: [{ permission: "artifact:read", required: true, reason: "读取探针成果" }],
+      permissions: [{ permission: "artifact:read", reason: "读取探针成果" }],
       ports: {
         inputs: [{ port: "project", artifact_type_id: "audit.project", schema_version: 1 }],
         outputs: [],

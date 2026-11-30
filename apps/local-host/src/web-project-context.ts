@@ -3,7 +3,7 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
+import { builtinPluginByManifestId, BUILTIN_PLUGIN_IDS } from "./plugin-registry.js";
 import { observeReviewSettlements } from "./review-settlement-events.js";
 import { agentContinuationStarts } from "./agent-continuation-starts.js";
 import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type LocalWebActionClient, type LocalWebEntry } from "./local-web-actions.js";
@@ -14,13 +14,13 @@ import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
-import { currentHomeStageHalves, type HomeRouteProjectPlugins } from "./home-plugin-http.js";
+import type { HomeRouteProjectPlugins } from "./home-plugin-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
 import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
+import { projectFixtureEntries } from "./home-side.js";
 
 /** A request for one project that exists and has a database, before the project's runtime is opened. */
 export interface ProjectRequestContext extends WebRequestContext {
@@ -65,21 +65,25 @@ export function projectRequestContext(context: WebRequestContext, options: Resol
   const selection = async (projectId: string, versioned: boolean, fresh = false): Promise<{ shown: string[]; revision?: string }> => {
     const home = localHost.homePlugins;
     try { await home?.ready(); } catch { /* A failed Home retains its registered unavailable stages. */ }
-    // The Host can directly supply a project half in addition to the catalog's installations (until 109-3).
-    const halves = currentHomeStageHalves(home);
-    const provided = halves?.outsideCatalog.filter(entry => home?.providesDualInstance(entry.manifest.plugin_id)).map(entry => entry.project_plugin_id) ?? [];
-    // A standalone database fixture has no catalog record.
-    if (!options.project) return { shown: [...BUILTIN_PLUGIN_IDS, ...homePluginsOutsideBuild(homeDirectory), ...provided] };
+    const withExternal = (plugins: readonly string[]) => {
+      // The Home's hosted surfaces (Shelf) are every partition's: they are platform parts, not plugins a partition enables.
+      const external = (home?.registered() ?? []).filter(entry => !builtinPluginByManifestId(entry.manifest.plugin_id)).map(entry => entry.key);
+      // A Host's test fixture for each partition is outside the build's catalog and enabled wherever it runs (`partitionPluginMembers`).
+      const fixtures = projectFixtureEntries(homeDirectory).map(entry => entry.definition.manifest.plugin_id);
+      return [...new Set([...plugins, ...external, ...fixtures])];
+    };
+    // An explicitly served single-database fixture has no Catalog record; expose all registered project-scoped plugins.
+    if (!options.project) return { shown: withExternal(BUILTIN_PLUGIN_IDS) };
     // A versioned read needs the revision of exactly the membership it shows, so it reads on its own; the others share one reading (N44).
     if (versioned) return composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => {
       const { plugins, revision } = catalog.projectPluginMembershipWithRevision(projectId);
-      return { shown: [...plugins, ...provided], revision };
+      return { shown: withExternal(plugins), revision };
     });
     // The protected page projection asks for the live membership even when a display read was cached inside the short window.
     const { plugins } = fresh
       ? await composition.withCatalog({ homeDirectory: serverOptions.homeDirectory }, catalog => catalog.projectPluginMembership(projectId))
       : await observeProjectPluginMembership(composition, homeDirectory, projectId);
-    return { shown: [...plugins, ...provided] };
+    return { shown: withExternal(plugins) };
   };
   return { ...context, options, hostReference, userActions,
     shownPlugins: async projectId => (await selection(projectId, false)).shown,
@@ -124,17 +128,17 @@ function observeProjectPluginMembership(composition: WebRequestContext["composit
 
 /**
  * What a Home plugin's route under `/projects/<id>/…` checks: whether that project reaches the plugin, by the one judgement actions and
- * routes share (PG-013; a personal Home plugin outside the build by its plugin id, #679), or null when there is no such project.
+ * routes share (PG-013), or null when there is no such project.
  */
 export function homeRouteProjectPlugins({ composition, serverOptions }: WebRequestContext): HomeRouteProjectPlugins {
   const home = serverOptions.homeDirectory;
   return projectId => composition.withCatalog({ homeDirectory: home }, catalog => {
     let databasePath: string, displayName: string;
     try { const project = catalog.getProject(projectId); databasePath = project.database_path; displayName = project.display_name; } catch { return null; /* No such project: the route refuses, saying so. */ }
-    const reachable = projectReachablePlugins(catalog, projectId, homePluginsOutsideBuild(home));
+    const reachable = projectReachablePlugins(catalog, projectId);
     return { database_path: databasePath, display_name: displayName, reaches: (pluginId: string) => {
       if (isHostedPlatformPart(pluginId)) return true;
-      const entry = reachEntry(home, pluginId);
+      const entry = reachEntry(pluginId);
       return entry !== undefined && pluginReachable(entry, reachable);
     } };
   });
@@ -146,7 +150,7 @@ export const projectRoutePrefix = (options: ResolvedWebBoardOptions) => options.
 export function projectPluginServices({ localHost, hostReference, options, agentHost, serverOptions }: ProjectRequestContext): ProjectPluginServices {
   return {
     // These ports are used while the project Runtime starts. Re-entering its public preparation would wait on that same start.
-    actions: { registry: localHost.actionRegistry(hostReference), client: { ...localHost.actionClient(hostReference, false), ...localHost.syncActionClient(hostReference) }, scenes: localHost.sceneClient(hostReference), project_id: hostReference.project_id, inspect: caller => localHost.inspectActions(caller, hostReference) },
+    actions: { registry: localHost.actionRegistry(hostReference), client: { ...localHost.actionClient(hostReference, false), ...localHost.syncActionClient(hostReference) }, scenes: localHost.sceneClient(hostReference), project_id: hostReference.project_id, inspect: caller => localHost.inspectRegisteredActions(caller, hostReference) },
     observeReviewSettlements: listener => observeReviewSettlements(agentHost.reviews, options.projectId, listener),
     observeContinuations: listener => agentContinuationStarts(agentHost).observeProject(options.projectId, listener),
     homeDirectory: serverOptions.homeDirectory,

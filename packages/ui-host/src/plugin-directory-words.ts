@@ -18,10 +18,25 @@ export interface PluginDirectoryEntry {
   readonly summary?: string;
   /** Whether this entry comes from the built-in catalog. External Home stages also use partition membership. */
   readonly chosen: boolean;
-  /** The Host marks a Home installation so projects offer its stage only when enabled. */
+  /**
+   * Trusted marks the Host sets from its own registry of built-ins (W5-02 B1), never from a Manifest a package brings: the plugin
+   * runs in the Home's Runtime (`home`: a platform surface such as the plugin studio or the shelf), and the project keys it is shown
+   * and chosen together with (`companions`). Absent means not marked. The page uses them to draw and to pre-tick, and the Host's own
+   * registry decides what a submitted list means. Every other plugin runs per partition (batch 109-3): nothing is "personal".
+   */
   readonly home?: true;
   /** Built-in project keys enabled together by the catalog. */
   readonly companions?: readonly string[];
+  /**
+   * The companions it cannot work without: removing one of them removes this one too. A companion it only turns on with it (an optional
+   * dependency, V10: Coding's Git) is in `companions` and not here, so removing it leaves this one, affected. All of `companions` when absent.
+   */
+  readonly requires?: readonly string[];
+  /**
+   * Why it depends on each plugin its Manifest names with a `reason_text` (`dependencies[]`), keyed by that plugin's id, in the current
+   * language: what removing that plugin would take from this one, said where a removal names its dependents.
+   */
+  readonly dependency_reasons?: Readonly<Record<string, string>>;
   /** What its Manifest says it does with the platform's services, for a page that points at "the plugin that does this" without naming one. */
   readonly offers?: readonly PluginOffer[];
   readonly ui: { readonly views: readonly DirectoryView[] };
@@ -37,7 +52,7 @@ export type PluginDirectory = readonly PluginDirectoryEntry[];
 export type DirectoryWordResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_id" | "name" | "name_text" | "summary" | "summary_text">
   & { readonly ui: Pick<PluginManifest["ui"], "views">; readonly actions?: PluginManifest["actions"];
-    readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"] };
+    readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
 
 /**
  * A person's intakes in Manifest order, with the station whose `create` declares one (contract-design §2.3, §2.4): the blank ones a
@@ -53,7 +68,7 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 }
 
 /** Project only plain, selected words; a directory never carries a reference or a second language. */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
   const copy = (original: string, ref?: TextRef): string => {
     const word = tryOwnedTextRef(ref, manifest.plugin_id);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
@@ -70,6 +85,8 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: D
     const opening = start && { title: copy(start.title, start.title_text), hint: copy(start.hint, start.hint_text), ...(start.icon ? { icon: start.icon } : {}) };
     return { ...view, title: copy(view.title, title_text), ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
   });
+  // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
+  const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_id, copy(dependency.reason, dependency.reason_text)] as const);
   return { name: copy(manifest.name, manifest.name_text), ...(manifest.summary === undefined ? {} : { summary: copy(manifest.summary, manifest.summary_text) }),
-    ...(offers.length ? { offers } : {}), ui: { views } };
+    ...(offers.length ? { offers } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}), ui: { views } };
 }

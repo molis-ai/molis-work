@@ -63,7 +63,7 @@ const DOC_REFERENCE_TESTS = [
 ];
 const GATE_INPUTS = [
   // The security invariant regressions exercise these on every code build.
-  { inputs: ["scripts/check-secrets.mjs", "tooling/gates/secret-allowlist.txt", "scripts/gates/dual-instance.mjs"], tests: [] },
+  { inputs: ["scripts/check-secrets.mjs", "tooling/gates/secret-allowlist.txt"], tests: [] },
   { inputs: ["scripts/gates/error-scan.mjs", "scripts/gates/error-owners.mjs", "scripts/gates/error-metrics.mjs", "tooling/gates/error-owners.json"],
     tests: ["tests/health-gates-errors.test.ts", "tests/health-gates-error-pieces.test.ts"] },
   { inputs: ["scripts/gates/lint.mjs", "tooling/gates/lint/"], tests: ["tests/health-gates-lint.test.ts"] },

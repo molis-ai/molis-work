@@ -51,11 +51,12 @@ const FAKE_DESKTOP = `(() => {
 /** The Home page's two runtime routes, answered here; every other request goes to the Host. */
 const STUB_HOME_ROUTES = `(() => {
   if (location.pathname !== "/") return;
-  const posted = []; let overview = ${JSON.stringify({ ...OVERVIEW, missed: [missed("m1", -3)], expired: EXPIRED })};
+  const posted = []; let overview = globalThis.__initialOverview ?? ${JSON.stringify({ ...OVERVIEW, missed: [missed("m1", -3)], expired: EXPIRED })};
   let staleSeenOnce = true;
   let overviewReads = 0;
   globalThis.__posted = posted;
   globalThis.__overviewReads = () => overviewReads;
+  globalThis.__setOverview = value => { overview = value; };
   const original = globalThis.fetch.bind(globalThis);
   globalThis.fetch = async (input, init) => {
     const url = new URL(typeof input === "string" ? input : input.url, location.origin);
@@ -138,4 +139,36 @@ test("RES-10 RES-11 the Home's missed notice and 设置 › 运行", { timeout: 
   await evaluate(`globalThis.__refuseNextSet(); document.querySelector('[data-running-setting=keep_running]').click()`);
   await waitFor(`!document.querySelector('[data-running-error]').hidden`);
   assert.equal(await evaluate(`document.querySelector('[data-running-setting=keep_running]').checked`), true, "a refusal puts the switch back");
+});
+
+test("RES-10 a Home overview that is only refreshing leaves the panel shut, so the project filter stays where the pointer is going", { timeout: 120_000 }, async (t) => {
+  const browser = await openGoalBrowser(t, true); if (!browser) return;
+  const { command, sessionId, evaluate, waitFor, navigate, origin } = browser;
+  const quiet = { ...OVERVIEW, missed: [], expired: { count: 0, through: at(0), sources: [] }, updating: true };
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `globalThis.__initialOverview = ${JSON.stringify(quiet)};\n${STUB_HOME_ROUTES}` }, sessionId);
+  await navigate(() => command("Page.navigate", { url: `${origin}/` }, sessionId));
+  const filterTop = "Math.round(document.querySelector('#chooser-q').getBoundingClientRect().top)";
+  await waitFor("globalThis.__overviewReads() >= 1");
+  const top = await evaluate<number>(filterTop);
+  // While the overview keeps refreshing (read again every 750 ms) with nothing missed or expired, there is nothing to say: the panel stays shut.
+  await waitFor("globalThis.__overviewReads() >= 3", 15_000);
+  assert.equal(await evaluate("document.querySelector('[data-runtime-panel]').hidden"), true, "a lone 「正在刷新」 does not open the panel");
+  assert.equal(await evaluate<number>(filterTop), top, "the filter has not moved");
+  // Once there is something to show, the panel opens with it, and 「正在刷新」 follows it while the refresh goes on.
+  await evaluate(`globalThis.__setOverview(${JSON.stringify({ ...quiet, missed: [missed("m1", -3)] })})`);
+  await waitFor(`document.querySelector('[data-runtime-panel]:not([hidden]) [data-runtime-row="m1"]')`, 15_000);
+  assert.equal(await evaluate("document.querySelector('[data-runtime-panel] [data-runtime-body] > p[role=status]')?.textContent"),
+    await evaluate("globalThis.t.text('workbench.home.refreshing')"));
+  // Handling the last missed run while the refresh goes on keeps the panel open, again so nothing below jumps, until the refresh ends
+  // and the panel says everything is handled.
+  await evaluate(`(() => { const panel = document.querySelector('[data-runtime-panel]'); globalThis.__panelShut = 0;
+    new MutationObserver(() => { if (panel.hidden) globalThis.__panelShut += 1; }).observe(panel, { attributes: true, attributeFilter: ['hidden'] }); })()`);
+  await evaluate(`document.querySelector('[data-runtime-row="m1"] [data-runtime-decide="skip"]').click()`);
+  await waitFor(`globalThis.__posted.length === 1 && !document.querySelector('[data-runtime-row="m1"]')`, 15_000);
+  assert.equal(await evaluate("document.querySelector('[data-runtime-panel]').hidden"), false, "handling the last run mid-refresh keeps the panel open");
+  assert.equal(await evaluate("document.querySelector('[data-runtime-panel] [data-runtime-body] > p[role=status]')?.textContent"),
+    await evaluate("globalThis.t.text('workbench.home.refreshing')"));
+  await evaluate(`globalThis.__setOverview(${JSON.stringify({ ...quiet, updating: false })})`);
+  await waitFor(`document.querySelector('[data-runtime-panel]:not([hidden]) .mw-alert--success')`, 15_000);
+  assert.equal(await evaluate("globalThis.__panelShut"), 0, "the panel never shut between the run handled and 「全部处理完」");
 });

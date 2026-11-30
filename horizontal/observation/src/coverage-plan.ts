@@ -24,7 +24,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // plugins (`placement.convert` and the receiving plugin's own action),
   // and dynamic Skill/Kit scene candidate reads and bindings (`kit.catalog.list`, `skills.kit.report`, `skills.catalog.list`,
   // `skills.import.preview`, `skills.import.confirm`, `skills.drafts.adopt`, `plugins.install.preview`), and signed package repair through the two protected settings actions
-  // (`plugins.installed.repair`, `plugins.home.installed.repair`).
+  // (`plugins.installed.repair`).
   // Signed scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
   // Characters lists signed templates and records their explicit adoption through this same gateway.
   // Both signed-package install screens record the same plugins.install.confirm action exit, including an explicit discard of kept data.
@@ -62,6 +62,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // (above), but the runtime streams the child's own events (replies, tools, usage) to nobody outside it, so they are not recorded; the
   // actions it calls are still the exit's records.
   { owner: "service:agent", fact: "agent.subagent.events", entries: ["agent"], state: "unavailable", reason: "child_stream_not_followed" },
+  // A plugin's person-reviewed operation (`services.reviews`, batch 109-2): it is asked inside the plugin's own command action and decided
+  // through the person's protected review action, each the exit's record; what it ran is the plugin's own `vcs.run` records.
+  { owner: "service:agent", fact: "agent.review.plugin_operation", entries: ["plugin", "workbench"], state: "by_rule", reason: "kept_by_action_exit" },
   // Every wakeup of a project clock, in its own operation; the action it fired is the exit's record under the same call number.
   { owner: "service:scheduler", fact: "scheduler.wakeup", entries: [SCHEDULE_ENTRY], state: "complete" },
   // Each fallen-due entry of a partition's due registry handed to its (plugin, partition) instance (batch 108): succeeded when it raised a
@@ -91,6 +94,9 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // A pull from a bound account, classed by what it read (§5): first read without a cursor, catch-up on a rebuilt one. The provider's work
   // inside the Host is in the class's scope; a sandboxed provider's callbacks run outside the Host's async context and are not.
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
+  // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
+  // and refusal code only, never its arguments or output (S-git-plugin-command-scope).
+  { owner: "service:vcs", fact: "vcs.run", entries: ["plugin", "background"], state: "complete" },
   { owner: "service:connections", fact: "connections.pull.sandbox_scope", entries: ["background"], state: "unavailable", reason: "sandbox_callbacks_outside_scope" },
   // The shell's own stages (apps/workbench work-records.ts), through its route: what the focused pane shows, the lists it presents (search
   // results, the context toolbar, the Assistant's starters, a Home item's offers) in the order shown, and how finding a chosen result went.

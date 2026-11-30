@@ -1,13 +1,12 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
-import { SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { APPROVED, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
@@ -15,7 +14,9 @@ const holdAction = { capability_id: "fixture.signed_form_wait", version: 1 };
 const dependencyGrant = "fixture:signed-form-read";
 const unapproved = { capability_id: "fixture.signed_form_unapproved", version: 1 };
 
-async function signedPage(t: TestContext, scope: "project" | "home" = "project") {
+// Batch 109-3: a signed package is installed in a partition and runs there (a Manifest asking for the Home is refused at the preview, S-84),
+// so the page is always a project installation's.
+async function signedPage(t: TestContext) {
   const f = await serveHomeRuntime(t), project = await f.project("Original signed page"), other = await f.project("Other project");
   const prefix = "/projects/" + project.project_id;
   const endpoint = "/api/host/plugin-page-actions", componentReadPath = "/api/plugins/" + PACKAGE_PLUGIN_ID + "/call";
@@ -25,7 +26,7 @@ async function signedPage(t: TestContext, scope: "project" | "home" = "project")
     const owner = target === "project" ? project.reference : undefined;
     const action = { title: "Wait before save", description: "Hold the real signed operation before its storage effect", scope: target,
       kind: "query" as const, effect: "read" as const, execution: { cost: "none" as const }, audiences: ["plugin" as const],
-      permissions: scope === "project" ? [dependencyGrant] : [], subject_kinds: [],
+      permissions: [dependencyGrant], subject_kinds: [],
       input_schema: { type: "null" }, output_schema: { type: "null" } };
     return f.host.actionRegistry(owner).registerProvider({
       provider: { provider_id, title: "Wait before save", kind: "system", project_id: owner?.project_id },
@@ -38,11 +39,10 @@ async function signedPage(t: TestContext, scope: "project" | "home" = "project")
     });
   };
   const provider = "system.signed_form_wait";
-  let withdraw = registerWait(scope, provider);
+  let withdraw = registerWait("project", provider);
   t.after(() => withdraw());
   const bundle = signedPackage(newPublisher(), (files, manifest) => {
     assert.equal(manifest.actions, undefined, "the signed package deliberately has no Manifest action projection");
-    if (scope === "home") manifest.runtime = { scope };
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     const operation = contract.operations.find(item => item.id === "notes.add")!;
     operation.effects = { storage: ["read", "write"], capabilities: [holdAction.capability_id] };
@@ -58,26 +58,19 @@ operations["notes.add"] = async (input, sdk) => {
   });
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
-  assert.equal(preview.runtime_scope, scope);
+  assert.equal(preview.runtime_scope, "project");
   const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Fixture publisher" });
   assert.ok(installed);
   const { records, storage } = await f.host.withProject(project.reference, runtime => ({
-    records: new SqlitePluginRuntimeRepository(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
   }));
-  const installation = () => scope === "home" ? f.host.homePlugins?.installation(PACKAGE_PLUGIN_ID) : records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
+  const installation = () => records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const installId = installation()?.install_id;
   assert.ok(installId);
-  const settings = scope === "home" ? "/api/settings/plugin-permissions/set" : prefix + "/api/plugin-trust/permissions/set";
-  const grant = await f.request(settings, { method: "POST", body: { install_id: installId, permission: "capabilities:call", granted: true } });
-  assert.equal(grant.status, 200, await grant.clone().text());
+  // Install means grant: the one consent above granted capabilities:call with every other declared permission.
   const record = installation();
   assert.ok(record?.grants.includes("capabilities:call"));
   assert.equal(record.state, "running");
-  if (scope === "home") {
-    const expected_revision = await projectPluginRevisionAt(f.origin, project.project_id);
-    const enabled = await f.request("/api/settings/projects/" + project.project_id + "/plugins", { method: "POST", body: { plugin_id: PACKAGE_PLUGIN_ID, expected_revision } });
-    assert.equal(enabled.status, 200, await enabled.clone().text());
-  }
   const open = async (at = prefix) => {
     const response = await f.request(at + "/plugins/" + PACKAGE_PLUGIN_ID + "?frame=workbench");
     const html = await response.text();
@@ -109,7 +102,7 @@ operations["notes.add"] = async (input, sdk) => {
       withdraw = registerWait(target, newProvider);
       return async () => {
         withdraw();
-        withdraw = registerWait(scope, provider);
+        withdraw = registerWait("project", provider);
         // Wait for the production catalog to republish installed actions against the restored dependency.
         await f.host.withProject(project.reference, () => undefined);
       };
@@ -216,29 +209,4 @@ test("S-47 SCS-11 QEA-138 original signed page refuses same-version digest repla
   });
   assert.equal(late.ok, false, await late.text());
   assert.deepEqual(await f.read(await f.open()), [], "a page closed during its command leaves no storage effect");
-});
-
-test("S-47 S-107 SCS-11 QEA-138 a Home signed form retains its original project's reach at the sandbox write", mac, async t => {
-  const f = await signedPage(t, "home"), page = await f.open(), homePage = await f.open("");
-  assert.deepEqual(await f.read(homePage, ""), []);
-  const call = (text: string, headers = page, at = f.prefix) => f.post(at + f.endpoint, f.submission(text), headers);
-  const saved = await call("from the project");
-  assert.equal(saved.status, 200, await saved.clone().text());
-  assert.equal(await saved.json(), true);
-  const rows = [{ id: "1", text: "from the project" }];
-  assert.deepEqual(await f.read(homePage, ""), rows, "the project page writes to its one Home installation");
-  await refusal(await call("cross project", page, "/projects/" + f.other.project_id), 403, "actions.forbidden");
-
-  // This operation uses only Home capabilities and private storage. Losing the originating project must stop
-  // that write even though the Home installation and its direct Home page remain live.
-  const stopped = await f.atWrite(() => call("late after withdrawal"), async () => {
-    const expected_revision = await projectPluginRevisionAt(f.origin, f.project.project_id);
-    const hidden = await f.request("/api/settings/projects/" + f.project.project_id + "/plugins", { method: "DELETE", body: { plugin_id: PACKAGE_PLUGIN_ID, expected_revision } });
-    assert.equal(hidden.status, 200, await hidden.clone().text());
-    assert.ok(!(await hidden.json()).plugins.includes(PACKAGE_PLUGIN_ID));
-  });
-  assert.equal(stopped.ok, false, await stopped.text());
-  await refusal(await call("withdrawn before submit"), 403, "actions.forbidden");
-  assert.equal(f.host.homePlugins?.installation(PACKAGE_PLUGIN_ID)?.state, "running");
-  assert.deepEqual(await f.read(homePage, ""), rows, "withdrawn page writes nothing to the still-readable Home");
 });

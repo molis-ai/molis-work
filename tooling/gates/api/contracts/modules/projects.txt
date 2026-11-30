@@ -131,7 +131,7 @@ export interface ProjectDirectories {
 
 export interface ProjectDirectory extends ProjectWorkspaceRef {
     roles: DirectoryRole[];
-    state: "ok" | "missing";
+    state: "ok" | "missing" | "not_created";
 }
 
 export interface ProjectDirectoryPage {
@@ -150,6 +150,7 @@ export interface ProjectPluginRegistry {
     has(pluginId: ProjectPluginId): boolean;
     initial?(projectId: string): readonly ProjectPluginId[];
     companions(pluginId: ProjectPluginId): readonly ProjectPluginId[];
+    requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
 }
 
 export interface ProjectRecord {
@@ -204,6 +205,7 @@ export interface ProjectsCommandApi {
     removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership;
     setProjectPlugin(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership;
     setPartitionPlugins(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership;
+    setPartitionPluginDisabled(partitionId: string, pluginId: ProjectPluginId, actorId: string, disabled: boolean): boolean;
     renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName: string): ProjectRecord;
     addWorkspaceProject(input: AddWorkspaceProjectInput): ProjectWorkspaceDirectoryRecord;
     changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories;
@@ -216,6 +218,7 @@ export interface ProjectsQueryApi {
     projectPluginMembershipWithRevision(projectId: string): VersionedProjectPluginMembership;
     partitionPluginMembership(partitionId: string): VersionedPartitionPluginMembership;
     listProjectPlugins(projectId: string): ProjectPluginId[];
+    disabledPartitionPlugins(partitionId: string): ProjectPluginId[];
     listProjects(): ProjectRecord[];
     listPartitions(): ProjectRecord[];
     getProject(projectId: string): ProjectRecord;

@@ -19,7 +19,6 @@ import { assertPassiveProjectAvailable } from './passive-sync-execution.js';
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindProjectNotifications } from "./plugin-notification-delivery.js";
 import { hostErrors } from "./host-errors.js";
-import { createSettingsVersionClaims } from "./declaration-owners.js";
 import { bindHomeSide, bindPluginCatalog, releaseHomeSide, type PluginFixture } from "./home-side.js";
 import { homeActionProvider } from "./home-actions.js";
 import { homePagesPorts } from "./home-pages-actions.js";
@@ -73,8 +72,8 @@ import { seedSceneRules, type FunctionsHostOptions } from "./judgment-rules-host
 import { admitProviderRules } from "./scene-rule-admission.js";
 import { agentStudioOpen, releaseAgentStudio } from "./plugin-builder/agent-surface.js";
 import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
-import { installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
-import { reconcileOpenDualProjectHalves, prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
+import { currentInstalledPluginHost, installedPluginsStarting, releaseInstalledPlugins } from "./installed-plugin-host.js";
+import { prepareProjectActionDirectory, projectActionInstallationsIn, readyAgentHost, withPartitionPluginPorts, withPreparedProject } from "./project-plugin-ports.js";
 import fs from "node:fs";
 import path from "node:path";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
@@ -92,7 +91,7 @@ import { workTerminalActionProvider } from "./work-terminal-service.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
 import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
-import { declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
+import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -100,16 +99,16 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
-import { existingPartitionPluginHost, partitionPluginHostFor } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost, partitionCommandCompleted, partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { registerProjectRuntimeOwner } from "./project-deleted-runtime.js";
 import { installedPluginManifest, installedPluginManifestFor } from "./plugin-installation-directory.js";
-import { capturePluginSceneAuthority, localWebActionContext } from "./local-web-actions.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { localWebActionContext } from "./local-web-actions.js";
 import { HomePluginHost } from "./home-plugins.js";
-import { homePackageProjectActions, homeProjectReach, projectReachDetails } from "./project-reach.js";
-import { assertFixtureScopes } from "./plugin-scope-entries.js";
-import { homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
+import { commandFromPluginPage, homePluginActions, withPreparedActions } from "./plugin-actions-client.js";
 import { homePluginEntries } from "./plugin-registry.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { hostLog, logSearchIndexFailure, repeatingFailure } from "./host-log.js";
@@ -136,13 +135,13 @@ export interface MolisWorkLocalHostOptions {
   completeText?: HostCompleteText | null;
   /**
    * Plugins that exist only for a test or a probe: the Host runs them in process, beside the shipped ones, in every project's
-   * platform. Never `host` trust (they register under their installation id), and never sandboxed; one may be given a library in the
-   * Home, as a start-list entry gives one to a shipped plugin. Production composition passes none. They are registered per
+   * partition's group instance (batch 109-3). Never `host` trust (they register under their installation id), and never sandboxed; one may be given a
+   * library in the Home, as a start-list entry gives one to a shipped plugin. Production composition passes none. They are registered per
    * Home and read when a project's platform starts (`home-side.ts`). `installed`: definitions the test installs into the Host's
    * Runtimes itself (`runtime.install`, `platform.start`) rather than starting from a list; a set it fills before it does, so the
    * Runtime admits exactly those objects to the process (S-75 ⑥). No production code passes `pluginFixtures` (RAC-995).
    */
-  pluginFixtures?: { project?: readonly PluginFixture[]; home?: readonly PluginFixture[]; installed?: ReadonlySet<PluginDefinition> };
+  pluginFixtures?: { project?: readonly PluginFixture[]; installed?: ReadonlySet<PluginDefinition> };
   /**
    * The folder of the packages the release ships uninstalled. Left out, the release's own (`bundledPackagesDirectory`, beside the Host's
    * code); only a test gives another, and no production code passes one (S-bundled-packages).
@@ -221,7 +220,7 @@ export class MolisWorkLocalHost {
   readonly search?: SearchHost;
   readonly placement?: PlacementHost;
   readonly homePlugins?: HomePluginHost;
-  private readonly callReports = hostCallReports(this);
+  private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
   private readonly dueWokenPartitions = new Set<string>();
 
@@ -230,7 +229,6 @@ export class MolisWorkLocalHost {
       options = { ...options, homeDirectory: resolveConfiguredHome(options.homeDirectory) };
       this.options = options;
     }
-    assertFixtureScopes(options.pluginFixtures, Boolean(options.homeDirectory));
     const homeStorage = prepareHostMemoryHome(this, options.homeDirectory);
     const readCatalog: SurfaceHomeCatalogReader = operation => this.webCatalog?.access.read(operation);
     try {
@@ -243,7 +241,6 @@ export class MolisWorkLocalHost {
     this.host = new LocalHost({
       instanceId: options.instanceId,
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
-      retainSceneAuthority: (scene, project) => capturePluginSceneAuthority(this, scene, project),
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
       actionProvidersChanged: (provider, scenes) => {
@@ -303,13 +300,10 @@ export class MolisWorkLocalHost {
     this.surfaceOperation = position;
     this.surfacePosition = projectSurfacePosition(position);
     this.surfaceSearch = projectSurfaceSearch(position);
-    const home = options.homeDirectory, settingsVersionClaims = createSettingsVersionClaims();
+    const home = options.homeDirectory;
     if (home) this.assistantStore = assistantStoreFor(home);
-    if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, settingsVersionClaims, ownerClosing: () => !!this.closing.started,
-      registry: this.host.actionRegistry(), client: homePluginActions(this.host), inspect: caller => this.host.inspectActions(caller), entries: homePluginEntries(), fixtures: options.pluginFixtures?.home, installed: options.pluginFixtures?.installed, projectReach: homeProjectReach(home, () => this.host.projects()),
-      reconcileProjectHalves: (pluginId, action) => reconcileOpenDualProjectHalves(this.plugins, pluginId, action),
-      projectActions: (projectId, pluginId) => homePackageProjectActions(projectId, pluginId, home, this.catalogRunner,
-        this, this.host, molisWorkHostProjectReference),
+    if (home) this.homePlugins = new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, ownerClosing: () => !!this.closing.started,
+      registry: this.host.actionRegistry(), client: homePluginActions(this.host), entries: homePluginEntries(),
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
@@ -318,7 +312,7 @@ export class MolisWorkLocalHost {
       return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
     });
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
-    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, homePlugins: () => this.homePlugins };
+    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, homePlugins: () => this.homePlugins, catalog: () => this.catalogRunner };
     const callerClient = (caller: ActionCallContext) => callerOwnClient(this, caller);
     const taskReviews = mainlineHeldReviews(async () => (await readyAgentHost(this.plugins))?.reviews, () => computerHolderFor(this)?.() ?? null);
     const platform: ActionProviderRegistration[] = [
@@ -331,8 +325,7 @@ export class MolisWorkLocalHost {
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
-      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), workTerminalActionProvider({ homeDirectory: options.homeDirectory, clientFor: callerClient, localHost: this, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), evaluationForHome(options.homeDirectory, callerClient).provider(), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), taskGrantActionProvider(taskGrantHostPorts(options.homeDirectory, this)), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), () => this.homePlugins!.projectReachConsents(),
-        projectId => projectReachDetails(projectId, options.homeDirectory, this.catalogRunner, this, this.host, molisWorkHostProjectReference)), pluginInstallProviderFor(options.homeDirectory, this.plugins, projectId => this.catalogRunner ? this.catalogRunner({ homeDirectory: options.homeDirectory }, async catalog => {
+      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), workTerminalActionProvider({ homeDirectory: options.homeDirectory, clientFor: callerClient, localHost: this, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), evaluationForHome(options.homeDirectory, callerClient).provider(), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), taskGrantActionProvider(taskGrantHostPorts(options.homeDirectory, this)), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory)), pluginInstallProviderFor(options.homeDirectory, this.plugins, projectId => this.catalogRunner ? this.catalogRunner({ homeDirectory: options.homeDirectory }, async catalog => {
         const project = catalog.getProject(projectId);
         return project ? molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }) : null;
       }) : Promise.resolve(null), options.completeText, options.systemSkillsDirectory), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), { library: async () => this.agents?.service.mcpLibrary(), refresh: async owner => { if (!this.agents) throw new Error("项目 MCP 运行服务未装配"); await this.agents.service.refreshExternalMcp(owner); } }, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.homePlugins, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), this.host.projects().find(project => project.project_id === projectId)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }), options.homeDirectory, this.plugins)] : []),
@@ -349,7 +342,7 @@ export class MolisWorkLocalHost {
       try { this.connectorMcp.sync(); } catch (error) { hostLog.warn("connections", "mcp_sync_failed", error); } // The connections page lists them again.
     }
     if (home) {
-      const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS); bindHomeSide(this, home, options, settingsVersionClaims);
+      const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS); bindHomeSide(this, home, options);
       this.search = createSearchHost({ homeDirectory: home, registry: this.host.actionRegistry(),
         sessionLifecycle: runtimeId => this.agents?.service.agentHost.adapter(runtimeId).sessionLifecycle,
         project: projectId => this.host.projects().find(row => row.project_id === projectId && row.state !== "closing"),
@@ -494,7 +487,7 @@ export class MolisWorkLocalHost {
     const snapshot = (current: MolisWorkProjectCatalog) =>
       automationProjectSnapshot(catalog.home, current, reference, scan);
     const { seen, allows } = await catalog.access.withCatalog({ homeDirectory: catalog.home }, current => ({
-      seen: snapshot(current), allows: scan ? projectPluginJudge(current, reference.project_id, catalog.home) : () => undefined,
+      seen: snapshot(current), allows: scan ? projectPluginJudge(current, reference.project_id) : () => undefined,
     }));
     const runtime = this.host.projectClosingSignal(reference);
     const assertCurrent = () => {
@@ -561,6 +554,14 @@ export class MolisWorkLocalHost {
     return this.host.inspectActions(caller, reference);
   }
 
+  /**
+   * The directory as the project's providers are registered now, none prepared first: for the ports a project's own start runs on (its installed
+   * packages' catalog), where preparing the providers would wait on that same start (RAC-2621.1).
+   */
+  inspectRegisteredActions(caller: ActionCallContext, reference?: LocalHostProjectReference) {
+    return this.host.inspectActions(caller, reference);
+  }
+
   private async prepareInspection(caller: ActionCallContext, reference?: LocalHostProjectReference): Promise<void> {
     caller.signal?.throwIfAborted();
     await this.prepareHomeActions();
@@ -582,7 +583,6 @@ export class MolisWorkLocalHost {
     // An action of another owner still runs when the Home plugins failed to start; the failure is written once (and again after a
     // start that worked), so a call refused as 「能力未注册」 has its cause in the Host log, not only on the stage page.
     await this.homePlugins?.ready().then(() => this.homeStart.worked("home"), error => this.homeStart.failed("home", error));
-    await this.homePlugins?.refreshPublicActions();
     if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
     this.systemFunctions?.refresh();
   }
@@ -627,7 +627,7 @@ export class MolisWorkLocalHost {
   currentProjectPluginReach(partitionId: string): ((pluginId: string) => boolean | undefined) | undefined {
     if (!this.webCatalog) return undefined;
     return this.webCatalog.access.ready
-      ? this.webCatalog.access.read(catalog => projectPluginJudge(catalog, partitionId, this.overviewHome())) : () => false;
+      ? this.webCatalog.access.read(catalog => projectPluginJudge(catalog, partitionId)) : () => false;
   }
 
   /** A retained passive binding must pass the catalog's current membership even after discovery. */
@@ -637,11 +637,10 @@ export class MolisWorkLocalHost {
 
   /** Recheck the current catalog and this caller's project access immediately before data or model history is delivered. */
   overviewReadable(caller: ActionCallContext, candidates: readonly string[]): readonly string[] {
-    const scope = caller.readable_project_ids;
     if (this.webCatalog && !this.webCatalog.access.ready) return [];
     const live = this.webCatalog?.access.ready
       ? this.webCatalog.access.read(catalog => new Set(catalog.listPartitions().map(row => row.project_id))) : undefined;
-    return candidates.filter(id => (!live || live.has(id)) && (!scope || scope.includes(id)) && (this.options.overviewProjectAccess?.(caller, id) ?? true));
+    return candidates.filter(id => (!live || live.has(id)) && (this.options.overviewProjectAccess?.(caller, id) ?? true));
   }
 
   /** The Home this Host serves the partitions of, once its catalog is bound; the Home's lists read its overview index. */
@@ -728,11 +727,28 @@ export class MolisWorkLocalHost {
     return count;
   }
 
+  /**
+   * The plugin installations that run in an open project now; none for a project that is not open (its derived directories are no place
+   * to run). The Home's one install table lists every partition's installations and keeps a plugin taken out of this one as it was, so
+   * only what this project's platforms run counts (batch 109-3: Git removed here leaves its worktrees, none of them a place to run).
+   */
+  projectPluginInstalls(projectId: string): readonly PluginInstanceRecord[] {
+    const runtime = this.host.openRuntimes().find(item => item.project_id === projectId);
+    if (!runtime || !runtime.store.db.open) return [];
+    const records = pluginInstallRecords(runtime.store.db).list();
+    // Without a Home the install table is this library's own (`homelessInstallDatabase`), so its states are this project's.
+    if (!this.personalPlanningHome) return records;
+    const platforms = [...currentProjectPluginPlatforms(runtime.store, projectId), currentInstalledPluginHost(runtime.store, projectId)?.platform];
+    const running = new Set(platforms.flatMap(platform => platform?.supervisor.states()
+      .flatMap(state => state.status === "running" && state.install_id ? [state.install_id] : []) ?? []));
+    return records.filter(record => running.has(record.install_id));
+  }
+
   /** Does this project reach the plugin behind a provider? The one judgement actions use (`projectPluginJudge`), by the injected catalog. */
   async projectPluginReach(projectId: string): Promise<(pluginId: string) => boolean | undefined> {
     const home = this.personalPlanningHome;
     if (!this.catalogRunner || !home) throw hostErrors.catalog_unavailable("项目目录尚未就绪，请稍后重试");
-    return this.catalogRunner({ homeDirectory: home }, catalog => projectPluginJudge(catalog, projectId, home));
+    return this.catalogRunner({ homeDirectory: home }, catalog => projectPluginJudge(catalog, projectId));
   }
 
   status(): LocalHostStatus {
@@ -746,14 +762,22 @@ function hostCatalogOwner(host: MolisWorkLocalHost, home: string) {
   return {canonicalHome, storageOwner: ensureHomeStorageOwner(host, canonicalHome, preflightMemoryHome)};
 }
 
-function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">): Required<CallReports> {
+function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "homePlugins" | "observation">, home: () => string | undefined): Required<CallReports> {
   return { observed: (caller, action, observation) => host.observation?.observed(caller, action, observation), settled: (caller, action, outcome) => {
     host.callLog?.record(caller, action, outcome);
-    // Only a completed business command invalidates its views; a preparation refusal has no effect to refresh.
-    const provider = action.provider_id;
+    // Only a completed business command invalidates its views; a refusal or a cancelled call has no effect to refresh. The plugin's pages read
+    // again wherever it ran: a Home instance's, and its instance in the call's project (batch 109, user 2026-11-28), with no `services.ui.invalidate`.
+    // In the project, a command that plugin's own page sent is left to that page, which reads itself again (BL-131; batch 113 coordinating session, 2026-11-29): the
+    // view revision is one per plugin, so its other open windows follow through the page's own `invalidateView()` until batch 113's refresh protocol.
+    const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller);
     if (outcome.ok && action.operation === "command" && provider) {
-      host.search?.changed(provider, caller.project_id);
-      refreshAfterScheduledAction(caller, action, () => host.homePlugins?.invalidateView(provider));
+      host.search?.changed(provider, projectId);
+      // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
+      // (plugin-scheduler-owner.ts); every other command that succeeded tells them.
+      refreshAfterScheduledAction(caller, action, () => {
+        host.homePlugins?.invalidateView(provider);
+        if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);
+      });
     }
   } };
 }
@@ -765,6 +789,9 @@ function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>,
   const membership = projectPluginMembershipActionProvider(catalogOwner, async projectId => {
     const reference = host.projects().find(project => project.project_id === projectId);
     return reference ? host.withExistingRuntime(reference, current => refreshRunningProjectPlugins(current.store, projectId)) : null;
+  }, async projectId => {
+    const reference = host.projects().find(project => project.project_id === projectId);
+    if (reference) await host.withExistingRuntime(reference, current => currentInstalledPluginHost(current.store, projectId)?.refreshPublicActions());
   });
   for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
     for (const registration of registrations) {

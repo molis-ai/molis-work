@@ -14,9 +14,8 @@ import { pluginPackageExport, pluginPackageExportHandler } from "./plugin-packag
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
-import { controlHomePackage, controlPackageInProject, installationPresentationCatalog, installPackageInHome, savedPackageSecrets, installedHomePlugins, installedPluginsInProject, installPackageInProject, regrantHomePlugin, regrantPluginInProject, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
+import { controlPackageInProject, installationPresentationCatalog, savedPackageSecrets, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, repairInstalledPackage, type ProjectPluginHost } from "./project-plugin-ports.js";
 import { disposeWorkTerminalsForPublisher } from "./work-terminal-service.js";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SandboxPackageStore } from "./sandbox-package-store.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, pluginInstallDefinitions, pluginInstallHandlers, pluginInstallPerson } from "./plugin-install-actions.js";
 import { PluginInstallService, assertInstallAuthority } from "./plugin-install-service.js";
@@ -120,9 +119,10 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
   const model = () => hostTextForCommit(home, completion);
   return {
     service: new SkillAuthoringService({ ...skillPackagePorts(home, source, install, resolveProject),
+      // The personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at the
+      // partition's door like the project's pack, and the uninstall applies in every partition.
       uninstall: async (scope, who, caller) => {
-        if (scope === "home") await install.controlHome("uninstall", { plugin_id: SKILL_AUTHORED_PLUGIN_IDS.home, keep_data: false }, caller);
-        else await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_IDS.project, keep_data: false }, who, caller);
+        await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_IDS[scope], keep_data: false }, who, caller);
       },
       installedPublisher: async (scope, projectId) => {
         const rows = scope === "home" ? await installedHomePlugins(source.homePlugins()) : await installedPluginsInProject(source, projectId);
@@ -151,14 +151,8 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost): PluginInstallService {
   return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(home, source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home),
     installInProject: (projectId, release, check, complete, choices) => installPackageInProject(source, projectId, release, check, complete, choices),
-    installInHome: (release, check, complete, choices) => installPackageInHome(source, release, check, complete, choices),
     savedSecrets: (projectId, pluginId) => savedPackageSecrets(source, projectId, pluginId),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
-    runHomeInstallation: operation => {
-      const host = source.homePlugins();
-      if (!host) throw pluginErrors.home_scope_unavailable("这里装不了 Home 插件");
-      return host.installationScope.run(operation);
-    },
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
     installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
     offers: (projectId, reference) => {
@@ -167,13 +161,11 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost): Plugi
     },
     repair: (input, caller) => repairInstalledPackage(source, input, caller),
     control: (projectId, input) => controlPackageInProject(source, projectId, input),
-    regrant: (projectId, installId, permission, granted, expected) => regrantPluginInProject(source, projectId, installId, permission, granted, expected),
-    homeInstalled: keptFor => installedHomePlugins(source.homePlugins(), keptFor), homeRegrant: (installId, permission, granted, expected) => regrantHomePlugin(source.homePlugins(), installId, permission, granted, expected, source),
-    homeControl: (pluginId, action, input, caller) => controlHomePackage(source.homePlugins(), pluginId, action, input, caller),
+    homeInstalled: keptFor => installedHomePlugins(source.homePlugins(), keptFor),
+    personalSpaceInstalled: () => personalSpacePlugins(source),
     onPublisherRevoked: keyId => {
       disposeWorkTerminalsForPublisher(home, keyId);
       // Stopping what it signed continues after this returns; a failure is logged (the next entry or restart reconciles again), never lost.
-      void source.homePlugins()?.reconcilePublishers().catch(error => hostLog.warn("plugin-trust", "publisher_revoke_reconcile_failed", error, { scope: "home" }));
       for (const project of source.host.projects()) {
         void source.host.withExistingRuntime(project, async runtime => {
           await currentInstalledPluginHost(runtime.store, runtime.project_id)?.reconcilePublishers();

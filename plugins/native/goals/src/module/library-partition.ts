@@ -14,7 +14,13 @@ export function bindLibraryPartition(db: object, partition: string | (() => stri
 
 /** The partition bound to this connection; a connection Goals was not started over has none. */
 export function libraryPartition(db: object): string {
-  const bound = partitions.get(db), partition = typeof bound === "function" ? bound() : bound;
+  const partition = knownLibraryPartition(db);
   if (!partition) throw new ActionError("actions.unredeemed", "Goals 的库还没有绑定所在分区");
   return partition;
+}
+
+/** The partition bound to this connection, or `undefined` while it names none (a library composed by hand before its root row exists). */
+export function knownLibraryPartition(db: object): string | undefined {
+  const bound = partitions.get(db), partition = typeof bound === "function" ? bound() : bound;
+  return partition || undefined;
 }

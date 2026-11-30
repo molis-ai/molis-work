@@ -123,7 +123,7 @@ export function syncClosedState(
   status: GoalEventWorkStatus,
   at: string,
 ): void {
-  records.owner.setWorkStatus(goal.project_id, goal.goal_id, status, at);
+  records.owner.setWorkStatus(goal.goal_id, status, at);
   records.outcomes.setFulfillment(goal.goal_id, fulfillmentForWorkStatus(status), at);
 }
 
@@ -162,9 +162,9 @@ export function reopenCompletion(
   requirementIds: string[],
   reason: string,
 ): void {
-  const previous = records.owner.workStatus(goal.project_id, goal.goal_id);
+  const previous = records.owner.workStatus(goal.goal_id);
   const at = context.now().toISOString();
-  records.outcomes.supersedeAppliedClosures(goal.project_id, goal.goal_id, reason);
+  records.outcomes.supersedeAppliedClosures(goal.goal_id, reason);
   syncClosedState(records, goal, "open", at);
   core.insertSystem(goal, actorId, actorKind, "相关事实使完成效果不再成立", {
     operation: "completion_reopened",

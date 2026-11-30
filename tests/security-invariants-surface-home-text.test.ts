@@ -5,9 +5,10 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { pluginLocaleReader, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
-import { dualPlugin } from "./fixtures/dual-plugin.js";
+import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { probePlugin } from "./fixtures/probe-plugin.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 // surface-composition §14.6: a protected home response's words, read in another language without composing again.
 const route = "/api/host/surface-home";
@@ -30,7 +31,7 @@ function withLocales(definition: PluginDefinition, half: string) {
 }
 
 async function fixture(t: TestContext) {
-  const dual = dualPlugin("surface-dual", true);
+  const dual = probePlugin("surface-dual", true);
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
   const overview = definePresentationOverviewAction("surface-dual.overview", 1, "Project overview", [dual.read]);
@@ -39,11 +40,11 @@ async function fixture(t: TestContext) {
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
     note: { key: "surface-dual.note" }, start: [start] } };
   let reads = 0;
-  const project = dual.half("project", () => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
+  const project = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
     return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
   })] }));
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [{ ...withLocales(dual.home, "home"), dual_instance: true }], project: [withLocales(project, "project")] } });
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [withLocales(project, "project")] } });
   const created = await f.project("Words"), prefix = "/projects/" + created.project_id;
   const shell = await fetch(f.origin + prefix + "/");
   const cookie = shell.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))?.split(";")[0];
@@ -98,7 +99,7 @@ test("SCS-12 a home word grant is refused once forged, misused, replaced, releas
   assert.equal((await f.request(f.prefix + "/api/ui/locales?" + new URLSearchParams({ locale: "en", surface_text: ref }))).status, 403,
     "a caller without the original browser session cannot read it");
 
-  const records = await f.host.withProject(f.created.reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
+  const records = await f.host.withProject(f.created.reference, runtime => installRecordsOf(runtime.store.db));
   const original = records.list().find(item => item.plugin_id === f.dual.id)!;
   records.save({ ...original, installation_generation: original.installation_generation + 1 });
   try { assert.equal((await f.locales({ locale: "en", surface_text: ref })).status, 403, "a replaced installation keeps none of the old words"); }

@@ -308,7 +308,7 @@ test("UPG1-14 one declaration check covers install, package validation and versi
 });
 
 test("UPG1-14 the Manifest's steps are SQL and nothing else: their shape is read with the Manifest, for every plugin alike", () => {
-  const permissions = ["probe:read", "probe:write"].map(permission => ({ permission, required: true, reason: "读写自己的表" }));
+  const permissions = ["probe:read", "probe:write"].map(permission => ({ permission, reason: "读写自己的表" }));
   const read = (upgrades: unknown) => parsePluginManifest({ ...probeManifest(declaration(3, V2)), permissions,
     databases: { project: { ...declaration(3, V2), upgrades } } });
   assert.equal(read([{ from: 1, sql: STEP_1 }, { from: 2, sql: "UPDATE probe_notes SET tag = ''", reduces_rows: ["probe_tags"] }]).databases?.project?.upgrades?.length, 2);

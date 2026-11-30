@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { homeAgentDefinitions, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PLUGIN_PROJECTS_EXIST_PERMISSION, SANDBOX_PACKAGE_FILES, type PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SANDBOX_PACKAGE_FILES, type PluginExecutor } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -21,6 +21,12 @@ const denied = () => new ActionError("actions.forbidden", "fixture withdrew the 
 const hold = () => ({ entered: deferred(), release: deferred() });
 const enteredBefore = (pending: Promise<unknown>, marker: Promise<void>) =>
   Promise.race([marker, pending.then(() => assert.fail("the operation finished before its real wait point"))]);
+/** The Home's one install table (batch 109-3), where a replacement of the installation is written, as another writer of that row would. */
+function homeInstallRecords(t: TestContext, home: string) {
+  const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
+  t.after(() => db.close());
+  return new SqlitePluginRuntimeRepository(db);
+}
 
 function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project: Awaited<ReturnType<typeof f.project>>) {
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
@@ -42,15 +48,18 @@ function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project
 }
 
 test("S-84 SCS-08 project enable requires the displayed disabled installation even across projects", mac, async t => {
+  // Batch 109-3: a signed package is installed once in the Home's one install table and runs in each partition that enables it, so both projects
+  // show the same installation (one generation); a person's 停用 is that partition's. What the enable must still prove is the exact row shown,
+  // and that switching it on in one project starts it there only.
   const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
   const a = projectPackage(f, await f.project("Original installation")), b = projectPackage(f, await f.project("Other installation"));
   const bundle = signedPackage(newPublisher());
   await a.install(bundle); const first = observe();
   await b.install(bundle); const second = observe();
+  assert.notEqual(first.runtime, second.runtime, "each project runs the installation on its own platform");
   await a.disable(); await b.disable();
   const selected = projectInstallation(await a.row()), other = projectInstallation(await b.row());
-  assert.equal(selected.install_id, other.install_id, "the stable id alone cannot distinguish the two project installations");
-  assert.notEqual(selected.installation_generation, other.installation_generation);
+  assert.deepEqual(selected, other, "one installation, shown alike in both projects");
   const before = first.runtime.get(selected.install_id), otherBefore = second.runtime.get(other.install_id);
   const firstStart = t.mock.method(first.runtime, "start"), secondStart = t.mock.method(second.runtime, "start");
 
@@ -58,13 +67,15 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
   await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, scope: "home" } }), { code: "actions.input_invalid" });
   for (const changed of [{ install_id: "a-forged-install" }, { installation_generation: "a-forged-generation" }, { version: "9.9.9" }, { manifest_digest: "0".repeat(64) }]) {
     await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, ...changed } }), { code: "actions.provider_replaced" });
+    await assert.rejects(b.enable({ ...target, expected_installation: { ...other, ...changed } }), { code: "actions.provider_replaced" });
   }
-  await assert.rejects(b.enable({ ...target, expected_installation: selected }), { code: "actions.provider_replaced" });
   assert.equal(firstStart.mock.callCount() + secondStart.mock.callCount(), 0);
   assert.deepEqual(first.runtime.get(selected.install_id), before);
   assert.deepEqual(second.runtime.get(other.install_id), otherBefore);
   assert.deepEqual(await a.enable({ ...target, expected_installation: selected }), { ...target, state: "running" });
   assert.ok(first.runtime.contribution(selected.install_id));
+  assert.equal(secondStart.mock.callCount(), 0, "switched on in one project, it does not start in the other");
+  assert.equal((await b.row()).state, "disabled", "the other project's 停用 stays");
   await assert.rejects(a.enable({ ...target, expected_installation: selected }), { code: "plugin.state_invalid" });
   assert.equal(firstStart.mock.callCount(), 1, "a second click cannot restart a running installation");
 });
@@ -77,7 +88,7 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
   await h.control("disable", target);
   const selected = projectInstallation((await h.plugins())[0]!);
   const before = runtime.get(selected.install_id);
-  const records = await h.host.withProject(h.reference, project => new SqlitePluginRuntimeRepository(project.store.db));
+  const records = homeInstallRecords(t, h.home);
   const blocker = hold(), enqueued = deferred();
   const action: ActionDefinition = { capability_id: "fixture.hold_enable_line", version: 1, operation: "command",
     action: { title: "Hold project line", description: "Hold the real project line", scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } };
@@ -158,7 +169,7 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   const disabled = editable();
   assert.equal(disabled?.source.kind === "plugin" && disabled.source.state, "disabled");
   assert.deepEqual(offered(), []);
-  const records = await h.host.withProject(h.reference, project => new SqlitePluginRuntimeRepository(project.store.db));
+  const records = homeInstallRecords(t, h.home);
   const executor = Reflect.get(runtime, "executor") as PluginExecutor, start = executor.start;
   const stop = t.mock.method(executor, "stop");
   let gate = hold(), atRedemption = false;
@@ -208,13 +219,16 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
   ], "the real role and method are offered by the same installation after successful enable");
 });
 
-test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the last confirmed version", mac, async t => {
+test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's enable preserves the confirmed declarations", mac, async t => {
+  // Batch 109-3: the package is installed once (one version for every project) and runs in each project that enables it; what was two
+  // installations at two versions is one installation, running in A and switched off in B. Cancelling B's enable while A keeps it, switches
+  // it off or takes it off must leave the remembered declarations and the offered roles as A's confirmed state says.
   const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
-  const a = projectPackage(f, await f.project("Running v1")), b = projectPackage(f, await f.project("Disabled v2"));
-  const publisher = newPublisher();
-  await a.install(signedAgentPackage(publisher, { version: "1.0.0" }));
+  const a = projectPackage(f, await f.project("Running")), b = projectPackage(f, await f.project("Switched off"));
+  const bundle = signedAgentPackage(newPublisher(), { version: "1.0.0" });
+  await a.install(bundle);
   const first = observe().runtime;
-  await b.install(signedAgentPackage(publisher, { version: "2.0.0", roles: [{ name: "新版角色", purpose: "仅新版", body: "agent/v2.md" }] }));
+  await b.install(bundle);
   const { runtime } = observe();
   await b.disable();
   const selected = projectInstallation(await b.row());
@@ -230,8 +244,7 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
     gate.entered.resolve(); await gate.release.promise;
     return started;
   });
-  for (const change of ["keep", "disable", "uninstall"]) {
-    assert.deepEqual(roles(), [["审稿", "enabled"]]);
+  const cancelled = async (change: "keep" | "disable" | "uninstall") => {
     gate = hold();
     const controller = new AbortController();
     const pending = b.enable({ ...target, expected_installation: selected }, { signal: controller.signal });
@@ -249,11 +262,18 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
       assert.deepEqual(pendingRoles, change === "uninstall" ? [] : [["审稿", change === "disable" ? "disabled" : "enabled"]], "a candidate is not offered to another project");
       assert.deepEqual(roles(), pendingRoles, "only the confirmed role is visible after cancellation");
     } finally { gate.release.resolve(); }
+  };
+  for (const change of ["keep", "disable"] as const) {
+    assert.deepEqual(roles(), [["审稿", "enabled"]]);
+    await cancelled(change);
     if (change === "disable") await a.enable({ ...target, expected_installation: projectInstallation(await a.row()) });
   }
+  gate = hold(); gate.release.resolve();
   await b.enable({ ...target, expected_installation: selected });
-  assert.deepEqual(roles(), [["新版角色", "enabled"]]);
+  assert.deepEqual(roles(), [["审稿", "enabled"]]);
   assert.ok(stored());
+  await b.disable();
+  await cancelled("uninstall");
 });
 
 test("S-84 SCS-08 a committed start still closes after caller withdrawal and cannot undo a newer disable", mac, async t => {
@@ -296,15 +316,14 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
   } finally { await h.close(); }
 });
 
-function projectedNotes(scope: "project" | "home", optionalGrant = false) {
+function projectedNotes() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = packageContract(manifest.plugin_id);
     const add = contract.operations[1]!;
     add.external = true;
-    if (optionalGrant) add.effects.projects = ["exist"];
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version,
-      publisher: manifest.publisher, presentation: false, contract, ...(scope === "home" ? { runtime: { scope } } : {}) }));
+      publisher: manifest.publisher, presentation: false, contract }));
   });
 }
 
@@ -322,10 +341,14 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
       kind: "query", effect: "read", audiences: ["user", "plugin", "agent"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } }],
     handlers: [{ ...probe, handle: () => null }],
   }));
-  const bundle = projectedNotes("project");
+  const bundle = projectedNotes();
   assert.equal(bundle.payload.manifest.actions?.length, 2);
   await owned.install(bundle); await owned.disable();
+  // What the catalog offers of this installation while it is switched off here: a refused enable leaves exactly this (user decision 2026-11-28).
+  const offered = async () => (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
+    .filter(view => view.provider.plugin_install_id === row.install_id).map(view => [view.capability_id, view.availability.available]);
   const row = await owned.row(), { runtime, supervisor } = observe(), gate = hold();
+  const neverEnabled = await offered();
   t.after(supervisor.observeActivation(pluginId => { if (pluginId === PACKAGE_PLUGIN_ID) waiting = gate; }));
   let allowed = true;
   const pending = owned.enable({ ...target, expected_installation: projectInstallation(row) },
@@ -337,37 +360,11 @@ test("S-84 SCS-08 withdrawn project enable does not publish declared actions or 
     allowed = false; waiting = undefined; gate.release.resolve();
     await assert.rejects(pending, { code: "actions.forbidden" });
     assert.ok((await unrelated).find(view => view.capability_id === probe.capability_id)?.availability.available);
-    const views = (await owned.client.discover({ ...owned.caller, permissions: [...owned.caller.permissions, "storage:private"] }))
-      .filter(view => view.provider.plugin_install_id === row.install_id);
-    assert.equal(views.length, bundle.payload.manifest.actions?.length, "the original Runtime has the real declarations");
-    assert.ok(views.every(view => !view.availability.available), "the failed exposure publishes none of their operations");
+    const views = await offered();
+    assert.ok(views.every(([, available]) => !available), "the failed exposure publishes none of their operations");
+    assert.deepEqual(views, neverEnabled, "what the enable had published is taken back: the catalog offers what it did before the enable");
+    assert.equal(runtime.get(row.install_id).state, "disabled", "and the installation is off here again, as if never enabled");
+    assert.equal((await owned.row()).state, "disabled");
     assert.equal((await owned.row()).recovery_error, null, "caller withdrawal is not a plugin recovery failure");
   } finally { waiting = undefined; gate.release.resolve(); }
 });
-
-async function regrantRestoresProjectedAction(t: TestContext, scope: "project" | "home") {
-  const f = await serveHomeRuntime(t), project = await f.project("Signed permission switch"), pkg = projectPackage(f, project);
-  await pkg.install(projectedNotes(scope, true));
-  const row = async () => scope === "project" ? await pkg.row() : f.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!;
-  const original = await row();
-  const client = scope === "project" ? pkg.client : f.host.homeActionClient(), caller = person(scope === "project" ? project.project_id : null);
-  const invoke = async () => {
-    const view = (await client.discover(caller)).find(item => item.provider.plugin_install_id === original.install_id && item.action.local_id === "notes.list");
-    assert.ok(view?.availability.available, JSON.stringify(view?.availability));
-    return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {});
-  };
-  assert.deepEqual(await invoke(), []);
-  const path = scope === "project" ? "/projects/" + project.project_id + "/api/plugin-trust/permissions/set" : "/api/settings/plugin-permissions/set";
-  const response = await f.request(path, { method: "POST", body: { install_id: original.install_id, permission: PLUGIN_PROJECTS_EXIST_PERMISSION, granted: true } });
-  assert.equal(response.status, 200, await response.clone().text());
-  const permission = (await response.json()).permissions.find((item: { permission: string }) => item.permission === PLUGIN_PROJECTS_EXIST_PERMISSION);
-  assert.equal(permission.granted, true, "the actual permission switch committed a changed grant");
-  const after = await row();
-  assert.deepEqual([after.install_id, after.installation_generation, after.version, after.manifest_digest],
-    [original.install_id, original.installation_generation, original.version, original.manifest_digest], "permission restart retains the release");
-  assert.equal(after.state, "running");
-  assert.deepEqual(await invoke(), [], "the actual sandbox query still runs after regrant");
-}
-
-test("S-94 S-84 project regrant restores a real projected signed action on the same installation", mac, t => regrantRestoresProjectedAction(t, "project"));
-test("S-94 S-84 home regrant restores a real projected signed action on the same installation", mac, t => regrantRestoresProjectedAction(t, "home"));

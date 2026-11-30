@@ -6,8 +6,8 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, DEMO_PROJECT_ID, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-  workspaceReadActions, writerDirectoryCapabilities, writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -15,14 +15,15 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 
 // The project's Runtime pick (BL-372) is registered for every project, whether or not the Host knows folders.
 const runtimeEntries = [projectSettingsCapabilities.runtime, projectSettingsCapabilities.selectRuntime];
-// The Host's reads of a project folder, registered only when the Host knows the folders.
-const workspaceEntries = [workspaceReadActions.git, workspaceReadActions.file];
+// The Host's read of a project folder, registered only when the Host knows the folders. The repository read beside it is the Git plugin's
+// own action since batch 109-2 (`git.inspect`), offered in a project that has Git.
+const workspaceEntries = [workspaceReadActions.file];
 // The project's inputs and output (specs/shared-sources-and-surfaces §3), answered from the Home catalog for every project;
 // the browsing folder is page state and has no action any more (SSC-05).
 const directoryEntries = Object.values(projectDirectoryActions);
-// Git's and the parallel writers' Host side: eight plugin-only actions (PG-035), no longer typed entries.
-const gitHostActions = [prepareGitIndexCapability, prepareGitOperationCapability, readGitOperationsCapability, readGitResultsCapability,
-  ...Object.values(writerDirectoryCapabilities), ...Object.values(writerIntegrationCapabilities)];
+// Git's and the parallel writers' former Host side: actions of the Git plugin since batch 109-2, never typed entries nor the Host's.
+const gitHostActions = [gitActions.prepareIndex, gitActions.prepareOperation, gitActions.operations, gitActions.results,
+  gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare];
 const keys = (entries: readonly HostCapabilityDescriptor[]) => entries.filter(entry => !entry.action)
   .map(({ capability_id, version, operation }) => `${capability_id}@${version}:${operation}`).sort();
 
@@ -31,6 +32,7 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const project = await catalog.createProject({ display_name: "Inventory", actor_id: LOCAL_PERSON_ACTOR_ID });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "git", actor_id: LOCAL_PERSON_ACTOR_ID });
   catalog.close();
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
@@ -42,12 +44,13 @@ test("W3-07-9-01: the assembled Host registers no typed entry and exposes Goals 
     assert.deepEqual(keys([...workspaceEntries, ...directoryEntries]), [], "the workspace and directory entries all carry action metadata");
     assert.deepEqual(keys(host.status().capabilities), [], "the Agent Host's were the last typed entries (R8 batch 4)");
     for (const definition of gitHostActions) {
-      assert.ok(host.status().capabilities.find(row => row.capability_id === definition.capability_id)?.action, `${definition.capability_id} is registered as an action`);
+      assert.ok(definition.action, `${definition.capability_id} is declared as an action`);
+      assert.ok(!host.status().capabilities.some(row => row.capability_id === definition.capability_id), `${definition.capability_id} is the Git plugin's, not the Host's`);
     }
     const user = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const,
       project_id: ref.project_id, permissions: ["goals:read", "goals:write", "projects:settings", "workspace:read"] };
     const workspaceDirectory = await host.actionClient(ref).discover(user);
-    for (const definition of [...workspaceEntries, ...directoryEntries]) {
+    for (const definition of [...workspaceEntries, gitActions.inspect, ...directoryEntries]) {
       assert.ok(workspaceDirectory.some(row => row.capability_id === definition.capability_id && row.availability.available), definition.capability_id);
     }
     const settings = workspaceDirectory.filter(row => row.capability_id.startsWith("projects.settings."));

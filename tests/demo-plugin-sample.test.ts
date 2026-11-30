@@ -205,9 +205,11 @@ test("creating the demo project seeds every built-in plugin surface", async () =
     try {
       const created = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
       assert.equal(created.status, "created");
+      // Git and Diff have no demo content (`demo_seed: false`), so the demo does not add them for themselves; Git still comes with
+      // Coding, whose Manifest turns it on with it (batch 109-2, `enable_with`; optional only means it may be removed alone).
       assert.deepEqual(
         catalog.listProjectPlugins(created.project.project_id),
-        ["coding", "cognia", "dataset", "feed", "form", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
+        ["coding", "cognia", "dataset", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
       );
       catalog.close();
       await startDemoRuntime(created.project.database_path, created.project.project_id, home);
@@ -231,7 +233,7 @@ test("creating the demo project seeds every built-in plugin surface", async () =
       assert.equal(reset.status, "reset");
       assert.deepEqual(
         catalog.listProjectPlugins(reset.project.project_id),
-        ["coding", "cognia", "dataset", "feed", "form", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
+        ["coding", "cognia", "dataset", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
       );
       catalog.close();
       await startDemoRuntime(reset.project.database_path, reset.project.project_id, home);

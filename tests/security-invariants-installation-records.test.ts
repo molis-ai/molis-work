@@ -122,7 +122,9 @@ for (const execution of ["native", "sandbox"] as const) {
     await revoked("after non-retaining reinstall");
   });
 
-  test(`S-45 RAC-473 a Home uninstall drops only its original-file authorizations regardless of retained private data (${execution})`, { timeout: 60_000 }, async t => {
+  // The Home's runtime admits no in-process definition since batch 109-3 (it runs only the Host's own surfaces), so a native Home
+  // installation is no longer something there is; its sandboxed installation still goes through the same uninstall cleanup.
+  if (execution === "sandbox") test(`S-45 RAC-473 a Home uninstall drops only its original-file authorizations regardless of retained private data (${execution})`, { timeout: 60_000 }, async t => {
     const r = rows(t), probe = ownerFilesProbe("recordshome" + execution, "home"), other = ownerFilesProbe("otherhome" + execution, "home"), actions = new ActionService();
     if (execution === "sandbox") { probe.definition.execution = "sandbox"; other.definition.execution = "sandbox"; }
     const valuesOnStart: unknown[] = [], marker = "kept Home private record";
@@ -131,7 +133,7 @@ for (const execution of ["native", "sandbox"] as const) {
       valuesOnStart.push(previous);
       if (previous === null || previous === undefined) storage.set("private-marker", marker);
     };
-    const host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [], fixtures: [], installed: installedByHand });
+    const host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
     r.closeBeforeRemove(() => host.close());
     const runtime = (await host.ready()).runtime, definition = probe.withoutFiles();
     const install = async (discard = false) => {
@@ -182,7 +184,8 @@ for (const execution of ["native", "sandbox"] as const) {
 }
 
 for (const scope of ["project", "home"] as const) for (const execution of ["native", "sandbox"] as const) {
-  const points: Array<"original" | "binding"> = scope === "project" ? ["original", "binding"] : ["original"];
+  // No native Home installation since batch 109-3 (the Home's runtime admits no in-process definition): Home cases run sandboxed only.
+  const points: Array<"original" | "binding"> = scope === "project" ? ["original", "binding"] : execution === "sandbox" ? ["original"] : [];
   // Each title is written out in full, so the security table can name it (the S-20 gate reads a title's literal text).
   const title = scope === "project"
     ? `S-45 S-71 RAC-472 retaining reinstall refuses failed authorization deletion in the same and a new Runtime (${scope}, ${execution})`
@@ -200,7 +203,7 @@ for (const scope of ["project", "home"] as const) for (const execution of ["nati
     const open = async () => {
       if (scope === "project") { project = ownerFilesProject(r.home, probe, projectFile ? { file: projectFile } : {}); projectFile = project.file; return project.platform.runtime; }
       const actions = new ActionService();
-      host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [], fixtures: [], installed: installedByHand });
+      host = new HomePluginHost({ home: r.home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
       return (await host.ready()).runtime;
     };
     const close = async () => { if (project) { await project.close(); project = undefined; } if (host) { await host.close(); host = undefined; } };

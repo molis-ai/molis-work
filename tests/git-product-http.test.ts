@@ -29,6 +29,12 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
   }
   // A request the current state cannot honour is the caller's mistake: 400, and the body names the owner's code (the route answers by kind, not by message).
   const refused = (response: { status: number; body: { code?: string } }, code: string, message?: string) => assert.deepEqual([response.status, response.body.code], [400, code], message ?? JSON.stringify(response.body));
+  // A folder the project does not have (another project's, or one that left this project) is unavailable in Git's own words (batch 109:
+  // `git.workspace_unavailable`, as a review's folder is), and the refusal says the folder is no longer in the project.
+  const leftProject = (response: { status: number; body: { code?: string; error?: string } }, message?: string) => {
+    assert.deepEqual([response.status, response.body.code], [503, "git.workspace_unavailable"], message ?? JSON.stringify(response.body));
+    assert.match(response.body.error ?? "", /已不在当前项目里/, "the refusal says the folder has left the project");
+  };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
     await writeFile(path.join(directory, "note"), "base\n"); await git("add", "."); await git("commit", "-m", "base");
@@ -47,7 +53,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.ok(!JSON.stringify(state.body).includes(directory));
     const input = { workspace_id: ws, path: ["note"], side: "index" };
     assert.equal((await request(api("git", "/diff"), "POST", input, false)).status, 403);
-    refused(await request(api("git", "/diff", projects[1]), "POST", input), "git.invalid");
+    leftProject(await request(api("git", "/diff", projects[1]), "POST", input));
     refused(await request(api("git", "/diff"), "POST", { ...input, path: ["..", "elsewhere"] }), "work.workspace.invalid_path");
     const staged = await request(api("git", "/diff"), "POST", input); assert.equal(staged.status, 200, JSON.stringify(staged));
     assert.equal(staged.body.result.before, "base\n"); assert.equal(staged.body.result.after, "staged\n");
@@ -89,7 +95,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     refused(await saveResult(staleReview), "git.invalid", "pending is not a fixed execution result");
     assert.equal((await request(api("git", "/results"))).body.results.length, 0);
     const pendingRows = await request(reviews("?workspace_id=" + ws));
-    assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /操作后的暂存内容/);
+    assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /批准后的暂存内容/);
     assert.equal((await request(reviews("/decide", projects[1]), "POST", { review_id: staleReview, version: versions.get(staleReview)!, decision: "approve" })).status, 404);
     assert.equal((await request(reviews("?session_id=unrelated"))).body.reviews.length, 0);
     await writeFile(path.join(directory, "note"), "changed after review\n");
@@ -100,7 +106,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await writeFile(indexLock, "another Git operation");
     const lockedResult = await decide(lockedReview);
     assert.equal(lockedResult.body.receipt.effect_settled, false);
-    assert.match(lockedResult.body.receipt.effect_error, /其他操作使用/);
+    // The platform's `publishIndex` takes the index lock and refuses an index another writer holds (`vcs.index_locked`, 109-2).
+    assert.match(lockedResult.body.receipt.effect_error, /暂存区正被别的 Git 操作使用/);
     await rm(indexLock);
     const rejected = await prepare("stage"); assert.equal((await decide(rejected, "reject")).body.receipt.status, "rejected");
     assert.equal((await git("show", ":note")).stdout, "staged\n");
@@ -109,7 +116,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal((await git("show", ":note")).stdout, "changed after review\n");
     assert.equal((await decide(approved)).status, 409, "one decision cannot stage twice");
     assert.equal((await request(api("git", "/results"), "POST", { workspace_id: ws, review_id: approved }, false)).status, 403);
-    refused(await request(api("git", "/results", projects[1]), "POST", { workspace_id: ws, review_id: approved }), "git.invalid");
+    leftProject(await request(api("git", "/results", projects[1]), "POST", { workspace_id: ws, review_id: approved }));
     const forgedResult = await saveResult(approved, { outcome: "failed", summary: "forged", result: { outcome: "denied" } });
     refused(forgedResult, "actions.input_invalid", "the unified input contract rejects caller-supplied outcome fields");
     const savedResult = await saveResult(approved);
@@ -144,9 +151,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal(moved.directories.some(item => item.workspace_id === ws), false, JSON.stringify(moved));
     assert.equal((await decide(authorizationChanged)).body.receipt.effect_settled, false);
     assert.equal((await git("show", ":note")).stdout, "base\n");
-    refused(await saveResult(approved), "git.invalid", "leaving the project prevents further result publication");
-    const revoked = await request(api("git", "/diff"), "POST", input);
-    refused(revoked, "git.invalid");
-    assert.match(revoked.body.error, /已不在当前项目里/, "the refusal says the folder has left the project");
+    leftProject(await saveResult(approved), "leaving the project prevents further result publication");
+    leftProject(await request(api("git", "/diff"), "POST", input));
   } finally { if (server!) await close(); await rm(root, { recursive: true, force: true }); }
 });

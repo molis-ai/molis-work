@@ -82,13 +82,13 @@ test("a failed SDK background read preserves the last actual command observation
   await until("command approval did not appear", () => fixture.reviews.list(DEMO_PROJECT_ID, "pending").length > 0);
   for (const review of fixture.reviews.list(DEMO_PROJECT_ID, "pending")) await fixture.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
   await settle(fixture, started.run.ref); body(await fixture.call("/state"));
-  await until("SYS-15-Q2: the independent observer did not record the command", () => fixture.sessions.backgroundOf(DEMO_PROJECT_ID, "A")?.length === 1);
-  const observed = fixture.sessions.backgroundOf(DEMO_PROJECT_ID, "A"); assert.equal(observed?.length, 1);
+  await until("SYS-15-Q2: the independent observer did not record the command", () => fixture.sessions.backgroundOf("A")?.length === 1);
+  const observed = fixture.sessions.backgroundOf("A"); assert.equal(observed?.length, 1);
   const failed = t.mock.method(fixture.adapter.background!, "read", async () => { throw new Error("SDK background observation unavailable"); });
   const unknown = body<{ sessions: Array<{ session_id: string; background_unreadable: boolean }> }>(await fixture.call("/state"));
-  assert.equal(unknown.sessions.find(row => row.session_id === "A")?.background_unreadable, true); assert.deepEqual(fixture.sessions.backgroundOf(DEMO_PROJECT_ID, "A"), observed);
+  assert.equal(unknown.sessions.find(row => row.session_id === "A")?.background_unreadable, true); assert.deepEqual(fixture.sessions.backgroundOf("A"), observed);
   failed.mock.restore(); const recovered = body<{ sessions: Array<{ session_id: string; background_unreadable: boolean }> }>(await fixture.call("/state"));
-  assert.equal(recovered.sessions.find(row => row.session_id === "A")?.background_unreadable, false); assert.deepEqual(fixture.sessions.backgroundOf(DEMO_PROJECT_ID, "A"), observed);
+  assert.equal(recovered.sessions.find(row => row.session_id === "A")?.background_unreadable, false); assert.deepEqual(fixture.sessions.backgroundOf("A"), observed);
 });
 
 // W2-18-CODING-WAKE-01: a persisted real SDK wait wakes on activation alone, despite four consecutive read failures.

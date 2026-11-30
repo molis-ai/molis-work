@@ -1,6 +1,6 @@
 // SECURITY-INVARIANTS S-53: the Host runs Git for a workspace without executing what the repository configures (hooks, filters,
 // fsmonitor, a submodule's own filters), except in an operation the person approved. This file holds the writer's work tree half,
-// through the package's public entry; reading the repository, preparing a review and the approved operation are in
+// through the Git plugin (batch 109-2, over a stand-in executor); reading the repository, preparing a review and the approved operation are in
 // tests/git-operations.test.ts, because they need the Host's internal functions (docs/system/SECURITY-INVARIANTS.md §2).
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createGitWorktreePort } from "@molis-ai/molis-work-app-local-host";
+import { testWorktreePort as createGitWorktreePort } from "./fixtures/test-vcs.js";
 
 const exec = promisify(execFile);
 
@@ -57,7 +57,7 @@ test("S-53 a writer's work tree is prepared, created, read and removed without a
     Object.assign(process.env, inherited);
     const port = createGitWorktreePort(f.root), preview = await port.preview("safe");
     const created = await port.create("safe", preview.base_commit);
-    assert.equal(await readFile(path.join(f.root, created.directory, "connect.ts"), "utf8"), "const retries = 0;\n", "the work tree is the granted repository's");
+    assert.equal(await readFile(path.join(created.directory, "connect.ts"), "utf8"), "const retries = 0;\n", "the work tree is the granted repository's");
     assert.deepEqual(await port.changes(created), []);
     await port.remove(created);
     assert.deepEqual(await port.list(), []);
@@ -83,7 +83,7 @@ test("S-53 a repository whose files use a content filter gets no writer's work t
 test("S-53 a writer's work tree holding an initialized submodule is not removed, and the submodule's changes stay", async t => {
   const f = await fixture(t);
   const port = createGitWorktreePort(f.root), created = await port.create("held", (await port.preview("held")).base_commit);
-  const directory = path.join(f.root, created.directory), inner = path.join(directory, "inner");
+  const directory = created.directory, inner = path.join(directory, "inner");
   await f.git(directory, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
   await f.git(inner, "config", "filter.inner.clean", await f.helper("inner-filter"));
   await writeFile(path.join(inner, "inner.txt"), "INNER\n");

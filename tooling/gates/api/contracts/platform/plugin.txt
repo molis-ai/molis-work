@@ -436,8 +436,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly user_action?: ActionUserAction;
     readonly project_id: string | null;
     readonly audience: ActionAudience;
-    readonly readable_project_ids?: readonly string[];
     readonly calling_plugin_id?: string;
+    readonly calling_install_id?: string;
     readonly acting_for?: {
         readonly provider_id: string;
         readonly kind: string;
@@ -629,7 +629,6 @@ export interface ActionMetadata {
         readonly role: "context" | "reply";
         readonly subject_kind: string;
     };
-    readonly project_reach?: "person";
     readonly placement_relation?: PlacementRelationDeclaration;
     readonly subject_offer_choices?: readonly SubjectOfferChoice[];
     readonly fragment_offer_choices?: readonly FragmentOfferChoice[];
@@ -3238,7 +3237,6 @@ export interface HomePageSubject {
 }
 
 export interface HomePluginDatabaseDeclaration extends PluginDatabaseDeclaration {
-    readonly project_rows?: PluginProjectRowsDeclaration;
     readonly snapshot_exclusions?: readonly HomeStoreSnapshotExclusion[];
 }
 
@@ -3306,7 +3304,7 @@ export interface HostOfferedOriginalInput {
 
 export interface HostReviewSettledPayload {
     review_id: string;
-    kind: PluginReviewKind;
+    kind: string;
     operation_id: string;
     workspace_id: string;
     outcome: "succeeded" | "failed" | "unknown";
@@ -4157,7 +4155,7 @@ export declare const PUSH_PUT_OUTPUT_TYPE = "molis.push.put.output.v1";
 
 export interface PartitionPluginDatabaseDeclaration extends PluginDatabaseDeclaration {
     readonly pinned_rows?: PluginPinnedRowsDeclaration;
-    readonly deletion?: Pick<PluginProjectRowsDeclaration, "label" | "order">;
+    readonly deletion?: PluginPartitionDeletionDeclaration;
 }
 
 export type PartitionSyncContext = Pick<PluginStartContext, "project_id" | "sync" | "copy"> & {
@@ -4340,7 +4338,6 @@ export interface PluginAgentRunResult {
 
 export interface PluginAppContribution {
     kind: "app";
-    home_source?: PluginIntegrationContribution;
     sync?: readonly import('./plugin-sync.js').PluginSyncBinding[];
     actions?: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionHandlerBinding[];
     action_scenes?: readonly import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneHandlerBinding[];
@@ -4593,6 +4590,9 @@ export interface PluginDependencyDeclaration {
     readonly enable_with?: true;
     readonly optional?: true;
     readonly reason: string;
+    readonly reason_text?: {
+        readonly key: string;
+    };
 }
 
 export type PluginDeployment = "local" | "server";
@@ -4875,6 +4875,8 @@ export interface PluginHostServices {
     readonly scheduler?: import("platform/plugin-scheduler").PluginScheduleClient;
     readonly ownerFiles?: import("platform/plugin-owner-files").PluginOwnerFilesClient;
     readonly terminal?: PluginTerminalClient;
+    readonly vcs?: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsClient;
+    readonly reviews?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient;
     readonly model?: PluginModelClient;
     readonly imageGeneration?: import("platform/plugin-image-generation").PluginImageGenerationClient;
     readonly localTools?: import("platform/plugin-local-tools").PluginLocalToolsClient;
@@ -5299,6 +5301,8 @@ export interface PluginManifest {
     push?: import("platform/plugin-partition").PluginPushDeclaration;
     market?: import("platform/plugin-partition").PluginMarketDeclaration;
     dependencies?: readonly import("platform/plugin-partition").PluginDependencyDeclaration[];
+    vcs?: import("@molis-ai/molis-work-contracts/platform/plugin-vcs").PluginVcsDeclaration;
+    reviews?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsDeclaration;
     person_settings?: import("platform/plugin-partition").PluginPersonSettingsDeclaration;
     state_machines?: readonly import("platform/plugin-state-machines").StateMachineDeclaration[];
     owner_files?: import("platform/plugin-owner-files").PluginOwnerFilesDeclaration;
@@ -5602,9 +5606,13 @@ export interface PluginPackageSigner {
     sign(payload: Uint8Array): Uint8Array;
 }
 
+export interface PluginPartitionDeletionDeclaration {
+    readonly label: string | TextRef;
+    readonly order?: number;
+}
+
 export interface PluginPermissionDeclaration {
     permission: string;
-    required: boolean;
     reason: string;
     reason_text?: TextRef;
     origins?: readonly string[];
@@ -5754,31 +5762,6 @@ export interface PluginProjectRowTransaction {
     compareAndSet(expectedVersion: number, changes: Readonly<PluginSqlRow>): boolean;
 }
 
-export interface PluginProjectRowsDeclaration {
-    readonly label: string | TextRef;
-    readonly order?: number;
-    readonly tables: readonly PluginProjectRowsTable[];
-    readonly artifact_join?: PluginPinnedRowsDeclaration;
-    readonly files?: readonly PluginProjectRowsFiles[];
-}
-
-export interface PluginProjectRowsFiles {
-    readonly table: string;
-    readonly column: string;
-    readonly key?: string;
-    readonly directory: string;
-}
-
-export type PluginProjectRowsTable = {
-    readonly table: string;
-    readonly column: string;
-} | {
-    readonly table: string;
-    readonly column: string;
-    readonly parent: string;
-    readonly key?: string;
-};
-
 export interface PluginProjectStatement {
     readonly sql: string;
     readonly parameters: readonly (null | number | string)[];
@@ -5910,7 +5893,6 @@ export interface PluginRuntimeApi {
         definition: PluginDefinition;
     }): Promise<PluginLifecycleReceipt>;
     grant(installId: string, permissions: string[]): PluginLifecycleReceipt;
-    regrant(installId: string, permission: string, granted: boolean): Promise<PluginLifecycleReceipt>;
     start(installId: string, control?: {
         beforeEffect?: () => Promise<void>;
         assertCurrent?: () => void;
@@ -5932,7 +5914,6 @@ export interface PluginRuntimeApi {
 
 export interface PluginRuntimeDeclaration {
     readonly scope: "home";
-    readonly dual_instance?: true;
 }
 
 export interface PluginRuntimeRepository {
@@ -8965,6 +8946,7 @@ export interface WorkTerminalOpenResult {
     readonly panel_id: string;
     readonly key: string;
     readonly started: boolean;
+    readonly folder_busy?: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginFolderBusyNotice;
 }
 
 export interface WorkTerminalPanelRow {
@@ -9107,7 +9089,6 @@ export declare function actionPermissionDeclarations(definitions: readonly Actio
     readonly permission: string;
 }[], reasonText?: TextRef): {
     permission: string;
-    required: boolean;
     reason: string;
     reason_text?: TextRef;
 }[];

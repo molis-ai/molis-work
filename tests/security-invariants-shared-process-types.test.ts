@@ -20,7 +20,7 @@ const RESEARCH = "com.example.research", WRITING = "com.example.writing", READER
 const EXCERPT = "example.research-excerpt", NOTE = "example.research-note";
 const ACTOR = "tester";
 
-interface Shape { records?: string[]; reads?: string[]; pins?: string[]; read?: boolean }
+interface Shape { records?: string[]; reads?: string[]; pins?: string[] }
 
 /** An installed app plugin of its own publisher: the process item types it records and reads, and the 成果 types it pins. */
 function plugin(id: string, shape: Shape, started: Map<string, PluginHostServices>): PluginDefinition {
@@ -28,7 +28,7 @@ function plugin(id: string, shape: Shape, started: Map<string, PluginHostService
   const types = (list: string[] = []) => list.map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
   return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: id, signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "artifact:write", required: true, reason: "记下材料" }, { permission: "artifact:read", required: shape.read !== false, reason: "读材料" }],
+    permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
     capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: (shape.pins ?? []).map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [] },
     process_items: { produces: types(shape.records), consumes: types(shape.reads) } },
@@ -123,7 +123,7 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
 test("BL375-05 a reader without the read grant is refused, with or without a filter", { timeout: 180_000 }, async t => {
   const p = project(t), started = new Map<string, PluginHostServices>();
   const NO_GRANT = "com.example.no-grant";
-  await p.supervisor.start([entry(plugin(RESEARCH, { records: [EXCERPT] }, started)), entry(plugin(NO_GRANT, { reads: [EXCERPT], read: false }, started))]);
+  await p.supervisor.start([entry(plugin(RESEARCH, { records: [EXCERPT] }, started)), { ...entry(plugin(NO_GRANT, { reads: [EXCERPT] }, started)), grants: ["artifact:write"] }]);
   started.get(RESEARCH)!.processItems!.record(excerpt("research:1", "研究摘录"));
   const denied = started.get(NO_GRANT)!.artifacts!;
   for (const filter of [undefined, { producer_plugin_id: RESEARCH }]) assert.throws(() => denied.listConsumable(filter), { code: "plugin.grant_denied" });

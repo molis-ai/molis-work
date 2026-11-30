@@ -8,7 +8,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
-import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
 const SCHEDULE = "io.molis.work.schedule";
@@ -82,7 +82,7 @@ test("TGA-24 TGA-25 TGA-27 授权与放行 reads once, takes a category back wit
   const { browser } = p;
   // The project's offered categories, and Schedule's installation: its tasks are the ones the page lists.
   const offered = (await p.call<Listed>({ mode: "list" })).categories;
-  const install = readPluginRuntimeRecords(browser.store.db).find(record => record.plugin_id === SCHEDULE && record.state !== "uninstalled")?.install_id;
+  const install = installRecordsOf(browser.store.db).list().find(record => record.plugin_id === SCHEDULE && record.state !== "uninstalled")?.install_id;
   assert.ok(install, "Schedule is installed in the seeded project");
   assert.ok(offered.length >= 2, "the seeded project offers at least two categories");
   const [first, second] = offered as [Category, Category];
@@ -148,7 +148,7 @@ test("FSS-35 cached task grant settings use the current language when reopened",
   const { browser, prefix } = p;
   const offered = (await p.call<Listed>({ mode: "list" })).categories;
   const reminders = offered.find(category => category.provider_id === SCHEDULE && category.group_id === "reminders");
-  const install = readPluginRuntimeRecords(browser.store.db).find(record => record.plugin_id === SCHEDULE && record.state !== "uninstalled")?.install_id;
+  const install = installRecordsOf(browser.store.db).list().find(record => record.plugin_id === SCHEDULE && record.state !== "uninstalled")?.install_id;
   assert.ok(reminders && install);
   await p.call({ mode: "set", plugin_install_id: install, key: "daily", categories: [ref(reminders)], expected_revision: "" });
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=zh&next=" + encodeURIComponent(prefix + "/") }, browser.sessionId));

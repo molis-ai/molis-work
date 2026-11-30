@@ -30,11 +30,11 @@ export const datasetManifest: PluginManifest = {
   publisher: { publisher_id: "molis", signature: "official-dataset-binding" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
-    { permission: "storage:private", required: true, reason: "本机数据表库" },
-    { permission: "artifact:write", required: true, reason: "把数据表存为成果" },
-    { permission: "artifact:read", required: true, reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的数据表" },
+    { permission: "storage:private", reason: "本机数据表库" },
+    { permission: "artifact:write", reason: "把数据表存为成果" },
+    { permission: "artifact:read", reason: "给下一版编号、恢复没存完的固定版本时读回自己固定的数据表" },
     ...DATASET_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read")
-      .map(permission => ({ permission, required: permission !== "model:invoke", reason: "数据表动作使用的读取、编辑或显式模型调用" })),
+      .map(permission => ({ permission, reason: "数据表动作使用的读取、编辑或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(datasetActions), ...Object.values(datasetContentActions)], ACTION_TEXT),
   databases: { partition: DATASET_DATABASE },

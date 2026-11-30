@@ -12,15 +12,16 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from 
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import type { PluginDirectoryReadRequest, PluginDirectoryReadResult } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
-import { deferred, grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, inPartition, partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
 
 const vaultOf = (home: string) => join(home, "vault");
 
 function directoryProbe(name: string) {
-  const probe = homeProbe(name);
+  const probe = partitionProbe(name);
   probe.permissions.push("directory:read");
-  probe.definition.manifest.permissions = [...probe.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder", required: false }];
+  probe.definition.manifest.permissions = [...probe.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder" }];
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   // Offered to plugins too, so a plugin's call reaches the read and the service itself decides (RAC-663).
   probe.ask.action = { ...probe.ask.action, audiences: [...probe.ask.action.audiences, "plugin"] };
@@ -33,17 +34,23 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const a = directoryProbe("directorya"), b = directoryProbe("directoryb");
   let chosen: string | null = null, prompt = "", picks = 0;
   let choose = async () => chosen;
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [a.definition, b.definition] } }, { chooseDirectory: async title => {
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [a.definition, b.definition] } }, { chooseDirectory: async title => {
     picks++; prompt = title ?? ""; const path = await choose(); return path ? { status: "picked", path } : { status: "cancelled" };
   } });
-  await grantHomeProbe(f.host, a); await grantHomeProbe(f.host, b);
+  // Both probes run in each partition, as members of its main-library group instance (batch 109-3): a grant is chosen in a project, and
+  // the person's calls reach the probes there. `space` is that project unless a test names another.
+  const space = await f.project("Directory"), at = `/projects/${space.project_id}`;
+  const regrant = (probe: typeof a, project = space) => grantPartitionFixture(f.host, project, probe.id, probe.permissions);
+  await regrant(a); await regrant(b);
   const vault = join(f.home, "vault"), outside = join(f.home, "outside"); mkdirSync(vault); mkdirSync(outside);
   writeFileSync(join(vault, "inside.md"), "inside"); writeFileSync(join(outside, "secret.md"), "secret"); symlinkSync(outside, join(vault, "escape")); chosen = vault;
-  const select = (prefix = "", body: unknown = { plugin_id: a.id }) => f.request(prefix + "/api/host/directory-grants", { method: "POST", body });
-  const read = async (probe = a, caller = person(probe.permissions), project?: Awaited<ReturnType<typeof f.project>>) => JSON.parse(
-    await (project ? f.host.actionClient(project.reference) : f.host.homeActionClient()).invoke<string>(caller, probe.ask, {})) as PluginDirectoryReadResult;
+  const select = (prefix = at, body: unknown = { plugin_id: a.id }) => f.request(prefix + "/api/host/directory-grants", { method: "POST", body });
+  const caller = (probe = a) => person(probe.permissions, space.project_id);
+  const read = async (probe = a, context = caller(probe), project = space) => JSON.parse(
+    await f.host.actionClient(project.reference).invoke<string>(context, probe.ask, {})) as PluginDirectoryReadResult;
   const listed = () => directoryForHome(f.home).list();
-  return { ...f, a, b, vault, select, read, listed, choice: (next: () => Promise<string | null>) => { choose = next; }, prompt: () => prompt, picks: () => picks };
+  const platform = async () => (await grantPartitionFixture(f.host, space, a.id)).platform;
+  return { ...f, a, b, space, at, regrant, caller, platform, vault, select, read, listed, choice: (next: () => Promise<string | null>) => { choose = next; }, prompt: () => prompt, picks: () => picks };
 }
 
 test("S-83 SYS-15 OS selection is the only grant source; real Runtime reads reject traversal, symlinks and other identities", async t => {
@@ -61,7 +68,7 @@ test("S-83 SYS-15 OS selection is the only grant source; real Runtime reads reje
   f.a.reading({ grant_id: grant.grant_id, path: ["inside.md"], kind: "bytes" });
   assert.deepEqual(await f.read(), { outcome: "bytes", data: Buffer.from("inside").toString("base64"), bytes: 6 });
   f.b.reading({ grant_id: grant.grant_id }); assert.equal((await f.read(f.b)).outcome, "denied");
-  assert.equal((await f.read(f.a, { ...person(f.a.permissions), actor_id: "another-person" })).outcome, "denied");
+  assert.equal((await f.read(f.a, { ...f.caller(), actor_id: "another-person" })).outcome, "denied");
   assert.equal((await f.a.contexts.at(-1)!.services!.directory!.read({ grant_id: grant.grant_id })).outcome, "denied", "outside a Runtime invocation");
   f.choice(async () => "relative"); assert.equal((await f.select()).status, 400);
   f.choice(async () => join(f.vault, "escape")); assert.equal((await f.select()).status, 400);
@@ -70,15 +77,16 @@ test("S-83 SYS-15 OS selection is the only grant source; real Runtime reads reje
 // RAC-664: a new activation of the same installation (a restart, an upgrade) keeps the person's grant (user 2026-10-25, decision 3).
 test("S-83 SYS-15 RAC-664 grants stay in the selected project, go with its deletion, and outlive a new activation", async t => {
   const f = await fixture(t), p = await f.project("Directory owner"), q = await f.project("Other project");
+  await f.regrant(f.a, p); await f.regrant(f.a, q);
   const response = await f.select(`/projects/${p.project_id}`); assert.equal(response.status, 200, await response.clone().text());
   const grant = await response.json(); f.a.reading({ grant_id: grant.grant_id });
   assert.equal((await f.read(f.a, person(f.a.permissions, p.project_id), p)).outcome, "directory");
   assert.equal((await f.read(f.a, person(f.a.permissions, q.project_id), q)).outcome, "denied");
-  assert.equal((await f.read()).outcome, "denied");
+  assert.equal((await f.read()).outcome, "denied", "nor in a third project");
   await projectDeletedHooksFor(f.home).clear("directory-grants", p.project_id);
   assert.equal((await f.read(f.a, person(f.a.permissions, p.project_id), p)).outcome, "denied");
-  const homeGrant = await (await f.select()).json(); f.a.reading({ grant_id: homeGrant.grant_id });
-  await grantHomeProbe(f.host, f.a);
+  const spaceGrant = await (await f.select()).json(); f.a.reading({ grant_id: spaceGrant.grant_id });
+  await f.regrant(f.a);
   assert.equal((await f.read()).outcome, "directory", "same installation, new activation: the grant stands until the person takes it back");
 });
 
@@ -88,11 +96,12 @@ test("S-83 SYS-15 cancel, revoke and project deletion during selection cannot cr
   const entered = deferred(), release = deferred();
   f.choice(async () => { entered.resolve(); await release.promise; return f.vault; });
   const pending = f.select(); await entered.promise;
-  const platform = await f.host.homePlugins!.ready(); platform.supervisor.revoke(f.a.id); release.resolve();
+  const platform = await f.platform(); platform.supervisor.revoke(f.a.id); release.resolve();
   assert.equal((await pending).status, 403);
   await platform.supervisor.enable(f.a.id);
-  await grantHomeProbe(f.host, f.a);
+  await f.regrant(f.a);
   const project = await f.project("Deleted during selection"), began = deferred(), done = deferred();
+  await f.regrant(f.a, project);
   const service = directoryForHome(f.home);
   const waiting = service.select({ plugin_id: f.a.id, actor_id: person([]).actor_id, project_id: project.project_id }, async () => {
     began.resolve(); await done.promise; return { status: "picked", path: f.vault };
@@ -118,12 +127,12 @@ for (const invalidation of ["cancel", "revoke", "withdraw"] as const) {
     });
     syncBuiltinESMExports(); t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
     const controller = new AbortController();
-    const pending = f.read(f.a, { ...person(f.a.permissions), signal: controller.signal });
+    const pending = f.read(f.a, { ...f.caller(), signal: controller.signal });
     const rejected = assert.rejects(pending);
     try {
       await entered.promise;
       if (invalidation === "cancel") controller.abort(new Error("directory read cancelled"));
-      else if (invalidation === "revoke") (await f.host.homePlugins!.ready()).supervisor.revoke(f.a.id);
+      else if (invalidation === "revoke") (await f.platform()).supervisor.revoke(f.a.id);
       else assert.equal((await f.request(`/api/host/directory-grants/grant/${grant.grant_id}`, { method: "DELETE" })).status, 200);
     } finally { release.resolve(); }
     await rejected;
@@ -149,12 +158,12 @@ test("S-83 RAC-662 the person takes a grant back at once, and only on the platfo
     assert.notEqual((await f.request(path, { method })).status, 200, `${method} from a project page`);
   }
   assert.equal((await f.request("/api/host/directory-grants/other/x", { method: "DELETE" })).status, 400);
-  const page = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: f.a.id } });
+  const page = await f.request(f.at + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: f.a.id } });
   assert.equal(page.status, 200, await page.clone().text());
   const headers = { "x-molis-plugin-page": (await page.json()).page_id as string };
   for (const [path, method] of [["/api/host/directory-grants", "GET"], [`/api/host/directory-grants/grant/${grant.grant_id}`, "DELETE"],
     [`/api/host/directory-grants/plugin/${encodeURIComponent(f.a.id)}`, "DELETE"]] as const) {
-    assert.equal((await f.request(path, { method, headers })).status, 403, `${method} ${path} from a Home plugin's page`);
+    assert.equal((await f.request(path, { method, headers })).status, 403, `${method} ${path} from a plugin's page`);
   }
   assert.equal((await f.listed()).length, 1, "the page took nothing back");
   const listed = await (await f.request("/api/host/directory-grants")).json();
@@ -182,7 +191,8 @@ test("S-83 PG049-STATUS-01 settings observes current identity and keeps prior re
   const fresh = await (await f.request("/api/host/directory-grants")).json();
   assert.equal(fresh.grants[0].directory_status, "current");
   assert.equal(fresh.grants[0].read_count, 0);
-  // A Home-level plugin's grant holds no project but is not one for every space: only a per-partition plugin's is (batch 108).
+  // A grant of a plugin in the partition's main-library group is that project's, not one for every space: only a per-partition plugin's is (batch 108).
+  assert.equal(fresh.grants[0].project_id, f.space.project_id);
   assert.equal(fresh.grants[0].every_space, false);
   assert.deepEqual(notices(f.home), []);
   assert.equal((await f.read()).outcome, "directory");
@@ -251,11 +261,11 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
   const f = await fixture(t), grant = await (await f.select()).json();
   f.a.reading({ grant_id: grant.grant_id, path: ["inside.md"], kind: "text" });
   assert.equal((await f.read()).outcome, "text");
-  assert.equal((await f.read(f.a, { ...person(f.a.permissions), audience: "mcp", actor_id: "mcp-client" })).outcome, "text", "an MCP client acting for the person (user 2026-10-25, B)");
+  assert.equal((await f.read(f.a, { ...f.caller(), audience: "mcp", actor_id: "mcp-client" })).outcome, "text", "an MCP client acting for the person (user 2026-10-25, B)");
   f.a.reading({ grant_id: grant.grant_id, path: ["..", "outside", "secret.md"], kind: "text" });
   assert.equal((await f.read()).outcome, "denied", "outside the folder");
   f.a.reading({ grant_id: grant.grant_id, path: ["inside.md"], kind: "text" });
-  assert.equal((await f.read(f.a, { ...person(f.a.permissions), actor_id: "another-person" })).outcome, "denied");
+  assert.equal((await f.read(f.a, { ...f.caller(), actor_id: "another-person" })).outcome, "denied");
   f.b.reading({ grant_id: grant.grant_id, path: ["inside.md"], kind: "text" });
   assert.equal((await f.read(f.b)).outcome, "denied");
   // Another plugin calling this one's action is not a source the person allowed; the installation's own call (its scheduled wake-up) is.
@@ -282,21 +292,23 @@ test("S-83 RAC-663 a background caller reads with the grant; every read is recor
 // RAC-666: a kept job is one call for its whole life; its reads are told again in each hour. Its call to the installation's own
 // plugin-audience action (what a scheduled wake-up is) reads as the installation's own background work.
 test("S-83 RAC-666 a kept background job reads with the grant, and the person is told again in each hour it reads", async t => {
-  const job = jobProbe("directoryjob"), own = { ...job.note, capability_id: "directoryjob.read-own" };
+  const job = inPartition(jobProbe("directoryjob", "project")), own = { ...job.note, capability_id: "directoryjob.read-own" };
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   job.permissions.push("directory:read");
   job.definition.manifest = { ...job.definition.manifest, actions: [...job.definition.manifest.actions!, own],
-    permissions: [...job.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder", required: false }] };
+    permissions: [...job.definition.manifest.permissions, { permission: "directory:read", reason: "Read a selected folder" }] };
   const start = job.definition.start;
   job.definition.start = async context => {
     const contribution = await start(context);
     if (contribution.kind !== "app") throw new Error("the job probe contributes an app");
     return { ...contribution, actions: [...contribution.actions!, { ...own, handle: async () => JSON.stringify(await context.services!.directory!.read(request)) }] };
   };
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [job.definition] } }, { chooseDirectory: async () => ({ status: "picked", path: vaultOf(f.home) }) });
-  await grantHomeProbe(f.host, job);
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [job.definition] } }, { chooseDirectory: async () => ({ status: "picked", path: vaultOf(f.home) }) });
+  // The job's plugin runs in each partition (batch 109-3): its folder is chosen, and its job kept, in a project.
+  const project = await f.project("Directory job");
+  await grantPartitionFixture(f.host, project, job.id, job.permissions);
   mkdirSync(vaultOf(f.home)); writeFileSync(join(vaultOf(f.home), "inside.md"), "inside");
-  const grant = await (await f.request("/api/host/directory-grants", { method: "POST", body: { plugin_id: job.id } })).json();
+  const grant = await (await f.request(`/projects/${project.project_id}/api/host/directory-grants`, { method: "POST", body: { plugin_id: job.id } })).json();
   request = { grant_id: grant.grant_id, path: ["inside.md"], kind: "text" };
   const outcomes: string[] = [];
   job.behavior.work = async context => {
@@ -308,7 +320,7 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
       t.mock.timers.tick(61 * 60_000); await read();
     } finally { t.mock.timers.reset(); }
   };
-  assert.equal(await f.host.homeActionClient().invoke(person(job.permissions), job.keep, { id: "scan" }), "kept");
+  assert.equal(await f.host.actionClient(project.reference).invoke(person(job.permissions, project.project_id), job.keep, { id: "scan" }), "kept");
   await job.kept[0]!.done;
   assert.deepEqual(outcomes, ["text", "text", "text", "text"]);
   const [listed] = await directoryForHome(f.home).list();
@@ -331,13 +343,15 @@ test("S-83 RAC-665 a folder moved, swapped or replaced by a link is no longer th
 test("S-83 RAC-664 a disabled installation reads nothing, an uninstall takes its grants", async t => {
   const f = await fixture(t), grant = await (await f.select()).json();
   f.a.reading({ grant_id: grant.grant_id });
-  const platform = await f.host.homePlugins!.ready();
-  assert.equal((await f.request(`/api/plugins/${f.a.id}/disable`, { method: "POST", body: {} })).status, 200);
+  const platform = await f.platform();
+  // Switched off the way the retired Home route did it (a fixture is no catalog plugin a project can take off): its activation revoked, then stopped.
+  platform.supervisor.revoke(f.a.id); await platform.runtime.stop(platform.supervisor.state(f.a.id)!.install_id!);
   await assert.rejects(f.read(), (error: unknown) => error instanceof Error && "code" in error && ["actions.missing", "actions.stopped", "actions.provider_changed", "actions.plugin_unavailable"].includes(String(error.code)), "a disabled plugin's action is not called");
   assert.equal((await f.listed()).length, 1, "the grant waits for the next activation");
-  await platform.supervisor.enable(f.a.id); await grantHomeProbe(f.host, f.a);
+  await platform.supervisor.enable(f.a.id); await f.regrant(f.a);
   assert.equal((await f.read()).outcome, "directory");
-  await platform.runtime.uninstall(f.host.homePlugins!.installation(f.a.id)!.install_id, { retain_private_data: true });
+  await platform.runtime.uninstall(platform.supervisor.state(f.a.id)!.install_id!, { retain_private_data: true });
+
   assert.deepEqual(await f.listed(), [], "kept data does not keep a directory grant");
 });
 

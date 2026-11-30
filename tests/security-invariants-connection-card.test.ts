@@ -1,4 +1,3 @@
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -11,11 +10,12 @@ import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/p
 import type { SandboxPluginContract } from "@molis-ai/molis-work-contracts/platform/plugin-sandbox";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
-import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { mac, person as installer, ref } from "./fixtures/home-sandbox.js";
+import { connectionsProbe } from "./fixtures/connections-runtime.js";
+import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { mac, operate, operationsOf, person as installer, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-plugin-connection-card (docs/system/security-invariants/S-plugin-connection-card.md), the Host's half of the in-place connection card (specs/assistant-service-connections/spec.md
 // §13.5 C2, C3; ASC-68): the trusted shell writes through `POST /api/host/plugin-page-connection` with the outer document's page header.
@@ -29,21 +29,22 @@ const BEARER_VALUE = "fixture-bearer-value-for-connection-card";
 const IMAGE_KEY = "fixture-image-key-for-connection-card";
 const MANAGEMENT = ["connectors:management:read", "connectors:management:write"];
 
-/** A Home plugin with image generation (`image_generation`), and one action that binds its `cover` target at an address it names. */
+/** A plugin with image generation (`image_generation`), run per partition, and one action that binds its `cover` target at an address it names. */
 function imageProbe(name: string) {
   const id = `com.example.${name}`, declaration = { store_name: name, read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
   const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
-    title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "home", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
+    title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"], additionalProperties: false } } };
   const definition: PluginDefinition = { manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "连接卡测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
-    // The image namespace is a store the Home registers as this plugin's own; a fixture's library is how a test gets one.
-    databases: { home: { store_name: name, version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
+    // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
+    // declared namespace in the Home's connections (they follow the person).
+    databases: { partition: { store_name: name, version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
       schema: "CREATE TABLE covers (id INTEGER PRIMARY KEY);" } },
   }, async start(context) {
     contexts.push(context);
@@ -69,12 +70,10 @@ function records(home: string): string {
   } finally { db.close(); }
 }
 
-/** Grants an installed Home fixture these permissions, as the person would, and restarts it so its pages carry them. */
-async function grant(host: Awaited<ReturnType<typeof serveHomeRuntime>>["host"], plugin_id: string, permissions: readonly string[]) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(plugin_id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, [...permissions]);
-  await platform.supervisor.restart(plugin_id);
+/** Grants a fixture running in the project these permissions, as the person would, and restarts it so its pages carry them. */
+async function grant(host: Awaited<ReturnType<typeof serveHomeRuntime>>["host"], project: Parameters<typeof partitionInstallation>[1], plugin_id: string, permissions: readonly string[]) {
+  const { platform, install, regrant } = await partitionInstallation(host, project, plugin_id);
+  await regrant(permissions);
   return platform.runtime.get(install.install_id)!;
 }
 
@@ -82,13 +81,17 @@ async function cardHome(t: TestContext) {
   const recordsProbe = connectionsProbe("cardrecords", { binding: "per_record" }), whole = connectionsProbe("cardwhole"), second = connectionsProbe("cardsecond");
   const ungranted = connectionsProbe("cardungranted"), ungrantedRecords = connectionsProbe("cardungrantedrecords", { binding: "per_record" });
   const images = imageProbe("cardimages"), imagesUngranted = imageProbe("cardimagesungranted");
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [recordsProbe.definition, whole.definition, second.definition, ungranted.definition,
+  // Every probe runs in the project's partition (batch 109-3); the page, the card and the grants are that project's.
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [recordsProbe.definition, whole.definition, second.definition, ungranted.definition,
     ungrantedRecords.definition, images.definition, imagesUngranted.definition] } });
-  const installs = { records: (await grantConnections(f.host, recordsProbe)).install, whole: (await grantConnections(f.host, whole)).install,
-    second: (await grantConnections(f.host, second)).install, images: await grant(f.host, images.id, images.permissions) };
-  const members = [recordsProbe, whole, second, ungranted, ungrantedRecords, images, imagesUngranted].map(probe => probe.id);
-  const project = await f.project("Connection card", members), other = await f.project("Connection card elsewhere", members);
+  const project = await f.project("Connection card"), other = await f.project("Connection card elsewhere");
   const prefix = `/projects/${project.project_id}`;
+  await f.host.inspectActions(person([], project.project_id), project.reference);
+  const installs = { records: await grant(f.host, project, recordsProbe.id, recordsProbe.permissions), whole: await grant(f.host, project, whole.id, whole.permissions),
+    second: await grant(f.host, project, second.id, second.permissions), images: await grant(f.host, project, images.id, images.permissions) };
+  // Install means grant, so every probe starts holding all it declares; the "ungranted" ones are narrowed to their private storage through
+  // the Runtime's own grant() (no person-facing switch exists) to prove the card asks the installation's grant, not only its declaration.
+  for (const probe of [ungranted, ungrantedRecords, imagesUngranted]) await grant(f.host, project, probe.id, ["storage:private"]);
   const open = async (plugin_id: string) => {
     const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id } });
     assert.equal(opened.status, 200, await opened.clone().text());
@@ -99,7 +102,7 @@ async function cardHome(t: TestContext) {
   const token = (displayName: string, serviceId = "github") => withConnectorConnections(f.home, store => store.createToken({ serviceId, displayName, token: `${BEARER_VALUE}-${displayName}` }));
   const recordScope = (record_key: string) => pluginBindingScope({ install_id: installs.records.install_id, project_id: project.project_id, record_key });
   const bound = (scope: string, plugin_id: string, slot = "github") => withConnectorConnections(f.home, store => store.binding(scope, plugin_id, slot)?.connection_id ?? null);
-  return { f, project, other, prefix, open, card, token, recordScope, bound, installs, probes: { records: recordsProbe, whole, second, ungranted, ungrantedRecords, images, imagesUngranted } };
+  return { f, project, other, prefix, open, card, token, recordScope, bound, installs, grant: (probe: { id: string; permissions: readonly string[] }) => grant(f.host, project, probe.id, probe.permissions), probes: { records: recordsProbe, whole, second, ungranted, ungrantedRecords, images, imagesUngranted } };
 }
 
 async function refusedWith(response: Response, status: number, code: string) {
@@ -146,7 +149,8 @@ test("S-plugin-connection-card ASC-68 C3-3 only the outer document's page header
   const target = { kind: "slot", slot_id: "github", record_key: "source-1" }, bind = { operation: "bind", target, connection_id: account.connection_id };
   const before = records(c.f.home);
   // The child's fetch bridge carries `x-molis-plugin-page` and drops the outer header; neither it, nor both, nor none reach the route.
-  for (const headers of [{}, { "x-molis-plugin-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }]) {
+  const variants: Record<string, string>[] = [{}, { "x-molis-plugin-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }];
+  for (const headers of variants) {
     assert.equal((await c.card(page, bind, headers)).status, 403, JSON.stringify(headers));
   }
   // The page's project only: the same page from another project's path is refused.
@@ -183,8 +187,8 @@ test("S-plugin-connection-card ASC-68 C3-6 a key saved on the card goes only to 
   assert.equal(withConnectorConnections(c.f.home, store => store.targetOrigin(id)), "https://images.example.test", "the key is pinned to the origin the card showed");
   assert.equal(c.bound("home", c.probes.images.declaration.store_name, "cover"), id);
   // The plugin then binds the same connection at another address: refused by the pin, and the target there stays unbound.
-  const pinned = records(c.f.home), caller = person(c.probes.images.permissions);
-  await assert.rejects(c.f.host.homeActionClient().invoke(caller, c.probes.images.rebind, { base_url: "https://elsewhere.example.test/v1", connection_id: id }),
+  const pinned = records(c.f.home), caller = person(c.probes.images.permissions, c.project.project_id);
+  await assert.rejects(c.f.host.actionClient(c.project.reference).invoke(caller, c.probes.images.rebind, { base_url: "https://elsewhere.example.test/v1", connection_id: id }),
     { code: "connector.connection.service_mismatch" });
   // The card refuses the same: a connection pinned to another origin is not put on this target.
   const elsewhere = { ...target, base_url: "https://elsewhere.example.test/v1" };
@@ -231,7 +235,7 @@ test("S-plugin-connection-card ASC-68 C3-8 after the page is closed or its plugi
   const closed = await c.open(c.probes.records.id);
   assert.equal((await c.f.request(`${c.prefix}/api/host/plugin-pages/${closed}`, { method: "DELETE", body: {} })).status, 200);
   const restarted = await c.open(c.probes.records.id);
-  await grantConnections(c.f.host, c.probes.records);
+  await c.grant(c.probes.records);
   const before = records(c.f.home);
   for (const page of [closed, restarted]) {
     for (const body of [bind, { operation: "read", target }, { operation: "prepare", target }]) assert.equal((await c.card(page, body)).status, 403);
@@ -280,57 +284,84 @@ test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is
   assert.equal(withConnectorConnections(c.f.home, store => store.targetOrigin(pinned.connection_id)), null, "the existing key was not pinned");
 });
 
-/** A signed package installed in the Home that asks for image connections (S-91), in its contract's effects only. */
+/** A signed package that asks for image connections (S-91), in its contract's effects only. */
 function imagePackage() {
   return signedPackage(newPublisher(), (files, manifest) => {
     const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
     contract.operations.find(operation => operation.id === "notes.add")!.effects = { storage: ["read", "write"], imageGeneration: ["read", "bind"], networkDomains: ["images.example.com"] };
+    // The package's own read of its image slot, through the broker and the Host's client of this project's instance (batch 109: no Home needed).
+    contract.operations.push({ id: "images.state", kind: "query", input: { type: "object", properties: {}, required: [], additionalProperties: false },
+      output: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"], additionalProperties: false },
+      effects: { imageGeneration: ["read"], networkDomains: ["images.example.com"] }, errors: [], examples: [{ input: {}, output: { available: false, has_key: false } }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
+    files[SANDBOX_PACKAGE_FILES.entrypoint] += `\nObject.assign(operations, { 'images.state': async (_input, sdk) => {
+      const state = await sdk.imageGeneration.inspect({ slot_id: 'main', base_url: 'https://images.example.com/v1' });
+      return { available: state.available, has_key: state.has_key };
+    } });\n`;
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
-      runtime: { scope: "home" }, effects: effectsFromContract(contract) }));
+      effects: effectsFromContract(contract) }));
   });
 }
 
-test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package's card binds under the namespace the Host derives, and only once the person granted its image write", mac, async t => {
+test("S-plugin-connection-card ASC-68 C3-1 S-91 a sandboxed package in a project gets image generation; its card binds under the namespace the Host derives, and only while its installation holds image write", mac, async t => {
+  // The package is installed into the project (batch 109-3: no Home scope for a signed package); its pages and card are that project's, and
+  // since the user decision of 2026-11-28 its project instance is given the person's image connections like any plugin there.
   const h = await openTestHome(t), project = await h.createProject("Sandbox connection card");
   const client = h.host.actionClient(project.reference);
   const preview = await client.invoke(installer(project.project_id), ref(pluginInstallActions.preview), { bundle: imagePackage() }) as { preview_id: string };
   await client.invoke(installer(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
-  await addProjectPlugin(h.web, project.project_id, PACKAGE_PLUGIN_ID);
-  const install_id = h.host.homePlugins!.installation(PACKAGE_PLUGIN_ID)!.install_id, prefix = `/projects/${project.project_id}`;
+  const installed = await client.invoke(installer(project.project_id), ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string }> };
+  const install_id = installed.plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID)!.install_id, prefix = `/projects/${project.project_id}`;
   const post = (path: string, body: unknown, headers: Record<string, string> = {}, routePrefix = prefix) => fetch(h.origin + routePrefix + path, { method: "POST", body: JSON.stringify(body),
     headers: { origin: h.origin, "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID(), "x-molis-work-control-token": h.controlToken, ...headers } });
-  const open = async (routePrefix = prefix) => {
-    const opened = await post("/api/host/plugin-pages", { plugin_id: PACKAGE_PLUGIN_ID }, {}, routePrefix);
+  const open = async () => {
+    const opened = await post("/api/host/plugin-pages", { plugin_id: PACKAGE_PLUGIN_ID });
     assert.equal(opened.status, 200, await opened.clone().text());
     return (await opened.json() as { page_id: string }).page_id;
   };
-  const save = (page: string, routePrefix = prefix, slot_id = "main") => post(PATH, { operation: "save_key", target: { kind: "image", slot_id, base_url: "https://images.example.com/v1" }, api_key: IMAGE_KEY },
-    { "x-molis-context-page": page }, routePrefix);
-  const bound = () => withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), "main")?.connection_id ?? null);
-  // Installed, not yet approved: the derived write permission is declared and not granted, so no card.
+  const save = (page: string, slot_id = "main") => post(PATH, { operation: "save_key", target: { kind: "image", slot_id, base_url: "https://images.example.com/v1" }, api_key: IMAGE_KEY },
+    { "x-molis-context-page": page });
+  const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), slot)?.connection_id ?? null);
+  /** The package's own `images.state`: its code asks `sdk.imageGeneration.inspect` through the broker of the project instance, as the person. */
+  const state = async () => {
+    const caller = { ...installer(project.project_id), permissions: [SANDBOX_IMAGE_PERMISSIONS.read] };
+    return operate(client, caller, await operationsOf(client, caller), "images.state", {});
+  };
+  // Install means grant: the derived image write is held from install. An installation narrowed without it (through the Runtime's own grant();
+  // no person-facing switch exists) gets no card.
+  const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
+  assert.ok(platform.runtime.get(install_id).grants.includes(SANDBOX_IMAGE_PERMISSIONS.write), "installing granted the derived image write");
+  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, false);
   const before = records(h.home);
   await refusedWith(await save(await open()), 403, "host.connection_need.not_granted");
-  await refusedWith(await save(await open(""), ""), 403, "host.connection_need.not_granted");
   assert.equal(records(h.home), before);
-  const platform = await h.host.homePlugins!.ready();
-  await platform.runtime.regrant(install_id, SANDBOX_IMAGE_PERMISSIONS.write, true);
-  // The Home entry has no project prefix. Closing its trusted page cancels the card and leaves the namespace unbound.
-  const closed = await open("");
-  const closedResponse = await fetch(h.origin + "/api/host/plugin-pages/" + closed, { method: "DELETE",
+  await setInstallGrant(platform.runtime, install_id, SANDBOX_IMAGE_PERMISSIONS.write, true);
+  // Nothing the person set up yet: the package sees no key and nothing to generate with.
+  assert.deepEqual(await state(), { available: false, has_key: false });
+  // Closing its trusted page cancels the card and leaves the namespace unbound.
+  const closed = await open();
+  const closedResponse = await fetch(h.origin + prefix + "/api/host/plugin-pages/" + closed, { method: "DELETE",
     headers: { origin: h.origin, "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID(), "x-molis-work-control-token": h.controlToken }, body: "{}" });
   assert.equal(closedResponse.status, 200, await closedResponse.clone().text());
-  assert.equal((await save(closed, "")).status, 403);
+  assert.equal((await save(closed)).status, 403);
   assert.equal(bound(), null);
   assert.equal(records(h.home), before);
-  const saved = await save(await open(""), "");
+  const saved = await save(await open());
   assert.equal(saved.status, 200, await saved.clone().text());
   const id = bound();
   assert.ok(id, "bound under the namespace derived from the installation, not any name the package gave");
   assert.equal(withConnectorConnections(h.home, store => store.targetOrigin(id)), "https://images.example.com", "pinned to the origin the card showed");
-  const inProject = await save(await open(), prefix, "cover");
-  assert.equal(inProject.status, 200, await inProject.clone().text());
-  assert.ok(withConnectorConnections(h.home, store => store.binding("home", sandboxImageNamespace(install_id), "cover")?.connection_id));
+  assert.deepEqual(await state(), { available: true, has_key: true }, "the package's own read sees the key the person saved for it");
+  const cover = await save(await open(), "cover");
+  assert.equal(cover.status, 200, await cover.clone().text());
+  assert.ok(bound("cover"));
+  // Uninstalled from the project without keeping its data, and installed nowhere else: its image slots go, the person's key stays (S-91).
+  const trust = `${prefix}/api/plugin-trust`;
+  const { plugins } = await h.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Record<string, unknown> }> }>(trust + "/overview");
+  const target = plugins.find(row => row.plugin_id === PACKAGE_PLUGIN_ID)?.uninstall_target;
+  await h.web.post(`${trust}/installed/uninstall`, { plugin_id: PACKAGE_PLUGIN_ID, keep_data: false, ...(target ? { target } : {}) });
+  assert.deepEqual([bound(), bound("cover")], [null, null], "no slot of the uninstalled package is bound");
+  assert.equal(withConnectorConnections(h.home, store => store.targetOrigin(id)), "https://images.example.com", "the person's key is still there");
 });
 
 test("S-plugin-connection-card ASC-68 C3-9 asking for a card writes nothing, and a cancelled login leaves no binding", { timeout: 120_000 }, async t => {

@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
-import { writerIntegrationCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
@@ -62,7 +62,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     assert.equal(byId.a.state, "waiting-approval");
     // SYS15-Q1: query projections carry current plan holders without changing the stored session.
     assert.deepEqual(byId.a.steps, { mine: 1, subtasks: 1, unowned: 0 });
-    assert.equal(sessions.stepsOf(DEMO_PROJECT_ID, "a"), null);
+    assert.equal(sessions.stepsOf("a"), null);
     assert.equal(byId.b.steps, undefined);
     assert.equal(byId.b.state, "idle"); assert.equal(byId.b.checkpoint_busy, true);
     assert.equal(byId.c.state, "reconcile-required", "an unreadable session is never shown as safe to continue");
@@ -75,7 +75,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     // A request after the others have been answered starts a fresh read.
     await state();
     assert.equal(reads, 3);
-    assert.equal(sessions.stepsOf(DEMO_PROJECT_ID, "a"), null, "polling never persists the projected steps");
+    assert.equal(sessions.stepsOf("a"), null, "polling never persists the projected steps");
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -99,7 +99,7 @@ async function harness(initial: Entry[]) {
   const world = { runtimes: initial, noLetters: false, created: 0 };
   // Reading a child's result is the Host's action (PG-035): it answers an empty view, and the call is recorded with the others.
   const actions = fakeWriterActions(pluginActions(store, DEMO_PROJECT_ID), definition => {
-    if (definition.capability_id !== writerIntegrationCapabilities.read.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
+    if (definition.capability_id !== gitActions.integrationRead.capability_id) throw new Error(`Unexpected action ${definition.capability_id}`);
     return { workspace_id: "work", worktree_id: "child", source_path: root + "-child", target_path: root, branch: "writer/child", base_commit: "abc123", files: [] };
   }, calls);
   const letter = (input: Wording, state: AgentSessionMessage["state"]): AgentSessionMessage => ({ message_id: "m1", audience: "people", kind: "request",
@@ -248,9 +248,9 @@ test("PG-054 integrating a child's work needs sub-agents in the session's own Ru
     const none = await h.call("/sessions/a/runs/r1/subagents/c1/integration");
     assert.equal(none.status, 400, JSON.stringify(none.body));
     assert.match(none.body.error, /没有可合并的子任务/);
-    assert.equal(h.made(writerIntegrationCapabilities.read).length, 0);
+    assert.equal(h.made(gitActions.integrationRead).length, 0);
     const read = await h.call("/sessions/b/runs/r1/subagents/c1/integration");
     assert.equal(read.status, 200, JSON.stringify(read.body));
-    assert.deepEqual(h.made(writerIntegrationCapabilities.read), [[{ session_id: "rt-b", run_id: "r1", subagent_id: "c1" }]]);
+    assert.deepEqual(h.made(gitActions.integrationRead), [[{ session_id: "rt-b", run_id: "r1", subagent_id: "c1" }]]);
   } finally { await h.close(); }
 });

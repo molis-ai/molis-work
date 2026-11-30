@@ -68,7 +68,7 @@ export class GoalEventStateEffects {
       const question = requiredText(input.question, "goals.event_decision.question_required", "决定请求需要具体问题");
       const options = normalizeOptions(input.options);
       const purpose = requiredDecisionPurpose(input.purpose);
-      const currentOutcome = this.records.owner.latestAgreement(goal.project_id, goal.goal_id)?.outcome || goal.outcome.trim();
+      const currentOutcome = this.records.owner.latestAgreement(goal.goal_id)?.outcome || goal.outcome.trim();
       let proposedChange = input.proposed_change ? toWireChange(compactChange(normalizeAgreementChange(input.proposed_change), currentOutcome)) : null;
       let commitment: GoalEventDecisionCommitment | null = null;
       if (purpose === "agreement_change") {
@@ -140,8 +140,8 @@ export class GoalEventStateEffects {
       scope: input.scope ?? null,
     });
     return this.core.mutate(input, "cite_goal_decision", hash, (goal, actorKind) => {
-      const existing = this.records.decisions.getAppliedDecision(goal.project_id, goal.goal_id, input.decision_id)
-        ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.project_id, goal.goal_id, input.decision_id);
+      const existing = this.records.decisions.getAppliedDecision(goal.goal_id, input.decision_id)
+        ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.goal_id, input.decision_id);
       if (!existing) {
         throw goalErrors["goals.event_decision.not_found"]("只能引用当前 Goal 已持久化的可信决定");
       }
@@ -185,11 +185,11 @@ export class GoalEventStateEffects {
       );
       if (replay) return { ...replay, replayed: true };
       const goal = this.core.requireOwnedWritable(input.project_id, input.goal_id);
-      if (this.records.owner.workStatus(goal.project_id, goal.goal_id) === "cancelled") {
+      if (this.records.owner.workStatus(goal.goal_id) === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能记录新的用户决定");
       }
       const request = input.request_id
-        ? this.records.decisions.getDecisionRequest(goal.project_id, goal.goal_id, input.request_id)
+        ? this.records.decisions.getDecisionRequest(goal.goal_id, input.request_id)
         : null;
       if (input.request_id && !request) {
         throw goalErrors["goals.event_decision.request_not_found"]("决定请求不存在或不属于当前 Goal");
@@ -201,8 +201,8 @@ export class GoalEventStateEffects {
       const resolved = resolveRecordedDecision(input, request, scope);
       // What the decision commits to is read lazily: only a decision that names requirements, or completes, needs the platform's words.
       let terms: GoalRequirementTerm[] | null = null;
-      const requirements = () => terms ??= this.host.requirementTerms(goal.project_id, goal.goal_id, input.acceptance);
-      const agreement = this.records.owner.latestAgreement(goal.project_id, goal.goal_id);
+      const requirements = () => terms ??= this.host.requirementTerms(goal.goal_id, input.acceptance);
+      const agreement = this.records.owner.latestAgreement(goal.goal_id);
       const outcome = agreement?.outcome || goal.outcome.trim();
       if (
         request?.purpose === "agreement_change"
@@ -223,7 +223,7 @@ export class GoalEventStateEffects {
         throw goalErrors["goals.event_decision.cross_goal_reference"]("可信决定不属于当前 Goal");
       }
       if (recorded.request_id) {
-        const existingRequest = this.records.decisions.getDecisionRequest(goal.project_id, goal.goal_id, recorded.request_id);
+        const existingRequest = this.records.decisions.getDecisionRequest(goal.goal_id, recorded.request_id);
         if (!existingRequest) throw goalErrors["goals.event_decision.request_not_found"]("决定请求不存在或不属于当前 Goal");
         if (recorded.selected_option_id && !existingRequest.options.some((option) => option.option_id === recorded.selected_option_id)) {
           throw goalErrors["goals.event_decision.option_not_found"]("所选选项不在该决定请求中");
@@ -235,7 +235,7 @@ export class GoalEventStateEffects {
         : resolved.authorized_change
           ? snapshotAgreementChangeCommitment(outcome)
           : snapshotCommitment(requirements(), outcome, resolved.scope);
-      const configVersion = this.host.configVersion(goal.project_id, goal.goal_id);
+      const configVersion = this.host.configVersion(goal.goal_id);
       const agreementVersion = agreement?.version ?? 0;
       const decisionId = `gdec-${randomUUID()}`;
       const event = this.core.insertSystem(goal, recorded.actor_id, "user", "记录用户决定", {
@@ -273,7 +273,7 @@ export class GoalEventStateEffects {
         at: event.received_at,
       });
       if (recorded.request_id) this.records.decisions.markRequestDecided(recorded.request_id);
-      if (this.records.owner.workStatus(goal.project_id, goal.goal_id) === "completed") {
+      if (this.records.owner.workStatus(goal.goal_id) === "completed") {
         const deniedComplete = resolved.effects.some((effect) => effect.kind === "deny_action" && effect.action === "complete");
         if (deniedComplete) {
           reopenCompletion(this.records, this.context, this.core, goal, recorded.actor_id, "user", resolved.scope.requirement_ids, "后续用户拒绝使当前完成不再成立");
@@ -283,7 +283,7 @@ export class GoalEventStateEffects {
         event_id: event.event_id,
         observed_event_cursor: event.journal_seq,
         recorded: true as const,
-        decision: this.records.decisions.getAppliedDecision(goal.project_id, goal.goal_id, decisionId)!,
+        decision: this.records.decisions.getAppliedDecision(goal.goal_id, decisionId)!,
       };
       this.context.remember(goal.project_id, input.authority.actor_id, "record_goal_user_decision", input.idempotency_key, hash, outcomeResult, event.received_at);
       return { ...outcomeResult, replayed: false };
@@ -320,17 +320,17 @@ export class GoalEventStateEffects {
       this.core.assertConfigVersion(goal, expectedConfig);
       this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_closure.stale_version");
       const agreementVersion = expectedAgreement;
-      const status = this.records.owner.workStatus(goal.project_id, goal.goal_id);
+      const status = this.records.owner.workStatus(goal.goal_id);
       if (status === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能再收尾");
       }
       const reason = requiredText(input.reason, "goals.event_closure.reason_required", "收尾需要理由");
       const actorKind = this.host.actorKind(input.actor_kind);
       const result = input.result?.trim() || null;
-      const configVersion = this.host.configVersion(goal.project_id, goal.goal_id);
+      const configVersion = this.host.configVersion(goal.goal_id);
       if (kind === "cancel") {
         if (status === "completed") {
-          this.records.outcomes.supersedeAppliedClosures(goal.project_id, goal.goal_id, "用户取消使已完成效果不再成立");
+          this.records.outcomes.supersedeAppliedClosures(goal.goal_id, "用户取消使已完成效果不再成立");
         }
         const closureId = `gclo-${randomUUID()}`;
         const event = this.core.insertSystem(goal, input.actor_id, actorKind, "取消当前 Goal", {
@@ -401,7 +401,7 @@ export class GoalEventStateEffects {
         at: event.received_at,
       });
       if (applied) {
-        this.context.repository.clearActiveGoalIfMatches(goal.project_id, goal.goal_id, event.received_at);
+        this.context.repository.clearActiveGoalIfMatches(goal.goal_id, event.received_at);
         syncClosedState(this.records, goal, "completed", event.received_at);
       }
       const outcome = this.closureOutcome(goal, event.event_id, event.journal_seq);
@@ -418,7 +418,7 @@ export class GoalEventStateEffects {
     });
     return this.core.mutate(input, "resume_goal_event_work", hash, (goal, actorKind) => {
       const reason = requiredText(input.reason, "goals.event_resume.reason_required", "重新继续需要说明理由");
-      const previous = this.records.owner.workStatus(goal.project_id, goal.goal_id);
+      const previous = this.records.owner.workStatus(goal.goal_id);
       if (previous === "open") {
         throw goalErrors["goals.event_resume.already_open"]("当前已在进行，无须重开");
       }
@@ -426,7 +426,7 @@ export class GoalEventStateEffects {
         throw goalErrors["goals.event_resume.not_resumable"]("只有已完成或已取消的 Goal 才能显式继续");
       }
       if (previous === "completed") {
-        this.records.outcomes.supersedeAppliedClosures(goal.project_id, goal.goal_id, reason);
+        this.records.outcomes.supersedeAppliedClosures(goal.goal_id, reason);
       }
       const event = previous === "completed"
         ? this.core.insertSystem(goal, input.actor_id, actorKind, "明确继续已完成目标，开启新一轮工作", {
@@ -457,29 +457,29 @@ export class GoalEventStateEffects {
     if (!emptyScope(requested) && !scopeIsSubset(requested, decision.scope)) {
       throw goalErrors["goals.event_decision.scope_expanded"]("不能把已有决定扩大到原范围之外");
     }
-    if (decision.scope.requirement_ids.length && !scopedRequirementCommitmentsMatch(decision, this.host.requirementTerms(goal.project_id, goal.goal_id, reading))) {
+    if (decision.scope.requirement_ids.length && !scopedRequirementCommitmentsMatch(decision, this.host.requirementTerms(goal.goal_id, reading))) {
       throw goalErrors["goals.event_decision.stale_commitment"]("承诺已经变化，不能把旧决定静默套用到新约定");
     }
-    const later = laterComparableDecision(this.records.decisions.listAppliedDecisions(goal.project_id, goal.goal_id), decision);
+    const later = laterComparableDecision(this.records.decisions.listAppliedDecisions(goal.goal_id), decision);
     if (later) {
       throw goalErrors["goals.event_decision.superseded"]("已有更新的决定覆盖了这个授权，不能把旧决定当作当前有效结果");
     }
   }
 
   completionUnmet(goal: GoalRecord, result: string | null, reading: GoalAcceptanceReading | undefined) {
-    const requirements = this.host.requirementTerms(goal.project_id, goal.goal_id, reading);
+    const requirements = this.host.requirementTerms(goal.goal_id, reading);
     return completionUnmetReasons({
       goal,
       result,
       requirements,
       // The requirements the agreement needs at least one of are the platform's list: Goals' and the ones the person added there.
       agreement: agreementView(
-        this.records.owner.latestAgreement(goal.project_id, goal.goal_id),
+        this.records.owner.latestAgreement(goal.goal_id),
         requirements.length,
         this.context.requireGoal(goal.project_id, goal.goal_id).outcome,
       ),
-      blockingConcerns: this.records.concerns.openBlockingConcerns(goal.project_id, goal.goal_id),
-      pendingDecisions: this.records.decisions.listDecisionRequests(goal.project_id, goal.goal_id).filter((item) => item.status === "pending"),
+      blockingConcerns: this.records.concerns.openBlockingConcerns(goal.goal_id),
+      pendingDecisions: this.records.decisions.listDecisionRequests(goal.goal_id).filter((item) => item.status === "pending"),
       appliedDecisions: listDecisionsByRound(this.context.repository.db, goal.goal_id),
       context: this.host.readCompletionContext(goal.project_id, goal.goal_id),
     });
@@ -490,13 +490,13 @@ export class GoalEventStateEffects {
     eventId: string,
     cursor: number,
   ): Omit<GoalEventClosureResult, "replayed"> {
-    const closure = this.records.outcomes.closureByEventId(goal.project_id, goal.goal_id, eventId)!;
+    const closure = this.records.outcomes.closureByEventId(goal.goal_id, eventId)!;
     return {
       event_id: eventId,
       observed_event_cursor: cursor,
       recorded: true,
       completion_applied: closure.completion_applied,
-      work_status: this.records.owner.workStatus(goal.project_id, goal.goal_id),
+      work_status: this.records.owner.workStatus(goal.goal_id),
       unmet_reasons: closure.unmet_reasons,
       closure,
     };

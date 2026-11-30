@@ -11,8 +11,8 @@ import { createPluginRuntimeReleaseArtifact, type PluginRuntimeReleaseArtifactRe
 
 /**
  * Persist a trusted factory once per exact manifest before activation or restoration. A build the Host itself ships (`host` trust) always
- * runs as this build (`directlyUsable`), so its archived code would never be read: only its Manifest is kept, which the next start reads for
- * what that build declared (`startInstallInput`), and nothing is bundled for it.
+ * runs as this build (`directlyUsable`), so its archived code would never be read: only its Manifest is kept,
+ * and nothing is bundled for it.
  */
 export async function persistReleaseArtifact(entry: PluginSupervisorEntry, repository?: PluginRuntimeReleaseArtifactRepository, assertCurrent?: () => void): Promise<void> {
   if (!entry.releaseArtifact) return;
@@ -39,21 +39,17 @@ const hostSourceSignature = (entries: ReadonlyMap<string, { readonly trust?: Plu
 
 /**
  * What a start installs an entry with: its trust (the entry's, or `unsigned`), its own grants, or `defaultGrants`. An entry of `host`
- * trust also names what the existing install's own build declared, from that build's row in the release archive (every start
- * writes the build it runs there before installing, so the row is there for any record a start left), and following a new build
- * then tells a permission new to the plugin, which starts switched on, from one the person switched off (`hostBuildGrants`); and
- * the Host agrees, on its build's behalf, to every declaration of the Manifest that asks for consent (`entries` name the
- * publisher signature of a default wiring's source among the start list's plugins).
+ * trust holds every permission its Manifest declares (`hostBuildGrants`), and the Host agrees, on its build's behalf, to every
+ * declaration of the Manifest that asks for consent (`entries` name the publisher signature of a default wiring's source among the
+ * start list's plugins).
  */
-export function startInstallInput(entry: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[], releases: PluginRuntimeReleaseArtifactRepository | undefined,
+export function startInstallInput(entry: PluginSupervisorEntry, installs: readonly PluginInstanceRecord[],
   entries: ReadonlyMap<string, { readonly trust?: PluginTrust; readonly definition: { readonly manifest: { readonly publisher: { readonly signature: string } } } }>) {
   const manifest = entry.definition.manifest;
   const trust = entry.trust ?? UNSIGNED_TRUST;
   const input = { definition: entry.definition, deployment: entry.deployment ?? "local" as const, grants: entry.grants ?? defaultGrants(manifest, installs), trust };
   if (!isHostTrust(trust)) return input;
-  const record = installs.find(row => row.plugin_id === manifest.plugin_id && row.publisher_signature === manifest.publisher.signature && row.state !== "uninstalled");
-  const before = record ? releases?.get(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest) : null;
-  return { ...input, consents: hostBuildConsents(manifest, hostSourceSignature(entries)), ...before ? { declared_before: before.manifest.permissions.map(permission => permission.permission) } : {} };
+  return { ...input, consents: hostBuildConsents(manifest, hostSourceSignature(entries)) };
 }
 
 function codedError(code: string, message: string): Error & { code: string } {

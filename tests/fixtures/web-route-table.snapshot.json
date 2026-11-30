@@ -555,7 +555,6 @@
     "status": 200,
     "type": "application/json",
     "keys": [
-      "home_managed_install_ids",
       "plugins",
       "publishers"
     ]

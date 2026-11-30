@@ -1,0 +1,433 @@
+# 提示词与文案资产治理
+
+状态：待评审（2026-11-30）。需求已经用户确认（2026-11-29，口径 G-1 ～ G-12）；只写需求，未开工。实施排在第 113 批之后、第 114 批之前单开一批，批次编号由统筹分配；第四节的几条先写进 `113-1`。改合同、拆包、改门禁的部分，开工前仍按 `AGENTS.md` 红线先确认精确改动。
+
+依据是同日的[文案资产盘点](inventory.md)（基线 `origin/main` `f85f3c47ac`），盘点里的每一项发现在附录 A 有去处；附录 B 把现有提示词逐条按四类归类。
+
+## 一、已确认的口径
+
+| 编号 | 问题 | 用户决定（2026-11-29） | 落到实处 |
+| --- | --- | --- | --- |
+| G-1 | 架构方向 | 提示词升格为独立包 | 新建 `horizontal/prompts`（暂名）。推翻 `PACKAGE-BOUNDARIES.md`「不另建包的横向能力」里关于提示词的部分；技能目录仍留在 AgentDefinitions |
+| G-2 | 包的范围 | 提示词 + 角色提示词 | 单次指令、Agent 提示词、平台固定文字、Character 的指令正文都进新包；Character 的身份、成员、默认选择、技能与工具清单留在 `modules/characters` |
+| G-3 | 模型侧语言 | 统一英文 | 平台写给模型的所有文字（正文、固定说明、工具与动作的模型描述、材料声明、人设句、技能目录条目）都用英文，不随界面语言变 |
+| G-4 | 提示词正文 | 只维护一份英文 | 每个提示词只剩一份英文正文；中文、日语都靠回复语言注入 |
+| G-5 | 改写 | 一份覆盖所有语言 | 每个提示词只存一份改写；发给模型时再注入当前回复语言 |
+| G-6 | 替代版本号 | 正文哈希 | 默认正文的哈希自动算出，替代 `@version prompt.*`、`tooling/versions.json` 和 `"designer/7"` 这类版本 |
+| G-7 | 替用户把关 | 改温和提醒、照存 | 删掉正则拒存、字数退回、无引用不保存 |
+| G-8 | 排期 | 113 之后、114 之前单开一批 | 113 先删存量；本批抽包、转英文、补登记；114 在新包上写五个角色。几条口径先写进 113-1 |
+| G-9 | 系统技能正文 | 只留英文 | `packages/system-skills` 37 个、`plugins/content/design-accessibility` 5 个技能各留一份英文 `SKILL.md`；名称和简介在界面上走三语词包；用户自建的技能不管语言 |
+| G-10 | 创作台怎么拿到开发规范 | 按 114 的设计，变成对应 Character 的技能 | 114 已规定每个成员由 Character 定义（提示词、技能、可用工具、模型）。开发 Skill 按成员拆成技能包，Character 用 `skills` 引用，按需读取；删掉 `skill.ts` 的章节硬挂载（见 3.11） |
+| G-11 | 开发文档语言 | 改成英文 | `AGENTS.md`、`skills/` 三套开发 Skill、开发手册都改成英文单份，删掉半套 `.en.md`（范围见 3.12） |
+| G-12 | 提示词和 Skill 的分工 | 按四类分，场景能力一律收口到 Skill | 系统提示词只管平台运转，以及个人助理和内置角色本身怎么工作；特定场景的方法与规范一律做成 Skill，装配给 Character，按需读取；能力内部由代码固定调用、输入输出有结构的单次调用仍是指令提示词（见 3.14） |
+
+G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。人读它、外部编码 Agent 读它、创作台的成员也读它，是同一份文字，不再有「给人的规范」和「给模型的规范」两套漂移。
+
+## 二、要解决的问题
+
+| 问题 | 本方案的处理 | 章节 |
+| --- | --- | --- |
+| 1. 登记不全 | 所有进入模型的平台文字都在新包登记；门禁从「模型调用点」扩到「进入轮次的一切文字」；插件声明提示词只剩一种写法 | 3.7、3.10 |
+| 2. 存量未删 | 交给 113 删，本批不重复；只补 113 没点名的项 | 3.9、四 |
+| 3. 方案没对齐 | 合同、Skill、CLI 模板、样例同一个 PR 改；文档只写已落地的；113 重写的文档直接写英文终稿 | 3.9、3.12、四 |
+| 4. 多语言 | 模型侧统一英文，全部调用注入回复语言；界面三语，把不走词典的出口收回来 | 3.3、3.8 |
+| 5. 治理规则矛盾 | 四类合成三类，`internal` 一律不展示、不可改；24 份批次文件里决定 67 的旧护栏同步改 | 3.2、四 |
+| 6. 平台点名插件 | 平台词包、提示词、巡检表改读 Manifest | 3.7、3.8 |
+| 7. 重复 | 基础正文 + 片段组合；场景知识搬进 Skill 后只写一处；开发 Skill 与 `DESIGN.md` 去重 | 3.6、3.12、3.14 |
+| 8. 替用户把关 | 改提醒照存，结构要求改用 SDK `structured`；平台对提示词的业务上限改成按模型窗口派生 | 3.5、3.10 |
+
+## 三、终态设计
+
+### 3.1 资产与归属一览
+
+| 资产 | 给谁 | 事实主人 | 机制由谁提供 | 语言 |
+| --- | --- | --- | --- | --- |
+| 平台提示词（单次指令、Agent 提示词） | 模型 | 声明它的平台模块（正文文件在该模块的 `prompts/<id>.md`） | `horizontal/prompts` | 英文单份 |
+| 平台固定文字（宿主插入的说明、材料声明、拒绝原因） | 模型 | 写它的包 | `horizontal/prompts`（`internal`） | 英文单份 |
+| 插件提示词 | 模型 | 插件 | `horizontal/prompts` | 官方插件英文；第三方插件自定 |
+| 内置角色的默认指令（114 五个成员与创作助理） | 模型 | 声明角色的一方 | `horizontal/prompts` | 英文单份 |
+| 用户自建 Character 的指令 | 模型 | 用户（`user-owned`） | `horizontal/prompts` 存与解析；`modules/characters` 管身份、成员、技能与工具清单 | 用户自定 |
+| 用户对提示词的改写 | 模型 | 用户 | `horizontal/prompts` | 用户自定，一份覆盖所有语言 |
+| 系统技能与开发技能的正文 | 模型与人 | 技能包 | 技能目录（AgentDefinitions） | 英文单份 |
+| 平台场景技能（项目资料用法、后台命令与 board-wait、Shelf 配方等，见 3.14） | 模型 | 平台技能包（`packages/system-skills`） | 技能目录 | 英文单份 |
+| 插件场景技能（Pages 写作方法、Todo 整理方法等） | 模型 | 插件（Manifest `methods`） | 技能目录 | 官方插件英文；第三方自定 |
+| 用户自建技能 | 模型 | 用户 | 技能目录 | 用户自定 |
+| `/命令`（`~/.molis/commands` 等处的 `.md`） | 模型 | 用户的磁盘文件 | 宿主只读读取（`S-prompt-commands`），不进新包 | 用户自定 |
+| 界面文案 | 人 | 各主人的 `locales/<lang>.json` | SDK 与 Host 的词包链路 | zh / en / ja |
+| 开发文档（`AGENTS.md`、开发手册、包 README） | 人与外部编码 Agent | 仓库 | — | 英文 |
+
+### 3.2 `horizontal/prompts` 的职责与边界
+
+| 方面 | 内容 |
+| --- | --- |
+| 登记目录 | 收集平台模块、插件、角色三种来源的声明。插件的声明经插件目录的公开端口读，不 deep import。每条记 `owner`（插件用 `plugin_uuid`，平台用 `system:<模块>`）、`id`、`class`、`reply_language`、`default_hash`，以及标题、用途的词条键 |
+| 类别 | 决定 67 的四类合成三类：`editable`（设置页可见可改）、`internal`（原 `protected` 与 `platform-fixed`：不展示、不导出，写入一律拒绝，但必须登记）、`user-owned`（用户自建 Character 的指令）。这是对决定 67 ④ 的修订，要写进新决定 |
+| 解析 | `resolve(id, ctx)` 返回双通道：system 是生效正文（改写或默认）加按 `reply_language` 生成的回复语言行，user 是 `fencedMaterials(data)`。支持 `compose(base, sections)` 和模板参数（运行时数值，如子任务默认轮数，由调用方传入，不写死在正文里）。104-1 的调用点迁移直接用它 |
+| 改写 | 每个 id 一份改写，记下 `base_hash`；保存即生效，不做单人 CAS 拦截，一键恢复默认，保留最近修订用于撤销。「谁能修改」接 113-3 的 UnifiedPermissionService |
+| 卸载与同名 | 插件卸载或停用后，它的提示词不再出现在列表里，用户的改写保留（和「卸载不清授权」同一口径），重装后恢复。按 `plugin_uuid` 区分同名插件 |
+| 使用记录与观测 | 沿用 `prompt_uses` 的语义；新入口、新的模型上下文按 `AGENTS.md` 要求登记 `OBSERVATION_COVERAGE_PLAN` |
+| 导入导出与同步 | 沿用 `molis.prompt-overrides` 格式，`base_version` 换成 `base_hash`；哈希不同照收，标「默认有更新」。导入预览不再设 30 分钟人工 TTL |
+| 无旁路 | 去掉「没有 Home 目录就直接返回默认正文」的旁路（`instructions.ts:27-28,48`）；测试用一份测试登记 |
+| 存储 | 一组 Home 级表，位置随 113-4 的 Home 存储收敛定；`CREATE TABLE IF NOT EXISTS`。开发前阶段零迁移，AgentDefinitions 库里旧的提示词表直接删 |
+| 依赖方向 | 只依赖 `packages/contracts`、`packages/storage`。由 `apps/local-host` 装配并提供设置页 HTTP；`horizontal/agent-host` 从它取 `internal` 固定文字和回复语言行。它不依赖 agent-host，也不依赖任何插件 |
+| 合同 | `packages/contracts/src/platform/model-prompts.ts` 和 `services/agent-definitions.ts`：去掉 `version`、`body_by_locale`、`SignedAgentReference.publisher_signature`；新增 `class`、`reply_language: "follow" \| "none"`；`body` 只留一份；删掉 `ModelPromptInput = string` 的过渡口；`title` / `purpose` / `used_by` 只存词条键，不存中文字面量。改后跑 `pnpm api:update`，写清对调用方的影响 |
+| 设置页 | 按主人分组，只列 `editable`；标题、用途走三语词条，正文显示英文，旁边说明「正文为英文，回复语言跟随界面」；默认有更新时可对比、可恢复；不再显示插件版本和签名 |
+| AgentDefinitions 留下什么 | Agent 与运行时角色的组装、技能目录（目录、开关、用量、草稿） |
+
+### 3.3 语言规则
+
+1. **模型侧一律英文。** 平台与官方插件写给模型的正文、固定说明、工具描述、材料声明、人设句、技能目录条目（技能名称与摘要）都用英文。英文描述里夹的中文例子一并改掉，比如 `prologue-action-gateway.ts:365`、`prologue-gateway-declared.ts:28`。
+2. **动作的模型描述和界面标题分开。** 建议在动作合同里新增英文的 `model_description`，缺省时回落到现有 `description`，字段名由合同台确认。`provider.title` 进工具描述时用稳定的内部名，不用本地化后的文字（守 FSS-40）。
+3. **回复语言统一注入。** 用一份英文模板（「Reply in {language}.」一类），语言名从 `apps/workbench/resources/languages.json` 取，替代 `reply-language/{zh,en,ja}.md` 三份。所有 `reply_language: "follow"` 的调用都注入，包括 Agent 轮次和单次调用；放在动态区的最后，界面换语言只改最后一行，不破坏前面的缓存（守决定 67 的 Zone 拼装）。结构化抽取、目标语言已经指定的翻译配方标 `"none"`。
+4. **角色名用稳定的内部英文名。** 「个人工作助理」「主线设计师」「规划者」这类名字只用于界面显示，走词条；发给模型的人设句用登记过的英文职责。
+5. **界面照旧三语。** 提示词和技能的标题、用途、分组在界面上走三语词包。
+6. **第三方插件不干涉。** 外部插件的提示词写什么语言由插件自己定，平台只在开发 Skill 里建议用英文。
+7. **改 `AGENTS.md`。** 「界面文字」条款补一句：三语只管界面；模型侧的平台文字统一英文，回复语言由平台一处注入。
+
+### 3.4 去版本：正文哈希
+
+- 删掉 `@version prompt.*`（106 处）、`tooling/versions.json` 里 88 条 `prompt.*`、`designer/7` 式的字符串版本、生成插件按发行版推算的版本，以及技能 frontmatter 的 `version: 2`、内容包的 `version` / `publisher_id` 和伪签名 `SYSTEM_PACK_SIGNATURE`；大部分随 113 删，本批只补 113 没点名的。
+- 启动时算 `default_hash = sha256(默认正文)`。改写记 `base_hash`，两者不同就在设置页显示「默认有更新」。
+- Sessions 的建议缓存键改成生效正文的哈希（`sessions-ports.ts:426`），顺带修掉「改写后缓存不失效」。
+- 正文里带版本后缀的工具或检查器名（如 `molis.file-present@1`、`{{connector_setup_checker}}` 换出的 `@1`）随 113 去掉 `@1` 后缀一起改。
+
+### 3.5 不替用户把关
+
+- 删掉 `prompt-sections.ts` 的正则格式锁和拒存。需要结构化输出的调用改用 SDK `structured` 声明 schema；用户改坏了只提醒，不拦。
+- 项目上手的笔记超过 8000 字不再退回，照收，必要时提醒或分段。
+- Cognia 没有引用的回答照常保存，只标注「未附出处」。
+- Todo organizer 现在用 `lastIndexOf("\n\n")` 猜拼接位置，改成显式的「基础正文 + 追加段」；用户改写 basic 以后，organizer 也跟着用改写。
+- `coding.auto-skill-catalog` 现在拿正文第一行当标题（`skill-tools.ts:69`），用户改写后会弄坏标题，改为从登记的标题取。
+
+### 3.6 去重：基础正文 + 片段
+
+- 压缩、收尾核对：各一份平台基础正文，助理和 Coding 只各写自己的保留清单或字段段。
+- Shelf：配方正文做成平台 Skill（见 3.14），公共前言只写一次；`combine.page` 和 `combine.full` 合成一条加篇幅参数。
+- 「项目资料用法」和 board-wait 说明：不再写在角色提示词里，各做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。
+- Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段。
+- Dataset、PPT 正文结尾「以下 JSON 是用户请求数据」和平台的材料声明重复，双通道上线后删掉。
+
+### 3.7 补全登记
+
+要搬进新包登记的文字（都改写成英文）：
+
+- `horizontal/agent-host` 约 20 个文件里写死的模型文字：`prologue-taskboard.ts`、`prologue-plan-steps.ts`、`prologue-checkpoints.ts`、`prologue-messages.ts`、`prologue-child-setup.ts`、`prologue-run.ts`、`prologue-node-port.ts`、`prologue-review-documents.ts`、`prologue-work-delegation.ts`、`prologue-stop-guard.ts`、`announce-guard.ts`、`character-import.ts`，以及 `prologue-action-tools.ts` 的工具描述模板、`run-images.ts` 的 `UNMARKED_IMAGES_NOTE`。
+- `packages/contracts` 的 `UNTRUSTED_MATERIALS_NOTICE`；`apps/local-host/src/model-draft.ts` 的 `DRAFT_TASK_LINE`（它自己维护的三语分支同时删掉）；`agent-definitions.ts` 的 `MULTI_INSTALL_NOTE`、`EXECUTION_WORDS`、`SIDE_PROMPTS` 和 `purpose` 拼接；`installed-plugin-model.ts` 的空输入占位；`plugins/native/cognia/src/ai.ts:37`、`plugins/native/pages/src/ai-run.ts:23` 数据里内联的中文标签。
+- `modules/judgment-rules/src/provider.ts:101-120` 包在用户规则外面的题面文字（用户规则本身是 `user-owned`）。
+- `plugins/native/goals/src/work-prompt.ts`：它面向用户，按 §5.9 第 3 条登记为 `editable`。
+- Coding 插件 `skills.ts` 里 4 个方法的名称和摘要（进模型的技能目录）改英文，界面显示走词条。
+
+同时要改：
+
+- `prologue-plan-steps.ts:268,300-304,402` 拿中文前缀做逻辑判断，改成结构化的动作枚举，备注只用来显示和给模型看。
+- 人设句不再传 `role = name`，也不把机器 id 当职责传给子角色，改传登记过的英文职责（`prologue-run.ts:261-267`、`prologue-child-setup.ts:27`）。上游 SDK 的模板不改。
+- 平台代码里的 `.join("、")` 拼接（模型文字里的部分随本条改，界面文字里的部分见 3.8）。
+- 门禁：`tests/prompt-registration.test.ts` 去掉版本相关断言（`:111` 对 `versions.json`、`:208`、`:698`）、`WORDING_HISTORY`、对 `agent-workflow.ts` 的读取（`:662,732`）、按插件名的锁（`:684`）和 `adapters/plugin-builder.ts` 豁免（`:77`）；保留「模型调用必须用登记的 id」，覆盖面扩到进入轮次的全部文字（steer、textResource、childInstructions、拒绝原因）。
+
+### 3.8 界面文案侧：不进包，统一规则与工具
+
+- **平台点名插件**：平台词包里写死插件名的词条（en 57、zh 41、ja 68 键，含 `settings-help`、`context-onboarding` 里提到 Todo、Pages、Feed、Coding 的句子）改成读 Manifest 名称插值；`workbench.personal-tasks.*` 随 113-6 删 `personalTaskCaptureRoute` 搬回 Todo；`skills.draft` 的 `applies_to: "coding"` 改成按角色或场景；`apps/workbench/src/browser/knowledge/common.ts:57` 的 `"Coding"` 字面量改读目录。
+- **不走词典的出口**：Rust 桌面壳约 180 处 `tr(zh,en,ja)` 改由词典下发（照托盘的现有做法）；`apps/mcp/src/action-tools.ts`、`server/public/{continuity.html,client.js}`（顺带删掉 `client.js` 里的样例人名）和 SDK 校验消息改成 `ActionError` 加词条。
+- **二元语言分支与写死区域**：`material-source-providers.ts:24`、`gmail/src/recent-mail.ts:11`、`skill-connector-categories.ts:109`、`ui-error-words.ts:175`、`automation-recommender/src/report-document.ts:37`、`assistant-board-text.ts:126-127` 改成按 `languages.json` 走；`form/src/fillpage.ts:66` 的 `"zh-CN"` 回退、`ppt/src/pptx.ts` 导出写死的 9 处 `lang="zh-CN"` 改成跟随文档语言；界面文字里的 `.join("、")`（非测试源码 147 处）改用 SDK 的列表格式化。
+- **报错转译**：`ui-error-words.ts` 用 `ENGLISH_PROSE_WORD` 正则猜「这是不是英文句子」，属于脆正则猜意图；改成只按结构化错误码转译，认不出的统一落到通用词条。旧签名、升级、schema 类错误码随 113-8 删，三语词条同批删。
+- **词包格式**：去掉词包的 `format_version` 必填（和去版本一致）；`apps/workbench/resources/locales/scene/` 只有 2 键，并回主包。
+- **Manifest 多语**：官方插件的名称和能力描述全部补 `name_text` / `description_text`；第三方插件自愿。
+- **巡检工具**：`scripts/audit-ui-copy.mjs` 的禁用术语以 GLOSSARY 为准，放开「子代理」「Character」；插件专名表从 Manifest 生成。另做一个按需的「文案资产盘点」命令，同时覆盖提示词、技能和词包，不进 `health:check`。
+- **翻译门禁与测试**：113-8 清完死键以后，把未引用键从「只报告」改成报错（改门禁，开工前确认）；先查清 Risk（138 键）和 Work Brief（130 键）未引用比例异常高的原因。`ui-text-*` 里锁字面量、扫源码正则的测试按「三不写」收口。
+- **待确认**：场景包（blueprint）机制在、内容空，`horizontal/blueprints` 里的「草稿」是否随 113 去草稿双轨一起改；`BL-b16-language-hardcoding-residual` 举的例子在 main 上已经不存在，核对后关闭或更新。
+
+### 3.9 存量删除与方案对齐：交给 113，本批不重复做
+
+- 113 负责删除：旧创作台的 8 个挂载章节、22 个提示词文件、8 条角色提示词、`choice-prompts.ts`、创作台旧词条、回放脚本与夹具、`tests/fixtures/replay-plugins/*/release/prompts.json`；签名、版本、草稿与发布双轨；Character 三层版本与恢复；技能的签名、版本与工坊 CAS；约 170 个旧词条和约 25 个旧错误码。
+- 对齐规则：凡是改合同的 PR，同一个 PR 里改 Skill、CLI 模板（`tooling/plugin-cli/src/create.ts`、`sample-source.ts`）、`examples/plugin-sample`、22 份内置 Manifest 和相关手册；文档只写已经落地的代码，不提前写终态。
+
+### 3.10 插件怎么声明提示词：只剩一种写法
+
+现在有两条路：内置插件用 `readNativeMarkdown` 加 `PluginDefinition.instructions`；创作台生成的插件靠 AST 读源码里的 `export const prompts=[…]` 字面量（`installed-plugin-prompts.ts`），版本还按发行版推算。这违背「插件完全一致、零特殊逻辑」。
+
+- 统一为：插件包里放 `prompts/<id>.md`（一份正文），Manifest 里一个 `prompts` 块声明 id、类别、`reply_language` 和标题词条键。官方、本机自造、创作台生成、第三方插件都一样，由插件运行时读取并交给新包登记。
+- 删掉 `export const prompts` 的 AST 读取和按发行版推算版本；`model.generate` 只认已声明的 id，这条校验保留为构建期提醒。
+- 平台对提示词正文定的字数上限（SDK 读正文 20,000 字、生成插件 8,000 字）属于业务上限，改成按所选模型的上下文窗口派生，只留防内存爆的物理上限。单次调用写死的 `maxOutputTokens`、超时（`host-complete-text.ts:218`、`installed-plugin-model.ts:26-27`、`model-draft.ts`）归 104-1 和 113-6 的动态派生，本批不重复。
+- Shelf 已经按决定 66 归平台，它的提示词主人从 `SHELF_PLUGIN_ID` 改为 `system:shelf`。
+
+### 3.11 创作台、角色与技能（接 114）
+
+114 已经定了：创作台对用户只露一个创作助理，设计、前端、后端、QA、迁移五个成员是子代理，每个成员由一个平台 Character 定义，含提示词、技能、可用工具和模型；Advanced Settings 能按角色分别改。现有 Character 合同（`packages/contracts/src/modules/characters.ts:106-111`）已经有 `instructions`、`host_tools`、`action_tools`、`skills: [{ pack, skill_id }]`，正好接得上。
+
+- **规范按成员拆成技能。** 把 `skills/molis-plugin-dev`、`skills/molis-design-ui`、`skills/molis-prologue-ai` 重组成随系统自带的技能包（英文单份，见 3.12），每个成员的 Character 用 `skills` 引用自己那几份，需要时经技能目录按需读取。建议的对应关系（114-1 定稿）：
+
+| 成员 | 引用的技能（来自现有章节） |
+| --- | --- |
+| 创作助理 | 总览与选路（`SKILL.md`）、Manifest 要素与 S01～S22（`elements.md`）、样例（`examples.md`）、技能与能力包（`skills-and-kits.md`） |
+| 设计 | 体验标准（`generated-experience.md`）、跨表面串联与文案（design-ui `flows-and-plugins.md`）、动效与反馈（design-ui `motion-and-feedback.md`） |
+| 前端 | 插件界面（`ui.md`）、界面文字与外观（`text-and-appearance.md`）、令牌与组件（design-ui `tokens-and-typography.md`、`components-and-mechanisms.md`、`catalog-and-prototypes.md`）、情境与放置（`contextual.md`、`placement.md`、`files.md`） |
+| 后端 | 动作与能力（`capabilities.md`）、SDK 与存储（`authoring.md`）、分区与推送（`partitions.md`）、同步、状态机、搜索、集成、连续工作（`sync.md`、`state-machine.md`、`search.md`、`integrations.md`、`continuity.md`）、AI 能力（`generated-ai.md` 与 `molis-prologue-ai`） |
+| QA | 沙箱自测与评审（由 design-ui `review-and-gates.md` 和 `generated-code.md` 的测试部分重写）；不写代码 |
+| 迁移 | `supersedes` 可选迁移工具的用法。现在没有这一章，要新写 |
+
+- **不再硬挂章节。** 删掉 `apps/local-host/src/plugin-builder/skill.ts` 的 `CHAPTERS` 章节表、每组 20,000 字上限和内容哈希版本；同步改 `installer/home-contract.ts:15` 的必需文件清单、`installer/npm-package.ts:107` 的链接改写和 `.cursor/skills` 链接。`host.md`（内置插件接线）只给仓库维护者，不进任何成员的技能。
+- **Advanced Settings 即可改的提示词。** 每个成员的默认指令和 Advanced Settings 的七组标准（`renderStudioStandardsPrompt` 的默认文字）都登记在新包里，类别 `editable`，英文单份；用户在设置里按角色看、按角色改。旧 `implement.md` 里的「防线前移」段和 `ui.md` 的质量线是现成素材。
+- **组件板给 Agent 读的清单。** 生成插件可以自绘界面，平台只提醒用组件板；为此需要一份机器可读的组件清单，放进前端成员的技能资源里（盘点发现现在没有）。
+- **本批与 114 的分工。** 本批提供新包、技能包的英文化与重组框架、Character 接口；114-1 写五个成员与创作助理的正文、定稿技能对应关系、新写迁移技能。
+
+### 3.12 开发文档改英文
+
+- **范围**：`AGENTS.md`（`CLAUDE.md` 仍只写 `@AGENTS.md`）；`skills/` 三套开发 Skill；`docs/platform/`、`docs/system/`、`docs/horizontal/`、`docs/cli-and-development.md`、`docs/prompts/`、`tooling/gates/README.md`、`scripts/gates/README.md`；各包 `README.md` 的「开发要求」；`.cursor/rules/*.mdc`；两份 `agents/openai.yaml`。
+- **不在范围（待确认）**：`specs/` 与路线书（规划与历史记录）、`docs/product-operations/`（对外运营材料，面向中文市场）、`PRODUCT.md`、`docs/releases/`、根目录 `README.zh.md`。
+- **做法**：一份英文，删掉现有半套 `.en.md`（如 `capabilities.en.md`、`ui.en.md`、`NETWORK.en.md`、`cli-and-development.en.md`），不再双语维护。
+- **和 113 的关系**：113-1～113-8 本来就要终态重写三套 Skill 和二十多份手册；建议凡是 113 重写的文件，直接写成英文终稿，避免写两遍。113 没碰的文件在本批转。
+- **顺带去重**：`DESIGN.md` 和 `molis-design-ui` 九章、`ui.md` 质量线和 design-ui 重复的部分，转写时合成一处。
+- **顺带修正**：`packages/storage/README.md:28` 写的 `FULL synchronous` 改成 `NORMAL`；`capabilities.md:30-36` 旧委托一节、`host.md:84` 的平台业务大小上限删掉；30 份过渡头注在终稿里全部摘除。
+
+### 3.13 安全底线对照
+
+| 底线 | 本方案里要守住的点 |
+| --- | --- |
+| `C-05` 指令与数据分层 | `fencedMaterials` 与材料声明、会话间传信的封套说明、Character 导入前言都登记为 `internal`，改成英文后语义不变；记忆写入前的注入句筛查（`horizontal/memory/src/text.ts:87-98`）现在只认中英文，补日文规则 |
+| `C-02` 密钥隔离 | 提示词正文和改写里不放密钥；导出、同步沿用现有过滤 |
+| `C-09` 取消后零写入 | 被取消的调用不记 `prompt_uses` 之外的业务写入，沿用现有 `beforeEffect()` 规则 |
+| `S-prompt-commands` | `/命令` 文件仍只读、不跟随链接，不进新包 |
+| `S-protected-prompt-override` | 改名并入 `internal` 的规则：不展示、不导出，写入一律拒绝；安全测试改断言「不展示」 |
+| `S-13`、`S-66` | 双通道上线时同步更新这两条的测试断言（104-1 已列） |
+
+### 3.14 四类分工：场景能力收口到 Skill
+
+**判断标准**：看「谁决定什么时候用它、它写的是什么」。
+
+| 类 | 判断标准 | 形式 | 谁能改 | 怎么进模型 |
+| --- | --- | --- | --- | --- |
+| ① 系统运转 | 平台机制本身，用户不需要改 | `internal` 提示词 | 不展示、不可改 | 平台在固定位置拼进去 |
+| ② 角色本身 | 这个角色是谁、职责、工作方式，以及必须遵守的硬规则 | 角色提示词（`editable`；用户自建的是 `user-owned`） | 用户可改 | 每轮的 base / role 层 |
+| ③ 场景能力 | Agent 自己判断什么时候需要，内容是方法、规范、配方 | **Skill**，装配给 Character | 按技能目录的规则 | 技能目录列句柄，用到时按需读取 |
+| ④ 能力内部的单次调用 | 代码在固定时机调用，输入输出有固定结构，没有 Agent 来挑 | 登记的指令提示词（`editable`） | 用户可改 | `resolve()` 双通道；需要方法时引用一份 Skill 正文 |
+
+**四条规则**
+
+1. **角色提示词只写身份、职责、工作方式和硬规则。** 场景知识一律搬出去做成 Skill。角色提示词因此变短、变稳定，缓存命中更好。
+2. **硬规则不进 Skill。** 安全边界、不能做的事、确认方式、输出必须满足的结构，留在 ① 或 ②。Skill 要模型自己去读，读不读不保证。
+3. **一份正文只写一处。** 同一种方法既要给 Agent 用、又要给代码按钮调一次（比如 Shelf 的总结、翻译），正文写成 Skill；④ 那条路的指令只写调用说明，并引用同一份 Skill 正文。引用由 `apps/local-host` 的装配层从技能目录取正文、交给 `resolve()`；`horizontal/prompts` 不反向依赖技能目录。
+4. **装配走 Character，官方与第三方一样。** 平台的场景技能放 `packages/system-skills`，插件的场景技能用 Manifest 的 `methods` 声明；Character 用 `skills: [{ pack, skill_id }]` 引用。个人助理、Coding 的角色、114 的创作台成员、用户自建 Character 都用同一种方式装配。
+
+**对现有提示词的影响**：附录 B 逐条归类。主要动作有三件：
+
+- 从 `assistant-base` 和 `coding-base` 里搬出「项目资料用法」「服务接入」「board-wait」三段，做成平台 Skill，两个角色都装配。
+- 把 `coding-background`（后台命令与检查器用法）整份改成 Skill。
+- Shelf 21 条配方、Pages 写作助手、Todo 整理方法、提交说明规范、技能起草方法的正文写成 Skill，原来的按钮或单次调用引用它。
+
+## 四、先写进 113-1 的几条（不等本批开工）
+
+1. 新增一条决定（编号待统筹）：记录 G-1～G-12，以及「四类合三类」对决定 67 ④ 的修订。
+2. `PACKAGE-BOUNDARIES.md`、`SSOT-MATRIX.md` 标明提示词将另建包，技能目录不变；`SSOT-MATRIX.md:278` 里 plugin-studio「拥有设计草稿与发布版本」随 114 改。
+3. 「受保护提示词只读可见」与 §5.9 第 3 条冲突，以 §5.9 为准，同步改 `PROLOGUE-AI.md`、`molis-prologue-ai` Skill、`S-protected-prompt-override.md`；测试随本批改。
+4. 决定 67 的旧护栏散在 24 份批次文件（`34`、`41`、`44b`、`45`、`47`、`52`、`56`、`62`、`63`、`63a`、`65`、`66`、`71`、`73`、`76`、`83`、`84`、`85`、`86`、`104`、`109`、`113`、`srv-4`、`srv-7`）和 `batch-runbook.md`、`development-workflow.md`、`repository-systematic-review.md`（如「补中英双语」「升 version」「进 WORDING_HISTORY」）。按新口径改写，避免后续批次照旧规则执行。
+5. 113-5 删旧创作台时，22 个提示词和 8 条角色提示词不迁移，114 在新包上重写。
+6. 凡 113 要终态重写的 Skill 和手册，直接写英文终稿（G-11）。
+7. `AGENTS.md`、`.cursor/rules/plugin-dev-skill.mdc`、`review-and-gates.md`、`molis-prologue-ai` Skill 里「先跑 `studio:replay`」「改正文升版本」的要求，随 113-2 删门禁同批摘掉。
+8. 把 113/114 没覆盖的项列进 113-8 对账或本批：`docs/product-operations/*`、`README.zh.md`（无头注、写着「库版本不符即拒绝打开」）、GLOSSARY 十余个旧词条、`docs/platform/PROJECT-SETTINGS.md` 和 `STORAGE-AND-EXCHANGE.md`、`examples/plugin-sample`、内容包 frontmatter 的版本与发布者字段、30 份过渡头注（113-8 只算了 21 份）。
+
+## 五、本批的拆分与先后
+
+| 步骤 | 内容 | 前置 |
+| --- | --- | --- |
+| P1 合同与包骨架 | 改 `model-prompts.ts`、`agent-definitions.ts` 合同（去版本、三类、单正文、`reply_language`、词条键）；建 `horizontal/prompts` 的登记、解析、哈希、`compose` 与模板参数 | 113 合入 |
+| P2 搬迁 | AgentDefinitions 的提示词部分与 Character 指令正文搬进新包；设置页、导入导出、同步改接新包；删旧表 | P1 |
+| P3 插件声明统一 | Manifest `prompts` 块与 `prompts/<id>.md`；删生成插件的 AST 读取；Shelf 改 `system:shelf` | P1 |
+| P4 英文化 | 84 对提示词合成一份英文正文；42 个系统技能转英文单份；回复语言改单模板，所有调用注入；角色内部名改英文 | P2、P3 |
+| P5 补登记 | 3.7 全部条目；中文前缀逻辑；人设句；门禁扩面 | P1 |
+| P6 去重与不把关 | 3.5、3.6 | P4 |
+| P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；删 `skill.ts` 硬挂载；Character 接口就绪 | P4；与 114-1 衔接 |
+| P7b 场景能力收口 | 按附录 B 把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Schedule、Todo 的 Character 装配；④ 类指令改为引用 Skill 正文 | P4、P7 |
+| P8 界面文案侧 | 3.8 | 可与 P2～P7 并行 |
+| P9 开发文档英文化与收尾 | 3.12；`AGENTS.md`、PROLOGUE-AI、三套 Skill、PACKAGE-BOUNDARIES、SSOT、GLOSSARY、包 README 对账 | 各步同批改，最后对账 |
+
+和其他批次的关系：
+
+- **104-1**：调用点迁移和备用模型仍归 104。双通道组合和 `reply_language` 字段由本批提供，104-1 直接用，不再另定 `reply_language_policy`。顺序是 113 → 本批 → 104。
+- **114**：五个成员与创作助理的正文、技能对应关系定稿、迁移技能在 114-1 写，登记到本批的新包，英文单份。
+- **63-2 / 114-3**：评测准则的说明文字（`horizontal/evaluation/src/rules.ts`）只有中文、带 `evaluator_version`，归评测那一批改。
+- **110、111**：和本批是否并行由统筹排（待确认）。
+
+## 六、验收标准
+
+| 编号 | 标准 |
+| --- | --- |
+| PRM-01 | 仓内发给模型的每一段平台文字，都能在新包目录里查到 owner、id 和类别；登记门禁没有新增豁免 |
+| PRM-02 | 设置页只列 `editable`；`internal` 不在列表和导出里出现，保存、重置、导入、同步一律拒绝 |
+| PRM-03 | 每个提示词只有一份正文；没有 `.en.md` / `.ja.md` 双份；合同里没有提示词 `version`，也没有 `@version prompt.*` |
+| PRM-04 | 日语界面下，Agent 轮次和单次调用的请求里都有回复日语的那一行；结构化抽取和指定目标语言的翻译没有 |
+| PRM-05 | 改写一次，zh、en、ja 三种界面都用这份改写，回复语言跟随各自界面 |
+| PRM-06 | 默认正文变了以后，已改写的提示词显示「默认有更新」，可对比、可恢复；改写后 Sessions 的建议缓存失效 |
+| PRM-07 | 提示词编辑、项目上手、Cognia 不再拒存或退回，只给提醒 |
+| PRM-08 | 平台代码不再拿译文前缀做逻辑判断；人设句不再出现中文名或机器 id（评审核对，不写源码正则测试） |
+| PRM-09 | 压缩、收尾核对各只有一份基础正文；Shelf 只有一份公共前言 |
+| PRM-10 | 平台词包不点名插件；Rust 桌面壳、`apps/mcp`、`server/public` 的文案走词典；没有新增二元语言分支 |
+| PRM-11 | `AGENTS.md`、开发 Skill、开发手册是英文单份，与代码同批改完，没有过渡头注 |
+| PRM-12 | 官方、创作台生成和第三方插件用同一种方式声明提示词，设置页里看起来没有区别 |
+| PRM-13 | 114 能把五个成员和创作助理登记成 Character：指令在新包里、技能引用技能包，设置页按角色可看可改（接口就绪；正文归 114） |
+| PRM-14 | 插件卸载再重装，用户对它提示词的改写还在 |
+| PRM-15 | 日文注入句会被记忆写入前的筛查拦下（`C-05`） |
+| PRM-16 | 附录 B 里归为 ③ 的内容不再出现在任何角色提示词里，只在 Skill 里写一处；对应 Character 装配了它 |
+| PRM-17 | 同一种方法给 Agent 用和给按钮调一次时，读的是同一份 Skill 正文 |
+| PRM-18 | 硬规则（安全、禁止事项、确认方式、输出结构）仍在 ① 或 ② 里，搬 Skill 后行为不变 |
+
+## 七、风险与待确认
+
+- **中文用户在设置页看到英文正文**：G-4 已接受。缓解办法是标题、用途、分组照走三语，并说明「正文为英文，回复语言跟随界面」。
+- **英文正文以谁为准**：现在中文是主写语言，有 6 份英文是压缩改写（`coding-base`、`coding-background`、`todo.organize.basic`、`todo.organize.organizer`、`todo-organizer`、`plugin-builder.designer`），`contextual.next` 中英还不一致。合并时以中文版为准重写英文，不直接沿用 `.en.md`。工作量约 84 份提示词加 42 个技能。
+- **转英文时顺带对齐内容**：现有正文里有与决定 70 不一致的句子，比如「每条命令都要用户审查」（`coding-base`、`coding-builder`、`coding-coordinator`）、「由系统向用户展示准确参数并确认」（`assistant-base:12`）、「不保存为新版本」「草稿」（`skills.revise`）、「版本和生效规则」（`assistant-work:10`）。权限相关的句子要等 113-3 定下统一权限模型再写。
+- **开发文档改英文工作量大**：三套 Skill 约 40 份、开发手册三十多份、97 份包 README。和 113 的终态重写合并做最省；`specs/` 与路线书是否也改，待确认。
+- **场景能力搬进 Skill 后，模型可能不读**：靠规则 2 兜住（硬规则不搬）；搬之前对比一次搬前搬后的真实对话（在隔离 Home 里用 MiniMax 跑），确认方法类内容按需读取的效果不变差。
+- **技能试跑**：`skills.trial` / `skills.trial-judge` 的去留看 113-5 对技能工坊的处理；保留就登记进新包。
+- **包名**：`horizontal/prompts` 是暂名，待确认。
+- **四类合三类**：属于对决定 67 的修订，要写进新决定。
+- **存储位置**：随 113-4 的 Home 存储收敛定。
+- **与 110、111 的先后**：由统筹排。
+- **上游 SDK**：人设模板不改上游，只改 Molis 传的参数；SDK 合同要求的 Skill / Character `version` 字段，Molis 固定传 1，是否推上游去掉另问（改上游属红线）。
+- **动作的模型描述字段名**：`model_description` 是建议名，由合同台确认。
+
+## 附录 A：盘点问题追溯表
+
+盘点里的每一项发现在这里有去处，「来源」指[盘点](inventory.md)的章节。「去处」写本方案的章节，或者交给哪一批。
+
+| 编号 | 盘点发现 | 来源 | 去处 |
+| --- | --- | --- | --- |
+| T-01 | 创作台挂载的 8 章与 8 条提示词属于旧 10 阶段流水线 | 一 §0.3 | 113-5 删；3.11 由角色技能接替 |
+| T-02 | `skill.ts` 写死章节表、每组 20,000 字上限、内容哈希当版本、ja 回落中文 | 一 §2 | 3.11 |
+| T-03 | Skill 写零签名无版本，合同、CLI 模板、样例仍强制 | 一 §0.2、§4 | 3.9 对齐规则 |
+| T-04 | `studio:replay`、`content-versions` 被多处写成必跑 | 一 §0.5 | 四.7 |
+| T-05 | 30 份文档带过渡头注，113-8 只算 21 份 | 一 §5.1 | 四.8、3.12 |
+| T-06 | `capabilities.md` 旧委托、`host.md:84` 平台业务上限 | 一 §1.1 | 3.12 |
+| T-07 | 系统技能 `version: 2`、包版本、发布者、伪签名、两处存放 | 一 §3 | 3.4、113-5 |
+| T-08 | 系统技能无 ja 正文 | 一 §3 | G-9、P4 |
+| T-09 | plugin-cli 命令与 README 仍有签名、版本 | 一 §4 | 113-5 ④；3.9 |
+| T-10 | 组件板没有给 Agent 读的清单 | 一 §4 | 3.11 |
+| T-11 | `.cursor/rules` 引用回放和不存在的文件；`agents/openai.yaml` 过时 | 一 §1.4 | 3.12、四.7 |
+| T-12 | 包 README 仍写信任分级、Seatbelt、Character 版本、`FULL synchronous` | 一 §6 | 3.12 |
+| T-13 | 评审提示词要求「补中英双语」「升 version」 | 一 §5.2、二A §5 | 四.4 |
+| T-14 | 决定 67 旧护栏散在 24 份批次文件 | 本次核对 | 四.4 |
+| T-15 | `DESIGN.md` 与 design-ui 九章、`ui.md` 质量线重复 | 一 §5.2 | 3.12 |
+| T-16 | 24 处加载点写死 `["en"]`，日语回落中文 | 二A M1/M2 | G-4、P4 |
+| T-17 | 单次调用不注入回复语言 | 二A M3 | 3.3 |
+| T-18 | 登记合同要求 `version` | 二A M4 | 3.2 合同、3.4 |
+| T-19 | 86～88 条 prompt 版本与 106 处 `@version` | 二A M5 | 3.4 |
+| T-20 | 门禁测试的版本锁、`WORDING_HISTORY`、依赖待删文件 | 二A M6、二B §0 | 3.7 门禁 |
+| T-21 | `protected` 零使用，口径与 §5.9 相反 | 二A M7 | 3.2 类别、四.3 |
+| T-22 | `prompt-sections.ts` 正则拒存 | 二A M8 | 3.5 |
+| T-23 | 设置页显示插件版本与签名 | 二A M9 | 3.2 设置页、113-6 |
+| T-24 | 提示词正文 20,000 / 8,000 字平台上限 | 二A M10 | 3.10 |
+| T-25 | `shelf.translate.en.md` 命名陷阱 | 二A M11 | P4（单份正文后不再有语言后缀） |
+| T-26 | 材料声明只有中文 | 二A M12 | 3.7 |
+| T-27 | 正文与决定 70 权限口径不一致（「每条都要审查」等） | 二A §1、§4 | 七 |
+| T-28 | `contextual.next` 中英分歧；6 份英文是压缩改写 | 二A §6.5 | 七 |
+| T-29 | compaction、ending-review、Shelf、Schedule、项目资料段重复 | 二A §6.3 | 3.6 |
+| T-30 | Dataset、PPT 结尾重复声明「以下 JSON 是用户数据」 | 二A §4 | 3.6 |
+| T-31 | 正文里写死运行时数值（子任务 20 轮） | 二A §4 | 3.2 模板参数 |
+| T-32 | 正文首行被代码当标题用 | 二A §4 | 3.5 |
+| T-33 | 检查器 id 带 `@1` | 二A §4 | 3.4 |
+| T-34 | `skills.draft` 写死 `"coding"` | 二A §1 | 3.8 |
+| T-35 | Sessions 拿版本当缓存键 | 二A §1、二B §1 | 3.4 |
+| T-36 | onboarding 8000 字退回、Cognia 无引用不保存 | 二A §1、§4 | 3.5 |
+| T-37 | 技能试跑与裁判的去留 | 二A §1 | 七 |
+| T-38 | 开发用提示词（goal-prompt、派单提示词）散在 specs | 二A §5 | 不处理（开发用、一次性），派完归档 |
+| T-39 | 改写不分语言 | 二B §0 | G-5（一份覆盖，按设计不分） |
+| T-40 | 单人 CAS 拦保存 | 二B §0 | 3.2 改写 |
+| T-41 | 导入预览 30 分钟人工 TTL | 二B §0 | 3.2 导入导出 |
+| T-42 | 没有 Home 目录时绕过改写 | 二B §0 | 3.2 无旁路 |
+| T-43 | `title` / `purpose` 写死中文，`.join("、")` | 二B §0、§1 | 3.2 合同、3.7 |
+| T-44 | `SignedAgentReference.publisher_signature` | 二B §0 | 3.2 合同、113-5 |
+| T-45 | 单通道拼接，双通道未落地 | 二B §0 | 3.2 解析、104-1 |
+| T-46 | 生成插件提示词走 AST 字面量、按发行版推版本 | 二B §0 | 3.10 |
+| T-47 | 角色名写死中文并进入人设句 | 二B §1、§3 | 3.3 第 4 条 |
+| T-48 | agent-host 约 20 个文件未登记的中文模型文字 | 二B §2 | 3.7 |
+| T-49 | 拿中文前缀做逻辑判断 | 二B §2 | 3.7 |
+| T-50 | `model-draft.ts` 自己维护三语任务行 | 二B §2 | 3.7 |
+| T-51 | Goals 发给外部 AI 的指令未登记 | 二B §2 | 3.7 |
+| T-52 | 判断规则题面外壳文字 | 二B §2 | 3.7；双轨归 113-5 |
+| T-53 | 记忆注入筛查不认日文 | 二B §2 | 3.13 |
+| T-54 | 评测准则说明只有中文、带版本 | 二B §2 | 五：交 63-2 / 114-3 |
+| T-55 | 模型侧中英混用，英文描述里夹中文例子 | 二B §2 | 3.3 |
+| T-56 | SDK 人设句「You are 中文名. 机器 id」 | 二B §3 | 3.7 |
+| T-57 | SDK 合同要求 Skill / Character `version` | 二B §3 | 七 |
+| T-58 | `vendor/prologue-sdk/README.md` 堆着历史段 | 二B §3 | 113-8 |
+| T-59 | Character 三层版本、恢复、未走统一权限 | 二B §4 | 113-5；3.2 谁能修改 |
+| T-60 | 内置角色模板来自旧创作台发行版，114 五个角色还没有 | 二B §4 | 3.11、114-1 |
+| T-61 | 用户技能包签名、版本、CAS | 二B §4 | 113-5、113-6 |
+| T-62 | `/命令` 的平台限额与中文标题 | 二B §4 | 3.1（不进新包）；限额是否保留待确认 |
+| T-63 | Coding 方法的名称与摘要中文、带版本 | 二B §1 | 3.7、3.4 |
+| T-64 | Shelf 提示词主人仍是插件 id | 二B §1 | 3.10 |
+| T-65 | Todo organizer 拼接靠猜 | 二B §1 | 3.5 |
+| T-66 | 平台词包里的签名、升级、信任、草稿类词条 | 三 A | 113-8 |
+| T-67 | 平台词包点名插件 | 三 A | 3.8 |
+| T-68 | 词包 `format_version` 必填 | 三 A | 3.8 |
+| T-69 | 场景子包只有 2 键 | 三 A | 3.8 |
+| T-70 | 二元语言分支与写死 `zh-CN` | 三 A | 3.8 |
+| T-71 | 界面文字里的 `.join("、")` 147 处、SDK 校验消息纯中文 | 三 A | 3.8 |
+| T-72 | Rust `tr(zh,en,ja)` 约 180 处 | 三 A | 3.8 |
+| T-73 | 翻译门禁只报死键；Risk、Work Brief 比例异常 | 三 B | 3.8 |
+| T-74 | `audit-ui-copy.mjs` 禁「子代理」「Characters」、写死插件专名 | 三 B | 3.8 |
+| T-75 | `ui-text-*` 测试锁字面量 | 三 B | 3.8 |
+| T-76 | `BL-b16-language-hardcoding-residual` 待办与现状漂移 | 三 B | 3.8 待确认 |
+| T-77 | GLOSSARY 十余个旧词条 | 三 C | 四.8 |
+| T-78 | `STATE-VOCABULARY.md` 的 `quarantined` 是否还在终态 | 三 C | 待确认，113-5 对账 |
+| T-79 | 报错转译用正则猜英文句 | 三 D | 3.8 |
+| T-80 | 约 25 个旧错误码 | 三 D | 113-8，三语词条同批删 |
+| T-81 | `error-owners.json` 写死插件名 | 三 D | 113-2 删门禁 |
+| T-82 | 设置帮助、上手引导文案点名插件 | 三 E | 3.8 |
+| T-83 | 场景包机制在、内容空，blueprint 草稿概念 | 三 E | 3.8 待确认 |
+| T-84 | `PRODUCT.md` 创作台段是旧说法 | 三 F | 114 落地后改 |
+| T-85 | `README.zh.md` 无头注、写「版本不符即拒绝打开」 | 三 F | 四.8 |
+| T-86 | `SSOT-MATRIX.md:278` | 三 F | 四.2 |
+| T-87 | `docs/product-operations/*` 旧口径 | 三 F | 四.8；不在英文化范围 |
+| T-88 | `docs/releases/POLICY.md` 升级策略一节 | 三 F | 113-2 |
+| T-89 | `server/public` 纯中文、含样例人名 | 三 F | 3.8 |
+| T-90 | Manifest 名称只有 7 个多语、能力描述是中文字面量 | 三 G | 3.8 |
+| T-91 | 22 份 Manifest 仍带签名、版本、`consumes` | 三 A | 113-5；3.9 |
+| T-92 | 内置角色 `BuiltinRole.version` | 三 G | 113-5 / 113-6 |
+
+## 附录 B：现有提示词按四类归类
+
+旧创作台的 22 个文件随 113-5 删除，不列；114 的成员按 3.11 处理。
+
+| 现有提示词 | 位置 | 归类 | 处理 |
+| --- | --- | --- | --- |
+| `assistant-base` | `apps/local-host/prompts` | ② 角色（含 ③ 内容） | 保留身份、依据与信任、执行与纠正、撤销、表达；「项目资料用法」「服务接入」「board-wait」三段搬成平台 Skill |
+| `assistant-main`、`assistant-delegated`、`assistant-thread` | 同上 | ② 角色 | 保留 |
+| `assistant-work` | 同上 | ② 角色 | 保留分工规则；「长期内容放哪里」的方法如果变长再拆成 Skill |
+| `assistant-compaction`、`coding-compaction` | `apps/local-host/prompts`、`plugins/native/coding/prompts` | ① 系统运转 | 合成一份平台基础正文，角色只补保留清单 |
+| `assistant-ending-review`、`coding-ending-review` | 同上 | ① 系统运转 | 合成一份平台基础正文，角色只补字段 |
+| `reply-language` | `apps/local-host/prompts/reply-language` | ① 系统运转 | 改成一份英文模板 |
+| `contextual.next`、`contextual.surface` | `apps/local-host/prompts` | ④ 单次调用 | 保留为指令 |
+| `contextual.draft` | 同上 | ④ 单次调用 | 保留为指令 |
+| `knowledge.organize`、`knowledge.locate` | 同上 | ④ 单次调用 | 保留为指令 |
+| `memory.extract`、`memory.tidy` | 同上 | ④ 单次调用 | 保留为指令 |
+| `onboarding.notes`、`onboarding.proposal` | 同上 | ④ 单次调用 | 保留为指令 |
+| `sessions.attribution.suggest` | 同上 | ④ 单次调用 | 保留为指令 |
+| `skills.draft`、`skills.revise` | 同上 | ④ 单次调用 | 指令只写输入输出；「怎么写好一个技能」的方法写成 Skill（可并入现有 `meta-domain-pack-builder` 一类），两边引用 |
+| `skills.trial`、`skills.trial-judge` | 同上 | ④ 单次调用 | 去留看 113-5；保留就登记 |
+| `coding-base` | `plugins/native/coding/prompts` | ② 角色（含 ③ 内容） | 保留身份与硬规则；「项目资料用法」改为装配同一份平台 Skill |
+| `coding-planner`、`coding-reader`、`coding-reviewer`、`coding-coordinator`、`coding-writers`、`coding-writer`、`coding-builder` | 同上 | ② 角色 | 保留；`coding-coordinator` 里写死的轮数改模板参数 |
+| `coding-background` | 同上 | ③ 场景能力 | 整份改成 Skill「后台命令与检查器」，与 board-wait 技能合并或互相引用 |
+| `coding.commit-draft` | 同上 | ④ 单次调用 | 指令只写输入输出；提交说明规范写成 Skill，引用 |
+| `coding.history-summary` | 同上 | ④ 单次调用 | 保留为指令 |
+| `coding.auto-skill-catalog` | 同上 | ① 系统运转 | 改为平台统一的技能目录说明，标题从登记取 |
+| `cognia-evidence` | `plugins/native/cognia/prompts` | ② 角色 | 保留 |
+| `cognia.answer` | 同上 | ④ 单次调用 | 保留为指令 |
+| `dataset.name-column` | `plugins/native/dataset/prompts` | ④ 单次调用 | 保留为指令 |
+| `feed.information-plan` | `plugins/native/feed/prompts` | ④ 单次调用 | 保留为指令 |
+| `form.draft-questions` | `plugins/native/form/prompts` | ④ 单次调用 | 保留为指令；出题方法如需给助理用再拆 Skill |
+| `issues.name` | `plugins/native/issues/prompts` | ④ 单次调用 | 保留为指令；示例里的 Goals 换中性名 |
+| `lingguang.conversation` | `plugins/native/lingguang/prompts` | ④ 单次调用 | 保留为指令 |
+| `pages.writing-assistant` | `plugins/native/pages/prompts` | ③ 场景能力 | 写作方法写成 Pages 声明的 Skill（`methods`），页面里的写作助手和个人助理都用它 |
+| `pages.generate-from-materials` | 同上 | ④ 单次调用 | 保留为指令；可引用写作 Skill |
+| `ppt.draft-outline` | `plugins/native/ppt/prompts` | ④ 单次调用 | 保留为指令 |
+| `schedule-base`、`schedule-reader`、`schedule-brief` | `plugins/native/schedule/prompts` | ② 角色 | 保留；IMPORTANT 段是硬规则，抽成公共段但不进 Skill |
+| `todo-organizer` | `plugins/native/todo/prompts` | ② 角色 | 保留身份；整理方法改为装配 Todo 的整理 Skill |
+| `todo.organize.basic`、`todo.organize.organizer` | 同上 | ④ 单次调用（含 ③ 内容） | 整理方法写成 Todo 声明的 Skill；两条指令只写输入输出和输出结构，引用该 Skill |
+| `workflows.ai-handoff` | `plugins/native/workflows/prompts` | ④ 单次调用 | 保留为指令 |
+| Shelf 21 条配方（`shelf.summarize.*`、`extract-structure.*`、`translate.*`、`redact.*`、`to-markdown.*`、`combine.*`） | `modules/shelf/prompts` | ③ 场景能力 | 写成平台 Skill（按配方分组：总结、提取结构、翻译、脱敏、转 Markdown、合成稿）；Shelf 按钮那条路引用同一份正文 |
+| `shelf.shortcut` | 同上 | ④ 单次调用 | 保留为指令 |
+| Goals 给外部 AI 的指令（`work-prompt.ts`） | `plugins/native/goals/src` | ③ 场景能力 | 推进 Goal 的方法写成 Goals 声明的 Skill；终端里只留一句调用说明 |
+| agent-host 的任务图规则、回退说明、会话间封套、子任务范围、拒绝原因、收尾续做说明、Character 导入前言 | `horizontal/agent-host/src/adapters/*`、`character-import.ts` | ① 系统运转 | `internal`，英文 |
+| 材料声明、图片提醒、通用起草任务行、判断规则题面外壳 | `packages/contracts`、`run-images.ts`、`model-draft.ts`、`modules/judgment-rules` | ① 系统运转 | `internal`，英文 |
+| 系统技能（planning-methods 37 个、design-accessibility 5 个） | `packages/system-skills`、`plugins/content` | ③ 场景能力 | 已是 Skill，转英文单份 |
+| 用户自建 Character 的指令 | `modules/characters` | ② 角色（`user-owned`） | 搬进新包存放，技能与工具清单留在 Character |

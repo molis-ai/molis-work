@@ -155,12 +155,14 @@ export type PermissionSubject =
   | { readonly kind: "human" } // 身份只来自宿主签发的调用上下文（C-05），不带会话 ID；团队成员主体随 SRV 批加入
   | { readonly kind: "plugin"; readonly pluginUuid: string }
   | { readonly kind: "assistant" }
-  | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parentRunId?: string }
-  | { readonly kind: "schedule"; readonly taskId?: string }
-  | { readonly kind: "mcp"; readonly serverId: string }
+  | { readonly kind: "scheduled_task"; readonly taskId?: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件
+  | { readonly kind: "workflow"; readonly workflowId?: string }
+  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务
+  | { readonly kind: "mcp_client"; readonly clientId: string } // 从外部接进来调 Molis 的客户端（BLIND-14 同域默认放行针对它）
   | { readonly kind: "browser"; readonly origin: string }
-  | { readonly kind: "desktop_app"; readonly bundleId: string };
+  | { readonly kind: "desktop_app"; readonly bundleId: string } // browser / desktop_app 记的是被操作的站点或应用，不是发起的 AI
+  | { readonly kind: "system" }; // 运行时自身，不持有任何授权，退到它只会落到「问」（C-11）
 
 export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
 
@@ -174,8 +176,8 @@ export type GrantOrigin = "action_as_grant" | "explicit_grant";
 export interface PermissionGrantRecord {
   readonly grantId: string;
   readonly scope: PermissionScope;
-  readonly subjectKey: string; // 如 "plugin:<uuid>" | "coding" | "mcp:github" | "browser:https://..." | "desktop_app:com.apple.Notes"
-  readonly capability: string; // 如 "dir:read:/path" | "dir:write:/path" | "workspace:auto" | "tool:git_push" | "surface:act"
+  readonly subjectKey: string; // 如 "plugin:<uuid>" | "assistant" | "mcp:github" | "browser:https://..." | "desktop_app:com.apple.Notes"
+  readonly capability: string; // 如 "dir:read:<dir_id>" | "dir:write:<dir_id>" | "trust:workspace-auto" | "tool:git_push" | "operate:surface"（全表见合同设计稿第 2.3 节）
   readonly effect: "allow" | "deny";
   readonly origin: GrantOrigin;
   readonly createdAt: string;
@@ -202,8 +204,7 @@ export type PermissionDecision =
     }
   | {
       readonly verdict: "prompt";
-      readonly promptKey: string;
-      readonly batchable: boolean;
+      readonly promptKey: string; // 一件一张卡、逐件按，没有「全部允许」（用户 2026-11-29）
       /** 主按钮默认 "permanent"（允许，长期有效），次按钮为 "once"（仅允许本次） */
       readonly defaultLifespan: "permanent";
       readonly allowedLifespans: readonly ["permanent", "once"];
@@ -214,6 +215,8 @@ export type PermissionDecision =
       readonly reasonKey: string;
     };
 
+// 现行合同以 packages/contracts/src/platform/permissions.ts 为准（113-3A 落地）：那里另有作用域键、主体键、撤权事件、授权来源、
+// 「权限与放行」页的 listGrants、给 Prologue 原样存取的 coverage，以及调用主体 CallPrincipal 与能力名写法。
 export interface UnifiedPermissionService {
   /**
    * 唯一评估入口（内存事件失效缓存，零同步扫盘）。本顺序是全仓唯一权威求值顺序（§2.2 图里的分层只是归类，不另成一套）：
@@ -832,7 +835,7 @@ export interface InvalidateTarget {
 
 交付项仍是 `113-1` ～ `113-8` 共 8 项，轨道、依赖图与需求图不变；下面只补先后与口径，不新增流程。
 
-1. **`113-3A` 合同与身份先行**（`113-3` 的第一个小 PR，`113-4`/`113-5`/`113-6` 的共同前置）：只加合同与类型、不改行为。内容：铸造并落地唯一 `plugin_uuid`（开工时全仓代码里该标识出现 0 处，而 `113-3` 的权限键和 `113-4` 的分库路径都要用它）、`CallPrincipal`/`EffectClass`、`PluginRefreshPolicy`/统一 `refresh`/`InvalidateTarget`/游标分页类型、`local_access` 声明，以及一页**终态包清单与五条主链定义**（哪些包留、并、删，写进 `docs/system/PACKAGE-BOUNDARIES.md`；各子 PR 对照它验收，`113-8` 只做对账而不是首次定义）。
+1. **`113-3A` 合同与身份先行**（`113-3` 的第一个小 PR，`113-4`/`113-5`/`113-6` 的共同前置）：只加合同与类型、不改行为。内容：铸造并落地唯一 `plugin_uuid`（开工时全仓代码里该标识出现 0 处，而 `113-3` 的权限键和 `113-4` 的分库路径都要用它）、`CallPrincipal`/`EffectClass`、`PluginRefreshPolicy`/统一 `refresh`/`InvalidateTarget`/游标分页类型、`local_access` 声明，以及一页**终态包清单与五条主链定义**（哪些包留、并、删，写进 `docs/system/PACKAGE-BOUNDARIES.md`；各子 PR 对照它验收，`113-8` 只做对账而不是首次定义）。波 0 设计稿：[`113-3A` 合同与身份设计稿](contract-identity-design.md)（落哪些公开类型、删哪些、机械窗口、与 `109-2` 的交叠、合同请求的提法）与[终态包清单与五条主链](end-state-packages.md)。
 2. **`113-5` 与 `113-6` 不是整体正交**：`113-6` 里「20 个原生插件适配统一刷新与分页」「工作台改运行期动态目录」「下线 Skill/Character 版本界面」三项，排在 `113-5` 对应部分合入之后；其余仍并行。`113-4` 的外部 MCP 默认同域授权（`BLIND-14`）排在 `113-3` 的 `scope_default` 之后。
 3. **并行与拆 PR（用户 2026-11-29 定）**：8 个子项是验收与记账单位，不要求一项一个 PR；按文件归属分线、按依赖分波并行推进，PR 按「能独立合入、合入后 main 保持绿」切，纯删除随到随合、不留开关。线、波、串行卡点与会话安排以[第 113 批「并行执行方案」](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)为准。
 4. **验收口径**：本规范里的「N 处 / N 文件 / N 行」是开工时的盘点参考，不是验收数字，也不为这些数字写测试；验收看行为（对应限制确实没了、`C-01..C-12` 的拒绝还在）。

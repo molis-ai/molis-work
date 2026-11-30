@@ -64,6 +64,23 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   }
 });
 
+// BL-971: the title is cut at 120 UTF-16 units once, and both the saved notice text and the open target read that one cut, never half an emoji.
+test("a reminder title at the cut keeps or drops a trailing emoji whole, the same in the notice text and the open target", () => {
+  const clock = new Date("2026-09-29T09:04:00Z");
+  const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
+    timeZone: "Asia/Shanghai" }, "web-user", () => clock);
+  for (const [ascii, expected] of [[118, `${"a".repeat(118)}😀`], [119, "a".repeat(119)]] as const) {
+    const id = `t-${ascii}`;
+    assert.equal(service.followUps.tellReminder(reminder({ entry_key: `task:${id}`, title: `${"a".repeat(ascii)}😀`, open: { surface: "todo", id } })), true);
+    const saved = service.notices.notices("goals").find(notice => notice.open?.id === id);
+    assert.ok(saved);
+    assert.equal(noticeText(saved, "zh"), `提醒（待办 · 17:03）：${expected}`);
+    assert.deepEqual(saved.open, { surface: "todo", id, title: expected, project_id: "project-a" });
+    assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(noticeText(saved, "zh") + saved.open!.title), false);
+  }
+});
+
 test("a reminder reaches the Assistant of its own Home only, and is refused while nobody takes reminders so its due entry is tried again", async () => {
   const told: string[] = [];
   await assert.rejects(() => tellPartitionReminder("/nowhere/home-a", reminder({})), { code: "actions.plugin_unavailable" });

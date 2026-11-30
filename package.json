@@ -175,7 +175,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
-    "@clack/prompts": "^1.8.1",
     "@modelcontextprotocol/sdk": "^1.31.0",
     "@molis-ai/molis-work-im-ui": "workspace:*",
     "@molis-ai/molis-work-server": "workspace:*",

@@ -27,7 +27,6 @@
   "dependencies": {
     "@molis-ai/molis-work-app-local-host": "workspace:*",
     "@molis-ai/molis-work-contracts": "workspace:*",
-    "@molis-ai/molis-work-design-system": "workspace:*",
     "@molis-ai/molis-work-storage": "workspace:*",
     "@molis-ai/molis-work-service-runtime-host": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*"

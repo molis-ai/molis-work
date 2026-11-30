@@ -195,7 +195,7 @@
 |  | [`66-2` · 默认「本地检查＋1 路综合 AI 评审」（共享缓存前缀 5 路多代理评审／简化与安全专科／对抗验证按需手动开启，PR 2，对齐决定 70 `D-43`）](reference/batches/66.md#batch-66-item-2) |
 | [67](reference/batches/67.md) | [`67-1A` · `git` 插件提交签名、PR Base 分支防提权清洗与紧凑 PR／CI／评论跟进（有序 3 PR，PR 1：默认只认本人触发执行，无 Git 优雅降级）](reference/batches/67.md#batch-67-item-1a) |
 |  | [`67-1B` · Coding 挂接 `system.computer` 桌面操控与共用右栏浏览器排队及三语 OCR 围栏（PR 2，守 Coding 样式零增长）](reference/batches/67.md#batch-67-item-1b) |
-|  | [`67-2` · `R12` 八大真实完整任务评估集录入「设置 › 评测」与实验账本基线（PR 3，等 `63-2`／`66`／`48`）](reference/batches/67.md#batch-67-item-2) |
+|  | [`67-2` · `R12` 八大真实完整任务评估集录入「设置 › 评测」与实验账本基线（PR 3，等 `63-2`／`66`／`114-2`）](reference/batches/67.md#batch-67-item-2) |
 | [68](reference/batches/68.md) | [新插件交付后半与 14 个样例 → 并入 114](reference/batches/68.md)（2026-11-29，[决定 71](reference/decisions.md#decision-71)） |
 | [69](reference/batches/69.md) | [`69-1` · 情境 W5 跨窗格／iframe 防卡死拖放底座与按落点轻重分级放入（串行 2 PR，PR 1：按需懒加载零首屏增长）](reference/batches/69.md#batch-69-item-1) |
 |  | [`69-2` · 情境 W6 纯平台 `modules/shelf` 材料篮、讨论／Coding 输入框双落点、触控板手势与第 `61` 批 `G-03`（`BL-694`）沙箱导入收口（PR 2，衔接 `55-5`）](reference/batches/69.md#batch-69-item-2) |
@@ -224,8 +224,8 @@
 | [84](reference/batches/84.md) | [`84-A` · 插件通用 CLI 子命令合同、自动识别终端／脚本的无感非交互 `D1/D7` 与极简一键分叉／只读旁问／脱敏导出／记忆 `C1～C4`（独立并行 2 PR，PR 1）](reference/batches/84.md#batch-84-item-1) |
 |  | [`84-B` · `E7` Coding 可交互实施计划页（PR 2：复用 `37` 安全页面底座、零私有 CSS 增长、三语，提前解锁 `85`）](reference/batches/84.md#batch-84-item-2) |
 | [85](reference/batches/85.md) | [`85-1` · 代码现代化完整流程（只读前四步一气呵成进 `84-B` 单页一次拍板、分片改造复用 `66` 独立等价／安全证明挂 `32-2`、零私有 CSS 增长，不等 `84-A`）](reference/batches/85.md#batch-85-item-1) |
-| [86](reference/batches/86.md) | [`86-A` · Coding 效率三组对照（轻量 Repo-Map／Clean Handoff／`code-mode`）与跨模型提示词剪枝实验（独立并行 2 PR，PR 1：败者代码清零、结果进「`设置 › 评测`」，不等 `83-A`）](reference/batches/86.md#batch-86-item-1) |
-|  | [`86-B` · 插件创作台阶段简化同口径对照实验（PR 2：等 `83-A` 创作基线，以 Isolated Test Sandbox 冒烟测试守底）](reference/batches/86.md#batch-86-item-2) |
+| [86](reference/batches/86.md) | [`86-A` · Coding 效率三组对照（轻量 Repo-Map／Clean Handoff／`code-mode`）与跨模型提示词剪枝实验（独立并行 2 PR，PR 1：败者代码清零、结果进「`设置 › 评测`」，不等 `114-8`）](reference/batches/86.md#batch-86-item-1) |
+|  | [`86-B` · 插件创作台流程精简同口径对照实验（PR 2：等 `114-8` 创作基线，以 Isolated Test Sandbox 冒烟测试守底）](reference/batches/86.md#batch-86-item-2) |
 | [87](reference/batches/87.md) | [团队记忆形成与融合 → SRV-7](reference/batches/87.md#batch-87-item-1) |
 | [88](reference/batches/88.md) | [团队记忆发布、管理与效果 → SRV-7](reference/batches/88.md#batch-88-item-1) |
 | [89](reference/batches/89.md) | [`89-A` · 情境 `W7` 与总纲收口（独立并行 3 PR，PR 1：按需懒加载保首屏预算、零 `goal` 硬编码、剔除已退役 `Files`/`Text stats`、三语）](reference/batches/89.md#batch-89-item-1) |

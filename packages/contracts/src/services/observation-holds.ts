@@ -116,12 +116,14 @@ export const observationHoldActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationHoldReleaseInput>()(objectSchema({
+      // Closed on purpose (batch 113 W1-b keeps this one refusing): the selectors are optional and narrow together, so a misspelled one
+      // dropped as undeclared would release more holds than asked, and released records fall back into clean-up (C-08).
+      input_schema: inputSchemaFor<ObservationHoldReleaseInput>()({ ...objectSchema({
         targets: { type: "array", items: objectSchema({ owner: token, sample_id: token, hold_id: token }) },
         version_series: objectSchema({ owner: token, sample_id_prefix: token, hold_id_prefix: token }),
         hold_id: token,
         sample_id: token,
-      }, [])),
+      }, []), additionalProperties: false } as const),
       output_schema: objectSchema({
         released_hold_ids: { type: "array", items: token },
         released_record_count: { type: "integer", minimum: 0 },

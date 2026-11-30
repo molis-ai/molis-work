@@ -485,14 +485,19 @@ const RECORDING_STATE_SCHEMA = objectSchema({
   earliest_record_at: { type: ["string", "null"] },
   catch_up_progress: objectSchema({ project_name: { type: "string" }, read_count: { type: "integer", minimum: 0 } }, ["read_count"]),
 }, ["state", "complete_since", "earliest_record_at"]);
-const CLEANUP_SCOPE_SCHEMA = objectSchema({
+/**
+ * Closed on purpose (batch 113 W1-b keeps this one refusing): every field that narrows a clean-up is optional and a missing one means
+ * "all", so a misspelled `project_id` or `kinds` dropped as undeclared would delete records of every project or kind (C-08). An undeclared
+ * field is refused here, in the preview and the apply alike.
+ */
+const CLEANUP_SCOPE_SCHEMA = { ...objectSchema({
   time_range: { enum: OBSERVATION_CLEANUP_TIME_RANGES },
   before: { type: "string" },
   since: { type: "string" },
   until: { type: "string" },
   project_id: nullableToken,
   kinds: { type: "array", maxItems: OBSERVATION_RECORD_KINDS.length, items: { enum: OBSERVATION_RECORD_KINDS } },
-}, ["time_range"]);
+}, ["time_range"]), additionalProperties: false } as const;
 const SETTINGS_VIEW_SCHEMA = objectSchema({
   recording: RECORDING_STATE_SCHEMA,
   uses: objectSchema({

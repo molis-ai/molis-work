@@ -215,6 +215,18 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     await assert.rejects(service.invoke(person(), observationActions.cleanupPreview, { time_range: "before_30d", project_id: gone }), refused("observation.forbidden"), `preview ${gone}`);
     await assert.rejects(service.invoke(person(), observationActions.cleanupApply, { time_range: "before_30d", project_id: gone }), refused("observation.forbidden"), `apply ${gone}`);
   }
+  // Batch 113 W1-b drops an undeclared field elsewhere, but not here (C-08): a missing narrowing field means "all", so a misspelled
+  // `project_id` or `kinds`, or a misspelled hold selector, is refused before anything is cleaned up or released.
+  for (const [definition, input] of [
+    [observationActions.cleanupPreview, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", projectid: "proj-a" }],
+    [observationActions.cleanupApply, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", projectid: "proj-a" }],
+    [observationActions.cleanupApply, { time_range: "custom", since: "1970-01-01T00:00:00.000Z", until: "2999-01-01T00:00:00.000Z", project_id: "proj-a", kind: ["ai"] }],
+    [observationActions.holdsRelease, { hold_id: "h-any", sampleid: "s-any" }],
+  ] as const) {
+    await assert.rejects(service.invoke(person(), definition as never, input as never), refused("actions.input_invalid"), `${definition.capability_id} ${Object.keys(input).join(",")}`);
+  }
+  const after = await service.invoke(person(), observationActions.recordsQuery, { use: "lookback", all_projects: true });
+  assert.deepEqual(after.records.map(record => record.record_id).sort(), across.records.map(record => record.record_id).sort(), "a refused clean-up removes no record");
 });
 
 test("S-observation-records 9: disabled or disallowed observation uses immediately refuse queries, cached evidence reads and coverage", async t => {

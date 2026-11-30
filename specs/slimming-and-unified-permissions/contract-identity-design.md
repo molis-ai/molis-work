@@ -108,7 +108,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - 数据源改写（上游策略主体 `other`）不加第七种目标：Work 的数据源都经动作或工具调用，落在 `tool`/`mcp-tool` 目标与 `action:<capability_id>` 能力上；以后真有不经动作的数据源写入再提。
 - `PermissionGrant.why` 是给模型和诊断看的原文，Work 存下但不上界面；界面「来源」一栏用 `GrantSource` 与 `subjectLabel`。
 
-上游后三刀（molis-prologue #178、#180 已合，#183 在审）与上面对得上，Work 这边要跟着做的：
+上游后三刀（molis-prologue #178、#180、#183（`859ca4a14`）已合）与上面对得上，Work 这边要跟着做的：
 
 - **撤销（#178）。** `revoke` 撤掉的每条记录都按它的 `grantId` 通知 `onRevoked`，`grantId` 就是 Work 落盘的授权记录 id，重启后不变（SDK 把它随 Effect 落盘，重启后照样命中）。`space:` 一类撤销也这样通知。路径目标没有根时**没有 `rootId` 字段**（不再给空串），适配器不按空串建键。身份改为提案准备时定下、查不到按「问」之后，只有 App 自己不在任何一跑里的提案才用 Runtime 级身份，`system:unbound` 保留作第二道。
 - **Work 的 `runTool` 要自己听取消信号（`C-09`）。** #178 时 SDK 撤销或取消一跑不会通知 App 的工具执行器；R4-13 起取消会立刻触发传进来的 abort 信号（见下文 R4-13 一条）。`agent-host` 的 `runTool` 把 SDK 传进来的取消信号接到 ActionService 那次调用上，动作的 `beforeEffect()` 见到已取消就不写。归 P 的薄适配器，T 线补一条「撤销后动作零写入」的测试。

@@ -116,7 +116,12 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - **记忆授权合成一个 `authorize`（#183）。** Work 的实现接到统一权限服务后面，不用 `createLocalMemoryAuthority()`。`scopes` 里每个 `{ scope, owner }` 先换算成分区：`user` 是个人空间，`project` 是那个项目，`character` 按归属记录换成它的项目；换算不出的就拒。跨进别的空间要求个人空间开着 `space:cross`，并且勾了 `space:use:<partition_id>` 或 `space:use:all`。撤销时中止发出去的 `revoked` 信号。一跑召回用哪些范围，按开跑那一刻勾着的空间给，所以平时不会被拒；中途取消勾选，这一跑接下来的召回整体失败，下一跑起就按新的勾选给范围，不向上游要「只放行一部分范围」。现在 `memory-runtime-policy.ts` 在授权回调里逐条判的四种，这样处理：
   1. **已删、还没清理完的条目**（`isForgotten`）：改为删除时先经 SDK 把条目停用（`disabled`），再记删除决定、再清理。SDK 的任务读与召回本来就跳过停用的条目，不再需要回调逐条拦。归记忆线（`horizontal/memory/src/forgetting.ts`）。
   2. **插件只看自己命名空间**（`namespaceAllowed`）：读取不再限制，依据同域默认放行（`scope_default`）。写入时命名空间等于调用方的 `plugin_uuid`、`approvedBy` 由可信调用上下文给，这两条在 Work 的记忆服务入口核对，不放在回调里，也不能让插件自己填。SDK 已经拒绝编辑时改命名空间。
-  3. **本人设的分类开关**（`class_restrictions`：某类记忆「不读 / 只在点名时读 / 不记」）**和每个插件能读哪些种类**（`plugins[id].kinds`）：这是用户自己在设置页定的，要保留。开关随时可改，开跑那一刻还会冻结一份，可 SDK 的策略矩阵在 `createRuntime` 时就固定了，范围读又不再逐条问 App，所以现在没有地方传进去。请上游补一刀：`authorize` 的答复允许带只收窄、不放宽的限制（SDK 内部 `resolve(context, restrictions)` 已经支持叠加限制），由 SDK 的矩阵逐条套用，App 仍然不逐条判。
+  3. **本人设的分类开关**（`class_restrictions`：某类记忆「不读 / 只在点名时读 / 不记」）**和每个插件能读哪些种类**（`plugins[id].kinds`）：这是用户自己在设置页定的，要保留。上游已补（molis-prologue #186，`dfc55ae1`）：`authorize` 的答复可带 `restrictions?: MemoryReadRestriction[]`，每条 `{ scenes?, kinds?, lifecycles?, extra?, sources?, read: "none" | "explicit" }`，只收窄、叠在 SDK 矩阵之上，由 SDK 逐条套用。Work 这样换算：
+     - 分类开关先按本次调用方的 `consumer`、`current_scene` 挑出适用的几条（这两项在授权时已知），再把 `scene`/`kind`/`lifecycle` 填进对应维度；「不读」给 `read: "none"`，「只在点名时读」给 `read: "explicit"`。开跑时冻结的那一份与当下设置两份都给（叠加只会更窄）。
+     - 插件的种类是允许名单，`restrictions` 是排除式：把「不在名单里的种类」换成 `kinds` + `read: "none"`；整个插件不许用的仍按整次拒。
+     - 只在任务读（`purpose: "task"`）上给；本人在管理页读、暂停、编辑、删除这类条目不受影响，和上游一致。
+     - 中途改了开关：这条记忆从下一轮退下，这一跑不失败；真撤权仍走 `revoked`。
+     - 「不记」不在 `restrictions` 里（它只管读）：Work 自己的提取器（`prologue-memory-formation.ts`）和自动采纳策略（`prologue-memory-promotion.ts`）按分类跳过；模型的提议只是候选，要本人采纳才成为记忆，由本人决定。
   4. **范围和身份层面的判断**（项目在删除中、个人记忆不给插件、整个插件不许用）：按整次操作判，新形状够用。范围读被拒时改为抛 `MEMORY_SCOPE_DENIED`，不再返回空列表，记忆管理页要按「读不到」显示，不按「没有」显示。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：

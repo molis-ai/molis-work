@@ -3,7 +3,7 @@
 // top of main in a merge group, runs this workflow on that commit (`merge_group`), and when `Verify` passes moves main to that very
 // commit. The push to main that follows is the same commit, the same tree and the same ci.yml, so the blocking jobs would only
 // repeat what the queue ran. The same commit is not enough for the checks that compare with a base (the health gates and the page
-// asset, plugin style and Studio replay gates against scripts/ci-health-base.mjs's commit; the secret scan over the commits since
+// asset and Studio replay gates against scripts/ci-health-base.mjs's commit; the secret scan over the commits since
 // it): the queue compared with the merge group's base (`merge_group.base_sha`), the push compares with the tip before the push
 // (`before`), and a group built on top of another one need not have that tip as its base. So the queue run's `Verify` job records its
 // base in the name of a step (BASE_STEP), which the API returns, and the run counts only when that base is this push's `before`.

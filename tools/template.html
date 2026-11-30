@@ -500,6 +500,9 @@ function layout(stage){
     const list=pass%2?[...cols].reverse():cols;
     list.forEach(c=>{if(!c)return;c.sort((a,b)=>bary(a,pass%2?down:up)-bary(b,pass%2?down:up));c.forEach((id,i)=>pos[id]=i)});
   }
+  // 已完成和无需处理的批沉到各列底部（稳定排序，其余顺序不变），还要做的批不被一串绿卡压到下面
+  const fin=id=>{const s=stateOf(id);return s==='done'||s==='skip'?1:0};
+  cols.forEach(c=>c&&c.sort((a,b)=>fin(a)-fin(b)));
   return cols.filter(Boolean);
 }
 const cards={};

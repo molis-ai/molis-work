@@ -417,3 +417,18 @@ test('moved or merged-away batches and items show as 无需处理 (green) and mi
   assert.equal(read(snapshot, rows.join('\n')).off, 0);
   assert.ok(template.includes("skip:'无需处理'"));
 });
+
+test('finished and no-action batches sink to the bottom of each graph column, so open batches like 114 are not buried', () => {
+  const layoutCode = template.slice(template.indexOf('function layout(stage){'), template.indexOf('const cards={};'));
+  const { cols, state } = runInNewContext(
+    `${algorithm}\napplyBoard(D.board);const up={},down={};D.batches.forEach(b=>{up[b.id]=new Set(b.pre);down[b.id]=down[b.id]||new Set()});D.batches.forEach(b=>b.pre.forEach(p=>down[p].add(b.id)));\n${layoutCode}\n({cols:STAGES.map(([s])=>layout(s)),state:D.state});`,
+    { D: structuredClone(snapshot) }
+  );
+  const fin = id => state[id] === 'done' || state[id] === 'skip';
+  for (const stage of cols) for (const col of stage) {
+    const first = col.findIndex(fin);
+    if (first >= 0) assert.ok(col.slice(first).every(fin), `unfinished batch below a finished one in column ${col.join(',')}`);
+  }
+  const col114 = cols.flat().find(c => c.includes('114'));
+  assert.ok(col114.indexOf('114') < col114.findIndex(fin) || col114.findIndex(fin) < 0, '114 sits above the green cards in its column');
+});

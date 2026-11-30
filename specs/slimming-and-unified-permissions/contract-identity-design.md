@@ -159,6 +159,11 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **取消信号现在会立刻响。** 取消一跑时，正在执行的那次工具调用的 abort 信号立刻触发（以前只在到期时）。前面「Work 的 `runTool` 要自己听取消信号」那条现在有信号可接：P 的薄适配器把它接到 ActionService 那次调用上，T 线的「撤销后动作零写入」测试照记。
   - **信件只能在同一棵树或同一张图里寄。** 模型寄的每种信（含 inject、status、cancel-request）出了范围报 `DELIVERY_SCOPE_REFUSED`。Work 的 `session-send` 只发给同一项目的其他会话，这些会话都挂在项目工作板这张图上（`prologue-messages.ts`），本来就靠上游的同图规则，不受影响；`session-inject` 等 Work 不提供给模型。换包时跑一遍现有的跨会话发信测试确认。
   - **穷举点与自实现：** Work 没有对 `AuditKind`、错误码、事件类型做穷举，新增的 `hook-detached-failed`、`effect-reconciled`、`EFFECT_PAUSED_FOR_RECONCILE`、`effect-unknown` 不用补分支；`EFFECT_PAUSED_FOR_RECONCILE` 要在报错转译里给一句「这一步在等你确认上一步的结果」。Work 不自己实现 `SubagentRegistry`，也不实现 `Session`；`prologue-effects.ts` 用 `Proxy` 包了 `Session.startRun`、原样转参，上游只给 `startRun` 的 options 加了可选的 `onCarried`，原样转参即可，不用改。
+- **Host 合同第二刀（上游 #197，`6e233cc58`；换包说明 `host-contract-b.md`）：Work 零代码改动。** 已核 Work main：
+  - **形状变化的四处 Work 都不直接用：** 命令型钩子负载走 stdin（Work 的钩子都是进程内处理器）、`openMcpStdio` / `stdioHandshake` 去掉 `sleep`、`openInteractive` 入参改 `InteractiveRequest`、Host 协议升 3.0（Work 不读协议号；`prologue-mcp.ts` 里 `runtime.mcp.add({ protocolMajor: 1 })` 是 MCP 连接自己的协议版本，不是 Host 的，不动）。
+  - **两层 Host 包装会把新字段原样递下去：** 动作回执桥（`prologue-review-effects.ts` 的 `actionDispatchReceipts`）是 `{ ...host, openDispatch }`，效应存储守卫（`prologue-effects.ts`）是 `{ ...host, storage }`，两者都只换掉自己那一个成员，`runCommand`、`startBackgroundCommand`、`readInteractive`、`openInteractive` 是原函数，入参不经 Work 改写。所以 `waitMs`、`stdin`、`envWithoutUserinfo` 都会到 Node 宿主；`envWithoutUserinfo`（不把带凭据的代理地址交给 MCP 子进程，`C-02`）不用另接。以后若有人把这两层改成逐个方法转发，要连同这几个字段一起转，T 线现有的 MCP 环境测试照跑。
+  - **后台命令输出改成字节游标和滑动窗口：** Work 不自己读 Prologue 后台命令的输出，也不算游标。Coding 的工作终端走的是 Work 自己的 PTY 宿主（`horizontal/runtime-host`），不经这条。模型经工具读输出时，上游原样带回游标。只在报错转译里给「已结束、输出已放掉」（`COMMAND_FAILED`）一个说法。
+  - **`McpStdioDiagnostic.reason`：** Work 没有对它穷举，`env-unreadable` 去掉不用改。`createNodeHost` 新增的 `processOutputWindowBytes` 用缺省，不传。
 - **Host 合同 PR-A（上游 #193，`d2b7d51ca`）。** 已核 Work main，四条都不用改代码：
   - `ModelAuthScheme` 加了 `"none"`：Work 没有引用这个类型，也没有对它穷举。
   - Host 协议版本 1.0 → 2.0：Work 没有写死协议主版本，两层 Host 包装原样转握手，不用改。

@@ -1184,76 +1184,57 @@
   },
   "48-1": {
     "title": "`48-1` · 新插件创建、隔离试用与修通 11-03 全部真断点（归 `48A` PR 1）",
-    "main": "E",
-    "also": [
-      "C",
-      "C1",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "48-2": {
     "title": "`48-2` · 成果、搜索与工作流内容站声明（归 `48A` PR 1）",
-    "main": "E",
-    "also": [
-      "C",
-      "C1",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "48-3": {
     "title": "`48-3` · 依赖、来源与权限可见（归 `48B` PR 2）",
-    "main": "E",
-    "also": [
-      "D",
-      "C1"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录在创作台线上；文件路线认为展示页在 D 的设置页"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "48-4": {
     "title": "`48-4` · 首次可用率与返修评测样本（归 `48B` PR 2）",
-    "main": "E",
-    "also": [
-      "C",
-      "D"
-    ],
-    "kind": "验收运维",
+    "main": "",
+    "also": [],
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "记录路线（不写代码）"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "48-5": {
     "title": "`48-5` · 安装预演与插件目录的状态机展示（归 `48B` PR 2）",
-    "main": "D",
-    "also": [
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 逐项表"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "48-6": {
     "title": "`48-6` · 创作能力经动作目录提供（归 `48A` PR 1）",
-    "main": "C3",
-    "also": [
-      "C1",
-      "A"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 逐项表（决定 66）"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "52-1": {
     "title": "每日简报、日历调度规则、设置与中断恢复",
@@ -1716,33 +1697,30 @@
   },
   "68-1": {
     "title": "`68-1` + `68-3` · 持续修订双重防误删升级、缺包恢复与创作台 Harness 优化（`68-A`，PR 1）",
-    "main": "E",
-    "also": [
-      "C1",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "68-2": {
     "title": "`68-2` + `68-4` · 生成插件业务数据导出与智能呈现第四片操作面保存（`68-B`，PR 2）",
-    "main": "E",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "68-5": {
     "title": "`68-5` + `68-6` · 七组角色 14 个纯 UPP 样板插件与同口径评测入后台（`68-C`，PR 3）",
-    "main": "E",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "69-1": {
     "title": "`69-1` · 情境 W5 跨窗格拖放底座与轻重分级放入（PR 1）",
@@ -1888,16 +1866,13 @@
     "basis": "tracks.md（2026-11-18 决定 52）"
   },
   "73-1": {
-    "title": "`73-1` + `73-2` · 单项能力包、生成插件、场景包与保存操作面分享导入导出（`73-A`，PR 1）",
-    "main": "C",
-    "also": [
-      "D",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`73-1` + `73-2` · 单项能力包、生成插件、场景包与保存操作面分享导入导出（`73-A`）→ 并入 `114-5`",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "裁定：记录明确 3·C"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "73-3": {
     "title": "`73-3` + `73-4` · 整份 Home 换机导出导入 `U7` 与生成插件业务数据回读（`73-B`，PR 2）",
@@ -1945,59 +1920,51 @@
   },
   "77-1": {
     "title": "`77-1` · 场景组装公共合同定稿（原 `72`）与手动组装 UI 定样（PR 1）",
-    "main": "E",
-    "also": [
-      "C1"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "组合体验在创作台；记录写「接通平台场景组装」，也可能是 C3"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "78-1": {
     "title": "`78-1` · 个人助理与创作台同草稿共编、冲突按部件挑选与按轻重分流入口",
-    "main": "E",
-    "also": [
-      "A"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "草稿和接续在创作台；但入口叫个人助理，也可能归 A"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "82-1": {
     "title": "`82-A` · Alchemist 完整研究与决策场景（独立并行 PR 1）",
-    "main": "E",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "文件路线明确"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "82-2": {
     "title": "`82-B` · CGS 七项内容技能包与零新代码自媒体创作场景（独立并行 PR 2）",
-    "main": "E",
-    "also": [
-      "C"
-    ],
-    "kind": "实现",
-    "occupy": true,
-    "status": "定",
-    "basis": "记录写技能包 2·C 起；文件上 CGS 是新内容包"
-  },
-  "83-1": {
-    "title": "`83-A` · 创作台通用性轻量场景、14 角色样例 AI 改造实测与「`设置 › 评测`」同口径首期基线（PR 1，合原第 1、2 项）",
-    "main": "无",
+    "main": "",
     "also": [],
-    "kind": "验收运维",
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md（2026-11-29 决定 71）"
+  },
+  "83-1": {
+    "title": "`83-A` · 创作台通用性轻量场景、14 角色样例 AI 改造实测与「`设置 › 评测`」首期基线 → 并入 `114-8`",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "83-3": {
-    "title": "`83-B` · 两条创作路径、全站 20 插件＋5 纯平台入口智能呈现、三语文案与 Clean v1 去向清账（PR 2）",
+    "title": "`83-B` · 全站 20 插件＋5 纯平台入口智能呈现、三语文案与 Clean v1 去向清账（本批唯一 PR）",
     "main": "无",
     "also": [],
     "kind": "验收运维",
@@ -2625,7 +2592,7 @@
     "basis": "tracks.md 逐项表（决定 55）"
   },
   "91B-1": {
-    "title": "`91B-1` · 入口、账号、市场、侧栏四视图、IM 与 5 个纯平台表面（Artifacts、Characters、Sessions、Shelf、创作台）收口",
+    "title": "`91B-1` · 入口、账号、市场、侧栏四视图、IM 与 4 个纯平台表面（Artifacts、Characters、Sessions、Shelf）收口",
     "main": "D",
     "also": [
       "C3",
@@ -3479,15 +3446,12 @@
   },
   "77-2": {
     "title": "`77-2` · 创作台手动组装、零污染隔离试跑、采用／安装与分享闭环（PR 2）",
-    "main": "E",
-    "also": [
-      "C3",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 整批表（E）"
+    "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "79-1": {
     "title": "团队身份与访问 → SRV-6",
@@ -3517,7 +3481,7 @@
     "basis": "移到服务端批留号"
   },
   "86-2": {
-    "title": "`86-B` · 插件创作台阶段简化对照实验（独立并行 PR 2）",
+    "title": "`86-B` · 插件创作台流程精简对照实验（独立并行 PR 2）",
     "main": "B",
     "also": [
       "C3",
@@ -3559,5 +3523,100 @@
     "occupy": true,
     "status": "定",
     "basis": "tracks.md 逐项表"
+  },
+  "114-1": {
+    "title": "`114-1` · 底座（PR 1）",
+    "main": "E",
+    "also": [
+      "C3",
+      "A"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-2": {
+    "title": "`114-2` · 新创作台界面与写新插件主链（PR 2）",
+    "main": "E",
+    "also": [
+      "D",
+      "C1"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-3": {
+    "title": "`114-3` · 安装预演与评测集（PR 3）",
+    "main": "E",
+    "also": [
+      "D",
+      "C"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-4": {
+    "title": "`114-4` · 改已装插件、恢复与导出（PR 4）",
+    "main": "E",
+    "also": [
+      "C1",
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-5": {
+    "title": "`114-5` · 14 个样例与分享（PR 5）",
+    "main": "E",
+    "also": [
+      "C",
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-6": {
+    "title": "`114-6` · 场景组装（PR 6）",
+    "main": "E",
+    "also": [
+      "C3",
+      "A"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-7": {
+    "title": "`114-7` · Alchemist 与 CGS（PR 7A ∥ PR 7B）",
+    "main": "E",
+    "also": [
+      "C2",
+      "C"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-8": {
+    "title": "`114-8` · 整项验收与评测基线（PR 8）",
+    "main": "E",
+    "also": [
+      "D"
+    ],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 整批表（E，决定 71）"
   }
 }

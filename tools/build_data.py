@@ -32,7 +32,7 @@ def load(b):
     if '需要你做的' in intro:
         i=intro.index('需要你做的');ask=intro[i:];intro=intro[:i].strip()
         ask=re.sub(r'^需要你做的[：:]\s*','',ask)
-    item_rows=re.findall(r'^\| <a id="([a-z0-9-]+-item-(\d+[a-z]*))"></a>(.*?) \| (.*) \| .*?\s*\|$',t,re.M)
+    item_rows=re.findall(r'^\| <a id="([a-z0-9-]+-item-(\d+[a-z]*))"></a>(.*?) \| (.*?)(?: \| [^|]*?)?\s*\|$',t,re.M)  # 并入后的批次只剩两列
     items=[dict(id=item_id,anchor=anchor,t=clean(title),d=clean(detail))
         for anchor,item_id,title,detail in item_rows]
     if not items or len({item['id'] for item in items})!=len(items):

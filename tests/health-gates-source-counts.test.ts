@@ -373,8 +373,13 @@ test("the report lists each count per file, next to the merge-base's", () => {
   assert.deepEqual(json.head, json.base);
 });
 
-// 44C (user 2026-11-25): G1's count is unchanged, and every platform source it finds has one row in the named-exception list; the
-// list and the disk agree both ways.
+test("PLAT-26 G1 also counts `_`-separated plugin compounds and targeted legacy tokens", () => {
+  const sampleIds = { plugins: ["pages", "goals", "feed", "inbox"], integrations: [] };
+  assert.equal(countPlatformPluginNames("packages/contracts/src/a.ts", 'const k = "pages_document";', sampleIds), 1);
+  assert.equal(countPlatformPluginNames("packages/contracts/src/a.ts", 'const a = "goal_id"; const b = "goal_ids"; const c = "feed_item"; const d = "inbox_entry";', sampleIds), 4);
+  assert.equal(countPlatformPluginNames("packages/plugin-sdk/src/a.ts", 'x.replaceAll("<UNTRUSTED_FEED_ITEM_DATA>", "")', sampleIds), 1);
+});
+
 test("F-TEST-03 testAssertMatcherProblems forbids 2-arg string/undefined assert.throws and assert.rejects in tests/**", () => {
   const file = "tests/example.test.ts";
   assert.equal(findStringAssertMatchers(file, 'assert.throws(() => f(), "should fail");').length, 1);

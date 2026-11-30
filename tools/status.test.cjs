@@ -284,10 +284,11 @@ test('decision 66/70 chain 44B → 106～109 → 113 → 110～111 is a hard ser
   for (const x of seen) assert.ok(/^(44B|10[6-9]|11[0-3])\./.test(x), `111 ancestor outside chain: ${x}`);
   // 决定 66 点名的下游批次：整批或指定项等 111
   const waits = id => assert.ok(U66.every(h => nodes[id].hard.includes(h)), `${id} must wait for 111`);
-  ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '60.1', '60.2', '63.1', '63.2', '76', '77.1', '77.2', '78', '85', '86.1', '86.2', '54',
+  ['91.2', '91.3', '91.4', '91B.1', '91B.2', '91B.3', '105.1', '105.2', '57', '60.1', '60.2', '63.1', '63.2', '76', '85', '114.1', '86.1', '86.2', '54',
     '56.3', '64.3', '67.1', '67.1b', '70d', '73.3', '75.1', '75.3', 'REL-2.1', 'REL-3.1', 'REL-4.1', 'REL-5', 'SRV-3', 'SRV-4', 'SRV-8.1', 'SRV-8.2', 'SRV-8.3'].forEach(waits);
-  for (const b of ['43', '45', '46', '48', '52', '53', '55', '62', '63A', '65', '66', '68', '69', '71', '82', '83', '84', '89']) {
-    for (const n of snapshot.batches.find(x => x.id === b).nodes) waits(n.id);
+  // 48、68、77、78、82 与 73-A、83-A 已于 11-29 并入 114（决定 71），由 114.1 等 111
+  for (const b of ['43', '45', '46', '52', '53', '55', '62', '63A', '65', '66', '69', '71', '83', '84', '89']) {
+    for (const n of snapshot.batches.find(x => x.id === b).nodes) if (!n.moved) waits(n.id);
   }
   // 只有部分条目等 111 的单元用部分前置，不整项挡住
   for (const id of ['70a', 'SRV-1', 'SRV-2', 'SRV-5', 'SRV-6', 'SRV-7']) assert.ok(nodes[id].partial.includes('111.3'), `${id} partial 111`);
@@ -358,4 +359,18 @@ test('batch 113 (decision 70) inserts cleanly as 109 → 113 → 110 → 111 wit
   assert.ok(byId['112'].cond.some(c => c.startsWith('决定 68（待定）：') && c.length > 20), 'missing parsed Decision 68 tooltip in batch 112');
   assert.ok(byId['REL-5'].cond.some(c => c.startsWith('决定 70（待定）：')), 'missing parsed Decision 70 tooltip in REL-5');
   assert.ok(template.includes('开工时间另定，01～113 不等它'), 'template.html STAGES should cover 01～113');
+});
+
+test('batch 114 (decision 71) is an 8-step serial chain and the studio batches it absorbed are marked moved', () => {
+  const nodes = Object.fromEntries(snapshot.batches.flatMap(b => b.nodes.map(n => [n.id, n])));
+  assert.equal(snapshot.batches.find(x => x.id === '114').items.length, 8);
+  for (const k of ['113.8', '111.3', '91B.3', '104.1', '62.3', '63.2', '64.2', '70e']) assert.ok(nodes['114.1'].hard.includes(k), `114.1 waits for ${k}`);
+  for (let i = 2; i <= 8; i++) assert.deepEqual(nodes[`114.${i}`].hard, [`114.${i - 1}`]);
+  for (const id of ['48.1', '48.6', '68.1', '68.5', '73.1', '77.1', '77.2', '78', '82.1', '82.2', '83.1']) {
+    assert.equal(nodes[id].moved, 1, `${id} moved`);
+    assert.deepEqual(nodes[id].hard, [], `${id} has no prerequisites left`);
+  }
+  for (const [id, need] of [['67.2', '114.2'], ['71.2', '114.4'], ['73.3', '114.4'], ['83.3', '114.8'], ['86.2', '114.8'], ['89.2', '114.7'], ['89.3', '114.7']]) {
+    assert.ok(nodes[id].hard.includes(need), `${id} waits for ${need}`);
+  }
 });

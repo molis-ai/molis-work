@@ -238,7 +238,19 @@ test("B27-FF02 B27-FF03 Feed keeps form errors local and retries just the missin
   const switchedErrors = await child.evaluate<string[]>(visibleErrors + ".map(node => node.textContent)");
   const defaultChoice = await child.evaluate<string>("document.querySelector('[data-feed-rss-definition]').value");
   const catalogFirst = await child.evaluate<string>("document.querySelector('[data-feed-rss-definition]').options[0].value");
-  assert.match(await child.evaluate<string>(`document.querySelector(${JSON.stringify(REGISTER)}).textContent`), /添加来源|创建来源/);
+  const rssButton = await child.evaluate<string>(`document.querySelector(${JSON.stringify(REGISTER)}).textContent`);
+  assert.match(rssButton, /添加来源|创建来源/);
+  assert.doesNotMatch(rssButton, /创建任务/);
+  // BL-095: 36氪 stays in the list and can be picked by hand; it just is not the preselected one.
+  const manual = await child.evaluate<{ disabled: boolean; value: string }>(`(() => {
+    const select = document.querySelector('[data-feed-rss-definition]');
+    const option = [...select.options].find(item => item.value === "36kr");
+    select.value = "36kr"; select.dispatchEvent(new Event("change", { bubbles: true }));
+    const result = { disabled: option.disabled, value: select.value };
+    select.value = ${JSON.stringify(defaultChoice)}; select.dispatchEvent(new Event("change", { bubbles: true }));
+    return result;
+  })()`);
+  assert.deepEqual(manual, { disabled: false, value: "36kr" });
   await child.click("[data-feed-setup-back]");
   await child.click('[data-feed-choose-kind="custom_rss"]');
   assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(field)}).value`), "http://127.0.0.1/test-rss");
@@ -272,7 +284,7 @@ test("B27-FF02 B27-FF03 Feed keeps form errors local and retries just the missin
   assert.equal(recovered[0]!.source_id, created[0]!.source_id);
   assert.equal(recovered[0]!.schedule.mode, "interval");
   assert.deepEqual(await b.evaluate("window.feedWrites"), ["register", "register", "schedule", "schedule", "schedule"]);
-  t.diagnostic(JSON.stringify({ firstErrors, switchedErrors, defaultChoice, catalogFirst, partial, unknown, writes: await b.evaluate("window.feedWrites") }));
+  t.diagnostic(JSON.stringify({ firstErrors, switchedErrors, defaultChoice, catalogFirst, rssButton, manual, partial, unknown, writes: await b.evaluate("window.feedWrites") }));
   assert.equal(initialCount, 1);
   assert.deepEqual(switchedErrors, []);
   assert.notEqual(defaultChoice, "36kr");

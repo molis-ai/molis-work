@@ -341,7 +341,8 @@ test("show() writes the message and, when the Host gave a call ID, a diagnostic 
   const view = createUiFailureView(viewPorts().ports);
   const box = new FakeNode();
   view.show(box, failureWithId(), "兜底");
-  assert.equal(box.own, "没有找到这条记忆");
+  assert.equal(box.own, "没有找到这条记忆 ", "a word space parts the message from the button that follows it (BL-workbench-diagnostic-spacing)");
+  assert.equal(box.textContent, `没有找到这条记忆 诊断编号 ${CALL_ID.slice(0, 8)}`, "read as two parts, never `…记忆诊断编号`");
   const button = box.button!;
   assert.equal(box.children.length, 1);
   assert.equal(button.getAttribute("data-molis-call-id"), CALL_ID, "the whole ID is what gets copied");
@@ -360,7 +361,10 @@ test("show() adds no button when there is no call ID: the page's own errors, bro
   for (const error of [new TypeError("Failed to fetch"), new Error("页面自己的错误"), Object.assign(new Error("无编号"), { callId: null }), Object.assign(new Error("空编号"), { callId: "" })]) {
     view.show(box, error, "兜底");
     assert.equal(box.children.length, 0);
+    assert.doesNotMatch(box.own, /\s$/, "without a button the message ends where it ends (BL-workbench-diagnostic-spacing)");
   }
+  view.show(box, Object.assign(new Error("aborted"), { name: "AbortError", callId: CALL_ID }));
+  assert.equal(box.own, "", "a message that says nothing gets no space before its button either");
 });
 
 test("the short ID shown is the first eight characters of the ID, the rule the Host's shortCallId states", () => {
@@ -507,7 +511,7 @@ test("toast(): each target has one timer, so a later message restarts the time i
   clock.tick(3000);
   assert.ok(toast.classes.has("is-visible"), "the first message's timer did not hide the second");
   assert.ok(!other.classes.has("is-visible"), "the other target runs on its own timer");
-  assert.equal(toast.own, "第二条");
+  assert.equal(toast.own, "第二条 ", "the later message, with the space before its button");
 });
 
 // ---- the pieces must travel as source into a page ------------------------------------------------------------------

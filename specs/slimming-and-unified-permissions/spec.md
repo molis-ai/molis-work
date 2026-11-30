@@ -158,9 +158,12 @@ export type PermissionSubject =
   | { readonly kind: "coding" }
   | { readonly kind: "subagent"; readonly parentRunId?: string }
   | { readonly kind: "schedule"; readonly taskId?: string }
-  | { readonly kind: "mcp"; readonly serverId: string }
+  | { readonly kind: "workflow"; readonly workflowId?: string }
+  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务
+  | { readonly kind: "mcp_client"; readonly clientId: string } // 从外部接进来调 Molis 的客户端（BLIND-14 同域默认放行针对它）
   | { readonly kind: "browser"; readonly origin: string }
-  | { readonly kind: "desktop_app"; readonly bundleId: string };
+  | { readonly kind: "desktop_app"; readonly bundleId: string } // browser / desktop_app 记的是被操作的站点或应用，不是发起的 AI
+  | { readonly kind: "system" }; // 运行时自身，不持有任何授权，退到它只会落到「问」（C-11）
 
 export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
 
@@ -175,7 +178,7 @@ export interface PermissionGrantRecord {
   readonly grantId: string;
   readonly scope: PermissionScope;
   readonly subjectKey: string; // 如 "plugin:<uuid>" | "coding" | "mcp:github" | "browser:https://..." | "desktop_app:com.apple.Notes"
-  readonly capability: string; // 如 "dir:read:/path" | "dir:write:/path" | "workspace:auto" | "tool:git_push" | "surface:act"
+  readonly capability: string; // 如 "dir:read:<dir_id>" | "dir:write:<dir_id>" | "trust:workspace-auto" | "tool:git_push" | "operate:surface"（全表见合同设计稿第 2.3 节）
   readonly effect: "allow" | "deny";
   readonly origin: GrantOrigin;
   readonly createdAt: string;
@@ -202,8 +205,7 @@ export type PermissionDecision =
     }
   | {
       readonly verdict: "prompt";
-      readonly promptKey: string;
-      readonly batchable: boolean;
+      readonly promptKey: string; // 一件一张卡、逐件按，没有「全部允许」（用户 2026-11-29）
       /** 主按钮默认 "permanent"（允许，长期有效），次按钮为 "once"（仅允许本次） */
       readonly defaultLifespan: "permanent";
       readonly allowedLifespans: readonly ["permanent", "once"];
@@ -214,6 +216,8 @@ export type PermissionDecision =
       readonly reasonKey: string;
     };
 
+// 现行合同以 packages/contracts/src/platform/permissions.ts 为准（113-3A 落地）：那里另有作用域键、主体键、撤权事件、授权来源、
+// 「权限与放行」页的 listGrants、给 Prologue 原样存取的 coverage，以及调用主体 CallPrincipal 与能力名写法。
 export interface UnifiedPermissionService {
   /**
    * 唯一评估入口（内存事件失效缓存，零同步扫盘）。本顺序是全仓唯一权威求值顺序（§2.2 图里的分层只是归类，不另成一套）：

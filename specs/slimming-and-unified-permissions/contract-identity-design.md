@@ -90,6 +90,15 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 
 `GrantSource`、两个可选字段与 `listGrants` 都是新增，照 U 线请求进 `113-3A`；写入方是 P，读取方是 U（波 3）。
 
+**对接上游 Prologue 权限 Port**（2026-11-29 对上游草案的意见，草案在本组共享笔记 `r-line-permission-port-draft.md`）。为让 `horizontal/agent-host` 里的薄适配器（P 写，R 换包之后）只做「按键存取 ＋ 显式拒绝 ＋ 撤销」，`113-3A` 的形状这样定：
+
+- `PermissionGrantRecord` 与 `recordGrant` 的输入加可选 `coverage?: Readonly<Record<string, unknown>>`：上游 SDK 判覆盖用的范围（`match`、`kinds`、`escalation`、`grants`、上传）原样存、原样取，Work 不解读。覆盖判断只在 SDK 的 `approvalCovers` 一处（上游草案方案 B）。
+- `recordGrant` 返回 `grantId`（§2.4 已是），适配器把它交回 SDK，刚批准的那一笔被撤时 SDK 能中止它（`C-09`）。
+- 作用域只给 SDK 不透明的 `PermissionScopeKey`（`home` / `partition:<id>`），没有 `session` 档。
+- 主体：「谁在做」由 Work 从起 Run 时的 `CallPrincipal` 得到，不由 SDK 传；「对什么做」由 SDK 结构化给出，适配器据此算出第 2.3 节的能力名（`tool:`、`exec:`、`dir:`、`mcp-tool:`、`operate:surface`、`action:`）。
+- 拒绝原因用 `reasonKey`（界面文字键）和 §2.4 的 `floorId`，不用自由文本。
+- `once` 与只活一轮的批准不经 Port、不落盘；照常经 Prologue 的决定事件进工作记录。
+
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 
 - `PermissionSubject` 加 `{ kind: "workflow"; workflowId?: string }`。§2.3 把工作流列为跨时间模块，但 §2.4 的主体里没有它。

@@ -267,4 +267,4 @@ O3 动手时看清了两张列表的区别：工作台侧栏那张是 Coding 在
 
 ### 10.6 第 54 批本机语音双通道校准（用户 2026-11-25 定，[决定 68](../post-anticorruption-roadmap/reference/decisions.md#decision-68)）
 
-配合第 [`112-1`](../post-anticorruption-roadmap/reference/batches/112.md#batch-112-item-1) 批连根清退 `jelly-whisper` 与 626 MB WhisperKit 专用模型下载包袱，第 [`54`](../post-anticorruption-roadmap/reference/batches/54.md) 批语音输入采用零包袱双通道架构：① **默认本机离线通道**直接调用操作系统原生离线语音识别（如 macOS `Speech` 框架，秒编译、免 600 MB 下载、断网离线可用、支持 `zh`/`en`/`ja` 三语）；② **可选通用转写接口通道**支持用户在设置中显式选用兼容标准 `/v1/audio/transcriptions` 接口（本机回环或本人明确授权外发的已配模型服务，严禁静默发云端）；转写完成或取消后立即删除临时音频文件（磁盘零录音残留），草稿严格绑定开始录音时的分区与会话。
+配合第 [`112-1`](../post-anticorruption-roadmap/reference/batches/112.md#batch-112-item-1) 批连根清退 `jelly-whisper` 与 626 MB WhisperKit 专用模型下载包袱，第 [`54`](../post-anticorruption-roadmap/reference/batches/54.md)（现 [`120-2`](../post-anticorruption-roadmap/reference/batches/120.md#batch-120-item-2)，决定 73） 批语音输入采用零包袱双通道架构：① **默认本机离线通道**直接调用操作系统原生离线语音识别（如 macOS `Speech` 框架，秒编译、免 600 MB 下载、断网离线可用、支持 `zh`/`en`/`ja` 三语）；② **可选通用转写接口通道**支持用户在设置中显式选用兼容标准 `/v1/audio/transcriptions` 接口（本机回环或本人明确授权外发的已配模型服务，严禁静默发云端）；转写完成或取消后立即删除临时音频文件（磁盘零录音残留），草稿严格绑定开始录音时的分区与会话。

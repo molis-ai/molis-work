@@ -1001,24 +1001,22 @@
     "basis": "记录写技能包在 C；文件路线认为从对话生成 Skill 落助理"
   },
   "43-1": {
-    "title": "`43-1` · 项目助理团执行与交付（独立 PR）",
-    "main": "A",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`43-1` · 项目助理团执行与交付（独立 PR） （→ `117-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "委派落助理；记录只说先核运行时，SDK 缺口可能转 C2"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "43-2": {
-    "title": "`43-2` · Dataset 逐行存储、汇总、追加与问卷去点名自动进表（独立 PR）",
-    "main": "E",
+    "title": "`43-2` · Dataset 逐行存储、汇总、追加与问卷去点名自动进表（独立 PR） （→ `123-2`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "44-1": {
     "title": "合同去插件化",
@@ -1118,49 +1116,40 @@
     "basis": "2026-11-13 插件同等地位并入（决定 42）"
   },
   "45-1": {
-    "title": "首次／项目／个人空间场景闭环",
-    "main": "F",
-    "also": [
-      "A",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "首次／项目／个人空间场景闭环 （→ `118-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "45-2": {
-    "title": "官方场景包：行业观察与写作、写代码",
-    "main": "F",
+    "title": "官方场景包：行业观察与写作、写代码 （→ `118-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "跟同批第一项，用户 2026-11-04 确认"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "46-1": {
-    "title": "情境 W4 创建与准备声明",
-    "main": "E",
-    "also": [
-      "C1",
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "情境 W4 创建与准备声明 （→ `119-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "46-2": {
-    "title": "通用任务引导与场景复用",
-    "main": "F",
-    "also": [
-      "A",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "通用任务引导与场景复用 （→ `118-4`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "47-1": {
     "title": "正式插件交付的平台前置",
@@ -1237,179 +1226,157 @@
     "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "52-1": {
-    "title": "每日简报、日历调度规则、设置与中断恢复",
-    "main": "A",
-    "also": [
-      "D",
-      "E",
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "每日简报、日历调度规则、设置与中断恢复 （→ `117-4`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "52-2": {
-    "title": "初始日报与工作接续 Skill",
-    "main": "A",
-    "also": [
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "初始日报与工作接续 Skill （→ `117-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录在助理线上；但技能包是新插件包，新插件包归 E"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "52-3": {
-    "title": "官方场景包：个人事务与每日简报",
-    "main": "A",
+    "title": "官方场景包：个人事务与每日简报 （→ `118-5`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "跟同批第一项，用户 2026-11-04 确认"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "53-1": {
-    "title": "`53-1` · 回执与交互余项（独立 PR）",
-    "main": "A",
-    "also": [
-      "B",
-      "C2",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`53-1` · 回执与交互余项（独立 PR） （→ `120-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "53-2": {
-    "title": "`53-2` · 智能呈现第二片（独立 PR）",
-    "main": "D",
-    "also": [
-      "A",
-      "C1",
-      "C3",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`53-2` · 智能呈现第二片（独立 PR） （→ `121-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "53-3": {
-    "title": "`53-3` · 主线第二片（独立 PR）",
-    "main": "A",
-    "also": [
-      "D",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`53-3` · 主线第二片（独立 PR） （→ `122-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录写 2～3·A/D/E 没分主次；文件上整理视图在工作台外壳"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "54-1": {
-    "title": "轻量双通道语音输入（系统离线听写＋可选通用转写接口）",
-    "main": "A",
-    "also": [
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "轻量双通道语音输入（系统离线听写＋可选通用转写接口） （→ `120-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-1": {
-    "title": "`55-1` · 月／季／年重复（PR A）",
-    "main": "E",
+    "title": "`55-1` · 月／季／年重复（PR A） （→ `125-4`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-2": {
-    "title": "`55-2` · 等待分组与时长（归 PR B）",
-    "main": "E",
+    "title": "`55-2` · 等待分组与时长（归 PR B） （→ `125-2`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-3": {
-    "title": "`55-3` · 待办整理样本（归 PR B）",
-    "main": "E",
+    "title": "`55-3` · 待办整理样本（归 PR B） （→ `125-2`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "验收运维",
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "记录路线（不写代码）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-4": {
-    "title": "`55-4` · 外部判断连接未连接时的判断（PR C）",
-    "main": "E",
+    "title": "`55-4` · 外部判断连接未连接时的判断（PR C） （→ `124-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录路线明确"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-5": {
-    "title": "`55-5` · Shelf 轮盘与快捷键（PR D）",
-    "main": "E",
+    "title": "`55-5` · Shelf 轮盘与快捷键（PR D） （→ `119-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录路线明确"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-6": {
-    "title": "`55-6` · 工作流查询与映射（PR E）",
-    "main": "E",
+    "title": "`55-6` · 工作流查询与映射（PR E） （→ `123-4`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-7": {
-    "title": "`55-7` · 旧版 Office 文件离线提取（PR F）",
-    "main": "E",
+    "title": "`55-7` · 旧版 Office 文件离线提取（PR F） （→ `124-4`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录路线明确"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "55-8": {
-    "title": "`55-8` · 连续两期场景实操与按需开新期（归 PR B）",
-    "main": "E",
+    "title": "`55-8` · 连续两期场景实操与按需开新期（归 PR B） （→ `118-6`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "验收运维",
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "56-1": {
-    "title": "`56-1` · Attention 跨分区唤醒、克制分级角标与系统通知（轨道一：独立功能 PR）",
-    "main": "F",
-    "also": [
-      "C3"
-    ],
-    "kind": "实现",
-    "occupy": true,
-    "status": "定",
-    "basis": "记录路线明确"
-  },
-  "56-2": {
-    "title": "`56-2` · 阶段 2 新入口中 / 英 / 日三语文案与术语总复核（轨道二：独立收尾 PR）",
-    "main": "D",
+    "title": "`56-1` · Attention 跨分区唤醒、克制分级角标与系统通知（轨道一：独立功能 PR） （→ `125-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "只读核查",
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "记录路线（不写代码）"
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "56-2": {
+    "title": "`56-2` · 阶段 2 新入口中 / 英 / 日三语文案与术语总复核（轨道二：独立收尾 PR） （→ `126-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "56-3": {
     "title": "`56-3` · N22 全量动作输入推导迁移与绝对门禁收口（轨道三：按分片独立小 PR）",
@@ -1462,15 +1429,13 @@
     "basis": "助理和 Coding 是两个对等入口，记录也写 3·A、3·B"
   },
   "60-1": {
-    "title": "`60-1` · 外部会话直接控制与运行中跨工具／转助理交接（PR 1）",
-    "main": "C3",
-    "also": [
-      "C1"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`60-1` · 外部会话直接控制与运行中跨工具／转助理交接（PR 1） （→ `115-5`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "61-1": {
     "title": "服务矩阵、现有连接与统一搜索",
@@ -1528,17 +1493,13 @@
     "basis": "两路都在 C 轨（C2／C）"
   },
   "62-3": {
-    "title": "`62-1B` · 外部服务缺口收口与 48 项逐服务真实闭环验收（PR 4）",
-    "main": "C",
-    "also": [
-      "C1",
-      "C2",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`62-1B` · 外部服务缺口收口与 48 项逐服务真实闭环验收（PR 4） （→ `124-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路都在 C 轨（C3／C）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "63-1": {
     "title": "`63-1` · Piece 0 观测埋点补齐与批量证据读取合同（PR 1，不必等 `62`）",
@@ -1552,148 +1513,121 @@
     "basis": "两路一致"
   },
   "64-1": {
-    "title": "`64-1` · 主动发现、持续工作与周期报告（PR 2）",
-    "main": "A",
-    "also": [
-      "C3",
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-1` · 主动发现、持续工作与周期报告（PR 2） （→ `117-7`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-2": {
-    "title": "`64-2` · 智能组合第三片：跨插件／MCP／Skill 动态拼面与文本形态（PR 3）",
-    "main": "C3",
-    "also": [
-      "A",
-      "C2",
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-2` · 智能组合第三片：跨插件／MCP／Skill 动态拼面与文本形态（PR 3） （→ `121-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-3": {
-    "title": "`64-3` · 主线智能建议与跨项目个人主线视图（PR 4）",
-    "main": "A",
-    "also": [
-      "C3"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-3` · 主线智能建议与跨项目个人主线视图（PR 4） （→ `122-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-4": {
-    "title": "`64-4` · 初始五套主动场景 Skill 与默认配置（PR 1）",
-    "main": "A",
-    "also": [
-      "E"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-4` · 初始五套主动场景 Skill 与默认配置（PR 1） （→ `117-5`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "裁定：记录明确在助理线"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-5": {
-    "title": "`64-5` · 访谈初始化与工作记忆衔接（PR 1）",
-    "main": "A",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-5` · 访谈初始化与工作记忆衔接（PR 1） （→ `117-6`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-6": {
-    "title": "`64-6` · 回执阶段 5：材料触发推进与会话历史回查（PR 2）",
-    "main": "A",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-6` · 回执阶段 5：材料触发推进与会话历史回查（PR 2） （→ `120-4`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "64-7": {
-    "title": "`64-7` · 安静准备与观察试用（PR 2，`PWA-141～143`）",
-    "main": "A",
-    "also": [
-      "C",
-      "C3"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`64-7` · 安静准备与观察试用（PR 2，`PWA-141～143`） （→ `117-8`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "65-1": {
-    "title": "`65-1/2` · 公共搜索联网开关、真沙箱命令规则、依赖下载与 AI 低风险代批（PR 2，`CNW-01～06`、`CEX-01～10`、`CLS-02`）",
-    "main": "B",
-    "also": [
-      "C2",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`65-1/2` · 公共搜索联网开关、真沙箱命令规则、依赖下载与 AI 低风险代批（PR 2，`CNW-01～06`、`CEX-01～10`、`CLS-02`） （→ `115-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "65-3": {
-    "title": "`65-3` · 用户 Hooks 生命周期、AI 禁改保护与 `G-09` 自动化建议收口（PR 3，`CHK-01～04`）",
-    "main": "B",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`65-3` · 用户 Hooks 生命周期、AI 禁改保护与 `G-09` 自动化建议收口（PR 3，`CHK-01～04`） （→ `115-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "66-1": {
-    "title": "`66-1` · 写后即时自修、有界迭代与简洁检查证据验收卡闭环（PR 1，`CQA-09/10`）",
-    "main": "B",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`66-1` · 写后即时自修、有界迭代与简洁检查证据验收卡闭环（PR 1，`CQA-09/10`） （→ `115-6`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "66-2": {
-    "title": "`66-2` · 默认 1 路综合 AI 评审与按需多路／专科／对抗验证（PR 2，`CQA-01～08/11/12`）",
-    "main": "B",
+    "title": "`66-2` · 默认 1 路综合 AI 评审与按需多路／专科／对抗验证（PR 2，`CQA-01～08/11/12`） （→ `115-8`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "67-1": {
-    "title": "`67-1A` · `git` 插件提交签名、PR 防提权清洗与紧凑 PR／CI／评论工作区（PR 1，`R10`、`D2/D5/D6`、`CGH-01～03`）",
-    "main": "B",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`67-1A` · `git` 插件提交签名、PR 防提权清洗与紧凑 PR／CI／评论工作区（PR 1，`R10`、`D2/D5/D6`、`CGH-01～03`） （→ `115-7`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "67-2": {
-    "title": "`67-2` · `R12` 八大真实完整任务评估集录入评测后台与基线核验（PR 3）",
-    "main": "B",
+    "title": "`67-2` · 评测集录入：`R12` 八大真实完整任务与全目录技能评测题，及基线核验（PR 3） （→ `115-13`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "68-1": {
     "title": "`68-1` + `68-3` · 持续修订双重防误删升级、缺包恢复与创作台 Harness 优化（`68-A`，PR 1）",
@@ -1723,25 +1657,22 @@
     "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "69-1": {
-    "title": "`69-1` · 情境 W5 跨窗格拖放底座与轻重分级放入（PR 1）",
-    "main": "E",
+    "title": "`69-1` · 情境 W5 跨窗格拖放底座与轻重分级放入（PR 1） （→ `119-4`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录路线明确"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "69-2": {
-    "title": "`69-2` · 情境 W6 纯平台 Shelf 材料篮、双输入框落点与 `G-03` 沙箱导入收口（PR 2）",
-    "main": "E",
-    "also": [
-      "A",
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`69-2` · 情境 W6 纯平台 Shelf 材料篮、双输入框落点与 `G-03` 沙箱导入收口（PR 2） （→ `119-5`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-1": {
     "title": "`70-1` · 本机规则脱敏底座（PR A，安全独立审）",
@@ -1762,99 +1693,94 @@
     "basis": "两路一致"
   },
   "70-2": {
-    "title": "`70-2` · Gmail 全文与受控附件（PR B）",
-    "main": "E",
+    "title": "`70-2` · Gmail 全文与受控附件（PR B） （→ `124-5`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-3": {
-    "title": "`70-3` · YouTube 纯文本字幕轨提取（PR B）",
-    "main": "E",
+    "title": "`70-3` · YouTube 纯文本字幕轨提取（PR B） （→ `124-5`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "记录路线明确"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-4": {
-    "title": "`70-4` · PPT 图片与图表（PR C）",
-    "main": "E",
+    "title": "`70-4` · PPT 图片与图表（PR C） （→ `123-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-5": {
-    "title": "`70-5` · Pages 个人模板（PR C）",
-    "main": "E",
+    "title": "`70-5` · Pages 个人模板（PR C） （→ `123-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-6": {
-    "title": "`70-6` · 固定版本逐段差异（PR C）",
-    "main": "E",
+    "title": "`70-6` · 固定版本逐段差异（PR C） （→ `123-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-7": {
-    "title": "`70-7` · 生成内容出处追溯与可编辑标记（PR D）",
-    "main": "E",
+    "title": "`70-7` · 生成内容出处追溯与可编辑标记（PR D） （→ `123-5`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-8": {
-    "title": "`70-8` · Cognia 材料变更后结论重看清单（PR D）",
-    "main": "E",
+    "title": "`70-8` · Cognia 材料变更后结论重看清单（PR D） （→ `124-6`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "70-9": {
-    "title": "`70-9` · Word（`.docx`）与指定固定版导出（PR C）",
-    "main": "E",
+    "title": "`70-9` · Word（`.docx`）与指定固定版导出（PR C） （→ `123-3`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "71-1": {
-    "title": "`71-1` · 外观自定义、无阻塞可读性提示、中日文字距优化与助理制作 D 段（PR 1）",
-    "main": "D",
-    "also": [
-      "A",
-      "C1"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`71-1` · 外观自定义、无阻塞可读性提示、中日文字距优化与助理制作 D 段（PR 1） （→ `126-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "71-2": {
-    "title": "`71-2` · 全入口中 / 英 / 日三语与外观整体交付 E 段（PR 2）",
-    "main": "D",
-    "also": [
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`71-2` · 全入口中 / 英 / 日三语与外观整体交付 E 段（PR 2） （→ `126-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "72-1": {
     "title": "复杂场景设计定稿 → `77-1`、`82`",
@@ -1899,13 +1825,13 @@
     "basis": "裁定：记录明确 3·F"
   },
   "75-3": {
-    "title": "`75-3` · macOS 其他应用安全送入 Molis Work（`75-B`，独立 PR 2）",
-    "main": "F",
+    "title": "`75-3` · macOS 其他应用安全送入 Molis Work（`75-B`，独立 PR 2） （→ `119-6`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "76-1": {
     "title": "`76-1` · 全平台与主动效果收官验收（含隔离跨周演练与同 PR 缺陷收口）",
@@ -1964,81 +1890,70 @@
     "basis": "tracks.md（2026-11-29 决定 71）"
   },
   "83-3": {
-    "title": "`83-B` · 全站 20 插件＋5 纯平台入口智能呈现、三语文案与 Clean v1 去向清账（本批唯一 PR）",
-    "main": "无",
+    "title": "`83-B` · 全站 20 插件＋5 纯平台入口智能呈现、三语文案与 Clean v1 去向清账（本批唯一 PR） （→ `121-4`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "验收运维",
+    "kind": "并入",
     "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "84-1": {
-    "title": "`84-A` · 平台插件 CLI 声明合同、Coding 非交互 `D1/D7` 与极简会话四件套 `C1～C4`（独立并行 PR 1）",
-    "main": "B",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`84-A` · 平台插件 CLI 声明合同、Coding 非交互 `D1/D7` 与极简会话四件套 `C1～C4`（独立并行 PR 1） （→ `115-11`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "84-2": {
-    "title": "`84-B` · `E7` Coding 可交互实施计划页（独立并行 PR 2，提前解锁 `85`）",
-    "main": "B",
+    "title": "`84-B` · `E7` Coding 可交互实施计划页（独立并行 PR 2，提前解锁 `85`） （→ `115-9`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "85-1": {
-    "title": "`85-1` · 极简一气呵成摸底、单页拍板与逐片行为等价证明的代码现代化工作流",
-    "main": "B",
+    "title": "`85-1` · 极简一气呵成摸底、单页拍板与逐片行为等价证明的代码现代化工作流 （→ `115-10`，决定 73）",
+    "main": "",
     "also": [],
-    "kind": "实现",
-    "occupy": true,
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "86-1": {
-    "title": "`86-A` · Coding 三项效率对照与跨模型提示词瘦身剪枝实验（独立并行 PR 1）",
-    "main": "B",
-    "also": [
-      "C2"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`86-A` · Coding 三项效率对照与跨模型提示词瘦身剪枝实验（独立并行 PR 1） （→ `115-14`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "89-1": {
-    "title": "`89-A` · 情境 `W7` 与总纲收口（独立并行 PR 1）",
-    "main": "E",
-    "also": [
-      "A",
-      "B",
-      "C1",
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`89-A` · 情境 `W7` 与总纲收口（独立并行 PR 1） （→ `119-7`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "两路一致"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "89-2": {
-    "title": "`89-B` · 输入回执阶段 6 剩余场景收口（独立并行 PR 2）",
-    "main": "E",
-    "also": [
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`89-B` · 输入回执阶段 6 剩余场景收口（独立并行 PR 2） （→ `120-5`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "回执阶段 6 几乎都是插件；记录说各场景另写小 spec，未点轨道"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "89-3": {
-    "title": "`89-C` · 全目录 Skill 三段式效果评测与分级治理（独立并行 PR 3）",
+    "title": "`89-C` · 全目录 Skill 评测结果与弱效分级治理（独立并行 PR 3；录题已并入 `67-2`）",
     "main": "A",
     "also": [
       "C3"
@@ -2476,30 +2391,22 @@
     "basis": "tracks.md（2026-11-18）"
   },
   "63A-1": {
-    "title": "`63A-1` · 记忆形成质量与结构化情景记忆（PR 2：P2-01，`MEM-45～63`）",
-    "main": "C2",
-    "also": [
-      "A",
-      "B"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`63A-1` · 记忆形成质量与结构化情景记忆（PR 2：P2-01，`MEM-45～63`） （→ `116-3`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md（2026-11-18）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "63A-2": {
-    "title": "`63A-2` · Dreaming 空闲整理、按需查会话原话、四种反馈与静态常驻层（PR 3：P2-02～05，`MEM-64～75`）",
-    "main": "C2",
-    "also": [
-      "A",
-      "B",
-      "C1",
-      "C3"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`63A-2` · Dreaming 空闲整理、按需查会话原话、四种反馈与静态常驻层（PR 3：P2-02～05，`MEM-64～75`） （→ `116-4`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md（2026-11-18）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "91-0a": {
     "title": "`91-0a` · 设计开发 Skill（`skills/molis-design-ui/`）、规范统一与 59→9 存量设计库收口（已合入 #2221）",
@@ -2914,7 +2821,7 @@
     "basis": "tracks.md 逐项表（决定 58）"
   },
   "105-2": {
-    "title": "双子代理终态缓存、Mainline 增量校验与日常高频交互润色",
+    "title": "双子代理终态缓存、Mainline 增量校验与日常高频交互润色 （其中 ③ → `116-3`，决定 73）",
     "main": "A",
     "also": [
       "C2",
@@ -3164,7 +3071,7 @@
     "basis": "tracks.md 逐项表（决定 66）"
   },
   "111-1": {
-    "title": "`111-1`（PR1）· 存储多库原子事务升级、星型单向版本化推送引擎、不预记补账与大快照/附件保护",
+    "title": "`111-1`（PR1）· 发布与引用式推送引擎",
     "main": "C3",
     "also": [
       "C1",
@@ -3176,7 +3083,7 @@
     "basis": "tracks.md 逐项表（决定 66）"
   },
   "111-2": {
-    "title": "`111-2`（PR2）· 14 个有业务对象插件一次完成 `push` 声明（U8）与全插件统一支持",
+    "title": "`111-2`（PR2）· 14 个有业务对象插件一次完成发布声明（U8）与全插件统一支持",
     "main": "E",
     "also": [
       "C1"
@@ -3368,15 +3275,13 @@
     "basis": "移到服务端批留号"
   },
   "60-2": {
-    "title": "`60-2` · 持续跟进汇入观测／每日简报与国内外全厂商适配收口（PR 2）",
-    "main": "C3",
-    "also": [
-      "A"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`60-2` · 持续跟进汇入观测／每日简报与国内外全厂商适配收口（PR 2） （→ `115-12`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 整批表（C3）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "62-0": {
     "title": "`62-0` · Prologue 窗口 B 剩余能力补齐与 SDK 增量换包（PR 1）",
@@ -3401,15 +3306,13 @@
     "basis": "tracks.md 整批表（C3）"
   },
   "63A-0": {
-    "title": "`63A-0` · 拆分 106KB `MemoryService` 巨类与清理 P1 残余债（PR 1：纯重构零行为变化）",
-    "main": "C2",
-    "also": [
-      "D"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`63A-0` · 拆分 106KB `MemoryService` 巨类与清理 P1 残余债（PR 1：纯重构零行为变化） （→ `116-2`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 逐项表"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "65-0": {
     "title": "`65-0` · Prologue 窗口 C 双平台 OS 真沙箱、出站域控代理与 SDK 换包（PR 1）",
@@ -3424,16 +3327,13 @@
     "basis": "tracks.md 整批表（B Coding + 窗口 C）"
   },
   "67-1b": {
-    "title": "`67-1B` · Coding 挂接桌面操控（`system.computer`）与共用右栏浏览器验证（PR 2，`R8`、`D3`）",
-    "main": "B",
-    "also": [
-      "C3",
-      "F"
-    ],
-    "kind": "实现",
-    "occupy": true,
+    "title": "`67-1B` · Coding 挂接桌面操控（`system.computer`）与共用右栏浏览器验证（PR 2，`R8`、`D3`） （→ `115-4`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 整批表（B Coding）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "74-1": {
     "title": "个人同步完整交付 → SRV-5",
@@ -3481,16 +3381,13 @@
     "basis": "移到服务端批留号"
   },
   "86-2": {
-    "title": "`86-B` · 插件创作台流程精简对照实验（独立并行 PR 2）",
-    "main": "B",
-    "also": [
-      "C3",
-      "E"
-    ],
-    "kind": "验收运维",
-    "occupy": true,
+    "title": "`86-B` · 插件创作台流程精简对照实验（独立并行 PR 2） （→ `114-9`，决定 73）",
+    "main": "",
+    "also": [],
+    "kind": "并入",
+    "occupy": false,
     "status": "定",
-    "basis": "tracks.md 整批表（B）"
+    "basis": "tracks.md 11-30 段（决定 73）"
   },
   "87-1": {
     "title": "团队记忆形成与融合 → SRV-7",
@@ -3618,5 +3515,851 @@
     "occupy": false,
     "status": "定",
     "basis": "tracks.md 整批表（E，决定 71）"
+  },
+  "114-9": {
+    "title": "`114-9` · 创作台流程精简对照实验（PR 9）",
+    "main": "E",
+    "also": [
+      "B",
+      "C3"
+    ],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md（E，决定 73：原 86-B）"
+  },
+  "115-1": {
+    "title": "`115-1` · 体检与定样",
+    "main": "B",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-2": {
+    "title": "`115-2` · 联网开关、沙箱命令规则与依赖下载、AI 低风险代批",
+    "main": "B",
+    "also": [
+      "C2",
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-3": {
+    "title": "`115-3` · 用户 Hooks 与 AI 禁改保护",
+    "main": "B",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-4": {
+    "title": "`115-4` · 桌面操控与右栏浏览器验证",
+    "main": "B",
+    "also": [
+      "C3",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-5": {
+    "title": "`115-5` · 外部 AI 工具会话直接控制与运行中交接",
+    "main": "B",
+    "also": [
+      "C3",
+      "C1"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-6": {
+    "title": "`115-6` · 写后即时自修与检查结果进验收卡",
+    "main": "B",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-7": {
+    "title": "`115-7` · Git 插件：提交签名、PR 防提权与 PR／CI／评论工作区",
+    "main": "B",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-8": {
+    "title": "`115-8` · 默认 1 路 AI 评审与按需深度复查",
+    "main": "B",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-9": {
+    "title": "`115-9` · 可交互的实施计划页",
+    "main": "B",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-10": {
+    "title": "`115-10` · 老代码现代化工作流",
+    "main": "B",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-11": {
+    "title": "`115-11` · 会话分叉、旁问、脱敏导出、接通记忆与插件命令行",
+    "main": "B",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-12": {
+    "title": "`115-12` · 外部会话持续跟进汇入简报与全厂商适配表",
+    "main": "B",
+    "also": [
+      "C3",
+      "A"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-13": {
+    "title": "`115-13` · 评测集录入：八类真任务与全目录技能题",
+    "main": "B",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-14": {
+    "title": "`115-14` · Coding 效率对照实验",
+    "main": "B",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "115-15": {
+    "title": "`115-15` · 整项验收",
+    "main": "B",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "116-1": {
+    "title": "`116-1` · 体检与定样",
+    "main": "C2",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "116-2": {
+    "title": "`116-2` · 把记忆核心代码按职责拆开（纯整理，不改功能）",
+    "main": "C2",
+    "also": [
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "116-3": {
+    "title": "`116-3` · 「AI 记下的约定」当场改，与记得更准",
+    "main": "C2",
+    "also": [
+      "A",
+      "B"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "116-4": {
+    "title": "`116-4` · 空闲整理、按需查原话、四种反馈与常驻层",
+    "main": "C2",
+    "also": [
+      "A",
+      "B",
+      "C1",
+      "C3"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "116-5": {
+    "title": "`116-5` · 整项验收",
+    "main": "C2",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-1": {
+    "title": "`117-1` · 体检与定样",
+    "main": "A",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-2": {
+    "title": "`117-2` · 项目助理团执行与交付",
+    "main": "A",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-3": {
+    "title": "`117-3` · 日报与工作接续技能包",
+    "main": "A",
+    "also": [
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-4": {
+    "title": "`117-4` · 每日简报、调度、设置与中断恢复",
+    "main": "A",
+    "also": [
+      "D",
+      "E",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-5": {
+    "title": "`117-5` · 五套主动场景技能与默认配置",
+    "main": "A",
+    "also": [
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-6": {
+    "title": "`117-6` · 首次访谈与工作记忆衔接",
+    "main": "A",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-7": {
+    "title": "`117-7` · 主动发现、持续跟进与周期报告",
+    "main": "A",
+    "also": [
+      "C3",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-8": {
+    "title": "`117-8` · 安静准备与观察试用",
+    "main": "A",
+    "also": [
+      "C",
+      "C3"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "117-9": {
+    "title": "`117-9` · 整项验收",
+    "main": "A",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-1": {
+    "title": "`118-1` · 体检与定样",
+    "main": "F",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-2": {
+    "title": "`118-2` · 首次／项目／个人空间场景闭环",
+    "main": "F",
+    "also": [
+      "A",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-3": {
+    "title": "`118-3` · 官方场景包：行业观察与写作、写代码",
+    "main": "F",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-4": {
+    "title": "`118-4` · 通用任务引导与场景复用",
+    "main": "F",
+    "also": [
+      "A",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-5": {
+    "title": "`118-5` · 官方场景包：个人事务与每日简报",
+    "main": "F",
+    "also": [
+      "A"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-6": {
+    "title": "`118-6` · 连续两期场景实操与按需开新期",
+    "main": "F",
+    "also": [
+      "E"
+    ],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "118-7": {
+    "title": "`118-7` · 整项验收",
+    "main": "F",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-1": {
+    "title": "`119-1` · 体检与定样",
+    "main": "A",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-2": {
+    "title": "`119-2` · 情境 W4：创建与准备声明",
+    "main": "A",
+    "also": [
+      "E",
+      "C1",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-3": {
+    "title": "`119-3` · Shelf 轮盘与快捷键",
+    "main": "A",
+    "also": [
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-4": {
+    "title": "`119-4` · 情境 W5：跨窗格拖放与轻重分级",
+    "main": "A",
+    "also": [
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-5": {
+    "title": "`119-5` · 情境 W6：Shelf 材料篮与输入框落点",
+    "main": "A",
+    "also": [
+      "E",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-6": {
+    "title": "`119-6` · 从 macOS 其他应用送入",
+    "main": "A",
+    "also": [
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-7": {
+    "title": "`119-7` · 情境 W7 与总纲收口",
+    "main": "A",
+    "also": [
+      "E",
+      "B",
+      "C1",
+      "D"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "119-8": {
+    "title": "`119-8` · 整项验收",
+    "main": "A",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-1": {
+    "title": "`120-1` · 体检与定样",
+    "main": "A",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-2": {
+    "title": "`120-2` · 语音输入（系统离线听写 + 可选转写服务）",
+    "main": "A",
+    "also": [
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-3": {
+    "title": "`120-3` · 回执与交互余项",
+    "main": "A",
+    "also": [
+      "B",
+      "C2",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-4": {
+    "title": "`120-4` · 回执阶段 5：材料触发推进与会话历史回查",
+    "main": "A",
+    "also": [
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-5": {
+    "title": "`120-5` · 回执阶段 6：其余场景收口",
+    "main": "A",
+    "also": [
+      "E",
+      "F"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "120-6": {
+    "title": "`120-6` · 整项验收",
+    "main": "A",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "121-1": {
+    "title": "`121-1` · 体检与定样",
+    "main": "C3",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "121-2": {
+    "title": "`121-2` · 智能呈现第二片：各类卡片统一挂载",
+    "main": "C3",
+    "also": [
+      "D",
+      "A",
+      "C1",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "121-3": {
+    "title": "`121-3` · 智能组合第三片：跨插件动态拼面",
+    "main": "C3",
+    "also": [
+      "A",
+      "C2",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "121-4": {
+    "title": "`121-4` · 全站呈现声明与三语帮助补缺、旧项清账",
+    "main": "C3",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "121-5": {
+    "title": "`121-5` · 整项验收",
+    "main": "C3",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "122-1": {
+    "title": "`122-1` · 体检与定样",
+    "main": "C3",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "122-2": {
+    "title": "`122-2` · 主线第二片：整理主线与事项变对象",
+    "main": "C3",
+    "also": [
+      "A",
+      "D",
+      "E"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "122-3": {
+    "title": "`122-3` · 主线智能建议与跨项目个人主线视图",
+    "main": "C3",
+    "also": [
+      "A"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "122-4": {
+    "title": "`122-4` · 整项验收",
+    "main": "C3",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-1": {
+    "title": "`123-1` · 体检与定样",
+    "main": "E",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-2": {
+    "title": "`123-2` · Dataset 逐行存储、汇总、追加与问卷自动进表",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-3": {
+    "title": "`123-3` · PPT 图表、Pages 个人模板、版本逐段差异与 Word 导出",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-4": {
+    "title": "`123-4` · 工作流查询步骤与结果映射",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-5": {
+    "title": "`123-5` · 生成内容出处追溯与可编辑标记",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "123-6": {
+    "title": "`123-6` · 整项验收",
+    "main": "E",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-1": {
+    "title": "`124-1` · 体检与定样",
+    "main": "E",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-2": {
+    "title": "`124-2` · 外部服务缺口收口与逐服务真实验收",
+    "main": "E",
+    "also": [
+      "C",
+      "C1",
+      "C2"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-3": {
+    "title": "`124-3` · 判断服务没连时的回退",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-4": {
+    "title": "`124-4` · 旧版 Office 文件离线提取",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-5": {
+    "title": "`124-5` · Gmail 全文附件与 YouTube 字幕轨",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-6": {
+    "title": "`124-6` · Cognia 材料变更后结论重看清单",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "124-7": {
+    "title": "`124-7` · 整项验收",
+    "main": "E",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "125-1": {
+    "title": "`125-1` · 体检与定样",
+    "main": "E",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "125-2": {
+    "title": "`125-2` · 等待分组与时长、待办整理样本",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "125-3": {
+    "title": "`125-3` · 到点提醒、克制分级角标与系统通知",
+    "main": "E",
+    "also": [
+      "F",
+      "C3"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "125-4": {
+    "title": "`125-4` · 月／季／年重复",
+    "main": "E",
+    "also": [],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "125-5": {
+    "title": "`125-5` · 整项验收",
+    "main": "E",
+    "also": [],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "126-1": {
+    "title": "`126-1` · 体检与定样",
+    "main": "D",
+    "also": [],
+    "kind": "定样设计",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "126-2": {
+    "title": "`126-2` · 外观自定义、可读性提示、中日文字距与助理做皮肤",
+    "main": "D",
+    "also": [
+      "A",
+      "C1"
+    ],
+    "kind": "实现",
+    "occupy": true,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
+  },
+  "126-3": {
+    "title": "`126-3` · 全站三语与外观总验收",
+    "main": "D",
+    "also": [
+      "F"
+    ],
+    "kind": "验收运维",
+    "occupy": false,
+    "status": "定",
+    "basis": "tracks.md 11-30 段（决定 73）"
   }
 }

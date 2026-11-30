@@ -94,7 +94,7 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .prog{display:flex;align-items:center;gap:7px;margin-top:2px}
 .segs{display:flex;gap:2px;flex:1 1 0;min-width:0;max-width:max-content}
 .seg{flex:0 1 11px;width:11px;min-width:3px;height:3px;border-radius:2px;background:var(--line-strong)}
-.seg.doing{background:var(--up)}.seg.done{background:var(--green)}.seg.pause{background:var(--down)}
+.seg.doing{background:var(--up)}.seg.done,.seg.skip{background:var(--green)}.seg.pause{background:var(--down)}
 .prog-t{flex:none;font-size:11.5px;font-weight:520;color:var(--muted);white-space:nowrap}
 .open-t{display:block;margin-top:6px;color:var(--action);font-weight:600}
 /* 可领：这一屏最该被看到的，细环加一点同色的光 */
@@ -108,10 +108,10 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .owner-more{flex:none}
 .card.claimed.st-pause{background:var(--pause-bg)}
 .card.claimed.st-pause .claim-tag{background:var(--down-soft);color:var(--down);box-shadow:inset 0 0 0 .5px var(--line-strong)}
-.card.st-done .prog-t{color:var(--green)}.card.st-doing .prog-t{color:var(--up)}.card.st-pause .prog-t{color:var(--down)}
-.card.st-done,.card.st-done:hover{background:var(--done-bg);box-shadow:var(--sh-done)}
-.card.st-done .name{color:var(--ink)}
-.card.st-done:hover{box-shadow:var(--sh-done-up)}
+.card.st-done .prog-t,.card.st-skip .prog-t{color:var(--green)}.card.st-doing .prog-t{color:var(--up)}.card.st-pause .prog-t{color:var(--down)}
+.card.st-done,.card.st-done:hover,.card.st-skip,.card.st-skip:hover{background:var(--done-bg);box-shadow:var(--sh-done)}
+.card.st-done .name,.card.st-skip .name{color:var(--ink)}
+.card.st-done:hover,.card.st-skip:hover{box-shadow:var(--sh-done-up)}
 /* 轨道视图 */
 #stages[hidden],#matrix[hidden]{display:none}
 .board.m{padding:0 0 48px}
@@ -152,7 +152,7 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .m-line{display:flex;align-items:baseline;gap:6px;min-width:0}
 .m-line b{font-weight:600;color:var(--muted)}
 .m-line .mark{align-self:flex-start;margin-top:5px}
-.m-line .mark.done{margin-top:3px}
+.m-line .mark.done,.m-line .mark.skip{margin-top:3px}
 .m-title{color:var(--muted);line-height:1.38;transition:color .14s}
 .m-row.live .m-line b{font-weight:640;color:var(--ink)}
 .m-row.live .m-title{color:var(--ink);font-weight:500}
@@ -161,7 +161,7 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .m-c{padding:4px 3px;vertical-align:top}
 .m-items{display:flex;flex-direction:column;gap:8px}
 .mi{display:block;box-sizing:border-box;position:relative;padding:9px 10px;border-radius:12px;background:var(--rest);box-shadow:var(--sh-0);font-size:12px;font-weight:500;line-height:1.4;color:var(--ink-soft)}
-.mi.done{background:var(--done-bg);box-shadow:var(--sh-done);color:var(--ink)}
+.mi.done,.mi.skip{background:var(--done-bg);box-shadow:var(--sh-done);color:var(--ink)}
 .mi.doing,.mi.pause,.mi.open{color:var(--ink)}
 .mi.doing,.mi.pause{box-shadow:var(--sh-claim)}
 .mi.doing{background:var(--claim-bg)}
@@ -169,7 +169,7 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .mi.doing.free,.mi.pause.free{background:var(--paper)}
 .mi.open{background:var(--paper);box-shadow:0 0 0 1px var(--action),0 1px 2px rgba(var(--action-rgb),.14),0 10px 22px -10px rgba(var(--action-rgb),.42)}
 .mi-s{display:flex;flex-wrap:wrap;align-items:center;gap:1px 5px;margin-top:3px;font-size:11px;font-weight:520;line-height:1.35;color:var(--muted)}
-.mi-s.doing{color:var(--up)}.mi-s.open{color:var(--action)}.mi-s.pause{color:var(--down)}.mi-s.done{color:var(--green)}
+.mi-s.doing{color:var(--up)}.mi-s.open{color:var(--action)}.mi-s.pause{color:var(--down)}.mi-s.done,.mi-s.skip{color:var(--green)}
 .mi-s span{color:var(--muted);font-weight:400}
 @media (hover:hover){.mi{transition:transform .2s var(--ease),box-shadow .2s,background .2s}
 .mi:hover{background:var(--paper);box-shadow:var(--sh-2);color:var(--ink);transform:translateY(-1px)}
@@ -178,11 +178,11 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .mi.doing.free:hover,.mi.pause.free:hover{background:var(--paper)}
 .mi.doing:hover,.mi.pause:hover{box-shadow:var(--sh-claim-up)}
 .mi.open:hover{box-shadow:0 0 0 1px var(--action),0 2px 4px rgba(var(--action-rgb),.16),0 14px 28px -10px rgba(var(--action-rgb),.5)}
-.mi.done:hover{background:var(--done-bg);box-shadow:var(--sh-done-up)}}
+.mi.done:hover,.mi.skip:hover{background:var(--done-bg);box-shadow:var(--sh-done-up)}}
 .mi-pop{position:fixed;z-index:6;left:0;top:0;box-sizing:border-box;width:min(320px,calc(100vw - 24px));overflow:hidden;border-radius:14px;background:var(--paper);box-shadow:0 0 0 1px var(--line),var(--sh-3);opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .12s,transform .16s var(--ease),visibility .12s}
 .mi-pop.on{opacity:1;visibility:visible;transform:none}
 .pop-h{padding:12px 14px 10px;background:var(--soft)}
-.pop-h.doing,.pop-h.open{background:var(--up-soft)}.pop-h.pause{background:var(--down-soft)}.pop-h.done{background:var(--green-soft)}
+.pop-h.doing,.pop-h.open{background:var(--up-soft)}.pop-h.pause{background:var(--down-soft)}.pop-h.done,.pop-h.skip{background:var(--green-soft)}
 .pop-t{display:block;color:var(--ink);font-size:15px;font-weight:640;line-height:1.38;letter-spacing:-.008em}
 .pop-s{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
 .pop-s .mi-s{margin:0;font-size:12px;font-weight:600}
@@ -227,10 +227,10 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .it-t{flex:1 1 auto;min-width:0}
 .it-t b{display:block;font-weight:520;line-height:1.42;color:var(--ink)}
 .it.wait .it-t b{font-weight:400;color:var(--ink-soft)}
-.it.done .it-t b{font-weight:400;color:var(--muted)}
+.it.done .it-t b,.it.skip .it-t b{font-weight:400;color:var(--muted)}
 .it-s{display:block;margin-top:1px;color:var(--muted);font-size:11.5px}
 .it-w{flex:none;color:var(--muted);font-size:11.5px;font-weight:560;line-height:18px}
-.it-w.doing{color:var(--up)}.it-w.open{color:var(--action)}.it-w.pause{color:var(--down)}.it-w.done{color:var(--green)}
+.it-w.doing{color:var(--up)}.it-w.open{color:var(--action)}.it-w.pause{color:var(--down)}.it-w.done,.it-w.skip{color:var(--green)}
 .it-c{flex:none;width:6px;height:6px;margin:6px 3px 0 1px;border:solid var(--muted);border-width:0 1.2px 1.2px 0;transform:rotate(-45deg);transition:transform .16s var(--ease)}
 .it[open] .it-c{transform:rotate(45deg)}
 .it-b{padding:0 8px 13px 24px;animation:rise .2s var(--ease) backwards}
@@ -251,8 +251,8 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
 .mark.open{border:2px solid var(--action)}
 .mark.doing{background:var(--up);border-color:var(--up)}
 .mark.pause{background:var(--down);border-color:var(--down)}
-.mark.done{width:11px;height:11px;background:var(--green);border:0}
-.mark.done::after{content:'';position:absolute;left:3.5px;top:2px;width:3px;height:5px;border:solid var(--paper);border-width:0 1.2px 1.2px 0;transform:rotate(42deg)}
+.mark.done,.mark.skip{width:11px;height:11px;background:var(--green);border:0}
+.mark.done::after,.mark.skip::after{content:'';position:absolute;left:3.5px;top:2px;width:3px;height:5px;border:solid var(--paper);border-width:0 1.2px 1.2px 0;transform:rotate(42deg)}
 .focus .card{opacity:.32;box-shadow:inset 0 0 0 1px var(--line);background:transparent}
 .focus .card[data-rel]{opacity:1}
 .focus .card.far{opacity:.8}
@@ -333,7 +333,7 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
   .tab{padding:6px 12px}.search{padding:7px 10px}.theme,.close{width:36px;height:36px}.chip{padding-block:8px}.m-btn{padding-block:10px}
 }
 @media (hover:none){
-  .card:hover{transform:none}.card:not(.st-open):not(.claimed):not(.st-done):hover{background:var(--rest);box-shadow:var(--sh-0)}.m-row:hover>*{background:transparent}.m-row:hover>.m-name{background:var(--head)}.m-row.sel:hover>*,.m-row.sel:hover>.m-name{background:var(--paper)}
+  .card:hover{transform:none}.card:not(.st-open):not(.claimed):not(.st-done):not(.st-skip):hover{background:var(--rest);box-shadow:var(--sh-0)}.m-row:hover>*{background:transparent}.m-row:hover>.m-name{background:var(--head)}.m-row.sel:hover>*,.m-row.sel:hover>.m-name{background:var(--paper)}
 }
 /* 大屏：字号不变，只把列放宽，让一屏多看几批 */
 @media (min-width:2200px){:root{--card:240px;--col-gap:64px;--m-col:172px;--m-c:150px}}
@@ -363,11 +363,11 @@ const rootEl=document.documentElement;
 const setTheme=v=>{rootEl.dataset.theme=v;rootEl.style.colorScheme=v};
 try{const v=localStorage.getItem(THEME_KEY);if(v==='light'||v==='dark')setTheme(v)}catch(e){}
 const D=/*DATA*/null;
-const STAGES=[['0','阶段 0','收口'],['1','阶段 1','基础路径与共同设计'],['2','阶段 2','个人工作完整可用'],['3','阶段 3','持续工作与创作'],['4','阶段 4','复杂场景与最终收口'],['S','服务端批','开工时间另定，01～113 不等它']];
-const STATUS={wait:'等前置',open:'可领',doing:'已认领',pause:'暂停',done:'已完成'};
-const OPTIONAL_STATUS=new Set(['pause']);
+const STAGES=[['0','阶段 0','收口'],['1','阶段 1','基础路径与共同设计'],['2','阶段 2','个人工作完整可用'],['3','阶段 3','持续工作与创作'],['4','阶段 4','复杂场景与最终收口'],['S','服务端批','开工时间另定，01～126 不等它']];
+const STATUS={wait:'等前置',open:'可领',doing:'已认领',pause:'暂停',done:'已完成',skip:'无需处理'};
+const OPTIONAL_STATUS=new Set(['pause','skip']);
 const REPO='https://github.com/molis-ai/molis-work';
-const ITEM_TONE={'已合入':'done','已认领':'doing','定样中':'doing','实施中':'doing','待评审':'doing','暂停':'pause'};
+const ITEM_TONE={'已合入':'done','无需处理':'skip','已认领':'doing','定样中':'doing','实施中':'doing','待评审':'doing','暂停':'pause'};
 const BOARD_RAW='https://raw.githubusercontent.com/molis-ai/molis-work/board-data/board.json';
 const PEOPLE={yijunw0212:'WYJ','jingxusandra-gif':'果',Edison9489:'Edison',binarytom:'Tom',seed47:'Seed',guo1120:'Guo','black-2000':'Black',zhuanghaozhe:'ZHZ',Alicindy0202:'Cindy','gedneychevasxo944-sketch':'Gedney',zhaozhuangshi:'ZZS'};
 const trackFam=t=>/^C/.test(t)?'C':t;
@@ -379,6 +379,8 @@ const BASES=['已认领','定样中','实施中','待评审','已合入','暂停
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
 const byId=Object.fromEntries(D.batches.map(b=>[b.id,b]));
+// 已移到别的批次或并入别处的交付项不用再做，按「无需处理」显示，不算对不上
+D.batches.forEach(b=>b.nodes.forEach(n=>{if(n.moved)n.items.forEach(k=>{b.items[k].moved=1})}));
 const stName=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
 const stateOf=id=>D.state[id]||'wait';
 const statusText=(b,st)=>st==='open'&&b.remainingParts.length?'部分可领':STATUS[st];
@@ -432,16 +434,17 @@ function applyBoard(md){
     const rs=rows.get(b.id)||[];
     const byAnchor=new Map();
     for(const row of rs)byAnchor.set(row.anchor,byAnchor.has(row.anchor)?null:row);
-    if(rs.length!==b.items.length||b.items.some(it=>!byAnchor.get(it.anchor)))boardOff++;
+    if(rs.length>b.items.length||b.items.some(it=>!it.moved&&!byAnchor.get(it.anchor)))boardOff++;
     b.items.forEach(it=>{
       const row=byAnchor.get(it.anchor);
       const [, ,who='',ref='',status='',date='']=row?.cells||[];
-      if(row&&row.title!==it.t)boardOff++;
+      if(row&&row.title!==it.t&&!it.moved)boardOff++;
       // 状态只认固定词开头，开头的粗体不算状态。读不懂的行仍按有人认领显示，但要算进「对不上」。
       const cell=status.replace(/^\*\*(.+?)\*\*/,'$1').trim();
       const base=BASES.find(k=>cell.startsWith(k));
-      if(row&&!base)boardOff++;
+      if(row&&!base&&!it.moved)boardOff++;
       it.s=base||(who&&who!=='—'?'已认领':cell);
+      if(it.moved&&it.s!=='已合入')it.s='无需处理';
       // 整段都在括号里才去掉括号，不留半边
       it.note=base?cell.slice(base.length).replace(/^[：:，,。\s]+/,'').trim().replace(/^[（(]([^（）()]*)[）)]$/,'$1'):cell;
       it.draft=/定样|只读|核查|盘点/.test(who+status);it.draftWord=(/定样/.test(who+status)&&'只做定样')||(/只读|核查/.test(who+status)&&'只读核查')||(/盘点/.test(who+status)&&'只做盘点')||'';
@@ -452,16 +455,16 @@ function applyBoard(md){
   });
   const nodeItems=n=>n.items.map(i=>byId[n.owner].items[i]);
   const nodes={};D.batches.forEach(b=>b.nodes.forEach(n=>{n.owner=b.id;nodes[n.id]=n}));
-  const done=id=>nodeItems(nodes[id]).every(i=>i.s==='已合入');
+  const done=id=>nodeItems(nodes[id]).every(i=>i.s==='已合入'||i.s==='无需处理');
   D.batches.forEach(b=>{
     const its=b.items;
-    b.merged=its.filter(i=>i.s==='已合入').length;
+    b.merged=its.filter(i=>i.s==='已合入').length;b.skipped=its.filter(i=>i.s==='无需处理').length;
     b.unlocked=b.nodes.filter(n=>!n.moved&&!done(n.id)&&n.hard.every(done)).flatMap(nodeItems).filter(claimable);
     b.pending=new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.hard).filter(h=>!done(h)&&nodes[h].owner!==b.id).map(h=>nodes[h].owner)).size;
     b.undone=[...new Set(b.nodes.filter(n=>nodeItems(n).some(i=>ACTIVE.has(i.s))).flatMap(n=>n.hard).filter(h=>!done(h)&&nodes[h].owner!==b.id))];
     b.partialItems=new Set(b.nodes.filter(n=>!done(n.id)&&n.partial.some(h=>!done(h))).flatMap(nodeItems));
     b.remainingParts=[...new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.partial).filter(h=>!done(h)))];
-    b.ready=[...new Set(b.unlocked)];D.state[b.id]=b.merged===its.length?'done':'';
+    b.ready=[...new Set(b.unlocked)];D.state[b.id]=b.merged+b.skipped===its.length?(b.merged?'done':'skip'):'';
   });
   // 决定 26：轨道显示协作关系；是否冲突由具体文件与快照判断，不按整轨道阻塞。
   const activeTracks={};
@@ -508,13 +511,13 @@ function buildCard(id){
   right.append(el('span','rel'));r.append(right);
   c.append(r,el('span','name',b.title));
   const n=id===D.final?'全部做完才收口':[st!=='open'&&b.pending?`要等 ${b.pending}`:'',down[id].size?`放行 ${down[id].size}`:''].filter(Boolean).join(' · ');
-  if(n&&st!=='doing'&&st!=='done'&&st!=='pause')c.append(el('span','meta',n));
+  if(n&&st!=='doing'&&st!=='done'&&st!=='skip'&&st!=='pause')c.append(el('span','meta',n));
   const lead=b.items.find(i=>ITEM_TONE[i.s]==='doing')||b.items.find(i=>i.s==='暂停');
-  if(st==='doing'||st==='pause'||st==='done'||b.merged){
+  if(st==='doing'||st==='pause'||st==='done'||st==='skip'||b.merged){
     const p=el('span','prog');const bar=el('span','segs');
     b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));
-    if(st!=='done'&&b.items.length>1)p.append(bar);
-    if(lead||st==='done')p.append(el('span','prog-t',lead?lead.s:'已合入'));
+    if(st!=='done'&&st!=='skip'&&b.items.length>1)p.append(bar);
+    if(lead||st==='done'||st==='skip')p.append(el('span','prog-t',lead?lead.s:st==='skip'?'无需处理':'已合入'));
     c.append(p);
     const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停');
     if(held.length){
@@ -552,14 +555,14 @@ const VIEW_KEY='molis-view';
 const M_COLS=['A','B','C1','C2','C3','C','D','E','F','G','other'];
 const M_HEAD={A:'助理与输入',B:'Coding',D:'外观与语言',E:'插件',F:'引导与发布',G:'服务端'};
 let view='deps';
-const toneText={done:'已合入',doing:'进行中',pause:'暂停',open:'可领',wait:'等前置'};
+const toneText={done:'已合入',skip:'无需处理',doing:'进行中',pause:'暂停',open:'可领',wait:'等前置'};
 function renderTabs(){
   $('tabs').replaceChildren(...[['all','全部'],...STAGES.map(s=>[s[0],s[1]])].map(([k,l])=>{
     const t=el('button','tab',l);t.type='button';t.setAttribute('role','tab');t.setAttribute('aria-selected',tab===k);t.onclick=()=>setTab(k);return t}));
 }
 function setTab(k){tab=k;renderTabs();document.querySelectorAll('.stage,.m-body').forEach(s=>s.hidden=k!=='all'&&s.dataset.s!==k);$('board').scrollTo({left:0,top:0});drawLines()}
 function renderCounts(){
-  const c={wait:0,open:0,doing:0,pause:0,done:0};D.batches.forEach(b=>c[stateOf(b.id)]++);
+  const c={wait:0,open:0,doing:0,pause:0,done:0,skip:0};D.batches.forEach(b=>c[stateOf(b.id)]++);
   $('counts').replaceChildren(...Object.keys(STATUS).filter(k=>!OPTIONAL_STATUS.has(k)||c[k]).map(k=>{const s=el('span');s.append(el('i','mark '+k),document.createTextNode(`${STATUS[k]} ${c[k]}`));return s}));
 }
 function chip(id){
@@ -582,8 +585,8 @@ function renderDetail(id){
   // 先看到了哪、谁在做、能不能动手
   const sum=el('div','d-sum'),line=el('div','d-sum-t'),s=el('span','status');
   s.append(el('i','mark '+st),statusText(b,st));line.append(s);
-  const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停'),left2=b.items.length-b.merged;
-  line.append(el('span',null,`合入 ${b.merged}/${b.items.length}`+(held.length?` · 认领 ${held.length}/${left2}`:'')));sum.append(line);
+  const held=b.items.filter(i=>ACTIVE.has(i.s)||i.s==='暂停'),left2=b.items.length-b.merged-b.skipped;
+  line.append(el('span',null,`合入 ${b.merged}/${b.items.length}`+(b.skipped?` · 无需处理 ${b.skipped}`:'')+(held.length?` · 认领 ${held.length}/${left2}`:'')));sum.append(line);
   const bar=el('div','d-bar');b.items.forEach(i=>bar.append(el('i','seg '+(ITEM_TONE[i.s]||'none'))));sum.append(bar);
   const names=[...new Set(held.map(claimTag).filter(Boolean))];
   if(names.length){const w=el('div','d-who');names.forEach(n=>w.append(el('span','claim-tag',n)));sum.append(w)}
@@ -700,7 +703,7 @@ function freeWord(i){return {'定样设计':'只做定样','只读核查':'只�
 function itemStatus(b,i,tone){return tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone]}
 function statusLine(b,i,tone,free){
   const s=el('div',`mi-s ${tone}`);s.append(tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone));
-  if(free&&tone!=='done')s.append(el('span',null,freeWord(i)));
+  if(free&&tone!=='done'&&tone!=='skip')s.append(el('span',null,freeWord(i)));
   return s;
 }
 function occCell(fam){
@@ -786,7 +789,7 @@ function itemPop(b,i,tone,free){
   (i.prs||[]).forEach((p,n)=>{const l=el('a',null,'#'+p);l.href=REPO+'/pull/'+p;l.target='_blank';l.rel='noopener';side.append(n?' ':'',l)});
   if(i.date)side.append(side.childNodes.length?' · ':'',i.date);
   top.append(el('span',null,i.track?(TRACK_NAMES[i.track]?`${i.track} ${TRACK_NAMES[i.track]}`:trackText(i)):''),side);f.append(top);
-  const more=[];if(free&&TRACK_NAMES[i.track]&&tone!=='done')more.push(freeWord(i));if(i.also&&i.also.length)more.push(`还要 ${i.also.join('、')} 配合`);
+  const more=[];if(free&&TRACK_NAMES[i.track]&&tone!=='done'&&tone!=='skip')more.push(freeWord(i));if(i.also&&i.also.length)more.push(`还要 ${i.also.join('、')} 配合`);
   if(more.length)f.append(el('div',null,more.join(' · ')));
   out.push(f);
   return out;

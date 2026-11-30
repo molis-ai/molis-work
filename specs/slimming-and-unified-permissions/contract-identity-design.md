@@ -1,6 +1,6 @@
 # 第 113 批 `113-3A` 合同与身份设计稿（C 线 · 波 0）
 
-状态：波 0 设计稿，已按第 109 批合入后的 main 重核（2026-11-30，C 线合同台；2026-11-29 并入波 0 对账后的用户裁决、各线合同请求与线表调整，见第 11、12 节与第 7、8 节；对接上游 Prologue 的换包要点见第 2.2 节）。本稿只是设计，没有改 `packages/` 下任何代码；实现在 `113-3A` 的实施 PR 里。
+状态：波 0 设计稿，已按第 109 批合入后的 main 重核（2026-11-30，C 线合同台；2026-11-30 补上游 #198、#199 换包清单与离线恢复句柄的排期和用户裁决〔第 2.2 节〕，以及 W1-d、W1-e 清单〔第 4.1 节〕；2026-11-29 并入波 0 对账后的用户裁决、各线合同请求与线表调整，见第 11、12 节与第 7、8 节；对接上游 Prologue 的换包要点见第 2.2 节）。本稿只是设计，没有改 `packages/` 下任何代码；实现在 `113-3A` 的实施 PR 里。
 
 依据：[总规范](spec.md) §2.2–§2.4、§3.1–§3.4、§5.7、§7.1；[第 113 批](../post-anticorruption-roadmap/reference/batches/113.md)的 `113-3`、`113-5` 两行与[并行执行方案](../post-anticorruption-roadmap/reference/batches/113.md#batch-113-parallel)；[合同变更流程](../../docs/system/CONTRACT-CHANGES.md)。代码现状基于 main `75892d881c`（第 109 批 #2371 合入后）。文中的文件数、处数是开工时盘点，只用来估工作量和排窗口，不是验收数字。配套的[终态包清单](end-state-packages.md)回答「做完后有哪些包、五条主链落在哪」。
 
@@ -154,7 +154,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
     2. 「已经发生」：`person-confirmed-happened`（`why` 可选），收成 completed，`Effect.confirmedBy` 记 `{ by: "person" }`；只收口、不重做，只能由 App 经 `runtime.effects.reconcile` 给；
     3. 「没有发生」：`known-not-happened`。它的 `why` 目前必填，统筹已请上游改成可选；改之前 Work 传一句固定的说明键，不让本人填。
   - **核销只走现有的 `agent.reviews.recover`**，在它的 `action` 里加 `"happened"`，不另开入口。卡片上点一下就是本人的决定，不叠加确认弹窗，不强迫填原因（`reason` 保持可填可不填）。现有「没有发生」要求另勾 `confirmed: true`（否则报 `workbench.agent-review.must-confirm`），这就是叠加的确认，同批删掉这个字段、这条检查和三语词条。删掉是安全的：上游对「没有发生」只收口、禁止自动再做，真要重做是一次新的提案，照常过审批。Git 索引操作的「按原执行记录核对」照旧。
-  - **在那条会话里发新消息会起不了跑。** 同一会话子树里有开着的未知写时，下一次 `startAgentRun` 仍报 `EFFECT_RECONCILE_REQUIRED`。Work 已把它列在 `REFUSED_BEFORE_RUN`（`prologue-run.ts`），按「开跑前被拒」处理；换包时这里要把核对卡摆到本人面前，提示文字和助理现有的「上一轮有结果未确认」（`assistant-dispatch.ts`）共用。统筹已请上游核这道门是否多余，若放开再改。
+  - **在那条会话里发新消息会起不了跑**（上游 #198 起作废，见下文「行为类尾巴」）。同一会话子树里有开着的未知写时，下一次 `startAgentRun` 仍报 `EFFECT_RECONCILE_REQUIRED`。Work 已把它列在 `REFUSED_BEFORE_RUN`（`prologue-run.ts`），按「开跑前被拒」处理；换包时这里要把核对卡摆到本人面前，提示文字和助理现有的「上一轮有结果未确认」（`assistant-dispatch.ts`）共用。统筹已请上游核这道门是否多余，若放开再改。
   - **不再靠父亲失败来提示对账。** 现在助理按本轮的 `reconcile-required` 阶段挡下一条消息、显示「需要核对」（`assistant-dispatch.ts`、`assistant-delivery.ts`、`assistant-present.ts`）。父亲不再因孩子未知而收在 `reconcile-required` 之后，这几处改为同时看 `effects.readRecovery()` 里这棵树有没有开着的未知写；Work 自己的 Git、MCP、动作网关抛的 `EFFECT_RECONCILE_REQUIRED` 照旧走原路。
   - **取消信号现在会立刻响。** 取消一跑时，正在执行的那次工具调用的 abort 信号立刻触发（以前只在到期时）。前面「Work 的 `runTool` 要自己听取消信号」那条现在有信号可接：P 的薄适配器把它接到 ActionService 那次调用上，T 线的「撤销后动作零写入」测试照记。
   - **信件只能在同一棵树或同一张图里寄。** 模型寄的每种信（含 inject、status、cancel-request）出了范围报 `DELIVERY_SCOPE_REFUSED`。Work 的 `session-send` 只发给同一项目的其他会话，这些会话都挂在项目工作板这张图上（`prologue-messages.ts`），本来就靠上游的同图规则，不受影响；`session-inject` 等 Work 不提供给模型。换包时跑一遍现有的跨会话发信测试确认。
@@ -174,6 +174,66 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。上游 R4-01 已把 `startAgentRun`、`session.startRun`、`probeModel` 的 `credentialRef` 改为可选：不给就按 none 发，只到放行的回环或点名主机，别处在准备时就拒、零出网。三条边界：① 只认回环，非回环没钥匙照旧判「还没有填 API Key」，带一条测试钉住这条拒绝；② 回环端点用户填了钥匙的，照旧用钥匙起 Run，不因为是回环就丢掉；③ 设置页文案三语同改。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页，归模型设置的主人，随换包那一批落，不单开 PR（统筹 11-29 同意，不另问用户）。
   - **`HostError` 新增的 `status`、`providerReason`、`retryable`，以及 `ModelNetworkInspect` 的 `retryable` / `retryAfterMs` / `unanswered`：** Work 的断线重试（`retryUnansweredModelCalls`）和报错转译直接读这些字段，不再自己猜。
   - **`CommandRequest.stdin`、`readInteractive` 的 `waitMs`：** 都是可选的，Work 现在不用。Host 接口若有新增必填项，按上游换包清单 D 节逐个核对 Work 的两层 Host 包装（动作回执桥、效应存储守卫）。
+
+- **行为类尾巴（上游 #198，`b5ee9e885`；换包说明 `behaviour-tail.md`）：不改接口形状，Work 要跟三处行为。** 统筹 11-30 按原则定，已告知用户，用户可改。
+  1. **开跑不再被拒。** 会话树里有结果不明的写时，`startAgentRun` 照常开跑，只是让写停着（报 `EFFECT_PAUSED_FOR_RECONCILE`）。
+     - `prologue-run.ts` 的 `REFUSED_BEFORE_RUN` 删掉 `EFFECT_RECONCILE_REQUIRED`（零死代码）。
+     - Work 自己的动作网关（`prologue-action-gateway.ts`）与 MCP（`prologue-mcp.ts`）对单次调用抛这个码的几处不动。
+  2. **助理不再挡下一条消息。** `assistant-dispatch.ts` 那道「上一轮有结果未确认的操作，需要先核对」删掉，照常开跑。
+     - 核对卡挂在根会话下：用 `effect-unknown` 的 `rootSession`，打开会话时按 `runtime.effects.readRecovery()` 补一次。
+     - 停住的写返回 `EFFECT_PAUSED_FOR_RECONCILE` 时，这一轮结尾写明「这一轮没有落任何改动，先核对上一步」。
+     - 只为那道门存在的三语词条、错误码与测试同批清掉。
+  3. **排队的活。** `assistant-followups.ts` 里因开跑被拒而重跑的那一支删掉。
+     - 后台任务列表与侧栏的 `reconcile-required` 改看「这棵树有没有开着的未知写」，并让用户看得出「跑完了但写没做」。
+     - 界面文案与样式归 U 线，随换包 PR 做。
+
+  **底线照旧：核对之前，那笔结果不明的写不会被重做。** 换包 PR 带测试断言：定时任务或排队消息在停写期间跑一轮，执行器零调用；核对后的下一轮才写。归 R 线（换包），T 线合审。
+
+  `session-archive` / `session-fork` / `session-wait` 上游加了作用域检查。Work 不把这三个工具给模型（`tool-catalog.ts` 列为不提供），不受影响。
+- **换包清单（上游 #199 合入 `909b992a4aa187c72e627e6abfe99fee28ca762b`，最终提交待用户确认）。** 用户定：换包「等上游全部做完再说」。在那之前不动 `vendor/prologue-sdk/`，也不写换包改动。
+
+  已按这个提交核过 Work：
+  - **唯一必须改的：** `openNodeRecoveryInspection`、`openNodeRecoveryMaintenance` 从 `@prologue/sdk/node` 删掉了。Work 只有离线恢复那一半在用它们，处理办法见下一条。其余 43 个导出 Work 都没用。
+  - **形状变化，换包时跟着改：**
+    - 记忆停用的 `reason` 改为可选。Work 仍然每次都给原因键（见上文记忆单表一条）。
+    - `known-not-happened` 的 `why` 可以省略。Work 不再传那句固定说明键，本人也不用填。
+    - 新增 `outcomeUnknown(message)`。Work 的子代理输入命令在「做完以后结果未知」那一支改用它。
+- **离线恢复句柄：换成热备，删旧恢复（统筹定排期，用户裁决删除语义）。** 上游删掉的两个句柄，在 Work 里只给「从快照恢复 Home」这一半用：
+  - agent-host 的两个适配器；
+  - `home-restore-sessions` / `home-restore-retention`；
+  - 记忆的 restore-retention 与 `MemoryRestoreSdkPort`；
+  - 唯一入口是命令行 `home restore`（`cli-home.ts`）。
+
+  做法是一个 PR：把旧恢复换成 D-57 的热备（SQLite 在线备份加 APFS clonefile，整个目录换回，不需要 SDK 句柄），同时把旧链连根删掉。这个 PR 不进换包 PR。
+
+  - **主人与评审：**
+    - 主人是 S 线，放在 S 线波 2「Home 存储收敛」那一组。
+    - X 线让出 `apps/local-host` 的 `home-restore-*`、`home-snapshot-*`，以及 `cli-home.ts` 里 restore 那一段。
+    - R 线只审 agent-host 两个适配器与 index 导出的删除。
+    - C 线审 contracts 里 `MemoryRestoreSdkPort`、`services/memory-restore.ts` 的删除，不写。
+  - **顺序（硬性）：**
+    - 五个机械窗口全部合完之后才开；波 1 中间不插别的代码 PR。
+    - 必须先于换包 PR 合入。
+    - D-57 里只提前「热备替换」这一段。「导入 Home 秒进主界面、后台建索引」「按活跃账号升级」仍留在 `113-6`。
+  - **同一 PR 连根删：**
+    - 两个适配器及其调用链；
+    - `MemoryRestoreSdkPort`；
+    - `packages/storage` 的 `home-restore-guard`；
+    - 只为旧恢复存在的测试与夹具；
+    - 错误码与三语词条；
+    - SECURITY-INVARIANTS 里对应的条目。
+
+    真安全的拒绝要留在新实现上，并有拒绝测试：路径穿越、Home 写锁、恢复时宿主不能在运行。
+  - **恢复后的删除语义。** 用户 2026-11-30 弹窗裁决，原话「保持删除」：Home 恢复后，快照之后删掉的会话、删掉或停用的记忆仍保持删除，不被旧快照带回来，与现行一致。
+
+    下面三点是统筹对「怎么做」的要求：
+    1. **不依赖上游已删的离线句柄。**
+       - Work 在被整份换回的目录之外，记一份删除记录：会话终止、记忆删除与停用。
+       - 恢复后首次启动时，经在线接口把快照之后的那些重删、重新停用一遍。
+       - 重删完成之前，这些会话与记忆对助理和界面都不可见。是「先删后开放」，还是「启动时挡在读取之前」，由 S 线定，写进设计。
+    2. **要有行为测试：** 快照 → 删会话与记忆 → 恢复 → 这些会话与记忆都不在，停用的仍停用。旧实现里证明这件事的用例，搬断言，不照搬实现。
+    3. **删除记录只存标识与时间，不存正文。** 它的保留期跟着快照的保留期走，不另设一套。
+  - **空窗：** 按上面做没有空窗。万一热备赶不上换包，先告诉统筹，由统筹问用户，不要先删。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 
@@ -379,6 +439,60 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | **W1-c 规模对齐** | 统筹记「身份统一成 `plugin_uuid` 约 400 个文件」，本稿盘点约 1,000 个。差别在测试：按类型改名与换字面量的源码约 220 个、测试约 780 个（`io.molis.work.*` 字面量出现在 777 个测试文件里）。约窗口时长按 1,000 算；脚本按对照表替换，测试不逐个手改 | 约 1,000 | 同上 | 同上 |
 | **W2-c** `PERSONAL_SPACE_PROJECT_ID` 拆义 | S 线给出拆法（分区号与「个人空间」概念分开）后一次改完 | 约 85 | S 线方案经统筹点头 | S 出，C 合审；若 S 的方案只改值、不改名，降为普通 PR |
 | **W2-d** 建表改 `IF NOT EXISTS` | 插件里裸 `CREATE TABLE` 统一加 `IF NOT EXISTS`。盘点到 14 个插件：cognia、dataset、form、goals、images、issues、jelly、lingguang、pages、ppt、risk、todo、work-brief、workflows（统筹记 16 个，以 B 线清单为准） | 源码约 25 + 锁建表文本的测试 | 排在删版本引擎（Z 线升级引擎、S 线库声明 `upgrades`）之前 | B 出；只碰 B 自己的插件文件，若没有测试锁建表文本，可作普通 PR，不必占窗口 |
+
+### 4.1 W1-d、W1-e 清单（统筹 11-30 接受方向，合入前要 P 线逐条确认）
+
+**W1-d：26 个现标 `irreversible` 的动作怎么归 `EffectClass`。** 这 26 个都是删本机数据，没有往外发的。
+
+| 类 | 动作 | 归到 | 依据 |
+| --- | --- | --- | --- |
+| A 确定是真实删除（15 个） | `pages.delete`、`todo.items.delete`、`dataset.delete`、`form.delete`、`ppt.delete`、`images.jobs.delete`、`cognia.material.delete`、`cognia.source.delete`、`pages.discard`、`connectors.connection.remove`、`images.connections.delete`、`shelf.items.delete`、`shelf.clipboard.delete`、`memory.scope.clear`、`memory.session.clear.apply` | `destructive` | 动作说明写明删了不能撤回，或者确实删了文件或凭据。`pages.discard` 撤回的是刚建、没改过的文档，确实删掉 |
+| B 只是解除关联（3 个） | `goals.deliverables.remove`、`goals.artifact_inputs.remove`、`risk.links.remove` | `local_write` | 成果和记录都保留，可以重新关联。今天被标成不可逆，只是因为名字里有 `remove`、被按名字推了出来。统筹同意，P 线逐条确认后才合 |
+| C 拿不准，按更严的一类（8 个） | `memory.batch.apply`、`cognia.domain.delete`、`pages.folders.delete`、`workflows.delete`、`feed.rules.delete`、`feed.sources.delete`、`issues.delete`、`functions.authoring.delete` | `destructive` | 后 4 个的处理器要在 W1-d 的 PR 之前看完，看完仍拿不准就留在 `destructive` |
+
+- 「是否不可逆」改为 `isIrreversible(effect) = effect === "external_send" \|\| effect === "destructive"`。A、C 两类与今天按 `irreversible` 判的范围相同，C-08 没有放宽任何一个；只有 B 类 3 个变成普通写。
+- 现有动作里没有 `external_send`。外发在 MCP、连接器驱动、插件自己联网（`local:network`）那几层判。
+- `form.publish`、`characters.publish`、`functions.authoring.publish` 是发布到本机，归 `local_write`。
+- **`exec` 候选，要 P 线逐个看处理器：**
+  - 连接器：`connectors.cli.install`、`connectors.cli.connect`、`connectors.local.execute`、`connectors.setup.execute`；
+  - 终端：`shelf.terminal.open`；
+  - Coding：`coding.executor.run.start`、`coding.runs.start`、`coding.subtasks.command`；
+  - Git：`git.prepare-operation`、`git.writers.prepare`、`git.writers.integration.prepare`，前提是它们确实跑 git；
+  - 评测：`evaluation.runs.execute`。
+
+  起 Agent 一轮的动作本身不起进程，归 `local_write`；那一轮里的命令按 `exec:` 能力另外判断。
+- 机械做法：
+  - 每个动作定义写明 `effect`；
+  - 删掉按名字推的 `IRREVERSIBLE_ID`；
+  - 删掉 `withActionEffect`。
+
+**W1-e：`principal` 不靠推，在约 40 个构造点各自写明。** 只看 `audience` 推不出来：`audience: "workflow"` 至少被四种调用方共用：
+- 工作流引擎；
+- 插件动作目录的委托嵌套调用（`plugin-action-delegation.ts`）；
+- 示例填充（`demo-seed.ts`、`plugin-demo-seed.ts`）；
+- 插件通知投递（`plugin-notification-delivery.ts`）。
+
+上下文里也没有区分「定时任务」和「工作流」的字段。脚本只负责列出构造点、填上下表的默认值，人逐个看一遍，每个构造点都要 P 线确认。
+
+| 调用方 | `principal` |
+| --- | --- |
+| 本人从工作台、桌面、CLI 或管理 MCP 直接操作 | `human`，`entry` 按入口填 |
+| 插件 | `plugin`（`plugin_uuid`） |
+| 子代理 | `subagent`（`parent_run_id`） |
+| 助理或插件起的一轮 | `assistant`；插件自己起的一轮用 `plugin`（不设 `coding` 主体） |
+| 委托的嵌套调用 | 原调用者的 `principal` 原样带过去，再加 `delegated_by` |
+| 工作流引擎 | `workflow` |
+| 定时任务触发 | `scheduled_task` |
+| 外部接进来的 MCP 客户端 | `mcp_client` |
+| 示例填充、通知投递、平台内部 | `system` |
+| 宿主代本人发起、但没有直接入口（`direct_person_entry`） | 先归 `system`（更严的一边），见下 |
+
+**`system` 相对 `human`（按 `113-3A` 合同，交 P 线确认确实更严）：**
+- **少的：**
+  - `isDirectHuman()` 为假，所以凡是只认「本人直接操作」的地方都不认它：受保护的本人决定入口、项目审批的决定、本人点击即授权（`isDirectHumanUi`）、不可逆动作的本人确认。
+  - 主体键是 `system:unbound`，不持有任何长期授权，本人给 `human` 的授权它也用不上。所以要授权的检查只会落到「问」（C-11）。
+- **多的：** 没有。合同里没有任何「只有 `system` 才能做」的放行。
+- **代价：** 归错成 `system` 的调用，最坏是多问一次或被挡下，不会越权。所以拿不准时先归 `system`。
 
 资产唯一 UUID（第 11 节）**不需要窗口**：每一步先新增、各插件逐个换，最后一个 PR 删旧，单个 PR 都不超过约 60 个文件。
 

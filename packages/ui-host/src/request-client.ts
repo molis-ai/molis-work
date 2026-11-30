@@ -203,7 +203,9 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * is one that might not): the toast holds only its text and its button, so putting a new message on it drops the focus hold,
  * and a message with no button, which takes no pointer, drops the pointer hold. A refused copy shows the whole ID on the
  * button, so it can be copied by hand. The click handler listens while the event goes down (capture), so a dialog or panel
- * that stops a click on its way up cannot take the button away.
+ * that stops a click on its way up cannot take the button away. A word space parts a message from the button after it: in a
+ * block box (a form's error line) it is the gap and the place to wrap, and in the flex toast it collapses so the toast's own gap
+ * stays the only one; with no button nothing follows the message. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -215,8 +217,9 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     return fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
   };
   const place = (target: UiFailureTarget, error: unknown, fallback?: string): UiViewElement | null => {
-    target.textContent = text(error, fallback);
+    const message = text(error, fallback);
     const id = idOf(error);
+    target.textContent = id !== "" && message !== "" ? message + " " : message;
     if (id === "") return null;
     const button = ports.createElement("button");
     button.setAttribute("type", "button");

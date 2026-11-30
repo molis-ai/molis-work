@@ -104,9 +104,20 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 
 - `PermissionIdentity.scope` 给 `PermissionScopeKey`；`principal` 给 `subjectKeyOf(permissionSubjectOf(CallPrincipal))`。子代理不给 `deriveIdentity`，沿用父级，与「默认继承父级能力集」一致。`surface` 目标的主体键按第 2.2 节的补正记成被操作的站点或应用（`browser:<origin>`、`desktop_app:<bundleId>`），不是 `principal`。
 - **Runtime 级身份给一个不持有任何授权的主体**（如 `system:unbound`）：上游目前在「那一跑没登记身份」时退回 Runtime 级身份去问、去记。Work 这样给，退回时只会落到「问」，不会把授权记到更宽的主体上（`C-11`）。上游下一刀改成提案准备时定身份、查不到就不记不放行之后，这条仍保留，作为第二道。
-- `path.rootId` 就是目录库里项目关联目录的稳定 `dir_id`，对应能力 `dir:read:<dir_id>`、`dir:write:<dir_id>`。起 Run 时由 Work 把授权根按 `dir_id` 交给 SDK。没有 `rootId`（空串或缺省）的路径不可记、也不命中任何长期授权，只批这一次。跨重启不变的根 id（上游 PA-3）直接用 `dir_id`。
+- `path.rootId` 就是目录库里项目关联目录的稳定 `dir_id`，对应能力 `dir:read:<dir_id>`、`dir:write:<dir_id>`。起 Run 时由 Work 把授权根按 `dir_id` 交给 SDK。没有 `rootId` 的路径（#178 起缺省就是没有这个字段）不可记、也不命中任何长期授权，只批这一次。跨重启不变的根 id（上游 PA-3）直接用 `dir_id`。
 - 数据源改写（上游策略主体 `other`）不加第七种目标：Work 的数据源都经动作或工具调用，落在 `tool`/`mcp-tool` 目标与 `action:<capability_id>` 能力上；以后真有不经动作的数据源写入再提。
 - `PermissionGrant.why` 是给模型和诊断看的原文，Work 存下但不上界面；界面「来源」一栏用 `GrantSource` 与 `subjectLabel`。
+
+上游后三刀（molis-prologue #178、#180 已合，#183 在审）与上面对得上，Work 这边要跟着做的：
+
+- **撤销（#178）。** `revoke` 撤掉的每条记录都按它的 `grantId` 通知 `onRevoked`，`grantId` 就是 Work 落盘的授权记录 id，重启后不变（SDK 把它随 Effect 落盘，重启后照样命中）。`space:` 一类撤销也这样通知。路径目标没有根时**没有 `rootId` 字段**（不再给空串），适配器不按空串建键。身份改为提案准备时定下、查不到按「问」之后，只有 App 自己不在任何一跑里的提案才用 Runtime 级身份，`system:unbound` 保留作第二道。
+- **Work 的 `runTool` 要自己听取消信号（`C-09`）。** SDK 撤销或取消一跑时不会通知 App 的工具执行器。`agent-host` 的 `runTool` 把 SDK 传进来的取消信号接到 ActionService 那次调用上，动作的 `beforeEffect()` 见到已取消就不写。归 P 的薄适配器，T 线补一条「撤销后动作零写入」的测试。
+- **根（#180）。** `rootRef` 就是项目关联目录的 `dir_id`：一跑只给一个根，是这一跑工作所在的那个目录（对象或工作终端所在目录）；项目的其他目录经 Work 的动作读写，不经 SDK 的文件工具，所以不向上游要多根。不在目录里干活的跑（助理、插件、记忆整理、创作台的设计与评审角色）不给 `rootRef`。原来的 `workspace: "none"` 表示「几乎没有工具」，现在不给根的跑照样能用技能、MCP、界面工具、等待和 `runTool`，所以这些跑要由 R 在换包时显式给 `toolNames` 收窄，不能靠不给根来限制。`announce-guard.ts` 与 `prologue-surfaces.ts` 用的 `APP_MODE_*` 导出被删，改用自己的工具名单。MCP 直调里的 `createSystemToolRunner(root)` 是一次调用一个，不做 Runtime 级执行器，不受影响。
+- **记忆授权合成一个 `authorize`（#183）。** Work 的实现接到统一权限服务后面，不用 `createLocalMemoryAuthority()`。`scopes` 里每个 `{ scope, owner }` 先换算成分区：`user` 是个人空间，`project` 是那个项目，`character` 按归属记录换成它的项目；换算不出的就拒。跨进别的空间要求个人空间开着 `space:cross`，并且勾了 `space:use:<partition_id>` 或 `space:use:all`。撤销时中止发出去的 `revoked` 信号。一跑召回用哪些范围，按开跑那一刻勾着的空间给，所以平时不会被拒；中途取消勾选，这一跑接下来的召回整体失败，下一跑起就按新的勾选给范围，不向上游要「只放行一部分范围」。现在 `memory-runtime-policy.ts` 在授权回调里逐条判的四种，这样处理：
+  1. **已删、还没清理完的条目**（`isForgotten`）：改为删除时先经 SDK 把条目停用（`disabled`），再记删除决定、再清理。SDK 的任务读与召回本来就跳过停用的条目，不再需要回调逐条拦。归记忆线（`horizontal/memory/src/forgetting.ts`）。
+  2. **插件只看自己命名空间**（`namespaceAllowed`）：读取不再限制，依据同域默认放行（`scope_default`）。写入时命名空间等于调用方的 `plugin_uuid`、`approvedBy` 由可信调用上下文给，这两条在 Work 的记忆服务入口核对，不放在回调里，也不能让插件自己填。SDK 已经拒绝编辑时改命名空间。
+  3. **本人设的分类开关**（`class_restrictions`：某类记忆「不读 / 只在点名时读 / 不记」）**和每个插件能读哪些种类**（`plugins[id].kinds`）：这是用户自己在设置页定的，要保留。开关随时可改，开跑那一刻还会冻结一份，可 SDK 的策略矩阵在 `createRuntime` 时就固定了，范围读又不再逐条问 App，所以现在没有地方传进去。请上游补一刀：`authorize` 的答复允许带只收窄、不放宽的限制（SDK 内部 `resolve(context, restrictions)` 已经支持叠加限制），由 SDK 的矩阵逐条套用，App 仍然不逐条判。
+  4. **范围和身份层面的判断**（项目在删除中、个人记忆不给插件、整个插件不许用）：按整次操作判，新形状够用。范围读被拒时改为抛 `MEMORY_SCOPE_DENIED`，不再返回空列表，记忆管理页要按「读不到」显示，不按「没有」显示。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 

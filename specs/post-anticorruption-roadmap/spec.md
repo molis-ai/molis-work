@@ -12,7 +12,7 @@
 
 <a id="execution-batches"></a>
 
-## 01～126
+## 01～127
 
 2026-11-18 按未开工批次复查调整（[决定 52](reference/decisions.md#decision-52)）：新增 36A 逐屏打磨（排在 37 前）与 63A 记忆 P2（从 64 拆出），72 并入 77，各批的前提、范围与前置按代码更正，见各批次文件「11-18 复查」一节。同日新增 [91](reference/batches/91.md)（决定 54）并随后合并全产品界面／布局／行为反馈打磨与开发指引收口，拆成紧邻双段 [91（91A）](reference/batches/91.md) 与 [91B](reference/batches/91b.md)（按最大批号编在 90 后，实际前置为 35-2、36A、37-2，不等 38～89；[90](reference/batches/90.md) 仍为整条路线最终交付对账，[决定 55](reference/decisions.md#decision-55)）。
 
@@ -28,7 +28,9 @@
 
 2026-11-29 按创作台专项拍板（[决定 71](reference/decisions.md#decision-71)）：新增 [114](reference/batches/114.md) 创作台专项，把 [48](reference/batches/48.md)、[68](reference/batches/68.md)、[73-A](reference/batches/73.md#batch-73-item-1)、[77](reference/batches/77.md)、[78](reference/batches/78.md)、[82](reference/batches/82.md)、[83-A](reference/batches/83.md#batch-83-item-1)（含 `83-B` 的两条创作路径）与 [91B-1](reference/batches/91b.md#batch-91b-item-1) 的创作台表面合成一批；原批只留编号写去处，`73-B`、`83-B` 全站智能呈现与三语文案、`91B-1` 其余表面留在原批。114 等 `113`、`111`、`91`、`91B-1`～`3`、`104-1`、`62`、`63-2`、`64-2`、`70-7` 全部合入后开工，中间不停；`67-2`、`71-2`、`73-B`、`83-B`、`86-B`、`89` 的相应前置改指 114 的对应步。
 
-2026-11-30 按模块重整后续批次（[决定 73](reference/decisions.md#decision-73)）：平台底座批照原排；原来一批里混着几个主人、几件不相干事的产品功能，按模块收成 12 条专项 [115](reference/batches/115.md) Coding 、[116](reference/batches/116.md) 记忆、[117](reference/batches/117.md) 个人助理、[118](reference/batches/118.md) 引导与场景包、[119](reference/batches/119.md) 情境与 Shelf 、[120](reference/batches/120.md) 输入与回执、[121](reference/batches/121.md) 智能呈现、[122](reference/batches/122.md) 主线、[123](reference/batches/123.md) 文稿与数据、[124](reference/batches/124.md) 资料与外部连接、[125](reference/batches/125.md) 日程待办与提醒、[126](reference/batches/126.md) 外观与语言，每条一个主会话从头做到尾，第一步体检与定样、末步整项验收，跨专项只等写明的那一步。原批保留编号与原文，行尾标出现在归哪一步；[57](reference/batches/57.md)、[76](reference/batches/76.md) 两次阶段验收照留；`86-B` 并入 114 作 `114-9`；第 90 批对账范围改为 01～126。对照表见[依赖图 11-30](reference/dependencies.md#deps-2026-11-30-module-lines)。
+2026-11-30 按模块重整后续批次（[决定 73](reference/decisions.md#decision-73)）：平台底座批照原排；原来一批里混着几个主人、几件不相干事的产品功能，按模块收成 12 条专项 [115](reference/batches/115.md) Coding 、[116](reference/batches/116.md) 记忆、[117](reference/batches/117.md) 个人助理、[118](reference/batches/118.md) 引导与场景包、[119](reference/batches/119.md) 情境与 Shelf 、[120](reference/batches/120.md) 输入与回执、[121](reference/batches/121.md) 智能呈现、[122](reference/batches/122.md) 主线、[123](reference/batches/123.md) 文稿与数据、[124](reference/batches/124.md) 资料与外部连接、[125](reference/batches/125.md) 日程待办与提醒、[126](reference/batches/126.md) 外观与语言，每条一个主会话从头做到尾，第一步体检与定样、末步整项验收，跨专项只等写明的那一步。原批保留编号与原文，行尾标出现在归哪一步；[57](reference/batches/57.md)、[76](reference/batches/76.md) 两次阶段验收照留；`86-B` 并入 114 作 `114-9`；第 90 批对账范围改为 01～127。对照表见[依赖图 11-30](reference/dependencies.md#deps-2026-11-30-module-lines)。
+
+2026-11-30 按提示词与文案资产治理拍板（[决定 74](reference/decisions.md#decision-74)）：新增 [127](reference/batches/127.md)，`113` 全部合入后开工，与 `110`、`111` 并行；`104-1` 改等 `127-1`，`114` 改等 `127` 全部，`126-3` 改等 `127-4`。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -389,12 +391,17 @@
 | [126](reference/batches/126.md) | [`126-1` · 体检与定样](reference/batches/126.md#batch-126-item-1)（2026-11-30 新增外观与语言专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
 |  | [`126-2` · 外观自定义、可读性提示、中日文字距与助理做皮肤](reference/batches/126.md#batch-126-item-2)（原 `71-1`） |
 |  | [`126-3` · 全站三语与外观总验收](reference/batches/126.md#batch-126-item-3)（原 `71-2`、`56-2`） |
+| [127](reference/batches/127.md) | [`127-1` · 合同与新包：提示词去版本、三类、单正文与 `reply_language`，`horizontal/prompts` 登记与双通道解析，插件声明只剩一种写法](reference/batches/127.md#batch-127-item-1)（2026-11-30 新增，等 `113` 全部合入，与 `110`、`111` 并行；5 项各一个 PR，[决定 74](reference/decisions.md#decision-74)、[需求](../prompt-governance/spec.md)） |
+|  | [`127-2` · 英文化、补登记与去重](reference/batches/127.md#batch-127-item-2) |
+|  | [`127-3` · 角色、技能与场景能力收口](reference/batches/127.md#batch-127-item-3) |
+|  | [`127-4` · 界面文案侧：平台不点名插件、不走词典的出口收回、二元语言分支清零](reference/batches/127.md#batch-127-item-4) |
+|  | [`127-5` · 开发文档英文化与对账](reference/batches/127.md#batch-127-item-5) |
 
 <a id="server-batch"></a>
 
 ## 服务端批
 
-排在 01～126 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～126 不等它。后续服务端需求继续加在这一批。
+排在 01～127 及 M1（[`REL-5`](reference/batches/rel-5.md) `1.0.0`）发出之后，开工时间由用户定；01～127 不等它。后续服务端需求继续加在这一批。
 
 | 批次 | 批次内内容 |
 | --- | --- |
@@ -423,7 +430,7 @@
 
 ## 发行批
 
-只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～126 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
+只为对外发行才要的事（2026-11-14 用户定，[决定 45](reference/decisions.md#decision-45)，[发行批总则](reference/release-batch.md)）：开工时间由用户定，01～127 不等它；`REL-5`（M1 `1.0.0`）排在第 `90` 批 Clean v1 封板之后发出，保阶段 3～4 开发全程零历史兼容迁移包袱。
 
 | 批次 | 批次内内容 |
 | --- | --- |

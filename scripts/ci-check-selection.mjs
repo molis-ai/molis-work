@@ -9,11 +9,11 @@ const GATE_RULE_TEST_INPUTS = [
   "tests/translation-check.test.ts", "tests/package-inventory-gate.test.ts",
   "tests/vendor-provenance.test.ts", "tests/verify-release-versions.test.ts",
   "tests/secret-scan.test.ts", "tests/cursor-skill-links.test.ts", "tests/native-checks.test.mjs",
-  "tests/page-assets-budget.test.ts", "tests/plugin-styles-gate.test.ts", "tests/dom-events-contract.test.ts",
+  "tests/page-assets-budget.test.ts", "tests/dom-events-contract.test.ts",
   "tests/storage-baseline.test.ts", "tests/home-store-baselines.test.ts", "tests/release-assets.test.ts",
   "tests/installer-symlink-dependencies.test.ts", "tests/shell-page-gate.test.ts", "tests/artifact-type-gate.test.ts",
   "tests/artifact-declaration-gate.test.ts", "tests/artifact-host-writers.test.ts", "tests/studio-replay.test.ts",
-  "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts", "tests/fixtures/plugin-styles-build.ts",
+  "tests/affected-tests.test.ts", "tests/fixtures/ci-workflow.ts",
 ];
 const STUDIO_INPUTS = [
   ".github/", "skills/molis-plugin-dev/", "horizontal/plugin-studio/",
@@ -73,9 +73,9 @@ const GATE_INPUTS = [
     tests: ["tests/health-gates-browser-fetch.test.ts", "tests/health-gates-source-counts.test.ts", "tests/health-gates-merge-base.test.ts"] },
   { inputs: ["scripts/verify-release-versions.mjs", "docs/releases/"], tests: ["tests/verify-release-versions.test.ts", ...DOC_REFERENCE_TESTS] },
   { inputs: ["scripts/gates/page-assets.mjs", "scripts/gates/page-assets-", "scripts/gates/first-screen.mjs",
-    "scripts/first-screen/", "scripts/first-screen-report.mjs", "scripts/gates/plugin-styles.mjs", "tests/fixtures/plugin-styles-build.ts",
-    "tooling/gates/page-asset-budgets.json", "tooling/gates/page-asset-allowances/", "tooling/gates/first-screen.json", "tooling/gates/plugin-styles.json"],
-    tests: ["tests/page-assets-budget.test.ts", "tests/first-screen-budget.test.mjs", "tests/first-screen-report.test.mjs", "tests/plugin-styles-gate.test.ts"] },
+    "scripts/first-screen/", "scripts/first-screen-report.mjs",
+    "tooling/gates/page-asset-budgets.json", "tooling/gates/page-asset-allowances/", "tooling/gates/first-screen.json"],
+    tests: ["tests/page-assets-budget.test.ts", "tests/first-screen-budget.test.mjs", "tests/first-screen-report.test.mjs"] },
 ];
 const packageContent = /^(?:apps|packages|plugins|modules|horizontal|server)\/(?:.*\/)?(?:README\.md|locales\/[^/]+\.json|tests\/.+\.test\.(?:m?js|ts))$/;
 const accountTestScript = /^scripts\/(?:account-[\w-]+|central-account)\.test\.mjs$/;

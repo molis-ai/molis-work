@@ -149,7 +149,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | `horizontal/placement` | 放在哪里：对象的位置、访问范围、按插件 `placement_relation` 声明的通用挂接关联与移动后的位置索引 | `PlacementService`；系统动作 `placement.describe/spaces/related/locate/link/unlink/move/copy/convert/attach.*` 由 Host 装配；关系写 Home 级 Context Ledger（`placement.db`）；对象事实总向所有者读；移动/复制经插件放置协议 | `production` | `specs/archive/work-placement/spec.md`；第 44 批 44-1 | 横向服务：@yijunw0212 |
 | `horizontal/surfaces` | 确定呈现组合与本人的位置纠正 | 第 15 批已交：组合只引用主人字段和动作，纠正表在项目库，本人持久纠正可选同步，Host 装配与拒绝路径，项目首页、插件挂载位、讨论与「等你」接入；还缺「接着做」（第 21／28 批）、助理组合（第 64 批）与 `task` 规则，见对应批次与 [BL-surface-composition-review-followups](../specs/backlog/BL-surface-composition-review-followups.md)；本人验收见 [BL-surface-home-acceptance](../specs/backlog/BL-surface-home-acceptance.md)，IUI-20 复测见 [BL-surface-home-performance](../specs/backlog/BL-surface-home-performance.md) | `slice` | `specs/surface-composition/spec.md` §2、§3、§14 | 横向服务：@yijunw0212 |
 | `horizontal/sessions` | 外部会话：在用户打开的读取范围内发现本机与已连接远端 AI 开发工具的会话，只读历史正文、归属到项目、供个人搜索与个人助理单轮受控读取，不导入正文、不发消息、不托管运行 | `SessionsService`；系统动作 `sessions.*`（`system.sessions`）由 Host 装配；自己的库 `<Home>/external-sessions/external-sessions.db` 只存索引、目录缓存、读取范围、项目 AI 读取开关、归属决定与归属建议；不存对话全文，标题/建议短引文除外；十个来源适配器（Codex、Claude Code、Gemini CLI、Pi、GitHub Copilot Coding Agent、Droid、Qwen Code、Qoder、Kimi Code、MiniMax Code），其余登记表条目如实报未实现或工具未提供；本人验收见 [BL-b34-sessions-acceptance](../specs/backlog/BL-b34-sessions-acceptance.md) | `slice` | `specs/sessions-rebuild/spec.md`；`specs/sessions-rebuild/contract-design.md` | 横向服务：@yijunw0212 |
-| `horizontal/plugin-studio` | 插件创作台：从一句需求生成插件；平台能力，不是插件（第 47 批 47-1 C，用户 2026-11-22），后续作为平台场景组装能力的创作入口（2026-10-27） | 见下文「插件创作工作台」；不进插件目录与项目插件成员，外壳按平台宿主界面名单画它，草稿与发布版本原地不迁；缺片：整体体验与端到端交付（用户 2026-10-27 反馈至今未完整跑通），包含新能力创作与手动／个人助理组合已有插件，Alchemist 为落地场景；后续：BL-377 | `slice` | `specs/plugin-builder-upgrade/spec.md`（旧实现证据：`specs/archive/plugin-builder/work-items/studio-v3/spec.md`） | 横向服务：@yijunw0212 |
+| `horizontal/plugin-studio` | 插件创作台：从一句需求生成插件；平台能力，不是插件（第 47 批 47-1 C，用户 2026-11-22），后续作为平台场景组装能力的创作入口（2026-10-27） | 见下文「插件创作工作台」；不进插件目录与项目插件成员，外壳按平台宿主界面名单画它；按决定 70/71（`113-5`／`114`）重塑为特化 Coding Agent，草稿归个人层、插件无发布版本；缺片：整体体验与端到端交付（用户 2026-10-27 反馈至今未完整跑通），包含新能力创作与手动／个人助理组合已有插件，Alchemist 为落地场景；后续：BL-377 | `slice` | `specs/plugin-builder-upgrade/spec.md`（旧实现证据：`specs/archive/plugin-builder/work-items/studio-v3/spec.md`） | 横向服务：@yijunw0212 |
 
 本节 23 个包包括横向运行服务、平台产品服务与跨分区设施，以及插件创作台（见[系统架构 §3](system/ARCHITECTURE.md)）：`connector-host`、`scheduler`、`runtime-host`、`agent-host`、`account` 是 5 个横向运行服务，保存 cursor、lease、retry 等可恢复的技术状态；`agent-host` 另外保存下面列出的 Agent 配置、工作授权和审查决定。`memory`、`placement`、`search`、`knowledge`、`surfaces`、`kit`、`mainline`、`appearance`、`observation`、`blueprints`、`evaluation`、`sessions`、`automation-recommender`、`project-approvals`、`home`、`evidence`、`person-settings` 按职责属于 17 个「平台产品服务与跨分区设施」（目录暂留在 `horizontal/` 下），可以持有跨插件的策略和本服务自己的机制记录（放置的关联与来源、记忆的开关、候选与撤销、可重建的搜索索引、采集层的记录与覆盖登记、场景包草稿与采用回执、端到端评测的冻结样本与判定记录、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则、证据正文持有账本与随本人设置）。另加 `plugin-studio`（第 23 个包），拥有创作台自己的草稿、构建与发布记录。情境排序（`packages/kernel` 的 `contextual.ts`）同属平台产品服务，代码位置不变。两类都不拥有 Goal、Signal、Action 等插件或 Module 的业务事实；外部会话的正文与运行状态始终归原外部工具。
 
@@ -229,7 +229,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 助理和 Coding 都只读这一份目录（第 09 批）：Coding 旧的方法发现、安装和 Prologue 存储里的 `molis-coding-method` 已删，不迁移。
 
-技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和提示词、角色同属插件声明给 Agent 的东西，同一份登记已经按安装、发布者签名和范围算出谁在用、谁停用，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装与签名、再存一份状态，成了第二份事实。
+技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。**注（2026-11-30 [决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)）**：提示词与角色指令正文将于第 127 批抽离为独立横向包 `horizontal/prompts`（同时 `113-5` 将 `packages/system-skills` 并入 `plugins/content`），技能目录本身不变。
 
 ## 能力包
 
@@ -241,7 +241,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place@1` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |
 | 后台任务总表怎样读：按类型发现项目里的任务提供方、逐个现问、核对每一行；命令执行前重读提供方、只认它仍给出的那一条 | `horizontal/mainline` | 不存任何东西，每次由 `background.tasks.read@1` 现读；任务的事实在各提供方 |
 | 能力包怎样拼：三种包（插件安装、Molis Work 自带、你的角色）、给条目盖来源与所属的包、算包的状态 | `horizontal/kit` | 不存任何东西，每次由 `kit.catalog.list@1` 现算；不建注册表 |
-| 技能、提示词、插件角色条目 | apps/local-host 的 Agent definitions | 上报动作读同一份 Agent 定义登记 |
+| 技能、提示词、插件角色条目 | apps/local-host 的 Agent definitions（提示词将于第 127 批迁入 `horizontal/prompts`，见决定 74） | 上报动作读同一份登记 |
 | Character 条目 | `modules/characters` | 它自己的上报动作 |
 | 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，几个包声明同一个工具时各自列出；谁真能用由角色的工具名单决定 |
 | MCP 条目 | 项目 MCP：`horizontal/agent-host` 的 MCP 库；连接带的：连接器；对外的：对外接入 | 各自的上报动作 |
@@ -275,7 +275,7 @@ Agent Host 经 Prologue 的存储读写。工作区授权由 Home 的项目目�
 
 ### 插件创作工作台
 
-`horizontal/plugin-studio` 现有实现拥有设计草稿、构建记录与发布版本。它是平台能力而非插件（第 47 批 47-1 C，用户 2026-11-22）：宿主与外壳各从自己的「宿主界面」名单（`apps/local-host/src/host-surfaces.ts`、`apps/workbench/src/host-surfaces.ts`）读它的申报，页面请求、界面文字与同步集合照旧；已装签名包的页面、调用与样式归平台（`apps/local-host/src/installed-plugin-http.ts`、`apps/workbench/src/installed-plugin/`），不再借创作台。用户 2026-10-27 反馈至今未完整跑通；后续首先整体升级创作体验和端到端交付能力，同时由平台提供通用场景组装能力，工作台保有创作体验和草稿，个人助理使用同一公开动作；Alchemist 是落地场景，现行升级需求与验收见 `specs/plugin-builder-upgrade/spec.md`（BL-377，尚未实现）。下面保留旧实现边界。生成插件的后端由为此场景新建的 Prologue 代码 Agent 编写，运行在独立的 macOS 沙箱进程（`packages/plugin-sandbox`），只经宿主通道使用平台能力与安装时授权的其他插件动作；界面由平台用 UI 目录渲染。AgentHost 拥有 Prologue 执行，Host 拥有模型凭据与联网代理，PluginRuntime 拥有安装与私有存储权限。旧实现的范围与证据见 `specs/archive/plugin-builder/work-items/studio-v3/spec.md`（旧解释器路线已被整体替换），不作为本次升级已实现的证据。
+`horizontal/plugin-studio` 现有实现拥有设计草稿与构建记录（按[决定 70](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 71](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-71)，`113-5`／`114` 重塑为特化 Coding Agent，草稿归个人层、去掉插件发布版本概念，只留创作草稿与构建产物）。它是平台能力而非插件（第 47 批 47-1 C，用户 2026-11-22）：宿主与外壳各从自己的「宿主界面」名单（`apps/local-host/src/host-surfaces.ts`、`apps/workbench/src/host-surfaces.ts`）读它的申报，页面请求、界面文字与同步集合照旧；已装签名包的页面、调用与样式归平台（`apps/local-host/src/installed-plugin-http.ts`、`apps/workbench/src/installed-plugin/`），不再借创作台。用户 2026-10-27 反馈至今未完整跑通；后续首先整体升级创作体验和端到端交付能力，同时由平台提供通用场景组装能力，工作台保有创作体验和草稿，个人助理使用同一公开动作；Alchemist 是落地场景，现行升级需求与验收见 `specs/plugin-builder-upgrade/spec.md`（BL-377，尚未实现）。下面保留旧实现边界。生成插件的后端由为此场景新建的 Prologue 代码 Agent 编写，运行在独立的 macOS 沙箱进程（`packages/plugin-sandbox`），只经宿主通道使用平台能力与安装时授权的其他插件动作；界面由平台用 UI 目录渲染。AgentHost 拥有 Prologue 执行，Host 拥有模型凭据与联网代理，PluginRuntime 拥有安装与私有存储权限。旧实现的范围与证据见 `specs/archive/plugin-builder/work-items/studio-v3/spec.md`（旧解释器路线已被整体替换），不作为本次升级已实现的证据。
 
 ## Cognia 个人知识库
 

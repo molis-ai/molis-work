@@ -18,6 +18,8 @@
 
 - [全仓体验瘦身与统一轻量权限服务层](slimming-and-unified-permissions/spec.md)：2026-11-28 [决定 70](post-anticorruption-roadmap/reference/decisions.md#decision-70) 批准的双仓瘦身总规范——只守 12 条 Bucket C 真安全底线（`C-01` ～ `C-12`），确立防线左移、不干涉原则、平台-插件彻底解耦（`S01` ～ `S22` Opt-In Manifest）、插件大一统（零签名/UUID/无版本/独立分库/单扩展进程/懒加载 `srcdoc`）、目录极简两层模型、`UnifiedPermissionService`（22→1 收口＋默认长期/行为即授权/跨时间收口/同域默认互通）、Plugin Studio 特化 Coding Agent、Zero Dead Code 与测试/门禁/CI 革命，严守 `D-12`/`D-13` B/`D-40` B/`D-54`/`D-62` 与保留 `roadmap-board-sync.yml`，随路线书[第 113 批](post-anticorruption-roadmap/reference/batches/113.md)（`113-1` ～ `113-8`，验收 `SLIM-01` ～ `SLIM-20`）排在 `109` 之后、`110` 之前实施。
 
+- [提示词与文案资产治理](prompt-governance/spec.md)：2026-11-29 用户确认的 12 条口径——提示词升格为独立包 `horizontal/prompts`、模型侧统一英文单份正文、回复语言调用时注入、正文哈希替代版本、改温和提醒照存、四类分工（场景能力收口到 Skill、装配给 Character）、开发文档改英文；附[文案资产盘点](prompt-governance/inventory.md)；排在第 113 批之后、第 114 批之前，批次编号待统筹（验收 `PRM-01` ～ `PRM-18`）。
+
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [第 108 批 B2 复核修复](b108-review-remediation/spec.md)。负责人 Codex。五插件迁移、真实提醒、总览授权和休眠同步。
 - [第 112 批复核修复](batch-112-review-fixes/spec.md)。Codex 负责素材、Jelly、平台模型合同与两片收尾记录。

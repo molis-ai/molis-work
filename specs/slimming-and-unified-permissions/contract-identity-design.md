@@ -144,7 +144,11 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - **待核：孩子的写结果未知时父亲不再失败（上游 R4-13，PR 未开，事件形状待转）。** 改后，子代理派出了一笔写、却没拿到结果时，这棵会话树里的非只读动作和新派活先停住，读照常；App 调 `runtime.effects.reconcile` 核销后自动恢复，上游会发事件告诉 App 是哪一笔。**Work 现状只覆盖主会话自己的写，不覆盖子代理的：**
   - 「核对一项结果未知的原操作」（`agent.reviews.recover`，`apps/local-host/src/agent-review-http.ts`）挂在 `PrologueActionReviews` 上，后者按本轮主会话的 `session_id` 登记（`prologue-round-gateway.ts`）。子代理那笔 Effect 的 `origin.session` 是孩子会话，`actionReviews.get(孩子会话)` 取不到，所以既不会出核对卡，也没有核销入口。
   - 能核销的只有两类：Git 索引操作（`prologue-git-recovery.ts`）和有 Host 回执的 Work 动作（`prologue-review-effects.ts`）。
-  - 换包时要补：收到上游事件后，按事件里的那一笔在**根会话**名下出一张核对卡（「这一步结果不确定，等你确认」），本人按原执行记录核对，或确认「没有发生」后一键核销；核销仍只走现有的 `agent.reviews.recover`，不另开入口。能读到原执行记录的写照现有两类核对。上游的核销证明只有两种（`DispatchProof`：Host 回执，或「已知没发生」），所以没有回执时，本人能点的只有「确认没有发生」。**缺口：**本人去看了、确认那一笔其实已经发生时，没有对应的证明，这棵会话树就一直停着。已请统筹问上游要不要加一种「本人确认已发生」的证明（只收口、不重做）；在那之前，本人只能停掉这一跑。上游 PR 开出后按确切事件形状再核一次。
+  - 换包时要补：上游事件带 effect 引用、所在会话、根会话、效应类别和可给人看的动作摘要。Work 收到后在**根会话**名下出一张核对卡（「这一步结果不确定，等你确认」），给人三个出口：
+    1. 有 Host 回执的，自动收口，不出卡；
+    2. 「已经发生」：上游在 R4-13 加的第三种证明「本人确认已发生」，只收口、不重做，只能由 App 经 `runtime.effects.reconcile` 给；
+    3. 「没有发生」：`known-not-happened`。
+  - 核销仍只走现有的 `agent.reviews.recover`，在它的 `action` 里加 `"happened"`，不另开入口。卡片上点一下就是本人的决定，不叠加确认弹窗，不强迫填原因（`reason` 保持可填可不填）。现有「没有发生」要求另勾 `confirmed: true`（否则报 `workbench.agent-review.must-confirm`），这就是叠加的确认，同批删掉这个字段、这条检查和三语词条。删掉是安全的：上游对「没有发生」只收口、禁止自动再做，真要重做是一次新的提案，照常过审批。Git 索引操作的「按原执行记录核对」照旧。确切的类型名和事件形状等上游 PR 开出后再核一次；上游定的是这项不晚于 A 线合入。
 - **Host 合同与 Rust 1:1（上游）。** Work 只用 Node 宿主：`apps/desktop/src-tauri` 不引用上游 crate，那里的 `runtime-capabilities/*.json` 是 Work 自己的桌面权限；钩子都是进程内 handler（`prologue-review-documents.ts` 里的 `kind: "command"` 是命令审批单，不是命令型钩子）。所以「Tauri 授权档」和「钩子负载走 stdin」两条不适用。换包时要跟的：
   - **HTTP 钩子出网通道：** Work 不用，`network` 里不写就是关，`{ model, mcp, loopback }` 不动。
   - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。三条边界：① 只认回环，非回环没钥匙照旧判「还没有填 API Key」，带一条测试钉住这条拒绝；② 回环端点用户填了钥匙的，照旧用钥匙起 Run，不因为是回环就丢掉；③ 设置页文案三语同改。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页，归模型设置的主人，随换包那一批落，不单开 PR（统筹 11-29 同意，不另问用户）。

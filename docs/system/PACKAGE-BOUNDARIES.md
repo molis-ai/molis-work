@@ -107,6 +107,8 @@ F2 创建目标地图里的全部 package。每个 package 必须有：
 
 ### 不另建包的横向能力：技能目录
 
+> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。原 `packages/system-skills` 于 `113-5`（`D3-06`）并入 `plugins/content`。
+
 技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及第 42 批的 `skills.drafts.*`、`skills.cases.*`、`skills.trials.run`、`skills.versions.list`、`skills.lineage.dismiss`；采用在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
 
 - 技能和提示词、角色一样是插件声明给 Agent 的东西。Agent 定义登记已经按安装、发布者签名和范围算出谁在用、谁停用；另起一个服务包，就要再读一遍安装与签名、再存一份状态，成了第二份事实（[SSOT](../SSOT-MATRIX.md)「Skill 包、目录和范围设置」）。

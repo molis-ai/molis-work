@@ -1,5 +1,9 @@
 # Molis Work
 
+> **2026-11-28 决定 70 / 2026-11-30 决定 74 过渡口径声明**：全部新代码与评审遵循 [`AGENTS.md`](AGENTS.md)、[决定 70](specs/post-anticorruption-roadmap/reference/decisions.md#decision-70)、[瘦身总规范](specs/slimming-and-unified-permissions/spec.md)与[决定 74](specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)。
+> 核心方向：只守 `C-01..C-12` 12 条硬安全底线与不干涉原则；插件彻底大一统（唯一 UUID、全员独立分区库 WAL、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc`、零运行期签名与插件版本）；全栈权限收口唯一长期 `UnifiedPermissionService`（含同域跨能力默认放行 `scope_default`）；Plugin Studio 重塑为特化 Coding Agent；模型侧提示词与系统技能统一为英文单份正文＋正文哈希（第 127 批 `horizontal/prompts`）。
+> 下文若残留旧库版本拒开、Home 级插件库、发布者签名、Seatbelt 沙箱或 `tooling/versions.json` 表述，仅为 `113-2`～`113-8`／`127` 随代码同步清理前的过渡记录。
+
 [English](README.md) | **简体中文**
 
 Molis Work 是本地优先的 **Agent OS**、**人机与团队协作工作台**及**多插件能力基座**：你、内置助理与外部 AI Runtime 在同一处围绕项目与主线推进目标、会话、信息流、代码、文档和日程，每项业务事实由其所属插件或模块保存（当前以单 Home 本机协作为主，团队共享项目与团队记忆在演进中）。
@@ -188,9 +192,9 @@ pnpm desktop:start:macos
 - 内容保存在本机 Home 的 SQLite 里（分区主库和各插件声明的分区独立库）；Molis Work 不捆绑模型。
 - 打开页面不会自动绑定 Session、启动 Runtime 或发送命令。
 - Runtime 接入、终端启动和正式 Goal 变化都需要明确操作或确认。
-- 当前工作统一使用事件记录。项目库只有一份现行结构，版本不符时拒绝打开、不就地升级；旧 Claim/Run/Evidence/Review 历史、V3 导入与旧库升级都已移除。
+- 当前工作统一使用事件记录。产品处于开发前阶段（Clean v1，零存量、零迁移、零历史格式兼容）：仅保留单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 幂等建表与多端真并发冲突出口（`C-12`），开发期存储结构变动直接清空重建本机开发 Home，不保留旧库升级路径；旧 Claim/Run/Evidence/Review 历史与 V3 导入均已移除。
 - Molis Work 是插件基座加多插件的工作平台：各插件管理自己的事实（Goals 管 Goal 与收尾），不替代 Harness 或 Agent Orchestration。
-- v0.2.0 引入事件工作流并退役旧 Runtime 写协议（见[发布说明](docs/releases/v0.2.0.md)）；此后 main 已去掉旧库升级路径，项目库版本不符即拒绝打开，发布说明里的升级步骤不再适用。公开 macOS 安装包仍待 Developer ID 签名与 Apple 公证完成后提供。
+- v0.2.0 引入事件工作流并退役旧 Runtime 写协议（见[发布说明](docs/releases/v0.2.0.md)）；此后 main 已按开发前 Clean v1 口径移除旧库升级路径，发布说明里的升级步骤不再适用。公开 macOS 安装包仍待 Developer ID 签名与 Apple 公证完成后提供。
 
 ## 更多文档
 

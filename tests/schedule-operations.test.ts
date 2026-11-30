@@ -10,8 +10,7 @@ import { createScheduledOperationManagement, createScheduledOperations, getSched
   prepareScheduledOperation, reconcileScheduledOperations, runScheduledOperation, setScheduledOperationEnabled,
   createScheduleReminders, getScheduleReminder, SCHEDULE_REMINDER_WAKEUP, SCHEDULE_PROJECT_DATABASE,
   SCHEDULE_PLUGIN_ID, SCHEDULE_OPERATION_WAKEUP, type ScheduledOperation, type ScheduledOperationOutcome } from '@molis-ai/molis-work-plugin-schedule';
-import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
-import { LocalProjectDatabase, installHostUiText } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, installHostUiText, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
 import type { ScheduleWakeupControl } from '@molis-ai/molis-work-contracts/services/scheduler';
 import { wakeupInstallation } from './fixtures/scheduler-owner.js';
@@ -34,7 +33,9 @@ async function harness(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'schedule-operations-')), path = join(home, 'project.db'); seedDemoBoard(path, identity.projectId);
   const store = new LocalProjectDatabase(path), clock = { now: new Date(at) }, wake = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   store.db.exec('CREATE TABLE schedule_test_deliveries(summary TEXT, url TEXT)');
-  const repository = new SqlitePluginRuntimeRepository(store.db); repository.save(installation());
+  // A Home-less library's installation is kept in the install store beside it (batch 109), as its platform keeps it.
+  const repository = pluginInstallRecords(store.db);
+  repository.save(installation());
   type Executor = { describe(): ReturnType<typeof descriptor>; call(run: ScheduledOperation, control: ScheduleWakeupControl): Promise<ScheduledOperationOutcome> };
   let executor: { port: Executor; controller: AbortController } | undefined;
   // The action prepares its occurrence itself, as Schedule's own wakeup action does, then runs it.

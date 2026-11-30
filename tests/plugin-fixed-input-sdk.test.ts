@@ -28,7 +28,7 @@ function portPlugin(pluginId: string, outputs: boolean, library = true): PluginM
     schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", required: outputs, reason: "Exchange exact inputs" }],
+    permissions: [{ permission: outputs ? "artifact:write" : "artifact:read", reason: "Exchange exact inputs" }],
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: !outputs && library ? [type] : [] },
     process_items: { produces: outputs ? [type] : [], consumes: outputs ? [] : [type] },

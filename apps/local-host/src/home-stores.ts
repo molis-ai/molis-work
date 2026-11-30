@@ -126,7 +126,7 @@ export function homeStores(homeDirectory?: string): HomeSnapshotStoreRegistry {
     ...owned("horizontal/sessions", EXTERNAL_SESSIONS_HOME_STORE),
     ...owned("apps/local-host/src/installer", { path: "runtime-config-backups", snapshot: runtimeBackupSnapshot }, ...at("runtime-integrations", "runtime-integration-attempts")),
     ...owned("apps/local-host", { path: "browser", snapshot: browserSnapshot }, { path: "plugin-builder", snapshot: builderSnapshot },
-      { path: "cache", snapshot: omittedSnapshot("Rebuildable cache", "reset") }, ...at("computer", "plugin-files", "git-operation-details.json", "config/onboarding.json",
+      { path: "cache", snapshot: omittedSnapshot("Rebuildable cache", "reset") }, ...at("computer", "plugin-files", "config/onboarding.json",
       "config/project-arrival.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "config/plugin-publisher.json")),
     ...owned("apps/local-host", { path: MCP_CLIENT_CREDENTIAL_DIRECTORY, snapshot: omittedSnapshot("Independent MCP client keys require explicit reconnection; never exported", "preserve") }),
     // The desktop's two switches of 设置 › 运行 (resident-runtime-design §5): the person's, read and written only by the desktop.

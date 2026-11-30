@@ -9,7 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction, PluginScheduleWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
-import { DEMO_PROJECT_ID, captureHostLog, scheduleServiceFor, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, captureHostLog, refreshAfterScheduledAction, scheduleServiceFor, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginSchedulerFixture as fixture } from "./fixtures/plugin-scheduler.js";
@@ -144,6 +144,28 @@ test("SYS-15-S5: stopping a running wakeup cancels the gateway call and refuses 
   assert.equal(a.count(), 0); assert.equal(f.scheduler.get(record.job_id)?.last_wakeup, null);
 });
 
+
+test("BL-schedule-view-refresh-followups a wakeup has its pages told once its receipt is checked, and none when it was stopped after its write", async t => {
+  // The Host's settled report hands a wakeup's refresh to its scheduler owner, as project-host.ts does; `stopAfterWrite` stops the plugin
+  // once the wakeup's own call has succeeded, before the owner checks its receipt.
+  let told = 0, stopAfterWrite: (() => Promise<void>) | undefined, stopping: Promise<void> | undefined;
+  const f = await fixture(t, { settled: (caller, action, outcome) => {
+    if (!outcome.ok || action.operation !== "command") return;
+    refreshAfterScheduledAction(caller, action, () => { told++; });
+    if (stopAfterWrite) { stopping = stopAfterWrite(); stopAfterWrite = undefined; }
+  } });
+  const a = await f.start("scheduler_a");
+  a.onWake(async caller => { await a.database.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO scheduler_a_notes VALUES ('ran')")); return {}; });
+  await a.database.transaction(async () => {}, tx => a.schedule.join(tx, schedule => schedule.register(job("told"))));
+  assert.equal((await f.scheduler.tick()).invoked, 1);
+  assert.equal(told, 1, "a wakeup still current tells the open pages once");
+  await a.database.transaction(async () => {}, tx => a.schedule.join(tx, schedule => schedule.register(job("stopped"))));
+  stopAfterWrite = async () => { await a.stop(); };
+  await f.scheduler.tick(); await stopping;
+  assert.ok(stopping, "the plugin was stopped after the wakeup's call succeeded");
+  assert.equal(a.count(), 2, "the wakeup wrote before it was stopped");
+  assert.equal(told, 1, "a wakeup stopped after its write tells no page");
+});
 
 test("SYS-15-S5: real process death after an action claim cannot consume an unprepared one-shot", { timeout: 30_000 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), "plugin-scheduler-crash-"));

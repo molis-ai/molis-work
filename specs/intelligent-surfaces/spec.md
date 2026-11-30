@@ -286,7 +286,7 @@ flowchart LR
 | Alchemist | `alchemist-direction`、`alchemist-idea`、`alchemist-playbook`，仍走现存 Host 特例 | 64 总清单列缺口；场景与产出身份随 BL-377 核定，具体实施批次待定 |
 | 文本统计 | 插件 2026-11-22 退役删除（原 `text-stats.state`/`text-stats.count` 读固定快照或计算输入文本） | 不再需要：64 的独立身份与 15 的首页处理都随插件撤销 |
 
-排期依据：[53](../post-anticorruption-roadmap/reference/batches/53.md)、[64](../post-anticorruption-roadmap/reference/batches/64.md)、[68](../post-anticorruption-roadmap/reference/batches/68.md)、[06](../post-anticorruption-roadmap/reference/batches/06.md)。平台成果库的 `artifact` reader、角色的 `character` reader 不属于这 23 个插件；Skill、连接和 MCP 的列表／读取动作也不等于通用 subject reader。跨 Skill/MCP 操作面归 62／64，平台对象的具体呈现接点仍待核定。风险、Work Brief 和 Sessions 重做不在现行登记中，按各自批次声明，不补占位插件。
+排期依据：[53](../post-anticorruption-roadmap/reference/batches/53.md)、[64](../post-anticorruption-roadmap/reference/batches/64.md)、[114-4](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-4)（原 68）、[06](../post-anticorruption-roadmap/reference/batches/06.md)。平台成果库的 `artifact` reader、角色的 `character` reader 不属于这 23 个插件；Skill、连接和 MCP 的列表／读取动作也不等于通用 subject reader。跨 Skill/MCP 操作面归 62／64，平台对象的具体呈现接点仍待核定。风险、Work Brief 和 Sessions 重做不在现行登记中，按各自批次声明，不补占位插件。
 
 现有组件板使用同一份 `inbox_item` 示例切换三个主人，证明共用 renderer 的显示与交互。IUI-21 补片在原「呈现形态」一节明确标示例，另外用现有只读行显示内置登记状态。工作台从生成的 `BUILTIN_PLUGIN_CATALOG` 投影插件身份、显示名和 `Manifest.presentation.objects` 是否有声明，组件板只按这份投影画一行一个插件。仅有概况的插件仍标明缺对象呈现，去处查本节。该清单只读构建登记，零运行时请求和业务副作用，也不另造资源或插件名单。真实浏览器核对名单与登记一致、中英缺口可读、窄屏可用；生产的 `inbox_entry`、`goal`、`coding_session` 消费与本人验收另验。
 

@@ -4,7 +4,7 @@ import { chmodSync, copyFileSync, lstatSync, mkdirSync, readFileSync, readdirSyn
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { createHomeSnapshot, homeStores, restoreHomeSnapshot, MolisWorkLocalHost, LocalProjectDatabase, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot, homeStores, restoreHomeSnapshot, MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, openPartitionPluginLibrary, partitionPluginScope, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { inspectMolisWorkProjectCatalogSnapshot, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AdoptionStore } from "@molis-ai/molis-work-service-blueprints";
@@ -130,8 +130,9 @@ test("RAC-2914: the built CLI restores populated project/Memory/plugin facts and
     ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prefs);
   } finally { ledger.close(); }
   const installed = () => {
-    const db = new LocalProjectDatabase(project.database_path);
-    try { return readPluginRuntimeRecords(db.db).map(record => ({ install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, publisher_signature: record.publisher_signature })).sort((a, b) => a.install_id.localeCompare(b.install_id)); }
+    // The project's installations are kept in the Home's one install table (batch 109), restored with the Home.
+    const { db } = openHomePluginStore(f.home);
+    try { return readPluginRuntimeRecords(db).map(record => ({ install_id: record.install_id, plugin_id: record.plugin_id, version: record.version, publisher_signature: record.publisher_signature })).sort((a, b) => a.install_id.localeCompare(b.install_id)); }
     finally { db.close(); }
   };
   const originalInstalls = installed(); assert.ok(originalInstalls.length);

@@ -73,6 +73,7 @@ export const OBSERVATION_SERVICE_PREFIXES = {
   scheduler: "scheduler",
   connections: "connections",
   grants: "grants",
+  vcs: "vcs",
 } as const;
 export type ObservationService = keyof typeof OBSERVATION_SERVICE_PREFIXES;
 

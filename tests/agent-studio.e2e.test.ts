@@ -183,7 +183,7 @@ test('FSS-74 BL-1049 BL-1057 a generated notebook publishes its words and icon, 
     const prefix = '/projects/' + browser.projectId, trust = prefix + '/api/plugin-trust/install';
     const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
     const preview = await client.post<{ preview_id: string }>(trust + '/preview', { bundle });
-    await client.post(trust + '/confirm', { preview_id: preview.preview_id, consent: true, pin_label: 'Studio test publisher', optional_permissions: ['connections:use'] });
+    await client.post(trust + '/confirm', { preview_id: preview.preview_id, consent: true, pin_label: 'Studio test publisher' });
     const shots = shouldSaveReviewScreenshots() ? reviewEvidenceUrl('studio-account-note/') : null;
     async function capture(name: string) {
       if (!shots) return;
@@ -829,14 +829,14 @@ test('W2-18-UPGRADE-SECRETS-01 an upgrade saves the key the person typed and the
   const secretValue = 'Bearer ' + randomUUID();
   await installed.lifecycle('upgrade', v2, { consent: true, secrets: [{ name: 'weather', header: 'Authorization', value: secretValue }] });
   assert.equal(installed.installations()[0]!.version, 2);
-  // The upgrade's consent approves the site and the secret; using them is still the person's switch in Settings, off until turned on (BL-701).
-  const upgraded = installed.platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
-  for (const permission of ['network:request', 'secret:use']) await installed.platform.runtime.regrant(upgraded, permission, true);
+  // The upgrade's consent allows the site and the secret it asks for (install means grant, BL-701's rows included).
+  const upgraded = installed.platform.runtime.list().find(record => record.plugin_id === pluginId)!;
+  for (const permission of ['network:request', 'secret:use']) assert.ok(upgraded.grants.includes(permission), `the upgrade holds ${permission}`);
   const caller = { actor_id: 'web-user', project_id: DEMO_PROJECT_ID, audience: 'user' as const, permissions: [] };
   const action = (await installed.actions.client.discover(caller)).find(view => view.provider.plugin_id === pluginId && view.action.local_id === 'fetch');
   assert.ok(action);
   const called = await installed.actions.client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }, null);
   assert.equal(called, 'received'); assert.equal(await received.promise, secretValue);
   assert.equal(fixtureConnections, 1); assert.equal(checkedResolutions, 1, 'the new connection still ran the production DNS/address/authority checks');
-  assert.ok(!JSON.stringify(installed.secrets.list(pluginId)).includes(secretValue)); assert.ok(!String(installed.storage.get('plugin-builder:agent-studio:approved:' + pluginId)).includes(secretValue));
+  assert.ok(!JSON.stringify(installed.secrets.list(installed.records().find(record => record.plugin_id === pluginId)!.install_id)).includes(secretValue)); assert.ok(!String(installed.storage.get('plugin-builder:agent-studio:approved:' + pluginId)).includes(secretValue));
 });

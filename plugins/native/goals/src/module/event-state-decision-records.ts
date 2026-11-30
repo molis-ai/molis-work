@@ -45,7 +45,7 @@ export class GoalEventDecisionRecords {
     );
   }
 
-  getDecisionRequest(_projectId: string, goalId: string, requestId: string): GoalEventDecisionRequestView | null {
+  getDecisionRequest(goalId: string, requestId: string): GoalEventDecisionRequestView | null {
     const row = this.db.prepare(
       "SELECT *, rowid AS stored_row FROM goal_event_decision_requests WHERE request_id = ? AND goal_id = ?",
     ).get(requestId, goalId) as Row | undefined;
@@ -57,7 +57,7 @@ export class GoalEventDecisionRecords {
       .run(requestId);
   }
 
-  listDecisionRequests(_projectId: string, goalId: string): GoalEventDecisionRequestView[] {
+  listDecisionRequests(goalId: string): GoalEventDecisionRequestView[] {
     return (this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_decision_requests WHERE goal_id = ?
       ORDER BY created_at ASC, request_id ASC
@@ -106,12 +106,12 @@ export class GoalEventDecisionRecords {
     `).get(decisionId, goalId) as Row | undefined;
   }
 
-  getAppliedDecision(_projectId: string, goalId: string, decisionId: string): GoalEventAppliedDecisionView | null {
+  getAppliedDecision(goalId: string, decisionId: string): GoalEventAppliedDecisionView | null {
     const row = this.getAppliedDecisionRow(goalId, decisionId);
     return row ? mapAppliedDecision(row) : null;
   }
 
-  getAppliedDecisionByGovernanceId(_projectId: string, goalId: string, governanceDecisionId: string): GoalEventAppliedDecisionView | null {
+  getAppliedDecisionByGovernanceId(goalId: string, governanceDecisionId: string): GoalEventAppliedDecisionView | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_applied_decisions
       WHERE governance_decision_id = ? AND goal_id = ?
@@ -119,12 +119,12 @@ export class GoalEventDecisionRecords {
     return row ? mapAppliedDecision(row) : null;
   }
 
-  getAppliedDecisionEventId(_projectId: string, goalId: string, decisionId: string): string | null {
+  getAppliedDecisionEventId(goalId: string, decisionId: string): string | null {
     const row = this.getAppliedDecisionRow(goalId, decisionId);
     return row?.event_id == null ? null : rowText(row.event_id);
   }
 
-  listAppliedDecisions(_projectId: string, goalId: string): GoalEventAppliedDecisionView[] {
+  listAppliedDecisions(goalId: string): GoalEventAppliedDecisionView[] {
     return (this.db.prepare(`
       SELECT d.*, d.rowid AS stored_row FROM goal_event_applied_decisions d
       JOIN goal_work_events e ON e.event_id = d.event_id AND e.goal_id = d.goal_id

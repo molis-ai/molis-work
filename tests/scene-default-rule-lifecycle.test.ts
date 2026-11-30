@@ -13,7 +13,9 @@ import { openTestHome, type TestProject } from "./fixtures/test-home.js";
  * A plugin's default rules and the scene bindings that name them go with its data (FI-2 round 2, RAC-502, RAC-503): an uninstall that keeps
  * nothing and a reinstall that drops what an uninstall kept both take them; an uninstall that keeps the data leaves them in the library,
  * with no provider to run them. What other plugins declared, the person's own rules and another project's binding are never touched, and
- * a rule stays while another project still has the plugin installed or kept (RAC-504, RAC-505).
+ * a rule stays while another installation of the plugin is installed or kept (RAC-504a). An installation is the Home's (batch 109: one install
+ * table), so its uninstall and a reinstall that drops kept data are Home-wide and every project's instance follows (RAC-504); taking the plugin
+ * out of one project is that project's 移除, which cleans nothing and leaves another project's rule (RAC-505).
  */
 function ruleTools(home: string) {
   const declare = (plugin: string, key: string) => seedSceneRules(home, { provider_id: `${plugin}.provider`, plugin_id: plugin, title: "插件", kind: "plugin" }, [declaredScene(`scene.${key}`, declaredRule(key))], OPTIONS);
@@ -71,16 +73,21 @@ test("RAC-503 an uninstall that keeps the data leaves the rules and bindings, an
 });
 
 /**
- * One plugin installed in two catalog projects of one Home, each with its own library: A has a binding to the plugin's rule, B has none
- * but holds the rule and a sample its person added. `stillB` asserts B and the rule as they were, and that another plugin cannot take the key.
+ * One plugin, one installation in the Home's install table, enabled in two catalog projects of one Home, each with its own library: A has a
+ * binding to the plugin's rule, B has none but holds the rule and a sample its person added. `stillB` asserts B and the rule as they were, and
+ * that another plugin cannot take the key. `remove(a)` is A's 移除 as the partition sees it (the probe is no catalog plugin): A's instance
+ * closes, its library and the Home row stay; `open(a)` adds it back.
  */
 async function twoInstalls(t: test.TestContext) {
   const testHome = await openTestHome(t, { host: { functions: OPTIONS } });
   const probe = ownerFilesProbe("rulehold", "project"), thirdParty = ownerFilesProbe("rulethird", "project");
   const [a, b] = [await testHome.createProject("项目 A"), await testHome.createProject("项目 B")];
   const open = (entry: TestProject) => ownerFilesProject(testHome.home, probe, { file: entry.database_path, projectId: entry.project_id });
-  const projectA = open(a), projectB = open(b);
-  t.after(() => Promise.all([projectA.close(), projectB.close()]));
+  const opened = new Set<ReturnType<typeof open>>();
+  const track = (project: ReturnType<typeof open>) => { opened.add(project); return project; };
+  const projectA = track(open(a)), projectB = track(open(b));
+  t.after(() => Promise.all([...opened].map(project => project.close())));
+  const remove = async (project: typeof projectA) => { opened.delete(project); await project.close(); };
   const install = (project: typeof projectA, discard = false) => project.platform.runtime.install({ trust: { level: "unsigned" }, definition: probe.withoutFiles(), deployment: "local",
     ...(discard ? { discard_kept_data: true } : {}) }).install;
   const home = testHome.home, tools = ruleTools(home), key = "hold_shared";
@@ -100,34 +107,35 @@ async function twoInstalls(t: test.TestContext) {
     assert.equal(projectB.platform.runtime.get(installB.install_id)?.state, "installed", "B's installation is untouched");
     assert.throws(() => tools.declare(thirdParty.id, key), (error: { code?: string }) => error.code === "functions.rule_key_taken", "another plugin still cannot claim the key");
   };
-  return { ...tools, home, key, thirdParty: thirdParty.id, a, b, projectA, projectB, install, installId: installA.install_id, stillB };
+  return { ...tools, home, key, thirdParty: thirdParty.id, a, b, projectA, projectB, install, installId: installA.install_id, stillB, remove, reopen: (entry: TestProject) => track(open(entry)) };
 }
 
-test("RAC-504 a project's uninstall takes only its own bindings: another project's install keeps the rule, and the last installation to go takes it", { timeout: 120_000 }, async t => {
+test("RAC-504 an uninstall is the Home's: B's installation follows it, keeping the data is a claim on the rule, and the reinstall that drops it takes the rule from every project", { timeout: 120_000 }, async t => {
   const r = await twoInstalls(t);
 
-  // B27-UN-02: the rule B still holds is said to the person taking it off in A, by kind and reason.
-  assert.deepEqual(await collectRetained(r.a.project_id, r.installId, async () => { await r.projectA.platform.runtime.uninstall(r.installId, { retain_private_data: false }); }),
-    [{ kind: "declared_rule", reason: "other_holder" }]);
-  assert.equal(r.bound(r.key, r.a.project_id), false, "A's own binding goes with A's data");
-  r.stillB();
+  // B27-UN-02: nothing is said to the person about another holder, for there is none: B's installation is the same one (RAC-504a keeps the
+  // other_holder note, for another signature of the plugin).
+  assert.deepEqual(await collectRetained(r.a.project_id, r.installId, async () => { await r.projectA.platform.runtime.uninstall(r.installId, { retain_private_data: true }); }), []);
+  assert.equal(r.projectB.platform.runtime.get(r.installId)?.state, "uninstalled", "B loses the installation too");
+  assert.equal(r.bound(r.key, r.a.project_id), true, "A kept its data, binding included");
+  assert.ok(r.rule(r.key), "keeping the data is a claim on the rule, though nothing runs it now");
 
-  await r.projectB.platform.runtime.uninstall(r.installId, { retain_private_data: true });
-  assert.ok(r.rule(r.key), "B keeping its data is a claim on the rule, though nothing runs it now");
-
-  r.install(r.projectB, true);
-  assert.equal(r.rule(r.key), null, "B was the last: reinstalling and dropping what it kept takes the rule");
+  r.install(r.projectA, true);
+  assert.equal(r.projectB.platform.runtime.get(r.installId)?.state, "installed", "the reinstall is the Home's as well");
+  assert.equal(r.bound(r.key, r.a.project_id), false, "A dropping what it kept takes A's binding");
+  assert.equal(r.rule(r.key), null, "the installation was the last holder: reinstalling and dropping what it kept takes the rule, B's included");
   assert.doesNotThrow(() => r.declare(r.thirdParty, r.key), "the key is free for another plugin once nothing holds it");
 });
 
-test("RAC-505 a project's reinstall that drops its kept data leaves the rule another project's install holds", { timeout: 120_000 }, async t => {
+test("RAC-505 a project's removal cleans nothing: it keeps its own binding, leaves the rule another project holds, and adding the plugin back finds both", { timeout: 120_000 }, async t => {
   const r = await twoInstalls(t);
 
-  await r.projectA.platform.runtime.uninstall(r.installId, { retain_private_data: true });
-  assert.equal(r.bound(r.key, r.a.project_id), true, "A kept its data, binding included");
+  assert.deepEqual(await collectRetained(r.a.project_id, r.installId, () => r.remove(r.projectA)), [], "a removal runs no cleanup, so there is nothing to tell");
+  assert.equal(r.bound(r.key, r.a.project_id), true, "A's binding stays with A's data");
   r.stillB();
 
-  r.install(r.projectA, true);
-  assert.equal(r.bound(r.key, r.a.project_id), false, "A dropping what it kept takes A's binding");
+  const again = r.reopen(r.a);
+  assert.equal(again.platform.runtime.get(r.installId)?.state, "installed", "the installation is the Home's, untouched by A's removal");
+  assert.equal(r.bound(r.key, r.a.project_id), true, "A added back finds its binding");
   r.stillB();
 });

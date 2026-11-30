@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import {
   PROJECT_WORKSPACE_PROVIDER_ID,
   partitionPluginActions,
@@ -110,7 +110,6 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
 
   const saved = await service.invoke(person, set, change) as VersionedProjectPluginMembership;
   assert.deepEqual(saved.plugins, ["pages"]);
-  assert.ok(!("hidden" in saved));
   assert.notEqual(saved.revision, before.revision);
   assert.deepEqual(await service.invoke(person, get, {}), saved);
   assert.deepEqual(f.get(otherProjectId), other);
@@ -125,7 +124,7 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   assert.deepEqual(f.events(), events);
 });
 
-test("SPC-C08 companion changes and every ordinary member share one revision", t => {
+test("SPC-C08 set follows companion rules", t => {
   const f = fixture(t);
   const before = f.get();
   assert.deepEqual(before.plugins, [], "a new project has no member nobody chose (44B: nothing is 常开)");
@@ -140,21 +139,25 @@ test("SPC-C08 companion changes and every ordinary member share one revision", t
   assert.notEqual(withoutFeed.revision, before.revision);
   assert.throws(() => f.set("goals", true, before.revision), { code: "actions.conflict" });
 
-  const hidden = f.set("personal", false, withoutFeed.revision);
-  assert.deepEqual(hidden, withoutFeed);
-  assert.deepEqual(hidden.plugins, withoutFeed.plugins);
-  assert.deepEqual(f.set("personal", false, hidden.revision), hidden);
-  const shown = f.set("personal", true, hidden.revision);
-  assert.ok(!("hidden" in shown));
-  assert.deepEqual(shown.plugins, ["personal"]);
-  assert.notEqual(shown.revision, withoutFeed.revision);
-  assert.throws(() => f.set("personal", false, withoutFeed.revision), { code: "actions.conflict" });
-  assert.deepEqual(f.get(), shown);
+  assert.deepEqual(f.get(), withoutFeed);
   assert.deepEqual(f.events().map(event => [event.type, event.plugin_id]), [
     ["project.plugin_added", "feed"], ["project.plugin_added", "inbox"],
     ["project.plugin_removed", "inbox"], ["project.plugin_removed", "feed"],
-    ["project.plugin_added", "personal"],
   ]);
+});
+
+test("SPC-C08 V10 a companion the member works without is enabled with it and removed alone; one it needs takes it along", t => {
+  // As the build declares it: Coding turns Git on with it but works without it (optional), Feed cannot work without Inbox.
+  assert.deepEqual([BUILTIN_PLUGIN_REGISTRY.companions("coding"), BUILTIN_PLUGIN_REGISTRY.requires?.("coding")], [["git"], []]);
+  assert.deepEqual(BUILTIN_PLUGIN_REGISTRY.requires?.("feed"), ["inbox"]);
+  const f = fixture(t);
+  const projects = f.open({ has: id => ["coding", "git", "feed", "inbox"].includes(id), companions: id => BUILTIN_PLUGIN_REGISTRY.companions(id),
+    requires: id => BUILTIN_PLUGIN_REGISTRY.requires?.(id) ?? [] });
+  const withCoding = projects.set("coding", true, projects.get().revision);
+  assert.deepEqual(withCoding.plugins, ["coding", "git"]);
+  assert.deepEqual(projects.set("git", false, withCoding.revision).plugins, ["coding"], "removing Git leaves Coding enabled");
+  const withFeed = projects.set("feed", true, projects.get().revision);
+  assert.deepEqual(projects.set("inbox", false, withFeed.revision).plugins, ["coding"], "removing Inbox takes Feed along");
 });
 
 test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership ABA after reopening", t => {
@@ -171,7 +174,6 @@ test("SPC-C08 earlier clocks and decreasing event ids cannot hide a membership A
 
   const reopened = f.open();
   const after = reopened.get();
-  assert.deepEqual(after.plugins, before.plugins);
   assert.deepEqual(after.plugins, before.plugins);
   assert.notEqual(after.revision, before.revision);
   assert.throws(() => reopened.set("pages", true, before.revision), { code: "actions.conflict" });
@@ -242,14 +244,14 @@ test("BL-project-membership-revision-read one versioned read is one statement, w
   };
   const unversioned = read(() => projects.query.projectPluginMembership(projectId));
   const versioned = read(() => projects.query.projectPluginMembershipWithRevision(projectId));
-  // Before: the project looked up twice, members, hidden marks, then a separate latest-event query (5); the unversioned read is 4.
+  // Before: the project looked up twice, members, then a separate latest-event query; the versioned read is one statement.
   assert.equal(versioned.length, 1, versioned.join("\n---\n"));
   assert.ok(versioned.length < unversioned.length);
   assert.match(versioned[0]!, /project_events/u);
   assert.deepEqual(projects.query.projectPluginMembershipWithRevision(projectId), f.get());
 });
 
-test("BL-project-membership-revision-read lists and hidden rules match the unversioned read, and the revision keeps its formula", t => {
+test("BL-project-membership-revision-read the member list matches the unversioned read, and the revision keeps its formula", t => {
   const f = fixture(t);
   const { get, set, projects } = f.open(registry);
   const latestEvent = (project: string) => (f.db.prepare<[string], { event_id: string }>(`
@@ -265,14 +267,13 @@ test("BL-project-membership-revision-read lists and hidden rules match the unver
   };
   check(projectId, "fresh project");
   check(otherProjectId, "untouched second project");
-  const withFeed = set("feed", true, get().revision);
-  set("personal", true, withFeed.revision);
-  check(projectId, "stored members with a companion and an ordinary personal-named plugin");
-  // Rows a sync can leave: a stored member that is also marked hidden, and ids whose byte order differs from a case-insensitive one.
+  set("feed", true, get().revision);
+  check(projectId, "stored members with a companion");
+  // Rows a sync can leave: ids whose byte order differs from a case-insensitive one.
   const at = "2026-11-08T02:00:00.000Z";
   f.db.prepare("INSERT INTO partition_plugins (partition_id, plugin_id, enabled_at, enabled_by) VALUES (?, 'goals', ?, ?), (?, 'Zeta', ?, ?)").run(projectId, at, actorId, projectId, at, actorId);
-  check(projectId, "stored members sorted independently of insertion order");
-  assert.deepEqual(get().plugins, ["Zeta", "feed", "goals", "inbox", "personal"]);
+  check(projectId, "stored members in byte order");
+  assert.deepEqual(get().plugins, ["Zeta", "feed", "goals", "inbox"]);
 
   const recycle = f.projects.recycle;
   recycle.change({
@@ -400,13 +401,16 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
 
   // Open the project runtime and force runtime refresh failure after commit: error observation must preserve partition_id.
   assert.equal((await f.request(`/projects/${project.project_id}/`)).status, 200);
-  const { platform, db } = await f.host.withProject(project.reference, async runtime => ({
-    platform: await runningProjectPlatform(runtime.store, project.project_id), db: runtime.store.db,
-  }));
+  const platform = await f.host.withProject(project.reference, async runtime => runningProjectPlatform(runtime.store, project.project_id));
   assert.ok(platform);
-  db.exec(`CREATE TEMP TRIGGER refuse_schedule_stop_partition BEFORE UPDATE ON plugin_runtime_installs
-    WHEN json_extract(NEW.record_json, '$.plugin_id') = '${SCHEDULE_PLUGIN_ID}' AND json_extract(NEW.record_json, '$.state') = 'disabled'
-    BEGIN SELECT RAISE(ABORT, 'fixture partition schedule stop failed'); END`);
+  // Taking a member out of a partition stops its instance there; the stop is kept in the running instance, not in a table (batch 109-3), so the
+  // failure is injected at the partition instance's own stop.
+  const runtime = platform.runtime as { stop: typeof platform.runtime.stop };
+  const stop = runtime.stop.bind(platform.runtime);
+  runtime.stop = async (installId, ...rest) => {
+    if (platform.runtime.get(installId)?.plugin_id === SCHEDULE_PLUGIN_ID) throw new Error("fixture partition schedule stop failed");
+    return stop(installId, ...rest);
+  };
   try {
     let caught: ActionError | undefined;
     try {
@@ -421,6 +425,6 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
     assert.equal(details?.membership?.partition_id, project.project_id, "refresh failure re-read preserves partition_id (P2 #4)");
     assert.equal(details?.membership?.plugins.includes("schedule"), false);
   } finally {
-    db.exec("DROP TRIGGER IF EXISTS refuse_schedule_stop_partition");
+    delete (runtime as { stop?: unknown }).stop;
   }
 });

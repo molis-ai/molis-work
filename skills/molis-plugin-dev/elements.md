@@ -23,7 +23,7 @@ Manifest 定义在 `packages/contracts/src/platform/plugin-manifest.ts`，仍从
 
 ## 权限与能力
 
-`permissions[]`：`permission` + `required` + `reason`，并可同时声明可选的 `reason_text`（`TextRef`，无参单行短句，不超过 200 字，面向用户写清「读取/修改什么、用来做什么」，温和直白、无黑话；与 `read_groups[].{title_text,description_text}` 及 `actions[].action.{title_text,description_text}` 沿同一静态目录文字合同校验）。真权限 = Host grant ∩ Manifest 上限。常见：
+`permissions[]`：`permission` + `reason`（安装即授权，用户 2026-11-28：一次安装同意给出声明的全部，没有必需与可选之分；写 `required` 会被 SDK 拒绝），并可同时声明可选的 `reason_text`（`TextRef`，无参单行短句，不超过 200 字，面向用户写清「读取/修改什么、用来做什么」，温和直白、无黑话；与 `read_groups[].{title_text,description_text}` 及 `actions[].action.{title_text,description_text}` 沿同一静态目录文字合同校验）。真权限 = Host grant ∩ Manifest 上限。常见：
 
 | permission | 何时 |
 | --- | --- |
@@ -238,7 +238,7 @@ export interface UnifiedPluginManifestSkeleton {
 
 两条路径，不要抄错：
 
-1. **Manifest `routes`（第三方插件与新的内置插件）**：`routes[]`（`route_id`、method、`path` 带 `:name`）。Host 挂 `/api/plugins/<plugin_id>/`，处理器用 `bindPluginActionRoute` 转调动作。未声明路径到不了插件。经 Plugin Runtime 启动的插件必须兑现每条 `routes[].handle`；现役过渡期默认请求体上限为 256 000 字节（Home 级 12 MiB，可通过 `max_body_bytes` 声明至多 45 000 000 字节），第 `113-4`/`113-5` 批起全面收口为原生二进制流式（`ReadableStream` / multipart、无累计字节/行数强杀的背压 NDJSON/SSE）与 `BlobHandle` 旁路原语，业务大小限额归插件自控（仅守 Bucket C 与物理安全底线）。
+1. **Manifest `routes`（第三方插件与新的内置插件）**：`routes[]`（`route_id`、method、`path` 带 `:name`）。Host 挂 `/api/plugins/<plugin_id>/`，处理器用 `bindPluginActionRoute` 转调动作。未声明路径到不了插件。经 Plugin Runtime 启动的插件必须兑现每条 `routes[].handle`；现役默认请求体上限为 12 MiB（每个项目里的实例都一样），要收得更少就声明更小的 `max_body_bytes`，要收更大的内容（如导入文件）可声明至多 96 MiB（100 663 296 字节，`packages/plugin-sdk/src/manifest.ts` 的 `MAX_ROUTE_BODY_BYTES`，超过的 Manifest 解析时被拒）；第 `113-4`/`113-5` 批起全面收口为原生二进制流式（`ReadableStream` / multipart、无累计字节/行数强杀的背压 NDJSON/SSE）与 `BlobHandle` 旁路原语，业务大小限额归插件自控（仅守 Bucket C 与物理安全底线）。
 2. **构建期 Native**：第 44B 批起已没有（最后的 `/api/alchemist` 随旧炼金术士删除）。新的内置插件走第 1 条。`project_id` 由 Host 从当前项目注入，不要从 body / MCP schema 收。
 
 写操作要 revision / 幂等；冲突可恢复。handler 用注入的 Module/端口，不 import 别的插件实现。
@@ -259,7 +259,7 @@ Manifest 里没有 `behaviors`、`function_scenes`、`judgment_subjects`（2026-
 方向：人/Agent → 本插件。插件对外的能力就是它声明的 `actions`：动作的 `audiences` 含 `mcp`，用户在「能力 → 对外接入」为某个客户端授权后进入 MCP 目录（授权默认长期有效，去除多余 `__v1` 版本后缀，不同插件暴露同名能力时以插件 UUID 短后缀区分并在描述中带上插件名与摘要供外部 AI 判断）。不另外登记 MCP 工具，没有按名称的开关。
 
 - 动作输入只放业务字段；`project_id`、数据库路径、Web 地址、操作者身份都由 Host 注入。
-- 个人、不绑项目也能用的动作用 `scope: "home"`；按分区启用的插件（Pages、Todo、Jelly 等）用 `scope: "project"`，`project_id` 由 Host 注入（统一工作分区下的分区独立库与随本人设置分工见 [partitions.md](partitions.md)）。
+- 插件的动作用 `scope: "project"`：插件在个人空间和每个启用它的项目各跑一份，分区由 Host 注入为 `project_id`（个人空间是 `personal`）；个人数据也是个人空间这个分区的，不写 `scope: "home"`（分区独立库与随本人设置分工见 [partitions.md](partitions.md)）。
 
 `agent.mcp` 是反方向：插件里的 Agent 能不能调**外面**的 MCP。
 

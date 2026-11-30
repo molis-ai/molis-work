@@ -187,7 +187,7 @@ test("FSS-60 FSS-63 a plugin with stage views draws its own words through render
 
 test("FSS-60 the words leave with the session even when something released before them throws", async (t) => {
   const probe = viewsProbe(), id = probe.definition.manifest.plugin_id, extra = `${id}.extra`;
-  const manifest = { ...probe.definition.manifest, permissions: [{ permission: "ui:register", required: true, reason: "Registers a page of its own" }],
+  const manifest = { ...probe.definition.manifest, permissions: [{ permission: "ui:register", reason: "Registers a page of its own" }],
     ui: { ...probe.definition.manifest.ui, contributions: [...probe.definition.manifest.ui.contributions, extra] } };
   const definition: PluginDefinition = { manifest, async start(context) {
     context.services!.ui.register({ descriptor: { contribution_id: extra, kind: "primary-page", label: "Extra", slots: [] }, render: () => "<p>extra</p>" });

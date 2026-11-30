@@ -57,6 +57,7 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
   await pluginFrameInitScript(t, b, `
     const state=window.__creationRefresh={armed:false,started:0,creator:0,nextCreator:false,held:{},completed:[],documents:{},releaseAll(){this.armed=false;Object.values(this.held).forEach(release=>release());}};
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){target[key]=key==='feed'?host=>{
+      state.host=host;
       const invalidate=host.invalidateView;host.invalidateView=(...args)=>{const result=invalidate(...args);if(state.armed&&!state.creator&&document.querySelector('[data-feed-add-form]')?.dataset.createdSourceId)state.nextCreator=true;return result;};
       const read=host.view.readDocument;host.view.readDocument=async query=>{
         const id=state.armed&&!query?.object?++state.started:0;
@@ -89,6 +90,10 @@ test("Feed task creation is a scoped panel with validation and persistent schedu
   await evaluate('window.__creationRefresh.armed=true');
   try {
     await click('[data-feed-source-register]');
+    // While the creation's own read is held, a change announced from outside starts a later read that overtakes it. Feed's own saves
+    // are not echoed back to its page (batch 109), so the overtaking read is an outside notice, as a sync from another window sends.
+    await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator]');
+    await evaluate("window.__creationRefresh.host.root.dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{invalidate:true}}))");
     await waitFor('window.__creationRefresh.creator && window.__creationRefresh.held[window.__creationRefresh.creator] && Object.keys(window.__creationRefresh.held).some(id=>Number(id)>window.__creationRefresh.creator)');
     assert.deepEqual(await evaluate(`(()=>{const state=window.__creationRefresh,id=document.querySelector('[data-feed-add-form]').dataset.createdSourceId,next=Object.keys(state.held).map(Number).find(id=>id>state.creator);return [state.documents[state.creator],state.documents[next]].map(html=>Boolean(id&&html.includes(id)));})()`), [true,true], 'both real document reads contain the newly persisted source');
     const created = await evaluate("document.querySelector('[data-feed-add-form]').dataset.createdSourceId");

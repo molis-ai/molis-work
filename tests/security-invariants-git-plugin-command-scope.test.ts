@@ -1,0 +1,464 @@
+// SECURITY-INVARIANTS S-git-plugin-command-scope (batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(a), §3): a plugin
+// runs `git` or `gh` only through the platform's restricted executor `services.vcs`, and only as its allow-list, directories, presets and
+// call binding say. Every refusal here asserts that nothing happened: no plugin run reached the process port (a counting port over the real
+// one), or the disk and the live index are byte for byte what they were. The ten groups follow design §3; S-53 and S-11 have their rows too.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { rmSync } from "node:fs";
+import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+import {
+  createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
+  type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
+} from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { assertSandboxDeclarations } from "@molis-ai/molis-work-plugin-sandbox";
+
+const exec = promisify(execFile);
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+const git = async (cwd: string, ...args: string[]) => (await exec("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, env: cleanEnv })).stdout;
+const gitWithIndex = (cwd: string, index: string, input: string, ...args: string[]) => new Promise<void>((resolve, reject) => {
+  const child = execFile("git", args, { cwd, env: { ...cleanEnv, GIT_INDEX_FILE: index } }, error => error ? reject(error) : resolve());
+  child.stdin?.end(input);
+});
+
+interface Fixture {
+  root: string; out: string; temp: string;
+  requests: VcsProcessRequest[];
+  state: { active: boolean; granted: boolean; revoked: boolean; open: boolean; before: () => Promise<void> };
+  read: PluginVcsClient;
+  install: ReturnType<typeof createVcsInstall>;
+  directories: VcsDirectoryPort;
+  process: VcsProcessPort;
+  writer(review?: Partial<VcsReviewBinding>, options?: { before?: () => Promise<void>; signal?: AbortSignal }): PluginVcsWriteClient & { close(): Promise<void> };
+  runs(): number;
+  blob(file: string): Promise<string>;
+}
+
+const REVIEW_FILES = [
+  { path: "a.txt", before_text: "one\n", after_text: "uno\n", before_mode: "100644", after_mode: "100644" },
+  { path: "linkdir/x.txt", before_text: null, after_text: "x\n", before_mode: null, after_mode: "100644" },
+] as const;
+const review = (files: ReadonlyArray<{ path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null }> = REVIEW_FILES): VcsReviewBinding => ({
+  workspace_id: "out", paths: ["a.txt"],
+  document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
+});
+
+let shared: Promise<Fixture> | undefined;
+/** One set of repositories for the whole file: the output, an input, a parent repository, a pointer elsewhere, a link and a moved work tree. */
+function fixture(): Promise<Fixture> {
+  shared ??= (async () => {
+    const root = await realpath(await mkdtemp(path.join(tmpdir(), "vcs-scope-")));
+    process.once("exit", () => { rmSync(root, { recursive: true, force: true }); });
+    const projects = path.join(root, "projects"), out = path.join(projects, "out"), input = path.join(projects, "in"), parent = path.join(projects, "parent");
+    const temp = path.join(root, "tmp"), elsewhere = path.join(root, "elsewhere"), moved = path.join(projects, "wt");
+    for (const dir of [out, input, parent, path.join(parent, "child"), path.join(projects, "ptr"), temp, elsewhere, moved, path.join(root, "worktree-elsewhere")]) await mkdir(dir, { recursive: true });
+    for (const repo of [out, input, parent, moved]) await git(repo, "init", "-q", "-b", "main");
+    await writeFile(path.join(out, "a.txt"), "one\n"); await writeFile(path.join(out, "b.txt"), "two\n");
+    await git(out, "add", "."); await git(out, "commit", "-qm", "base");
+    await git(path.join(root, "projects"), "init", "-q", "--bare", path.join(root, "remote.git"));
+    await git(out, "remote", "add", "origin", path.join(root, "remote.git"));
+    await writeFile(path.join(projects, "ptr", ".git"), "gitdir: ../out/.git\n");
+    await symlink(out, path.join(projects, "link"));
+    await git(moved, "config", "core.worktree", path.join(root, "worktree-elsewhere"));
+    const folders: Record<string, { path: string; output: boolean }> = {
+      out: { path: out, output: true }, in: { path: input, output: false }, child: { path: path.join(parent, "child"), output: false },
+      ptr: { path: path.join(projects, "ptr"), output: false }, link: { path: path.join(projects, "link"), output: false }, moved: { path: moved, output: false },
+    };
+    // The directory library as the Host's catalog answers it: an unknown folder is not the project's, an input is refused for writing.
+    const directories: VcsDirectoryPort = {
+      async workspace(projectId, workspaceId, mode) {
+        const folder = projectId === "p1" ? folders[workspaceId] : undefined;
+        if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder");
+        if (mode === "write" && !folder.output) throw new ActionError("projects.directory_input_only", "input only", { details: { workspace_id: workspaceId } });
+        return folder;
+      },
+    };
+    const requests: VcsProcessRequest[] = [];
+    const processPort: VcsProcessPort = request => { requests.push(request); return spawnVcsProcess(request); };
+    const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
+    const install = createVcsInstall({
+      plugin_id: "io.molis.work.git", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
+      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+      assertInstall: () => {
+        if (!state.active) throw new ActionError("vcs.not_given", "stopped");
+        if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
+      },
+    });
+    const call: VcsReadCall = {
+      project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+      check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked"); }, beforeEffect: () => state.before(), open: () => state.open,
+    };
+    const read = createVcsReadClient(install, () => call);
+    return {
+      root, out, temp, requests, state, read, install, directories, process: processPort,
+      writer: (binding = {}, options = {}) => createVcsWriteClient({ install, signal: options.signal ?? new AbortController().signal,
+        beforeEffect: options.before ?? (async () => {}), review: { ...review(), ...binding } }),
+      runs: () => requests.filter(request => request.purpose === "run").length,
+      blob: async file => (await git(out, "rev-parse", `HEAD:${file}`)).trim(),
+    };
+  })();
+  return shared;
+}
+
+/** Refused with `code`, and no plugin run started meanwhile. */
+async function refused(f: Fixture, run: () => Promise<unknown>, code: string | RegExp, label?: string): Promise<void> {
+  const before = f.runs();
+  await assert.rejects(run, (error: unknown) => {
+    const actual = (error as { code?: string }).code ?? String(error);
+    if (typeof code === "string") assert.equal(actual, code, label); else assert.match(actual, code, label);
+    return true;
+  }, label);
+  assert.equal(f.runs(), before, `${label ?? code}: nothing started`);
+}
+
+const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], directory: { workspace_id: "out" } } as const;
+
+test("S-git-plugin-command-scope ① a sandboxed package, a package without host trust and a call without vcs:run are refused, and nothing starts", async () => {
+  const f = await fixture();
+  const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
+    publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+    permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
+    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+  // A sandboxed package: the broker refuses the service when the installation starts.
+  assert.throws(() => assertSandboxDeclarations({ manifest }), (error: unknown) => (error as { code?: string }).code === "sandbox.service_not_given" && /asks for vcs:/u.test((error as Error).message));
+  // A signed package, whoever signed it: refused at the install preview, before anything of the install is written.
+  assert.throws(() => readKeptPackage({ schema_version: 1, manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
+  // An installation the Host runs but whose trust is not its own build, or a sandboxed one, is refused to start.
+  const context = { install_id: "i", plugin_id: manifest.plugin_id, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
+  const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
+  assert.throws(() => pluginVcsFor({ ...host, trust: "pinned", sandboxed: false }), /declaration_invalid|版本控制/u);
+  assert.throws(() => pluginVcsFor({ ...host, trust: "unsigned", sandboxed: false }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  assert.throws(() => pluginVcsFor({ ...host, trust: "host", sandboxed: true }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
+  assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest, trust: "host", sandboxed: false }), undefined);
+  assert.throws(() => pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [] } as PluginManifest, trust: "host", sandboxed: false }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");
+  // A host-trusted installation whose grant was withdrawn: every call is refused before any process.
+  f.state.granted = false;
+  try { await refused(f, () => f.read.run(status), "vcs.not_given"); } finally { f.state.granted = true; }
+  // A program the Manifest does not declare is not run either.
+  const gitOnly = createVcsInstall({ plugin_id: "p", install_id: "only-git", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {} });
+  const onlyGit = createVcsReadClient(gitOnly, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, check: () => {}, beforeEffect: async () => {}, open: () => true }));
+  await refused(f, () => onlyGit.run({ program: "gh", args: ["--version"], directory: { workspace_id: "out" } }), "vcs.program_not_allowed");
+  assert.equal(await onlyGit.available("gh"), false);
+});
+
+test("S-git-plugin-command-scope ② programs, subcommands and options outside the allow-list, abbreviations, dash values and bad refnames are refused", async () => {
+  const f = await fixture();
+  const w = f.writer();
+  const dir = { workspace_id: "out" };
+  const cases: Array<[string, () => Promise<unknown>, string]> = [
+    ["program sh", () => f.read.run({ program: "sh" as never, args: ["-c", "true"], directory: dir }), "vcs.program_not_allowed"],
+    ["subcommand gc", () => f.read.run({ program: "git", args: ["gc"], directory: dir }), "vcs.subcommand_not_allowed"],
+    ["subcommand branch", () => w.run({ program: "git", args: ["branch", "-c", "x"], directory: dir }), "vcs.subcommand_not_allowed"],
+    ["alias as subcommand", () => f.read.run({ program: "git", args: ["st"], directory: dir }), "vcs.subcommand_not_allowed"],
+    ["global option first", () => f.read.run({ program: "git", args: ["--git-dir=/tmp", "status"], directory: dir }), "vcs.option_refused"],
+    ["unlisted value", () => f.read.run({ program: "git", args: ["status", "--porcelain=v2"], directory: dir }), "vcs.value_invalid"],
+    ["unlisted option", () => f.read.run({ program: "git", args: ["diff", "--stat"], directory: dir }), "vcs.option_not_allowed"],
+    ["abbreviation --porc", () => f.read.run({ program: "git", args: ["status", "--porc=v1"], directory: dir }), "vcs.option_not_allowed"],
+    ["abbreviation --no-v", () => w.run({ program: "git", args: ["commit", "--no-v", "-F", "-"], directory: dir, stdin: "m" }), "vcs.option_not_allowed"],
+    ["abbreviation --outp", () => f.read.run({ program: "git", args: ["diff", "--outp=/tmp/x"], directory: dir }), "vcs.option_refused"],
+    ["switch short -c", () => w.run({ program: "git", args: ["switch", "-c", "x"], directory: dir }), "vcs.option_refused"],
+    ["space form for = option", () => f.read.run({ program: "git", args: ["status", "--porcelain", "v1"], directory: dir }), "vcs.option_not_allowed"],
+    ["dash value", () => w.run({ program: "git", args: ["switch", "--create=-evil"], directory: dir }), "vcs.value_invalid"],
+    ["dash ref", () => f.read.run({ program: "git", args: ["rev-parse", "--verify", "--end-of-options", "-q"], directory: dir }), "vcs.ref_invalid"],
+    ["bad refname ..", () => w.run({ program: "git", args: ["switch", "--end-of-options", "bad..name"], directory: dir }), "vcs.ref_invalid"],
+    ["bad refname .lock", () => w.run({ program: "git", args: ["switch", "--create=topic.lock"], directory: dir }), "vcs.value_invalid"],
+    ["bad refname @{", () => f.read.run({ program: "git", args: ["rev-parse", "--verify", "--end-of-options", "main@{1}"], directory: dir }), "vcs.ref_invalid"],
+    ["ref without --end-of-options", () => f.read.run({ program: "git", args: ["rev-parse", "--verify", "HEAD"], directory: dir }), "vcs.value_invalid"],
+    ["NUL", () => f.read.run({ program: "git", args: ["status", "--porcelain=v1\0"], directory: dir }), "vcs.value_invalid"],
+    ["too many", () => f.read.run({ program: "git", args: ["ls-files", "--", ...Array.from({ length: 600 }, (_, i) => `f${i}`)], directory: dir }), "vcs.args_too_large"],
+    ["gh unknown", () => f.read.run({ program: "gh", args: ["api", "/user"], directory: dir }), "vcs.subcommand_not_allowed"],
+    ["presets written by the plugin", () => f.read.run({ ...status, presets: [{ "core.hooksPath": "/tmp" } as never] }), "vcs.value_invalid"],
+  ];
+  for (const [label, run, code] of cases) await refused(f, run, code, label);
+  // The second line of defence is set on every run: git refuses an abbreviation itself.
+  await f.read.run(status);
+  assert.equal(f.requests.at(-1)!.env.GIT_TEST_DISALLOW_ABBREVIATED_OPTIONS, "1");
+});
+
+test("S-git-plugin-command-scope ③ --output, -o, --show-token, -t, --body-file, -F, -R, --template and --recover are refused", async () => {
+  const f = await fixture();
+  const w = f.writer();
+  const dir = { workspace_id: "out" };
+  const pr = (...extra: string[]) => () => w.run({ program: "gh", args: ["pr", "create", "--title=t", ...extra], directory: dir });
+  const cases: Array<[string, () => Promise<unknown>]> = [
+    ["--output", () => f.read.run({ program: "git", args: ["diff", "--output=/tmp/x"], directory: dir })],
+    ["-o", () => f.read.run({ program: "git", args: ["log", "-o", "/tmp/x"], directory: dir })],
+    ["--show-token", () => f.read.run({ program: "gh", args: ["auth", "status", "--show-token"], directory: dir })],
+    ["-t", () => f.read.run({ program: "gh", args: ["auth", "status", "-t"], directory: dir })],
+    ["--body-file", pr("--body-file=/etc/passwd")],
+    ["-F", pr("-F", "/etc/passwd")],
+    ["-R", pr("-R", "someone/else")],
+    ["--repo", pr("--repo=someone/else")],
+    ["--template", pr("--template=x")],
+    ["--recover", pr("--recover=x")],
+    ["--web", pr("--web")],
+  ];
+  for (const [label, run] of cases) await refused(f, run, "vcs.option_refused", label);
+});
+
+test("S-git-plugin-command-scope ③ a pull request's title and description attached with = are the person's words even when they start with -, and an option name still is not", () => {
+  const plan = (...extra: string[]) => planVcsRun({ program: "gh", args: ["pr", "create", ...extra], hasScratchIndex: false }, "write", new Set(["gh"] as const));
+  assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
+  assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
+  assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
+});
+
+test("S-git-plugin-command-scope ④ directories outside what the call may use are refused: unknown, input for writing, outside the derived area, .., links", async () => {
+  const f = await fixture();
+  const w = f.writer();
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "nope" } }), "projects.directory_revoked", "unknown folder");
+  await refused(f, () => w.run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "vcs.directory_denied", "write outside the review's folder");
+  await refused(f, () => f.writer({ workspace_id: "in" }).run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "in" }, stdin: "m" }), "projects.directory_input_only", "input folder for writing");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "../x" } }), "vcs.directory_denied", "derived name with ..");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "never-made" } }), "vcs.directory_denied", "derived directory not allocated");
+  await refused(f, () => f.read.run({ program: "git", args: ["ls-files", "--", "../b.txt"], directory: { workspace_id: "out" } }), "vcs.path_invalid", "path with ..");
+  await refused(f, () => f.read.run({ program: "git", args: ["ls-files", "--", "/etc/passwd"], directory: { workspace_id: "out" } }), "vcs.path_invalid", "absolute path");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "link" } }), "vcs.directory_denied", "a folder reached through a link");
+  await refused(f, () => f.read.readFile({ directory: { workspace_id: "out" }, path: "a.txt" }), "vcs.directory_denied", "project folder read through readFile");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", path: "/" } as never }), "vcs.directory_denied", "a directory form the platform does not know");
+  await refused(f, () => w.allocate({ workspace_id: "out", name: "../escape" }), "vcs.value_invalid", "derived name");
+  await refused(f, () => w.run({ program: "git", args: ["worktree", "add", "-b", "x", "not-allocated", "0".repeat(40)], directory: { workspace_id: "out" } }), "vcs.directory_denied", "worktree add outside an allocation");
+});
+
+test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer elsewhere are refused; an allocated derived work tree's back-pointer is accepted", async () => {
+  const f = await fixture();
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "child" } }), "vcs.not_a_repository", "a folder inside another repository");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "ptr" } }), "vcs.parent_repository", ".git pointing elsewhere");
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "moved" } }), /^vcs\.(parent_repository|not_a_repository)$/u, "core.worktree moving the work tree");
+  // The control: an allocated derived work tree whose .git names the output's worktrees and is named back.
+  const w = f.writer();
+  const derived = await w.allocate({ workspace_id: "out", name: "w1" });
+  assert.deepEqual(derived, { workspace_id: "out", derived: "w1" });
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  const added = await w.run({ program: "git", args: ["worktree", "add", "-b", "molis-work/writer/w1", "w1", head], directory: { workspace_id: "out" }, presets: ["no-hooks"] });
+  assert.equal(added.exit_code, 0, added.stderr);
+  const before = f.runs();
+  const inDerived = await f.read.run({ ...status, directory: derived });
+  assert.equal(inDerived.exit_code, 0, inDerived.stderr);
+  assert.equal(f.runs(), before + 1);
+  // A directory in the namespace whose .git names another repository is not a derived work tree.
+  const namespace = path.dirname((await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd)));
+  await mkdir(path.join(namespace, "w2"));
+  await writeFile(path.join(namespace, "w2", ".git"), `gitdir: ${path.join(f.root, "projects", "in", ".git")}\n`);
+  await refused(f, () => f.read.run({ ...status, directory: { workspace_id: "out", derived: "w2" } }), "vcs.parent_repository", "derived .git elsewhere");
+  await w.close();
+});
+
+test("S-git-plugin-command-scope ⑥ reading paths from stdin is refused, and --index-info without -z, with modes 120000 or 160000, a wrong id length, an unreviewed path or too many records is refused", async () => {
+  const f = await fixture();
+  const dir = { workspace_id: "out" };
+  await refused(f, () => f.read.run({ program: "git", args: ["check-attr", "--stdin", "filter"], directory: dir }), "vcs.option_refused", "check-attr --stdin");
+  await refused(f, () => f.read.run({ program: "git", args: ["ls-files", "--pathspec-from-file=list"], directory: dir }), "vcs.option_refused", "--pathspec-from-file");
+  await refused(f, () => f.writer().run({ program: "git", args: ["apply", "-"], directory: dir, stdin: "" }), "vcs.subcommand_not_allowed", "apply -");
+  const w = f.writer();
+  const scratch = await w.scratch();
+  const scratch_index = await scratch.index({ directory: dir, from: "live", name: "index" });
+  const oid = await f.blob("a.txt");
+  const indexInfo = (stdin: string, args = ["update-index", "-z", "--index-info"]) => () => w.run({ program: "git", args, directory: dir, stdin, scratch_index });
+  await refused(f, indexInfo(`100644 ${oid}\ta.txt\0`, ["update-index", "--index-info"]), "vcs.index_info_invalid", "without -z");
+  await refused(f, indexInfo(`120000 ${oid}\ta.txt\0`), "vcs.index_info_invalid", "120000");
+  await refused(f, indexInfo(`160000 ${oid}\ta.txt\0`), "vcs.index_info_invalid", "160000");
+  await refused(f, indexInfo(`100644 ${oid.slice(1)}\ta.txt\0`), "vcs.index_info_invalid", "id length");
+  await refused(f, indexInfo(`100644 ${oid}\tb.txt\0`), "vcs.outside_review", "unreviewed path");
+  await refused(f, indexInfo(`100644 ${oid}\t.git/config\0`), "vcs.path_invalid", ".git path");
+  await refused(f, indexInfo(`100644 ${oid}\ta.txt\0`.repeat(5)), "vcs.index_info_invalid", "five records of one path");
+  await refused(f, indexInfo(`100644 ${oid}\ta.txt\0`.repeat(2049)), "vcs.index_info_invalid", "2,049 records");
+  await refused(f, indexInfo(`100644 ${oid}\ta.txt`), "vcs.index_info_invalid", "not NUL-terminated");
+  await refused(f, () => f.read.run({ program: "git", args: ["update-index", "-z", "--index-info"], directory: dir, stdin: "" }), "vcs.call_unbound", "reading client");
+  // The control: a reviewed record goes into the scratch index.
+  const ok = await indexInfo(`100644 ${oid}\ta.txt\0`)();
+  assert.equal(ok.exit_code, 0, ok.stderr);
+  await w.close();
+});
+
+test("S-git-plugin-command-scope ⑦ a push to a URL or an unconfigured remote and a local configuration value outside its rule are refused", async () => {
+  const f = await fixture();
+  const w = f.writer();
+  const dir = { workspace_id: "out" };
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  const push = (remote: string, presets?: Parameters<PluginVcsWriteClient["run"]>[0]["presets"]) => () =>
+    w.run({ program: "git", args: ["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", remote, `${head}:refs/heads/main`], directory: dir, ...(presets ? { presets } : {}) });
+  await refused(f, push("https://example.invalid/x.git"), "vcs.remote_refused", "URL");
+  await refused(f, push("/tmp/elsewhere.git"), "vcs.remote_refused", "path as remote");
+  await refused(f, push("upstream"), "vcs.remote_refused", "unconfigured remote");
+  await refused(f, push("origin", [{ pinned_push_remote: "upstream" }]), "vcs.remote_refused", "pinned alias of another remote");
+  await refused(f, () => w.run({ program: "git", args: ["push", "--end-of-options", "origin", `+${head}:refs/heads/main`], directory: dir }), "vcs.ref_invalid", "forced refspec");
+  await refused(f, () => w.run({ program: "git", args: ["config", "--local", "branch.main.remote", "https://evil.invalid/x.git"], directory: dir }), "vcs.config_refused", "remote as URL");
+  await refused(f, () => w.run({ program: "git", args: ["config", "--local", "branch.main.remote", "upstream"], directory: dir }), "vcs.config_refused", "unconfigured remote");
+  await refused(f, () => w.run({ program: "git", args: ["config", "--local", "branch.main.merge", "main"], directory: dir }), "vcs.config_refused", "merge not refs/heads");
+  await refused(f, () => w.run({ program: "git", args: ["config", "--local", "branch.main.molisWorkOrigin", JSON.stringify({ version: 1, owner: "/elsewhere", base: head })], directory: dir }), "vcs.config_refused", "origin naming another owner");
+  assert.equal((await git(f.out, "config", "--local", "--list")).includes("branch.main"), false, "no configuration written");
+  // The control: the pinned alias of the configured remote pushes the reviewed commit to the URL it resolved to.
+  const pushed = await push("origin", [{ pinned_push_remote: "origin" }, "no-hooks"])();
+  assert.equal(pushed.exit_code, 0, pushed.stderr);
+  assert.match(f.requests.at(-1)!.argv.join(" "), /molis-reviewed-/u, "the alias, not the name, is what ran");
+  await w.close();
+});
+
+test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own -c, alias.* and core.hooksPath are refused; reads carry no-hooks, no-content-filters and gpg programs set to false", async () => {
+  const f = await fixture();
+  const dir = { workspace_id: "out" };
+  await refused(f, () => f.read.run({ program: "git", args: ["log", "-1", "--format=%H %G?"], directory: dir }), "vcs.format_refused", "%G");
+  await refused(f, () => f.read.run({ program: "git", args: ["for-each-ref", "--format=%(signature)", "refs/heads"], directory: dir }), "vcs.format_refused", "%(signature");
+  await refused(f, () => f.read.run({ program: "git", args: ["-c", "alias.st=!sh", "status"], directory: dir }), "vcs.option_refused", "-c before the subcommand");
+  await refused(f, () => f.read.run({ program: "git", args: ["config", "--get", "alias.st"], directory: dir }), "vcs.config_refused", "alias.*");
+  await refused(f, () => f.writer().run({ program: "git", args: ["config", "--local", "core.hooksPath", "hooks"], directory: dir }), "vcs.config_refused", "core.hooksPath");
+  // A configured content filter that would leave a mark when it ran.
+  const mark = path.join(f.root, "filter-ran");
+  await git(f.out, "config", "filter.probe.clean", `sh -c 'touch ${mark}; cat'`);
+  await writeFile(path.join(f.out, "probe.dat"), "data\n");
+  await writeFile(path.join(f.out, ".git", "info", "attributes"), "*.dat filter=probe\n");
+  await git(f.out, "-c", "filter.probe.clean=cat", "add", "probe.dat");
+  await writeFile(path.join(f.out, "probe.dat"), "changed\n");
+  const result = await f.read.run({ program: "git", args: ["diff", "--name-status", "-z"], directory: dir });
+  assert.equal(result.exit_code, 0, result.stderr);
+  const ran = f.requests.at(-1)!;
+  const pairs = Array.from({ length: Number(ran.env.GIT_CONFIG_COUNT) }, (_, i) => `${ran.env[`GIT_CONFIG_KEY_${i}`]}=${ran.env[`GIT_CONFIG_VALUE_${i}`]}`);
+  for (const pair of ["core.hooksPath=/dev/null", "gpg.program=false", "gpg.ssh.program=false", "gpg.x509.program=false", "filter.probe.clean=", "filter.probe.required=false"]) {
+    assert.ok(pairs.includes(pair), `${pair} in ${pairs.join(" ")}`);
+  }
+  assert.deepEqual(ran.argv.slice(0, 6), ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"]);
+  assert.ok(ran.argv.includes("--no-ext-diff") && ran.argv.includes("--no-textconv"), "external diff and textconv are off for a read");
+  // The environment is the platform's: inherited GIT_* and GH_REPO/GH_HOST gone, this machine's credential helper kept, the fixed ones set.
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
+  assert.equal(ran.env.GIT_SSH_COMMAND, "ssh -o BatchMode=yes");
+  assert.equal(ran.env.GIT_CEILING_DIRECTORIES, path.dirname(f.out));
+  assert.equal(ran.env.GIT_OPTIONAL_LOCKS, "0"); assert.equal(ran.env.GIT_TERMINAL_PROMPT, "0"); assert.equal(ran.env.GH_PROMPT_DISABLED, "1");
+  assert.equal(await lstat(mark).catch(() => null), null, "the repository's filter did not run");
+  await git(f.out, "rm", "-q", "-f", "--cached", "probe.dat"); await rm(path.join(f.out, "probe.dat")); await rm(path.join(f.out, ".git", "info", "attributes"));
+  await git(f.out, "config", "--unset", "filter.probe.clean");
+});
+
+test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex refuse what the review did not name, changed files, links, .git paths and a busy or moved index, leaving disk and index unchanged", async () => {
+  const f = await fixture();
+  const dir = { workspace_id: "out" };
+  const disk = async () => [await readFile(path.join(f.out, "a.txt"), "utf8"), await readFile(path.join(f.out, "b.txt"), "utf8"), (await readdir(f.out)).sort().join(",")].join("|");
+  const before = await disk();
+  const fingerprint = sha256("one\n");
+  const w = f.writer();
+  const file = (overrides: Record<string, unknown> = {}) => ({ path: "a.txt", before_fingerprint: fingerprint, after_text: "uno\n", after_mode: "100644" as const, ...overrides });
+  await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file({ path: "b.txt" })] }), "vcs.outside_review", "not in the review");
+  await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file({ before_fingerprint: "0".repeat(64) })] }), "vcs.fingerprint_mismatch", "changed since the review");
+  await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file({ after_text: "other\n" })] }), "vcs.outside_review", "not the reviewed text");
+  await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file({ after_mode: "100755" })] }), "vcs.outside_review", "not the reviewed mode");
+  for (const name of [".git/config", ".GIT/config", "git~1/config", ".g‌it/config", ".git. /config"]) {
+    await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file({ path: name })] }), "vcs.path_invalid", name);
+    assert.throws(() => f.writer({ document: review([{ path: name, before_text: null, after_text: "x", before_mode: null, after_mode: "100644" }]).document }), (error: unknown) => (error as { code?: string }).code === "vcs.path_invalid");
+  }
+  // A link anywhere on the path: the file outside is not created.
+  await symlink(path.join(f.root, "elsewhere"), path.join(f.out, "linkdir"));
+  await refused(f, () => w.writeReviewedFiles({ directory: dir, files: [file(), { path: "linkdir/x.txt", before_fingerprint: null, after_text: "x\n", after_mode: "100644" }] }), "vcs.link_refused", "link on the path");
+  assert.equal(await lstat(path.join(f.root, "elsewhere", "x.txt")).catch(() => null), null);
+  await rm(path.join(f.out, "linkdir"));
+  // A derived directory is not the output: reviewed writes go only to the review's own folder.
+  await refused(f, () => w.writeReviewedFiles({ directory: { workspace_id: "out", derived: "w1" }, files: [file()] }), /^vcs\.directory_denied$/u, "derived directory");
+  assert.equal(await disk(), before, "the disk is unchanged");
+
+  // publishIndex: the live index stays byte for byte what it was after every refusal.
+  const liveIndex = path.join(f.out, ".git", "index");
+  const indexBefore = await readFile(liveIndex);
+  const { checksum } = await w.indexState({ directory: dir });
+  const scratch = await w.scratch();
+  const scratchIndex = (name: string) => scratch.index({ directory: dir, from: "live", name });
+  const scratchPath = async (name: string) => {
+    for (const entry of await readdir(f.temp)) { const candidate = path.join(f.temp, entry, name); if (await lstat(candidate).catch(() => null)) return candidate; }
+    throw new Error("scratch index not found");
+  };
+  const blobB = await f.blob("b.txt");
+  const changed = await scratchIndex("outside");
+  await gitWithIndex(f.out, await scratchPath("outside"), `100644 ${blobB}\tb2.txt\0`, "update-index", "-z", "--index-info");
+  await refused(f, () => w.publishIndex({ directory: dir, scratch_index: changed, expected: checksum }), "vcs.outside_review", "a path outside the review");
+  const linked = await scratchIndex("symlink");
+  await gitWithIndex(f.out, await scratchPath("symlink"), `120000 ${blobB}\ta.txt\0`, "update-index", "-z", "--index-info");
+  await refused(f, () => w.publishIndex({ directory: dir, scratch_index: linked, expected: checksum }), "vcs.file_invalid", "120000 at a reviewed path");
+  const staged = await scratchIndex("staged");
+  await gitWithIndex(f.out, await scratchPath("staged"), `100644 ${blobB}\ta.txt\0`, "update-index", "-z", "--index-info");
+  await refused(f, () => w.publishIndex({ directory: dir, scratch_index: staged, expected: "0".repeat(64) }), "vcs.index_changed", "expected does not match");
+  assert.equal((await w.indexState({ directory: dir })).locked, false);
+  await writeFile(liveIndex + ".lock", "someone else's");
+  assert.deepEqual(await w.indexState({ directory: dir }), { checksum, locked: true }, "indexState says another writer holds the lock");
+  await refused(f, () => w.publishIndex({ directory: dir, scratch_index: staged, expected: checksum }), "vcs.index_locked", "index.lock exists");
+  assert.equal(await readFile(liveIndex + ".lock", "utf8"), "someone else's", "another process's lock is left alone");
+  await rm(liveIndex + ".lock");
+  assert.deepEqual(await readFile(liveIndex), indexBefore, "the live index is unchanged");
+  // The control: the reviewed change publishes.
+  await w.publishIndex({ directory: dir, scratch_index: staged, expected: checksum });
+  assert.match(await git(f.out, "ls-files", "--stage", "--", "a.txt"), new RegExp(blobB, "u"));
+  await git(f.out, "reset", "-q", "--", "a.txt");
+  await w.close();
+});
+
+test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a failing beforeEffect, a cancelled call, a stopped installation and a source run refused before execution start nothing", async () => {
+  const f = await fixture();
+  const dir = { workspace_id: "out" };
+  // Reading has no writing primitives, and a writing subcommand is refused on it.
+  for (const name of ["publishIndex", "writeReviewedFiles", "allocate"]) assert.equal(name in f.read, false, name);
+  await refused(f, () => f.read.run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "m" }), "vcs.call_unbound", "commit while reading");
+  await refused(f, () => f.read.run({ program: "gh", args: ["pr", "create", "--title=t"], directory: dir }), "vcs.call_unbound", "pr create while reading");
+  // A write client whose execution ended refuses everything.
+  const ended = f.writer();
+  await ended.close();
+  await refused(f, () => ended.run(status), "vcs.call_unbound", "after close");
+  await refused(f, () => ended.allocate({ workspace_id: "out", name: "late" }), "vcs.call_unbound", "allocate after close");
+  // The execution's beforeEffect refuses: nothing starts, nothing is written.
+  const fenced = f.writer({}, { before: async () => { throw new ActionError("agent.review_execution_stale", "stale"); } });
+  await refused(f, () => fenced.run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "m" }), "agent.review_execution_stale", "write beforeEffect");
+  await refused(f, () => fenced.writeReviewedFiles({ directory: dir, files: [{ path: "a.txt", before_fingerprint: sha256("one\n"), after_text: "uno\n", after_mode: "100644" }] }), "agent.review_execution_stale", "write beforeEffect for files");
+  assert.equal(await readFile(path.join(f.out, "a.txt"), "utf8"), "one\n");
+  f.state.before = async () => { throw new ActionError("actions.forbidden", "revoked at the fence"); };
+  try { await refused(f, () => f.read.run(status), "actions.forbidden", "read beforeEffect"); } finally { f.state.before = async () => {}; }
+  // A cancelled execution, a revoked call, an ended call and a stopped installation.
+  const controller = new AbortController(); controller.abort();
+  await refused(f, () => f.writer({}, { signal: controller.signal }).run(status), "vcs.cancelled", "cancelled execution");
+  f.state.revoked = true;
+  try { await refused(f, () => f.read.run(status), "actions.forbidden", "revoked call"); } finally { f.state.revoked = false; }
+  f.state.open = false;
+  try { await refused(f, () => f.read.run(status), "vcs.call_unbound", "ended call"); } finally { f.state.open = true; }
+  f.state.active = false;
+  try { await refused(f, () => f.read.run(status), "vcs.not_given", "stopped installation"); } finally { f.state.active = true; }
+  // A source run whose session gained a running child after approval: the agent host's port refuses it, and nothing runs.
+  const sourceRun = { session_id: "s1", run_id: "r1" };
+  const asked: unknown[] = [];
+  const guarded = createVcsInstall({ plugin_id: "io.molis.work.git", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
+    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
+  const coding = { plugin_id: "io.molis.work.coding", install_id: "coding-install" };
+  const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
+    check: () => {}, beforeEffect: async () => {}, open: () => true }));
+  await refused(f, () => readAs(coding).run({ ...status, directory: { source_run: sourceRun } }), "agent.review_source_running", "source run refused");
+  // Whose run it is, is asked of the plugin that called the action (design §2(b) B3), never of the executor's own installation.
+  assert.deepEqual(asked, [{ ...coding, project_id: "p1" }]);
+  // A read no plugin called has no owner to compare with: refused before the frozen place is looked up.
+  await refused(f, () => readAs(null).run({ ...status, directory: { source_run: sourceRun } }), "vcs.source_foreign", "source run with no calling plugin");
+  assert.equal(asked.length, 1);
+  await refused(f, () => f.read.run({ ...status, directory: { source_run: sourceRun } }), "vcs.unavailable", "no frozen-place port");
+  await refused(f, () => f.writer().run({ program: "git", args: ["commit", "-F", "-"], directory: { source_run: sourceRun }, stdin: "m" }), "vcs.directory_denied", "writing in a run's place");
+  // A disposed installation refuses everything.
+  await guarded.dispose();
+  await refused(f, () => readAs(coding).run(status), "vcs.not_given", "disposed");
+});
+
+test("S-git-plugin-command-scope a scratch area belongs to its call and is removed when the call ends", async () => {
+  const f = await fixture();
+  const w = f.writer();
+  const scratch = await w.scratch();
+  await scratch.write("ours.txt", "base\n");
+  assert.equal(await scratch.read("ours.txt"), "base\n");
+  await assert.rejects(() => scratch.write("../escape", "x"), (error: unknown) => (error as { code?: string }).code === "vcs.scratch_invalid");
+  // Another call cannot name it.
+  const other = f.writer();
+  await refused(f, () => other.run({ program: "git", args: ["merge-file", "-p", `${scratch.scratch_id}/ours.txt`, `${scratch.scratch_id}/ours.txt`, `${scratch.scratch_id}/ours.txt`], directory: { workspace_id: "out" } }), "vcs.scratch_invalid", "another call's scratch");
+  const merged = await w.run({ program: "git", args: ["merge-file", "-p", `${scratch.scratch_id}/ours.txt`, `${scratch.scratch_id}/ours.txt`, `${scratch.scratch_id}/ours.txt`], directory: { workspace_id: "out" } });
+  assert.equal(merged.stdout, "base\n");
+  const areas = (await readdir(f.temp)).length;
+  await w.close(); await other.close();
+  assert.equal((await readdir(f.temp)).length, areas - 1, "the closed execution's scratch area is gone");
+});

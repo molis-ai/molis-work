@@ -176,7 +176,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   assert.equal(accepted.status, 200, await accepted.clone().text());
   const result = await accepted.json() as { binding: { binding_id: string; state: string }; replayed: boolean };
   assert.deepEqual([result.binding.binding_id, result.binding.state, result.replayed], ["binding-feed-a", "confirmed", false]);
-  assert.deepEqual(coordinator.goalInputs.list(DEMO_PROJECT_ID).filter(item => item.source_type === "feed_item").map(item => [item.binding_id, item.state]),
+  assert.deepEqual(coordinator.goalInputs.list().filter(item => item.source_type === "feed_item").map(item => [item.binding_id, item.state]),
     [["binding-feed-a", "confirmed"], ["binding-feed-b", "proposed"], ["binding-feed-c", "confirmed"]]);
   const after = await page();
   assert.match(rowOf(after, "binding-feed-a"), /data-placement-input-state[^>]*>已确认</);
@@ -189,7 +189,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   assert.equal(removed.status, 200, await removed.clone().text());
   assert.deepEqual(await removed.json(), { released: true });
   assert.equal(rowOf(await page(), "binding-feed-b"), "");
-  assert.equal(coordinator.goalInputs.list(DEMO_PROJECT_ID).find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
+  assert.equal(coordinator.goalInputs.list().find(item => item.binding_id === "binding-feed-b")?.state, "inactive");
 
   // What cannot be done says why and changes nothing.
   for (const [body, code] of [[{ binding_id: "binding-feed-b", action: "accept" }, "goals.input_released"], [{ binding_id: "missing", action: "accept" }, "goals.not_found"],

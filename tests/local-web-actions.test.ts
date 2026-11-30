@@ -1,4 +1,3 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,7 +8,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { SqlitePluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -17,12 +16,25 @@ import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
 import { definePlugin, defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
 import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { INBOX_NEXT_SCENE_ID, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { bindLocalWebAction, bindLocalWebActions, invokeLocalWebCatalogAction, localWebActionContext } from "../apps/local-host/dist/local-web-actions.js";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { deferred, serveHomeRuntime, homeProbe, grantHomeProbe, partitionInstallation } from "./fixtures/home-runtime.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+
+/**
+ * Install means grant (batch 109, user decision 2026-11-28): Todo and Cognia start only holding every permission they declare, so a narrowed
+ * grant cannot be restarted into. What these cases check is the dispatch reading the installation's current record, so the running instance's
+ * record is narrowed in place, as a Host-internal narrowing would leave it, and widened back the same way.
+ */
+async function narrowRunning(host: MolisWorkLocalHost, space: Parameters<typeof partitionInstallation>[1], pluginId: string) {
+  const { platform, install } = await partitionInstallation(host, space, pluginId);
+  const set = (grants: readonly string[]) => platform.installRecords.save({ ...platform.installRecords.get(install.install_id)!, grants: [...grants] });
+  return { install, set };
+}
 
 /**
  * A plugin's instance in one partition (batch 108: Todo, Cognia and Images run in each partition they are added to), with a way to give its
@@ -101,9 +113,10 @@ test("SPC-C08 the Web Catalog entry does not start a project if its registration
 });
 
 test("ASR-12 local caller construction reads declarations without evaluating discarded availability; real dispatch still enforces current policy and grants", async t => {
-  const probe = homeProbe("metadataread"), counts = { action: 0, scene: 0 };
+  // The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
+  const probe = homeProbe("metadataread", undefined, "project"), counts = { action: 0, scene: 0 };
   let blocked = false;
-  const f = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] },
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] },
     actionAvailability: (_caller, action) => {
       counts.action++;
       return blocked && action.capability_id === probe.state.capability_id
@@ -111,8 +124,8 @@ test("ASR-12 local caller construction reads declarations without evaluating dis
     },
     sceneAvailability: () => { counts.scene++; return { available: true }; },
   });
-  await grantHomeProbe(f.host, probe);
   const project = await f.project("metadata declarations");
+  await grantHomeProbe(f.host, project, probe);
   await localWebActionContext(f.host, project.reference, []);
   counts.action = 0; counts.scene = 0;
   const caller = await localWebActionContext(f.host, project.reference, []);
@@ -140,7 +153,7 @@ test("ASR-12 local caller construction reads declarations without evaluating dis
   blocked = false;
   await f.host.actionClient(project.reference).invoke(caller, probe.state, {});
   assert.equal(probe.seen.length, 1);
-  await grantHomeProbe(f.host, probe, probe.permissions.filter(permission => permission !== "metadataread:read"));
+  await grantHomeProbe(f.host, project, probe, probe.permissions.filter(permission => permission !== "metadataread:read"));
   await assert.rejects(f.host.actionClient(project.reference).invoke(caller, probe.state, {}), { code: "actions.forbidden" });
   const later = await localWebActionContext(f.host, project.reference, []);
   assert.ok(!later.allowed_actions?.some(action => action.capability_id === probe.state.capability_id));
@@ -151,24 +164,28 @@ test("real Home HTTP and capability library use installed plugin grants without 
   const home = await mkdtemp(join(tmpdir(), "home-local-grants-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "未知插件权限", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
-  const token = resolveWebControlToken({ homeDirectory: home });
-  const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const definition = defineSubjectContextAction("newcomer.notes.context", 1, "newcomer-note", "新插件事项", ["newcomer:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.newcomer", version: "1.0.0", name: "新插件事项",
     kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "newcomer:read", required: false, reason: "读取这份原始材料" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    permissions: [{ permission: "newcomer:read", reason: "读取这份原始材料" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "newcomer-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "原始插件标题", content: "来自插件 owner 的真实正文" });
     } }] }; } });
+  const replacementPlugin = definePlugin({ ...plugin, manifest: { ...plugin.manifest, plugin_id: "com.example.newcomer-replacement" } });
+  // A plugin the Host knows only as a test fixture, run in the project's partition (batch 109: there is no bare Runtime beside the Host); its
+  // replacement is admitted there to be installed by hand.
+  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin], installed: new Set([replacementPlugin]) } });
+  const token = resolveWebControlToken({ homeDirectory: home });
+  const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
+  const space = { project_id: project.project_id, reference };
   let runtime: PluginRuntime | undefined, installId: string | undefined;
   let stopImposter: (() => void) | undefined;
   try {
-    const repository = await host.withProject(reference, projectRuntime => new SqlitePluginRuntimeRepository(projectRuntime.store.db));
-    runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-    installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install.install_id;
-    await runtime.start(installId);
+    // Install means grant: the fixture holds what it declares, so the case first narrows it to nothing, as the Host would.
+    const { platform } = await grantPartitionFixture(host, space, plugin.manifest.plugin_id, []);
+    runtime = platform.runtime; const repository = platform.installRecords;
+    installId = platform.supervisor.state(plugin.manifest.plugin_id)!.install_id!;
     const imposter = { ...definition, capability_id: "ungranted.same-permission" };
     stopImposter = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "no-installation-grant", plugin_id: "com.example.ungranted", title: "No grant", kind: "plugin" },
       definitions: [imposter], handlers: [{ ...imposter, handle: () => { throw new Error("cannot borrow another installation's permission"); } }] });
@@ -179,10 +196,8 @@ test("real Home HTTP and capability library use installed plugin grants without 
     const read = async (projectReference = reference) => host.actionClient(projectReference).invoke(
       await localWebActionContext(host, projectReference, HOME_ACTION_PERMISSIONS), definition, { subject_id: "note-42" }) as { content: string };
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 0, "declaration alone confers no grant");
-    await runtime.stop(installId);
-    runtime.grant(installId, ["newcomer:read"]);
     // Grant changes revoke the old contribution; activation republishes the same original installation.
-    await runtime.start(installId);
+    await grantPartitionFixture(host, space, plugin.manifest.plugin_id, ["newcomer:read"]);
     assert.equal((await read()).content, "来自插件 owner 的真实正文");
     assert.equal(reads, 1, "the granted installation's reader runs once for the person's call");
     const directory = await (await fetch(`${origin}/capabilities/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
@@ -202,18 +217,15 @@ test("real Home HTTP and capability library use installed plugin grants without 
     repository.save(accepted); local.assert_authority_current!(exact, definition.action.permissions);
     await assert.rejects(host.actionClient(reference).invoke(local, imposter, { subject_id: "note" }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke({ actor_id: "external-client", project_id: project.project_id, audience: "mcp", permissions: [] }, definition, { subject_id: "note" }), { code: "actions.forbidden" });
-    const foreign = await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "其他项目", actor_id: "owner" }));
-    await assert.rejects(read(molisWorkHostProjectReference({ databasePath: foreign.database_path, projectId: foreign.project_id })));
-    assert.equal(reads, 1, "another project never reaches this installation's reader");
-    await runtime.stop(installId);
-    runtime.grant(installId, []); await runtime.start(installId);
+    // Another project runs its own instance of the same installation (batch 109: a fixture runs in every partition), so a read there no
+    // longer stands for "another project cannot reach it"; the per-partition instances are S-15's partition cases.
+    await grantPartitionFixture(host, space, plugin.manifest.plugin_id, []);
     await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: installId }), { code: "actions.forbidden" });
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 1);
     const revoked = await (await fetch(`${origin}/capabilities/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
     assert.ok(revoked.includes("引用的能力或版本已不可访问"));
     await runtime.stop(installId); await runtime.uninstall(installId);
     const previousId = installId;
-    const replacementPlugin = definePlugin({ ...plugin, manifest: { ...plugin.manifest, plugin_id: "com.example.newcomer-replacement" } });
     installId = runtime.install({ trust: { level: "unsigned" }, definition: replacementPlugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;
     await runtime.start(installId);
     assert.notEqual(installId, previousId);
@@ -231,20 +243,19 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
   const home = await mkdtemp(join(tmpdir(), "scene-only-grants-"));
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "仅消费场景", actor_id: "owner" }));
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
   const scene = { scene_id: "scene-only.review", version: 1, title: "审核位置", description: "插件自有消费场景", trigger: "提交审核", scope: "project" as const,
     permissions: ["scene-only:read"], configuration_permissions: ["scene-only:configure"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, result_schema: { type: "object", properties: {} } };
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.scene-only", version: "1.0.0", name: "仅消费场景",
     kind: "app", publisher: { publisher_id: "example", signature: "scene-only" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, required: false, reason: "原消费场景授权" })),
+    permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "原消费场景授权" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
     async start() { return { kind: "app", action_scenes: [{ ...scene,
       targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
-  const repository = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
-  await runtime.start(installed.install_id);
+  // A test fixture, run in the project's partition (batch 109), installed holding what it declares.
+  const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin] } });
+  const { platform, install: installed } = await grantPartitionFixture(host, { project_id: project.project_id, reference }, plugin.manifest.plugin_id);
+  const runtime = platform.runtime, repository = platform.installRecords;
   try {
     const caller = await localWebActionContext(host, reference, []);
     assert.ok(caller.permissions.includes("scene-only:read")); assert.ok(caller.permissions.includes("scene-only:configure"));
@@ -258,74 +269,51 @@ test("scene-only plugins obtain local-user discovery and configuration from thei
     const stopped = await localWebActionContext(host, reference, []);
     assert.ok(!stopped.permissions.includes("scene-only:read"));
     assert.ok(!(await host.sceneClient(reference).targets(stopped)).some(value => value.scene_id === scene.scene_id));
-  } finally { await runtime.stop(installed.install_id); await host.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("a Runtime plugin registered under its plugin_id gets its local-user grants from the installation its registration names, and a Host-assembled provider with the same id gets none", async () => {
-  const home = await mkdtemp(join(tmpdir(), "shared-provider-id-"));
-  const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "同名提供方", actor_id: "owner" }));
-  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
-  const pluginId = "com.example.shared-id";
-  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["shared:read"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } };
-  const pluginRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.plugin-read", version: 1, operation: "query", action: { ...shape, title: "插件读取", description: "插件自己的动作", kind: "query" } };
+// A plugin registered under its plugin_id is one that ships with the Host (`publisher_trust: "host"`); since batch 109 only a built-in's
+// installation is that, a fixture never (S-75), so Todo stands for it here, in its partition.
+test("a Runtime plugin registered under its plugin_id gets its local-user grants from the installation its registration names, and a Host-assembled provider with the same id gets none", { timeout: 90_000 }, async t => {
+  const { host, personal } = await serveHomeRuntime(t);
+  const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
+  const pluginRead = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.list")!;
+  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } };
   const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", version: 1, operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query" } };
-  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: "1.0.0", name: "同名提供方", kind: "app",
-    publisher: { publisher_id: "example", signature: "shared-id" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "shared:read", required: false, reason: "读取" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [] }, actions: [pluginRead] }, async start() { return { kind: "app", actions: [{ ...pluginRead, handle: () => "plugin" }] }; } });
-  const repository = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  // The Host's rule for a plugin that ships with it: the plugin id, where an installation id would otherwise be.
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set([pluginId]), actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
+  await bindLocalWebActions(host, reference, []).discover(); // the partition's Todo starts
   // What the Host assembles by hand for the same plugin (Shelf has such providers), under the same id and with no installation behind it.
   const withdrawHost = host.actionRegistry(reference).registerProvider({ provider: { provider_id: pluginId, plugin_id: pluginId, title: "宿主", kind: "plugin", project_id: reference.project_id },
     definitions: [hostRead], handlers: [{ ...hostRead, handle: () => "host" }] });
-  const installId = runtime.install({ trust: { level: "host" }, definition: plugin, deployment: "local", grants: ["shared:read"] }).install.install_id;
-  await runtime.start(installId);
   try {
     const caller = await localWebActionContext(host, reference, []);
     const offered = (caller.allowed_actions ?? []).map(entry => `${entry.capability_id}@${entry.provider_id}`);
-    assert.ok(offered.includes(`shared.plugin-read@${pluginId}`), "the plugin's action is accepted, under its plugin id");
+    assert.ok(offered.includes(`${pluginRead.capability_id}@${pluginId}`), "the plugin's action is accepted, under its plugin id");
     assert.ok(!offered.some(entry => entry.startsWith("shared.host-read")), "the Host-assembled provider borrows no installation just because its id is the plugin id");
-    assert.ok(caller.permissions.includes("shared:read"));
-    assert.equal(await host.actionClient(reference).invoke(caller, pluginRead, {}), "plugin");
+    assert.ok(caller.permissions.includes("todo:read"));
+    await host.actionClient(reference).invoke(caller, pluginRead, {});
     await assert.rejects(host.actionClient(reference).invoke(caller, hostRead, {}), { code: "actions.forbidden" });
     await assert.rejects(async () => caller.validate_authority!({ ...hostRead, provider_id: pluginId }), { code: "actions.forbidden" });
     await caller.validate_authority!({ ...pluginRead, provider_id: pluginId });
-    await runtime.stop(installId);
+    const { platform, install } = await partitionInstallation(host, space, pluginId);
+    await platform.runtime.stop(install.install_id);
     await assert.rejects(async () => caller.validate_authority!({ ...pluginRead, provider_id: pluginId }), { code: "actions.forbidden" });
     const stopped = (await localWebActionContext(host, reference, [])).allowed_actions ?? [];
     assert.ok(!stopped.some(entry => entry.capability_id === pluginRead.capability_id), "a stopped plugin's action is no longer the person's");
-  } finally { withdrawHost(); await runtime.stop(installId).catch(() => undefined); await host.close(); await rm(home, { recursive: true, force: true }); }
+  } finally { withdrawHost(); }
 });
 
-test("a scene-only plugin registered under its plugin_id obtains local-user discovery and configuration from the installation its registration names", async () => {
-  const home = await mkdtemp(join(tmpdir(), "scene-only-plugin-id-"));
-  const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "仅消费场景", actor_id: "owner" }));
-  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const host = new MolisWorkLocalHost({ homeDirectory: home });
-  const scene = { scene_id: "scene-id.review", version: 1, title: "审核位置", description: "插件自有消费场景", trigger: "提交审核", scope: "project" as const,
-    permissions: ["scene-id:read"], configuration_permissions: ["scene-id:configure"], subject_kinds: [],
-    input_schema: { type: "object", properties: {} }, result_schema: { type: "object", properties: {} } };
-  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.scene-id", version: "1.0.0", name: "仅消费场景",
-    kind: "app", publisher: { publisher_id: "example", signature: "scene-id" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, required: false, reason: "原消费场景授权" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
-    async start() { return { kind: "app", action_scenes: [{ ...scene,
-      targets: () => [{ binding_id: "original-slot", title: "原审核位置", revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) }] }; } });
-  const repository = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: new Set([plugin.manifest.plugin_id]), actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-  const installed = runtime.install({ trust: { level: "host" }, definition: plugin, deployment: "local", grants: [...scene.permissions, ...scene.configuration_permissions] }).install;
-  await runtime.start(installed.install_id);
-  try {
-    const caller = await localWebActionContext(host, reference, []);
-    assert.ok(caller.permissions.includes("scene-id:read")); assert.ok(caller.permissions.includes("scene-id:configure"));
-    const target = (await host.sceneClient(reference).targets(caller)).find(value => value.scene_id === scene.scene_id)!;
-    assert.equal(target.provider_id, plugin.manifest.plugin_id, "the scene is registered under the plugin id");
-    assert.equal(target.configuration_availability.available, true);
-    await runtime.stop(installed.install_id);
-    assert.ok(!(await localWebActionContext(host, reference, [])).permissions.includes("scene-id:read"));
-  } finally { await runtime.stop(installed.install_id).catch(() => undefined); await host.close(); await rm(home, { recursive: true, force: true }); }
+// The same for a consumption scene: one registered under the plugin id is a built-in's (batch 109, S-75), Inbox's next-step scene here.
+test("a scene registered under its plugin_id obtains local-user discovery and configuration from the installation its registration names", { timeout: 90_000 }, async t => {
+  const { host, project } = await serveHomeRuntime(t);
+  const space = await project("插件 id 下的消费场景", ["inbox"]), { reference } = space;
+  const caller = await localWebActionContext(host, reference, []);
+  assert.ok(caller.permissions.includes("inbox:read")); assert.ok(caller.permissions.includes("inbox:write"));
+  const target = (await host.sceneClient(reference).targets(caller)).find(value => value.scene_id === INBOX_NEXT_SCENE_ID)!;
+  assert.equal(target.provider_id, INBOX_PLUGIN_ID, "the scene is registered under the plugin id");
+  assert.equal(target.configuration_availability.available, true);
+  const { platform, install } = await partitionInstallation(host, space, INBOX_PLUGIN_ID);
+  await platform.runtime.stop(install.install_id);
+  assert.ok(!(await localWebActionContext(host, reference, [])).permissions.includes("inbox:write"));
 });
 
 test("the Workbench's own call context, built from the permissions Feed declares, lets the person promote an item through Goals' actions", { timeout: 60_000 }, async () => {
@@ -376,15 +364,15 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   assert.ok(offered, "the installation holds todo:write, so its write is the person's");
   await granted.validate_authority!({ ...create, provider_id: offered.provider_id });
 
-  const { install, regrant } = await partitionInstallation(host, space, TODO_PLUGIN_ID);
-  await regrant(install.grants.filter(permission => permission !== "todo:write"));
+  const { install, set } = await narrowRunning(host, space, TODO_PLUGIN_ID);
+  set(install.grants.filter(permission => permission !== "todo:write"));
 
   const before = await listed();
   const refused = await request(items, { method: "POST", body: { title: "撤权之后不该记下的待办" } });
   const refusal = await refused.json() as { code: string };
-  // Todo's route calls its action through its own instance's client, which holds the installation's grants (batch 108: one per partition)
-  // and refuses an action its installation no longer holds before anything reaches the action.
-  assert.deepEqual([refused.status, refusal.code], [400, "plugin.grant_denied"]);
+  // The dispatch reads the installation's current record, which no longer holds todo:write: the write is refused (`actions.forbidden`)
+  // before anything reaches Todo's action.
+  assert.deepEqual([refused.status, refusal.code], [403, "actions.forbidden"]);
   assert.equal(await listed(), before, "reading still works, and nothing was written");
   await assert.rejects(async () => granted.validate_authority!({ ...create, provider_id: offered.provider_id }), { code: "actions.forbidden" });
   const revoked = await localWebActionContext(host, space.reference, owner);
@@ -494,16 +482,16 @@ test("VUX-35 a bound client refuses a write revoked after it was bound, and a gr
   const create = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.create")!;
   const owner = ["todo:read", "todo:write"];
   await bindLocalWebActions(host, space.reference, owner).discover(); // the partition's Todo starts
-  const { install, regrant } = await partitionInstallation(host, space, TODO_PLUGIN_ID);
+  const { install, set } = await narrowRunning(host, space, TODO_PLUGIN_ID);
   const granted = bindLocalWebActions(host, space.reference, owner);
   await granted.invoke(create, { title: "绑定之后记下的待办" });
   const without = install.grants.filter(permission => permission !== "todo:write");
-  await regrant(without);
+  set(without);
   await assert.rejects(granted.invoke(create, { title: "撤权之后同一个客户端记不下" }), { code: "actions.forbidden" });
 
   const boundWhileRevoked = bindLocalWebActions(host, space.reference, owner);
   await boundWhileRevoked.discover();
-  await regrant([...without, "todo:write"]);
+  set([...without, "todo:write"]);
   await assert.rejects(boundWhileRevoked.invoke(create, { title: "授权之前绑定的客户端看不到新授权" }), { code: "actions.forbidden" });
   await bindLocalWebActions(host, space.reference, owner).invoke(create, { title: "授权之后新绑定的客户端记得下" });
 });
@@ -530,8 +518,8 @@ test("S-15 with cognia:read revoked from its installation, Cognia's read route i
   const space = await personal(["cognia"]);
   const library = `/projects/${space.project_id}/api/plugins/${COGNIA_PLUGIN_ID}/library`;
   const opened = await request(library); assert.equal(opened.status, 200, await opened.clone().text());
-  const { install, regrant } = await partitionInstallation(host, space, COGNIA_PLUGIN_ID);
-  await regrant(install.grants.filter(permission => permission !== "cognia:read"));
+  const { install, set } = await narrowRunning(host, space, COGNIA_PLUGIN_ID);
+  set(install.grants.filter(permission => permission !== "cognia:read"));
   const refused = await request(library);
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [403, "actions.forbidden"]);
 });
@@ -555,38 +543,32 @@ test("S-15 with images:read revoked from its installation, the Images jobs route
 // project onboarding) now bind the person's client. The permissions a route names bound what it reaches of the Host's own providers;
 // they add nothing to a Runtime plugin's installation, which the hand-written client let through to the provider on the person's word.
 test("S-15 RAC-651 the permissions a route names reach a Runtime plugin's action only through its installation's grants", { timeout: 90_000 }, async t => {
-  const { host, project } = await serveHomeRuntime(t);
-  const { reference } = await project("路由写下的权限");
   const definition = defineSubjectContextAction("capped.notes.context", 1, "capped-note", "路由上限", ["capped:read"]);
   let reads = 0;
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.capped", version: "1.0.0", name: "路由上限",
     kind: "app", publisher: { publisher_id: "example", signature: "example-capped" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "capped:read", required: false, reason: "读取" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
+    permissions: [{ permission: "capped:read", reason: "读取" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [definition] },
     async start() { return { kind: "app", actions: [{ ...definition, handle: (_caller, input) => {
       reads++; return subjectContext({ subject: { kind: "capped-note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "t", content: "正文" });
     } }] }; } });
-  const repository = await host.withProject(reference, runtime => new SqlitePluginRuntimeRepository(runtime.store.db));
-  const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: host.actionRegistry(reference), project_id: reference.project_id } });
-  const installId = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: [] }).install.install_id;
-  await runtime.start(installId);
-  try {
-    await assert.rejects(bindLocalWebActions(host, reference, ["capped:read"]).invoke(definition, { subject_id: "n" }), { code: "actions.forbidden" });
-    assert.equal(reads, 0, "the route's own gate refused it; the provider never ran");
-    await runtime.stop(installId);
-    runtime.grant(installId, ["capped:read"]);
-    await runtime.start(installId);
-    assert.equal((await bindLocalWebActions(host, reference, ["capped:read"]).invoke(definition, { subject_id: "n" }) as { content: string }).content, "正文");
-    assert.equal(reads, 1);
-  } finally { if (runtime.get(installId).state === "running") await runtime.stop(installId); }
+  // A test fixture, run in the project's partition (batch 109); install means grant, so it is first narrowed to nothing, as the Host would.
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
+  const space = await project("路由写下的权限"), { reference } = space;
+  await grantPartitionFixture(host, space, plugin.manifest.plugin_id, []);
+  await assert.rejects(bindLocalWebActions(host, reference, ["capped:read"]).invoke(definition, { subject_id: "n" }), { code: "actions.forbidden" });
+  assert.equal(reads, 0, "the route's own gate refused it; the provider never ran");
+  await grantPartitionFixture(host, space, plugin.manifest.plugin_id, ["capped:read"]);
+  assert.equal((await bindLocalWebActions(host, reference, ["capped:read"]).invoke(definition, { subject_id: "n" }) as { content: string }).content, "正文");
+  assert.equal(reads, 1);
 });
 
 test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and internal declared read-only authority", { timeout: 60_000 }, async t => {
   const ownerId = "com.example.stage-authority", sourceId = "com.example.stage-source";
   const query = (capability_id: string, operation: "query" | "command" = "query", effect?: "metered"): ActionDefinition => ({ capability_id, version: 1, operation,
-    action: { title: capability_id, description: "Stage authority probe", scope: "home", kind: operation === "query" ? "query" : "operation", audiences: ["user", "workflow"],
+    action: { title: capability_id, description: "Stage authority probe", scope: "project", kind: operation === "query" ? "query" : "operation", audiences: ["user", "workflow"],
       permissions: ["stage-source:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...(effect ? { execution: { cost: effect } } : {}) } });
   const source = query("stage-source.read"), undeclared = query("stage-source.other"), write = query("stage-source.write", "command"), metered = query("stage-source.paid", "query", "metered");
-  const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "home");
+  const subjectReader = defineSubjectContextAction("stage-source.subject", 1, "stage-note", "舞台主题", ["stage-source:read"], "project");
   const stageQuery = query("stage-authority.read");
   // T405-FULL-12: discovery must retain the query dependency's authority before the real entry invokes it.
   const entry = { ...stageQuery, action: { ...stageQuery.action,
@@ -596,7 +578,7 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   const sourceCallers: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext[] = [];
   const manifest = (plugin_id: string, actions: ActionDefinition[]): PluginManifest => ({ schema_version: 1 as const, host_api_version: 1 as const, plugin_id, name: plugin_id, version: "1.0.0", kind: "app" as const,
     publisher: { publisher_id: "example", signature: "stage-authority" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
-    permissions: ["stage-source:read", "actions:delegate"].map(permission => ({ permission, required: true, reason: "Read declared source" })), actions,
+    permissions: ["stage-source:read", "actions:delegate"].map(permission => ({ permission, reason: "Read declared source" })), actions,
     capabilities: { provides: [], consumes: [source.capability_id, write.capability_id, metered.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
   const ownerManifest = manifest(ownerId, [entry]);
   ownerManifest.ui = { contributions: [`${ownerId}.main`], views: [{ view_id: "main", slot: "stage", title: "Stage", stage_data: { action: entry.capability_id } }] };
@@ -617,8 +599,9 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
       if (action === source) sourceCallers.push(caller); counts[action === source ? "source" : action === undeclared ? "other" : action === write ? "write" : "metered"]++;
       const wait = hold; hold = undefined; if (wait && action === source) { wait.entered.resolve(); await wait.release.promise; } return { value: "declared source" };
     } })) }; } });
-  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { home: [owner, producer] } });
-  const one = await project("Stage authority"), platform = await host.homePlugins!.ready(), installation = host.homePlugins!.installation(ownerId)!;
+  // Both run in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so the stage owner's read is the project's.
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner, producer] } });
+  const one = await project("Stage authority"), { platform, install: installation } = await grantPartitionFixture(host, one, ownerId);
   const narrow = bindLocalWebAction(host, one.reference, source);
   assert.deepEqual((await narrow.discover()).map(view => view.capability_id), [source.capability_id]);
   await narrow.invoke(source, {});
@@ -626,8 +609,8 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   assert.deepEqual(sourceCallers[0]!.allowed_actions?.map(ref => `${ref.capability_id}@${ref.version}`), [`${source.capability_id}@1`]);
   assert.equal(sourceCallers[0]!.read_only_effects, undefined, "ordinary binder keeps its original single-action context");
   counts.source = 0;
-  const current = () => { const row = host.homePlugins!.installation(ownerId); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
-  const stageRead = { manifest: ownerManifest, scope: "home" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
+  const current = () => { const row = platform.runtime.get(installation.install_id); if (row?.state !== "running" || row.installation_generation !== installation.installation_generation) throw new ActionError("actions.provider_changed", "owner changed"); };
+  const stageRead = { manifest: ownerManifest, scope: "project" as const, install_id: installation.install_id, installation_generation: installation.installation_generation, assertCurrent: current, capturePermission: (permission: string) => platform.runtime.capturePermission(installation.install_id, permission) };
   const other = await project("Other metadata target");
   for (const [provider_id, reference, scope, capability_id] of [["unknown-shared-permission", one.reference, "home", "stage-unknown.host"], ["system.functions", other.reference, "project", "stage-other-project.host"]] as const) {
     const definition = { ...query(capability_id), action: { ...query(capability_id).action, scope, permissions: ["functions:invoke"] } };
@@ -691,7 +674,7 @@ test("RAC-2507 RAC-2509 trusted stage reads keep an external single entry and in
   try { await assert.rejects(bind().invoke(entry, {})); assert.equal(counts.source, 1); } finally { mock.mock.restore(); }
   hold = { entered: deferred(), release: deferred() }; const wait = hold;
   const pending = bound.invoke(entry, {}), refused = assert.rejects(pending);
-  await wait.entered.promise; const sourceInstall = host.homePlugins!.installation(sourceId)!;
-  await platform.runtime.stop(sourceInstall.install_id); await platform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
+  await wait.entered.promise; const { platform: sourcePlatform, install: sourceInstall } = await partitionInstallation(host, one, sourceId);
+  await sourcePlatform.runtime.stop(sourceInstall.install_id); await sourcePlatform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
   assert.equal(counts.source, 2, "the original in-flight source ran once and its replacement did not run");
 });

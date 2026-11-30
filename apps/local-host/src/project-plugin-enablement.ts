@@ -6,7 +6,6 @@ import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime"
 import type { PluginPlatform } from "./plugin-platform.js";
 import { pluginCatalogFor } from "./home-side.js";
 import { cachedProjectReachablePlugins, pluginReachable, projectMembershipReach, projectReachStamp } from "./project-action-availability.js";
-import { homePluginsOutsideBuild } from "./home-registration.js";
 
 function enablementMap(reachable: ReadonlySet<string>): ReadonlyMap<string, boolean> {
   return new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_id, pluginReachable(entry, reachable)]));
@@ -17,7 +16,7 @@ export async function projectPluginEnablement(home: string | undefined, projectI
   const catalog = home ? pluginCatalogFor(home) : undefined;
   if (!catalog) return undefined;
   // The one list actions and routes read (PG-013), so what a project runs and what it may call never disagree.
-  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, projectId, homePluginsOutsideBuild(home)));
+  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, projectId));
   if (!reachable) return undefined;
   return enablementMap(reachable);
 }
@@ -30,7 +29,7 @@ export async function projectPluginEnablement(home: string | undefined, projectI
 export async function partitionPluginMembers(home: string, partitionId: string, pluginIds: readonly string[]): Promise<readonly string[]> {
   const catalog = pluginCatalogFor(home);
   if (!catalog) return pluginIds;
-  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, partitionId, homePluginsOutsideBuild(home)));
+  const reachable = await catalog({ homeDirectory: home }, value => cachedProjectReachablePlugins(value, partitionId));
   return pluginIds.filter(pluginId => {
     const entry = builtinPluginByManifestId(pluginId);
     return !entry || pluginReachable(entry, reachable);
@@ -82,12 +81,11 @@ export function projectPluginEnablementRefresh(
       const catalog = home ? pluginCatalogFor(home) : undefined;
       if (!catalog || !home) return resetCache();
       const read = await catalog({ homeDirectory: home }, value => {
-        const outsideBuild = homePluginsOutsideBuild(home);
-        const stamp = projectReachStamp(value, outsideBuild);
+        const stamp = projectReachStamp(value);
         if (pending.size === 0 && stamp !== null && stamp === lastStamp && lastEnabled !== undefined) {
           return { stamp, enabled: lastEnabled };
         }
-        const reachable = cachedProjectReachablePlugins(value, projectId, outsideBuild);
+        const reachable = cachedProjectReachablePlugins(value, projectId);
         return { stamp, enabled: reachable ? enablementMap(reachable) : undefined };
       });
       const enabled = read.enabled;

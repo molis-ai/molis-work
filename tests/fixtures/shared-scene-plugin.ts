@@ -156,7 +156,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     publisher: { publisher_id: "example", signature: `fixture:${pluginId}` },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
-      { permission: "artifact:read", required: false, reason: "读取本插件会话绑定与发起受控学习" },
+      { permission: "artifact:read", reason: "读取本插件会话绑定与发起受控学习" },
     ],
     capabilities: {
       provides: [],

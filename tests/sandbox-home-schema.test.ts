@@ -133,7 +133,7 @@ test("RAC2866 RAC2867 DDL-1 the independent controller kills native initializati
   assert.equal(existsSync(homeSqlitePath(directory, target.store_name)), true, "the blocked Host has not run cleanup yet");
   stage = "SQL process exited; waiting for blocked Host to reconcile";
   const [answer] = await settled;
-  assert.equal((answer as { code: string }).code, "plugin.project_database.statement_timeout");
+  assert.equal((answer as { code: string }).code, "plugin.project_database.statement_timeout", JSON.stringify(answer));
   assert.equal(existsSync(join(directory, target.store_name)), false, "only after exit did the owner remove the new unrecorded residue");
   assert.equal(installedLibrarySnapshots(directory, homeStores()).length, 1);
   assert.equal(readFileSync(sentinel, "utf8"), "keep");

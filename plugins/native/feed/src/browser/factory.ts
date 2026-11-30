@@ -21,7 +21,7 @@ export interface FeedPage {
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
   selection: string;
   panel: string;
-  refresh(reason?: "notice" | "language"): Promise<void>;
+  refresh(reason?: "notice" | "language" | "saved"): Promise<void>;
   select(id: string, intent?: string, panel?: string): void;
   error(error: unknown, element?: HTMLElement | null): void;
 }
@@ -45,7 +45,15 @@ export function feedClient(host: FeedHost): void {
     pending: cleanup => { let alive = true; const finish = () => { if (!alive) return; alive = false; pending.delete(finish); cleanup(); }; pending.add(finish); return finish; },
     api: async <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
       const check = page.guard();
-      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: reads.signal }); check(); return result;
+      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: reads.signal }); check();
+      // This page reads again after each of its own saves that succeeds: the Host does not echo a page's own commands back to it, and
+      // refreshing is the plugin's to decide (BL-131). A frame later, and only when the save's caller has not read again itself meanwhile;
+      // the list keeps its page, and only what reads back changed is drawn again.
+      if (method !== "GET") {
+        const before = refreshSequence;
+        scope.frame(() => { if (scope.alive && scope.visible && refreshSequence === before) void page.refresh("saved").catch(page.error); });
+      }
+      return result;
     },
     refresh: async () => {}, select: () => {},
     error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
@@ -54,9 +62,10 @@ export function feedClient(host: FeedHost): void {
   let refreshSequence = 0, activeRefresh = Promise.resolve(), drawn = "", redraw = false, reading = 0;
   page.refresh = reason => {
     // This page's own operations always redraw: what they change can live outside the page document (the open item's detail,
-    // a source's account), and only a redraw reads those again. A notice coalesced with one of them redraws too.
+    // a source's account), and only a redraw reads those again. A notice coalesced with one of them redraws too. The read after a
+    // save (`saved`) keeps the list's page and, like a notice, redraws only what reads back changed.
     if (reason === "notice") stage.resetPage();
-    else redraw = true;
+    else if (reason !== "saved") redraw = true;
     const check = page.guard(), sequence = ++refreshSequence;
     const refresh = async () => {
       reading++;

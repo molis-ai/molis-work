@@ -24,6 +24,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_OPEN, codingAdd } from "./fixtures/coding-composer.js";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 type Product = Awaited<ReturnType<typeof codingProductHost>>;
 type Scope = "personal" | "project";
@@ -648,7 +649,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   assert.ok(platform);
   const altInstallId = alt.installId(project)!;
   assert.ok(altInstallId);
-  await platform.runtime.regrant(altInstallId, "artifact:read", true);
+  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", true);
   const altProviderId = alt.providerId(project)!;
 
   const altRun = await f.host.actionClient(projectRef).invoke(await f.host.localPersonContext(projectRef),
@@ -726,7 +727,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   const codingKept = await write(f, codingTarget, "project", "Coding 撤权后继续保留的会话记忆");
 
   // Revoke Alt Coder's artifact:read grant: Chrome opening Alt Coder's session memory page shows error with zero leak; Coding's page still opens cleanly.
-  await platform.runtime.regrant(altInstallId, "artifact:read", false);
+  await setInstallGrant(platform.runtime, altInstallId, "artifact:read", false);
   await j.navigate(altSettingsUrl);
   await j.page.wait("document.querySelector('[data-memory-error]') && !document.querySelector('[data-memory-error]').hidden");
   assert.equal(await j.page.evaluate("document.querySelectorAll('[data-memory-id]').length"), 0, "revoked Alt Coder page shows zero memories");

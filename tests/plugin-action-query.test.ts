@@ -4,12 +4,17 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
+import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
-async function setup(t: TestContext, probe = queryProbe(), grant = true) {
-  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [probe.definition] } } });
+/**
+ * The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin), installed holding what it declares;
+ * without `grant` its installation holds its private storage only (not `pages:read`).
+ */
+async function setup(t: TestContext, probe = queryProbe(undefined, "project"), grant = true) {
+  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await served.createProject("Query material", ["pages"]);
-  const platform = await served.host.homePlugins!.ready(), install = served.host.homePlugins!.installation(probe.id)!;
-  if (grant) { await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, probe.definition.manifest.permissions.map(row => row.permission)); await platform.supervisor.restart(probe.id); }
+  const { platform, install } = await grantPartitionFixture(served.host, project, probe.id,
+    grant ? probe.definition.manifest.permissions.map(row => row.permission) : ["storage:private"]);
   const client = served.host.actionClient(project.reference);
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["storage:private", "pages:read", "pages:write"] };
   const page = await client.invoke(caller, pagesActions.create, { title: "Original material", markdown: "Actual Pages body" }) as { document: { id: string } };
@@ -40,7 +45,7 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
   const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
     entry: { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id },
-    owner: { plugin_id: s.probe.id, install_id: s.install.install_id, installation_generation: s.host.homePlugins!.installation(s.probe.id)!.installation_generation, scope: "home" }, scenes: [],
+    owner: { plugin_id: s.probe.id, install_id: s.install.install_id, installation_generation: s.install.installation_generation, scope: "project" }, scenes: [],
     actions: [{ capability_id: target.capability_id, version: 1, provider_id: "query-target" }] } };
   views.length = 0; assert.equal(await s.read(original), true);
   const downstream = views.filter(caller => caller.query_only === true);
@@ -57,7 +62,7 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
 
 for (const missing of ["caller-permission", "direct-ref", "nested-ref", "source-grant", "source-declaration", "consumes"] as const) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
-    const probe = queryProbe(`query-${missing}`, "home", missing !== "source-declaration", missing !== "consumes");
+    const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
       allowed_actions: [probe.action, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
@@ -67,16 +72,17 @@ for (const missing of ["caller-permission", "direct-ref", "nested-ref", "source-
 }
 
 test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different installation cannot delegate", async t => {
-  const probe = queryProbe(), other = queryProbe("otherquery");
-  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [probe.definition, other.definition] } } });
-  await served.host.homePlugins!.ready();
+  const probe = queryProbe(undefined, "project"), other = queryProbe("otherquery", "project");
+  const served = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition, other.definition] } } });
+  const project = await served.createProject("Query scope", ["pages"]), client = served.host.actionClient(project.reference);
+  for (const id of [probe.id, other.id]) await grantPartitionFixture(served.host, project, id);
   await assert.rejects(probe.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {}), { code: "actions.forbidden" });
-  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: null, permissions: ["storage:private"] };
+  const caller: ActionCallContext = { actor_id: "owner", audience: "user", project_id: project.project_id, permissions: ["storage:private"] };
   probe.behavior.handle = async () => other.contexts.at(-1)!.services!.actions!.invokeQuery(pagesContentActions.list, {});
-  await assert.rejects(served.host.homeActionClient().invoke(caller, probe.action, {}), { code: "actions.forbidden" });
+  await assert.rejects(client.invoke(caller, probe.action, {}), { code: "actions.forbidden" });
   const release = Promise.withResolvers<void>(); let late: Promise<unknown> | undefined;
   probe.behavior.handle = async context => { late = release.promise.then(() => context.services!.actions!.invokeQuery(pagesContentActions.list, {})); return "done"; };
-  assert.equal(await served.host.homeActionClient().invoke(caller, probe.action, {}), "done");
+  assert.equal(await client.invoke(caller, probe.action, {}), "done");
   release.resolve(); await assert.rejects(late!, { code: "actions.expired" });
 });
 
@@ -117,12 +123,13 @@ for (const target of ["query.command", "query.missing", "version", "provider", "
 });
 
 
+// The probe starts in a partition (batch 109-3); its start awaiting discovery must not wait on the activation that is starting it.
 test("AQD-07 Home start may await action discovery without re-entering its own ready operation", { timeout: 15_000 }, async t => {
-  const probe = queryProbe("querystart"), original = probe.definition.start; let discovered = false;
+  const probe = queryProbe("querystart", "project"), original = probe.definition.start; let discovered = false;
   probe.definition.start = async context => { await context.services!.actions!.discover(); discovered = true; return original(context); };
-  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [probe.definition] } } });
-  await s.host.homePlugins!.ready(); assert.equal(discovered, true);
-  assert.equal(s.host.homePlugins!.installation(probe.id)!.state, "running");
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const { platform } = await grantPartitionFixture(s.host, await s.createProject("Query start"), probe.id); assert.equal(discovered, true);
+  assert.equal(platform.supervisor.state(probe.id)!.status, "running");
 });
 
 

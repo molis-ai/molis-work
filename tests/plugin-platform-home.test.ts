@@ -119,7 +119,8 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       assert.equal(declarations.has(closed.typeId), false);
       assert.equal(declarations.get(open.typeId)?.plugin_id, open.pluginId);
       assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_id === closed.pluginId), false);
-      assert.equal(installedArtifacts.known().has(closed.pluginId), false);
+      // Its installation is the Home's (one install table, batch 109): still known to the open project, though nothing of it is in effect there.
+      assert.equal(installedArtifacts.known().has(closed.pluginId), true);
       assert.equal(installedArtifacts.known().has(open.pluginId), true);
       assert.equal(await open.options.actions.client.invoke(asUser(open.options.project_id), open.action, {}), `hello from ${open.pluginId}`);
     } finally {
@@ -217,7 +218,7 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
     } finally { await shipping.close(); }
     const unsupported = probe({ pluginId: SECOND, execution: "sandbox" });
     const partitionFixture: PluginDefinition = { ...unsupported, manifest: { ...unsupported.manifest,
-      permissions: ["storage:private", "notes:read", "notes:write"].map(permission => ({ permission, required: true, reason: "访问测试笔记" })),
+      permissions: ["storage:private", "notes:read", "notes:write"].map(permission => ({ permission, reason: "访问测试笔记" })),
       databases: { partition: { store_name: "notes", version: 1,
         schema: "CREATE TABLE notes (id TEXT PRIMARY KEY);", read_permission: "notes:read", write_permission: "notes:write" } } } };
     const sandbox = fixtured(home, probe({ execution: "sandbox" }), partitionFixture);
@@ -226,6 +227,14 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
       const declared = existingPartitionPluginHost(home)!.plugins();
       assert.ok(declared.includes("io.molis.work.todo"));
       assert.ok(!declared.includes(SECOND));
-      assert.deepEqual(await pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), [], "a sandboxed definition is not a plugin the Host runs itself");
-    } finally { await sandbox.close(); }
+      // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
+      await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);
+    } finally {
+      // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
+      await assert.rejects(sandbox.close(), (error: unknown) => {
+        const said = [error, ...(error instanceof AggregateError ? error.errors : [])].map(item => item instanceof Error ? item.message : String(item)).join(" ");
+        assert.match(said, /沙箱执行/u);
+        return true;
+      });
+    }
   }));

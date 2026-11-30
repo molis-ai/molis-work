@@ -126,9 +126,9 @@ export function retireFeedSource(
     const now = new Date().toISOString();
     if (historyDecision === "delete_local_history") {
       ports.feed.commands.deleteBySource(projectId, sourceId);
-      ports.signals.deleteBySource(projectId, sourceId);
+      ports.signals.deleteBySource(sourceId);
       ports.attention.commands.deleteSubject(projectId, "source_fault", sourceId);
-      ports.listener.deleteSourceState(projectId, sourceId);
+      ports.listener.deleteSourceState(sourceId);
     } else {
       // Only a successful sync resolves a fault, and a retired source can no longer sync. The entry stays as a
       // closed reference, like the retained items' own entries, instead of asking for a fix that cannot happen.

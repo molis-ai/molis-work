@@ -49,7 +49,7 @@ export function notesPlugin() {
   }] } as const satisfies PresentationDeclaration;
   const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
     publisher: { publisher_id: "example", signature: "notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: READ, required: true, reason: "读笔记" }, { permission: WRITE, required: true, reason: "写笔记" }],
+    permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [reader, memoReader, values, create, related, next], presentation },
   async start() {

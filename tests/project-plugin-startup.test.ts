@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
 import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -98,10 +99,26 @@ function runningPlugins(platform: RunningPlatform): RunningPlugin[] {
   });
 }
 
-/** Every installation's Runtime record, read the way the Host's record store reads it (`plugin_runtime_installs.record_json`). */
+/**
+ * Every installation's Runtime record, read the way the Host's record store reads it (`plugin_runtime_installs.record_json`): in the Home's one
+ * install table (batch 109), which a partition's library no longer has.
+ */
 function installRecords(store: LocalProjectDatabase): Array<{ install_id: string; state: string }> {
-  const rows = store.db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
-  return rows.map(row => JSON.parse(row.record_json) as { install_id: string; state: string });
+  const home = dirname(store.path);
+  const db = openTestSqlite(join(home, "plugin-runtime", "plugin-runtime.db"), { readonly: true });
+  try {
+    const rows = db.prepare("SELECT record_json FROM plugin_runtime_installs").all() as Array<{ record_json: string }>;
+    return rows.map(row => JSON.parse(row.record_json) as { install_id: string; state: string });
+  } finally { db.close(); }
+}
+
+/** A writable connection to the Home's one install table, where a partition's installations are (batch 109). */
+const homeInstalls = new Map<string, ReturnType<typeof openTestSqlite>>();
+function installs(store: LocalProjectDatabase): ReturnType<typeof openTestSqlite> {
+  const file = join(dirname(store.path), "plugin-runtime", "plugin-runtime.db");
+  let db = homeInstalls.get(file);
+  if (!db) homeInstalls.set(file, db = openTestSqlite(file));
+  return db;
 }
 
 /** Run the cleanup steps one by one: a failing step is recorded, and the later steps still run. Every case below starts its try right
@@ -144,9 +161,9 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     assert.ok(gone, "a running plugin offers actions");
     const rest = running.filter(plugin => plugin !== gone);
     // Keep the row so the finally can put it back; deleting it is how the close meets a record the Runtime cannot give.
-    saved = store.db.prepare("SELECT * FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install) as Record<string, unknown>;
+    saved = installs(store).prepare("SELECT * FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install) as Record<string, unknown>;
     assert.ok(saved);
-    store.db.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run(gone.install);
+    installs(store).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run(gone.install);
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), error => {
       assert.ok(error instanceof AggregateError);
       assert.match(error.message, /项目插件停止失败/);
@@ -154,7 +171,7 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
       assert.equal((error.errors[0] as { code?: string }).code, "plugin.definition_missing");
       return true;
     });
-    assert.equal(store.db.prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install), undefined);
+    assert.equal(installs(store).prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install), undefined);
     const records = installRecords(store);
     for (const plugin of rest) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed", `${plugin.id} stops after the plugin whose record is gone`);
     // RAC-1922: the instance whose record is gone is let go all the same: no contribution kept, no action left in the directory.
@@ -173,10 +190,10 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     // saved or before the platform was assigned skips only that step.
     const cleanup: Array<() => void | Promise<void>> = [() => {
       if (!saved) return;
-      const present = store.db.prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(saved.install_id);
+      const present = installs(store).prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(saved.install_id);
       if (present) return;
       const columns = Object.keys(saved);
-      store.db.prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+      installs(store).prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
         .run(...columns.map(column => saved![column]));
     }];
     const live = platform;
@@ -216,11 +233,11 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
     const broken = later[0] ?? running.find(plugin => plugin !== gone && offered(before, plugin).length === 0)!;
     assert.ok(broken, "a running plugin that offers no action");
     const rest = running.filter(plugin => plugin !== gone && plugin !== broken);
-    saved = store.db.prepare("SELECT * FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install) as Record<string, unknown>;
-    corrupt = store.db.prepare("SELECT install_id, record_json FROM plugin_runtime_installs WHERE install_id = ?").get(broken.install) as typeof corrupt;
+    saved = installs(store).prepare("SELECT * FROM plugin_runtime_installs WHERE install_id = ?").get(gone.install) as Record<string, unknown>;
+    corrupt = installs(store).prepare("SELECT install_id, record_json FROM plugin_runtime_installs WHERE install_id = ?").get(broken.install) as typeof corrupt;
     assert.ok(saved && corrupt);
-    store.db.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run(gone.install);
-    store.db.prepare("UPDATE plugin_runtime_installs SET record_json = '{' WHERE install_id = ?").run(broken.install);
+    installs(store).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run(gone.install);
+    installs(store).prepare("UPDATE plugin_runtime_installs SET record_json = '{' WHERE install_id = ?").run(broken.install);
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), error => {
       assert.ok(error instanceof AggregateError);
       assert.match(error.message, /项目插件停止失败/);
@@ -229,7 +246,7 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
       assert.equal(error.errors.filter(item => item instanceof SyntaxError).length, 1);
       return true;
     });
-    const rows = store.db.prepare("SELECT install_id, record_json FROM plugin_runtime_installs WHERE install_id <> ?").all(broken.install) as Array<{ install_id: string; record_json: string }>;
+    const rows = installs(store).prepare("SELECT install_id, record_json FROM plugin_runtime_installs WHERE install_id <> ?").all(broken.install) as Array<{ install_id: string; record_json: string }>;
     const states = new Map(rows.map(row => [row.install_id, (JSON.parse(row.record_json) as { state: string }).state]));
     for (const plugin of rest) assert.equal(states.get(plugin.install), "installed", `${plugin.id} gets its shutdown stop`);
     assert.equal(platform.runtime.contribution(gone.install), null, `${gone.id} keeps no contribution`);
@@ -241,11 +258,11 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
   } finally {
     // Both rows go back first, so each installation the close left running can be read and stopped in its own cleanup step.
     const cleanup: Array<() => void | Promise<void>> = [() => {
-      if (corrupt) store.db.prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?").run(corrupt.record_json, corrupt.install_id);
+      if (corrupt) installs(store).prepare("UPDATE plugin_runtime_installs SET record_json = ? WHERE install_id = ?").run(corrupt.record_json, corrupt.install_id);
     }, () => {
-      if (!saved || store.db.prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(saved.install_id)) return;
+      if (!saved || installs(store).prepare("SELECT 1 FROM plugin_runtime_installs WHERE install_id = ?").get(saved.install_id)) return;
       const columns = Object.keys(saved);
-      store.db.prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
+      installs(store).prepare(`INSERT INTO plugin_runtime_installs (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`)
         .run(...columns.map(column => saved![column]));
     }];
     const live = platform;
@@ -272,7 +289,9 @@ test("RAC-1454 a crashed installation the supervisor still counts running is not
     assert.equal(platform.supervisor.state(crashed.id)?.status, "running", "the supervisor does not hear about a crash");
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     const records = installRecords(store);
-    assert.equal(records.find(record => record.install_id === crashed.install)?.state, "crashed");
+    // A crash is this partition's instance's own state (batch 109, UPP-06): the Home's one row of the installation stays installed, so
+    // another partition running it is not touched, and the next start here runs it again.
+    assert.equal(records.find(record => record.install_id === crashed.install)?.state, "installed");
     for (const plugin of running.slice(1)) assert.equal(records.find(record => record.install_id === plugin.install)?.state, "installed");
     for (const plugin of running) {
       assert.ok(!platform.supervisor.enabledPluginIds().includes(plugin.id));

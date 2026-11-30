@@ -272,6 +272,8 @@ owner 身份来自已绑定的安装或系统提供方，actor 与项目取自 `
 
 把 `packages/plugin-sandbox/src/schema.ts` 中 `assertJson`、`assertSchema`、`assertMatches` 的有界校验逻辑提取到 SDK 新文件 `src/sandbox-schema.ts`。设置声明与值检查共用这份纯逻辑。沙箱保留原入口、限额、检查顺序与 `SandboxError` 的错误码及消息，runner、background、broker、签包读取及创作台继续经原入口。设置声明及写入分别走现有 Manifest 问题出口与 owner 的 `defineErrorCodes`。
 
+> **第 109 批改定（用户 2026-11-28）：** 设置键只在声明它的插件名下唯一，不同插件可以声明同名设置。下面三段说的设置键归属检查、换版临时引用与 `retainSettings` 已删除，`DeclarationOwners` 只查成果类型与链接种类（S-82）。
+
 `parsePluginManifest` 统一校验 `settings_entries`。Runtime 的安装、换版和启用都通过 `packages/plugin-runtime/src/install-rules.ts` 的 `DeclarationOwners` 查归属。安装编号由 Runtime 根据已核对的定义计算，换版与启用从当前安装记录取得。`apps/local-host/src/declaration-owners.ts` 的 `declarationOwnersFor` 使用装配时给出的可信作用域，仅排除同作用域、同 `install_id` 的自身记录。同项目及 Home 与任一项目间的同 key 以 `plugin.definition_conflict` 拒绝，不同项目允许同名。禁用仍占 key，卸载即释放，即使保留私有数据。成果类型与链接种类继续按原全 Home 规则检查。
 
 归属从 `apps/local-host/src/plugin-holders.ts` 的同一次 `heldInstalls` 读取分别得出。作用域选择明确是否读 Home 和要读哪些项目，省略时查全部。项目只查设置时读当前库与 Home，已有当前连接的作用域不再打开磁盘库。08 技能设置的筛选仍只读所选项目。设置筛选在读取发行 Manifest 前略过已卸载记录，成果继续按自己的保留规则读取。先从同库取版本、发布者签名和摘要相符的发行 Manifest。同作用域内没有发行存档的安装可用该监督器中与记录完全相符的定义，相关声明无法核对时拒绝。

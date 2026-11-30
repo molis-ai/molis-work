@@ -45,7 +45,7 @@ export const feedManifest: PluginManifest = {
     preview: { capability_id: "feed.artifacts.preview", version: /* @version action.feed.artifacts.preview */ 1 } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
-  dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱" }],
+  dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
   sync: feedSync,
   databases: { project: FEED_PROJECT_DATABASE },
   // Its scheduled and missed pulls, as rows of the platform's summary table in the partition's main database (V17).

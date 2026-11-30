@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords } from "./plugin-install-records.js";
 import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
 import { assertRestorableArtifactVersions, openProjectVersionStores, restoreArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID } from "./project-version-stores.js";
 import { LocalProjectDatabase } from "./project-database.js";
@@ -61,7 +61,7 @@ export async function restoreWorkAssets(value: unknown, directory: string) {
   const store=new LocalProjectDatabase(project.database_path,{existingOnly:true});
   try {
     const restored=restoreArtifactVersions(store,project.project_id,bundle.artifacts);
-    const installedPlugins=new SqlitePluginRuntimeRepository(store.db).list();
+    const installedPlugins=pluginInstallRecords(store.db).list();
     const warnings=[...new Set(bundle.artifacts.filter(a=>!installedPlugins.some(p=>p.plugin_id===a.producer.plugin_id&&p.version===a.producer.plugin_version&&p.state!=="uninstalled"&&p.state!=="quarantined")).map(a=>`此目标项目尚未安装可用插件 ${a.producer.plugin_id}@${a.producer.plugin_version}，固定内容已保留。`)),
       ...bundle.artifacts.filter(a=>a.content.kind === "reference").map(a=>`成果 ${a.artifact_id} v${a.version} 需要重新连接来源；未导入私人凭据。`),
       "插件数据分段摘要可读取；原项目的完整执行历史、权限和认可记录未迁移。"];

@@ -198,6 +198,7 @@ export function pluginDirectoryFor(running?: PluginDirectory): PluginDirectory {
 
 function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
   return { id, surface: id, label: view.slot === "stage" ? entry.name : view.title, glyph: view.icon ?? "package",
+    // The group the view declares (W5-06 2b); `personal` is the 计划与整理 group, a view's own placement, not a mark of the person's plugins.
     group: view.group ?? null,
     // Only a plugin the project chooses can be the backbone or an extend entry, whoever built the directory.
     rail: entry.chosen ? view.rail ?? null : null, chosen: entry.chosen };
@@ -340,8 +341,7 @@ export function manifestFor(projectPluginId: ProjectPluginId): PluginManifest | 
 }
 
 /**
- * The market's cards. Whether one is the person's (`personal`) is the Host's mark on the page's directory (W5-02 B1); a page drawn with
- * no Host has none, so none of its cards is.
+ * The market's cards, drawn from the page's directory (W5-02 B1).
  */
 export function pluginMarketCards(directory: PluginDirectory = builtinPluginDirectory()): readonly PluginMarketCard[] {
   const marked = new Map(directory.map((entry) => [entry.id, entry]));

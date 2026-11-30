@@ -37,7 +37,7 @@ const values = definePresentationValuesAction("notes.presentation.values", 1, ["
 const overview = definePresentationOverviewAction("notes.presentation.overview", 1, "笔记概况", ["notes:read"]);
 const note = { kind: "note", id: "n1" };
 
-test("the values and overview helpers give declarations the SDK's action checks accept, and a Home-level overview reaches projects through the person", () => {
+test("the values and overview helpers give declarations the SDK's action checks accept, and a Home-level overview is a plain Home read", () => {
   assert.deepEqual(inspectActionDeclarations([values, overview], undefined), []);
   assert.equal(isPresentationValuesAction(values.action), true);
   assert.equal(isPresentationValuesAction(overview.action), false);
@@ -45,7 +45,7 @@ test("the values and overview helpers give declarations the SDK's action checks 
   for (const execution of [undefined, {}, { cost: "unknown" }, { cost: "metered" }]) assert.equal(isPresentationValuesAction({ ...values.action, execution }), false);
   assert.deepEqual([values.action.scheduling, values.action.effect, values.action.subject_kinds, values.action.audiences], ["concurrent", "read", ["note"], ["user", "plugin", "agent", "mcp"]]);
   const home = definePresentationOverviewAction("todo.presentation.overview", 1, "待办概况", [], "home");
-  assert.deepEqual([home.action.scope, home.action.project_reach, home.action.effect, overview.action.project_reach], ["home", "person", "read", undefined]);
+  assert.deepEqual([home.action.scope, home.action.effect, overview.action.scope], ["home", "read", "project"]);
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
 });
 

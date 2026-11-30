@@ -1,8 +1,7 @@
-import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureProjectRoot } from "./fixtures/goals-board.js";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, realpath } from "node:fs/promises";
+import { mkdtemp, rm, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -26,6 +25,7 @@ import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
+import { gitHomeHost } from "./fixtures/git-home-host.js";
 
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
@@ -195,7 +195,11 @@ test("an Agent round carries the number of the call that started it: its tool ca
         ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}) } };
     },
   });
-  const starter = await roundStarter(localHost, reference, await localHost.withProject(reference, runtime => runtime.store), "numbers"), client = starter.actions;
+  // The starter runs beside the project, its installation in a library of its own (a partition's library keeps no install table since
+  // batch 109-3); it starts rounds in the project as itself.
+  const startersDirectory = await mkdtemp(join(tmpdir(), "agent-call-id-starters-")), starters = new LocalProjectDatabase(join(startersDirectory, "starters.db"));
+  t.after(async () => { starters.close(); await rm(startersDirectory, { recursive: true, force: true }); });
+  const starter = await roundStarter(localHost, reference, starters, "numbers", home), client = starter.actions;
   owner = starter.owner;
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [ping],
     handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });
@@ -313,41 +317,51 @@ test("插件不能拿一个宿主没授权的目录开会话", async () => {
   }
 });
 
-test('Git result projection excludes active, uncertain, undelivered and foreign reviews without turning approval into success', async () => {
-  const { readGitResultsCapability } = await import('@molis-ai/molis-work-contracts/modules/workspace-artifacts');
-  const item = await fixture({ workspace_id: 'w', canonical_path: '/unused', realpath_verified: true } as ProjectWorkspaceRef);
-  const store = new LocalProjectDatabase(join(item.directory, 'plugins.sqlite'));
-  try {
-    // A plugin-only action (PG-035): read the way Git reads it, by an installation that consumes it and holds workspace:read.
-    const reader = callerPlugin('gitresults', 'project', { 'workspace:read': true }, [readGitResultsCapability.capability_id]);
-    await startPlugin(item.localHost, item.reference, store, reader);
-    const actions = reader.actions(item.reference.project_id);
-    const queue = item.composition.agentHost.reviews;
-    queue.bindDecisionStore(reviewDecisionStorage().store);
-    for (const id of ['pending', 'approved', 'unknown', 'undelivered', 'done', 'failed', 'denied', 'other-workspace', 'other-project']) {
-      queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: id === 'other-project' ? 'project-b' : 'project-a', plugin_id: 'io.molis.work.git', install_id: 'fixture' }, id: id, version: "proposal-1" }, review_id: id, project_id: id === 'other-project' ? 'project-b' : 'project-a', run: null, plugin_id: 'io.molis.work.git', kind: 'git-index',
-        operation: { kind: 'git-index', operation_id: id, workspace_id: id === 'other-workspace' ? 'other' : 'w' },
-        document: { kind: 'git-index', action: 'stage', workspace_name: 'fixture', files: [{ path: 'note', before_text: 'old', after_text: 'new', before_mode: '100644', after_mode: '100644' }] },
-        requested_at: '2026-09-22T00:00:00Z', expires_at: null }, { plugin_id: 'io.molis.work.git', install_id: 'fixture', holds: () => true });
-      if (id === 'pending') continue;
-      queue.registerDecisionHandler(id, async (_input, commit) => commit());
-      await queue.respond({ review_id: id, version: "proposal-1", decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
-      if (id === 'denied') continue;
-      queue.consumeApproval(id);
-      if (id === 'unknown') queue.uncertain(id, 'missing receipt');
-      else if (id === 'undelivered') queue.deliveryFailed(id, 'lost delivery');
-      else if (id === 'failed') queue.settle(id, { ok: false, error: 'refused changed version' });
-      else if (id !== 'approved') queue.settle(id, { ok: true });
-    }
-    const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
-    queue.recordReconciliation('failed', reconciliation);
-    const result = await actions.invoke(readGitResultsCapability, { workspace_id: 'w' });
-    assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
-    assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
-    assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
-    assert.equal(result.find(one => one.operation_id === 'failed')?.review.failure_reason, 'refused changed version');
-    await assert.rejects(actions.invoke(readGitResultsCapability, { workspace_id: 'unlinked' }), { code: 'workspace_git.workspace_unavailable' });
-  } finally { await close(item); store.close(); }
+test('Git result projection excludes active, uncertain, undelivered and foreign reviews without turning approval into success', { timeout: 60_000 }, async t => {
+  // The results projection is the Git plugin's own action since batch 109-2, read over the platform's review queue (`services.reviews.list`),
+  // which lists only Git's own installation's reviews of its declared kinds in the calling project.
+  const { gitActions } = await import('@molis-ai/molis-work-plugin-git');
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('this test sends nothing'); });
+  const f = await gitHomeHost(t);
+  await writeFile(join(f.repo, 'README.md'), 'changed\n');
+  const store = new LocalProjectDatabase(join(f.root, 'plugins.sqlite'));
+  t.after(() => store.close());
+  // A caller holds what Git's actions declare; Git, not the caller, holds the review kinds.
+  const grants = ['artifact:read', 'artifact:write', 'storage:private', 'workspace:read'];
+  const reader = callerPlugin('gitresults', 'project', Object.fromEntries(grants.map(grant => [grant, false])),
+    [gitActions.results.capability_id, gitActions.inspect.capability_id, gitActions.prepareIndex.capability_id]);
+  await startPlugin(f.host, f.reference, store, reader, { grants, dependencies: f.host.client(f.reference) });
+  const actions = reader.actions(f.projectId);
+  const diff = await actions.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: 'diff', path: ['README.md'], side: 'worktree' });
+  assert.ok(diff.outcome === 'diff', 'the fixture repository reads');
+  // The pending review is one Git really asked for; the others are rows of the same installation, kind and card, settled each way.
+  const asked = await actions.invoke(gitActions.prepareIndex, { workspace_id: f.workspaceId, path: ['README.md'], action: 'stage', revision: diff.revision, operation_id: 'pending-operation' });
+  const queue = f.agent.agentHost.reviews;
+  const real = queue.get(asked.review_id)!;
+  const install_id = real.reference.owner.install_id;
+  assert.equal(real.plugin_id, 'io.molis.work.git');
+  for (const id of ['approved', 'unknown', 'undelivered', 'done', 'failed', 'denied', 'other-workspace', 'other-project']) {
+    const project_id = id === 'other-project' ? 'project-b' : f.projectId;
+    queue.request({ ...structuredClone(real), reference: { ...real.reference, owner: { ...real.reference.owner, project_id }, id, version: 'proposal-1' }, review_id: id, project_id,
+      operation: { ...real.operation!, operation_id: id, workspace_id: id === 'other-workspace' ? 'other' : f.workspaceId } as typeof real.operation,
+      requested_at: '2026-09-22T00:00:00Z', expires_at: null }, { plugin_id: 'io.molis.work.git', install_id, kind: 'git-index', holds: () => true });
+    queue.registerDecisionHandler(id, async (_input, commit) => commit());
+    await queue.respond({ review_id: id, version: 'proposal-1', decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
+    if (id === 'denied') continue;
+    queue.consumeApproval(id);
+    if (id === 'unknown') queue.uncertain(id, 'missing receipt');
+    else if (id === 'undelivered') queue.deliveryFailed(id, 'lost delivery');
+    else if (id === 'failed') queue.settle(id, { ok: false, error: 'refused changed version' });
+    else if (id !== 'approved') queue.settle(id, { ok: true });
+  }
+  const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
+  queue.recordReconciliation('failed', reconciliation);
+  const result = (await actions.invoke(gitActions.results, { workspace_id: f.workspaceId })).results.map(one => one.result);
+  assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
+  assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
+  assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
+  assert.equal(result.find(one => one.operation_id === 'failed')?.review.failure_reason, 'refused changed version');
+  await assert.rejects(actions.invoke(gitActions.results, { workspace_id: 'unlinked' }), { code: 'git.workspace_unavailable' });
 });
 
 test("装配缺服务时按主人给出带码的错误，调用方分得出缺的是哪一块（BL-221）", async () => {

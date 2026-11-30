@@ -36,7 +36,7 @@ export interface HostEventType {
 
 export interface HostReviewSettledPayload {
     review_id: string;
-    kind: PluginReviewKind;
+    kind: string;
     operation_id: string;
     workspace_id: string;
     outcome: "succeeded" | "failed" | "unknown";

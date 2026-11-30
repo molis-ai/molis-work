@@ -1,20 +1,21 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HomeConsentLedger, LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { APPROVED, SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { projectInstallation } from "./fixtures/signed-package-host.js";
+import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
-// BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): a signed package installed in the Home draws
-// its own page and a stage in each project that enables it. The switcher reflects its installation and membership.
+// BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): a signed package draws its own page and a
+// stage in the project it is installed in, and the switcher reflects its installation. Since batch 109-3 a signed package installs into a project
+// partition: the standalone Home page, the Home's membership toggle and the Home installation's stage went with the Home plugin runtime.
 // Every case here installs a signed package and runs it in the sandbox, which only macOS has (`mac`); what needs no package (the stage markup,
 // the tool bar's entries, the pages nothing registers) is in `home-plugin-stage-pages.test.ts`, which Linux CI runs.
 
@@ -23,22 +24,38 @@ async function navHome(t: TestContext) {
   const home = await openTestHome(t);
   const project = await home.createProject("Navigation");
   const client = home.host.actionClient(project.reference);
-  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string, enableInProject = true) => {
+  const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string) => {
     const bundle = signedPackage(newPublisher(), (_files, manifest) => {
-      manifest.runtime = { scope: "home" };
       if (glyph) (manifest.ui.views![0] as { icon?: string }).icon = glyph;
     }, { pluginId });
     const preview = await client.invoke(person(project.project_id), ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     await client.invoke(person(project.project_id), ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Test publisher" });
-    if (enableInProject) await addProjectPlugin(home.web, project.project_id, pluginId);
   };
   const page = async (path: string, origin = home.origin) => { const response = await fetch(origin + path); return { status: response.status, text: await response.text() }; };
-  return { home, project, client, install, page, projectPath: `/projects/${encodeURIComponent(project.project_id)}/` };
+  const projectPath = `/projects/${encodeURIComponent(project.project_id)}/`;
+  /** The package's own page in the project, and its lifecycle doors there. */
+  const pluginPath = (pluginId: string, query = "") => `${projectPath}plugins/${pluginId}${query}`;
+  /** The project's plugin settings doors, as the person's page uses them: an enable or uninstall names the installation the row shows (BL-915). */
+  const trust = `${projectPath}api/plugin-trust`;
+  const control = async (pluginId: string, door: "disable" | "enable" | "uninstall") => {
+    if (door === "disable") return home.web.post<{ state: string }>(`${trust}/installed/disable`, { plugin_id: pluginId });
+    const { plugins } = await home.web.get<{ plugins: Array<{ plugin_id: string; uninstall_target?: Omit<SurfaceInstallationRef, "scope"> }> }>(`${trust}/overview`);
+    const target = plugins.find(row => row.plugin_id === pluginId)?.uninstall_target;
+    assert.ok(target, `${pluginId} is listed in the project's plugin settings`);
+    return door === "enable" ? home.web.post<{ state: string }>(`${trust}/installed/enable`, { plugin_id: pluginId, expected_installation: projectInstallation(target) })
+      : home.web.post<{ state: string }>(`${trust}/installed/uninstall`, { plugin_id: pluginId, keep_data: false, target });
+  };
+  return { home, project, client, install, page, projectPath, pluginPath, control };
 }
 
 const escaped = (pluginId: string) => pluginId.replaceAll(".", "\\.");
+/** The surface a project draws a package's stage under: its installation's build (`app-…`), never its plugin id (BL-586). */
+const packageSurface = (html: string, pluginId: string) => stagesOf(html).find(stage => stage.plugin_id === pluginId)?.surface;
 /** The switcher's entry a project page draws for a package (its button in the tile), or none. */
-const entryOf = (html: string, pluginId: string) => new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(pluginId)}"[^>]*>.*?</button>`, "s").exec(html)?.[0];
+const entryOf = (html: string, pluginId: string) => {
+  const surface = packageSurface(html, pluginId);
+  return surface ? new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"[^>]*>.*?</button>`, "s").exec(html)?.[0] : undefined;
+};
 /** The switcher group its tile is in. */
 const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile="${escaped(pluginId)}"(?: data-rail-group="([^"]+)")?`, "u").exec(html)?.[1];
 const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script type="application\/json" data-plugin-directory>(.*?)<\/script>/su.exec(html)?.[1] ?? "[]") as { id: string }[])
@@ -46,22 +63,17 @@ const directoryEntry = (html: string, pluginId: string) => (JSON.parse(/<script 
 const surfaceOf = (entry: string) => /data-work-surface-open="([^"]+)"/u.exec(entry)?.[1];
 const stagesOf = (html: string) => [...html.matchAll(/<section class="desktop-work-surface plugin-stage-shell" data-work-surface="([^"]+)"[^>]* data-installed-plugin="([^"]+)" data-plugin-page-source="([^"]+)"[^>]* data-deferred-surface hidden><script type="application\/json" data-plugin-document>/gu)]
   .map(match => ({ surface: match[1]!, plugin_id: match[2]!, source: match[3]!.replaceAll("&amp;", "&") }));
-/** A stage frames the page of the exact Home installation that drew it (SCS-11). */
+/** A stage frames the page of the exact installation that drew it (SCS-11): the project's. */
 const assertStageSource = (source: string, page: string) => {
   const url = new URL(source, "http://local");
   assert.equal(url.pathname + "?frame=" + url.searchParams.get("frame"), page + "?frame=workbench");
-  assert.equal((JSON.parse(url.searchParams.get("installation") ?? "null") as { scope?: string } | null)?.scope, "home");
+  assert.equal((JSON.parse(url.searchParams.get("installation") ?? "null") as { scope?: string } | null)?.scope, "project");
 };
 
-test("RAC-2620 B2R-08 the switcher offers installed Home packages to add, and gives each enabled package its own stage and icon", mac, async t => {
+test("RAC-2620 B2R-08 the switcher gives each package installed in the project its own stage and icon", mac, async t => {
   const h = await navHome(t);
-  await h.install(PACKAGE_PLUGIN_ID, "book", false);
+  await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
-  const pending = await h.page(h.projectPath);
-  assert.ok(pending.text.includes(`data-plugin-toggle="${PACKAGE_PLUGIN_ID}" data-state="available"`));
-  assert.equal(entryOf(pending.text, PACKAGE_PLUGIN_ID), undefined);
-  assert.deepEqual(stagesOf(pending.text).map(stage => stage.plugin_id), [SECOND_PLUGIN_ID]);
-  await addProjectPlugin(h.home.web, h.project.project_id, PACKAGE_PLUGIN_ID);
   // 07-1 S4b removed the arrival page's personal-tool slot (and the titlebar's): a package is reached in a project, as every plugin is.
   const arrival = await h.page("/");
   assert.equal(arrival.status, 200);
@@ -74,10 +86,12 @@ test("RAC-2620 B2R-08 the switcher offers installed Home packages to add, and gi
   assert.ok(first.includes(icon("book")) && !first.includes(icon("package")), "the icon the package picked");
   assert.ok(second.includes(icon("package")), "no icon picked, the default");
   for (const id of [PACKAGE_PLUGIN_ID, SECOND_PLUGIN_ID]) {
-    assert.notEqual(groupOf(project.text, id), "personal");
-    const entry = directoryEntry(project.text, id);
+    const surface = packageSurface(project.text, id)!;
+    assert.notEqual(groupOf(project.text, surface), "personal");
+    const entry = directoryEntry(project.text, surface);
     assert.ok(entry && !Object.hasOwn(entry, "personal"));
-    assert.ok(project.text.includes(`data-plugin-toggle="${id}" data-state="added"`));
+    // A package installed in the project supplies its own stage: its tile has no membership toggle (the Home's went in batch 109-3).
+    assert.ok(!project.text.includes(`data-plugin-toggle="${surface}"`) && !project.text.includes(`data-plugin-toggle="${id}"`));
   }
   const stageTag = (pluginId: string) => new RegExp(`<section [^>]*data-installed-plugin="${pluginId.replaceAll(".", "\\.")}"[^>]*>`, "u").exec(project.text)?.[0];
   assert.ok(stageTag(PACKAGE_PLUGIN_ID)?.includes('data-installed-plugin-icon="book"'), "BL-912: the stage tells the tab strip the icon the package picked");
@@ -88,17 +102,12 @@ test("RAC-2621 a package that has only a stage view has no side tab; its entry o
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
-  const sideTab = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}?side=app`);
-  assert.equal(sideTab.status, 404, "no side tab");
-  // The page a person opens from the arrival page frames the package's own page.
-  const opened = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`);
-  assert.equal(opened.status, 200);
-  assert.ok(opened.text.includes(`<iframe src="/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench&amp;installation=`), "the Home page frames the package's page");
-  // The framed page is the common installed-plugin renderer, whose every call goes to the package through the Home's route.
-  const framed = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`);
+  assert.ok(!(await h.page(h.projectPath)).text.includes(`data-side-tab="plugin:${PACKAGE_PLUGIN_ID}`), "no side tab");
+  // The framed page is the common installed-plugin renderer, whose every call goes to the package through the project's route.
+  const framed = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(framed.status, 200);
   assert.match(framed.text, /"mode":"installed"/u);
-  assert.ok(framed.text.includes(`"call":"/api/plugins/${PACKAGE_PLUGIN_ID}/call"`), "calls go through the Home's route");
+  assert.ok(framed.text.includes(`"call":"${h.projectPath}api/plugins/${PACKAGE_PLUGIN_ID}/call"`), "calls go through the project's route");
   // In a project the workbench draws each package's stage, and the entry opens the stage with that id.
   const project = await h.page(h.projectPath);
   const stages = stagesOf(project.text);
@@ -114,41 +123,44 @@ test("RAC-2622 a package switched off leaves the tool bar and has no page; switc
   const h = await navHome(t);
   await h.install();
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "it runs, so it is offered");
-  assert.equal((await h.home.web.post<{ disabled: boolean }>(`/api/plugins/${PACKAGE_PLUGIN_ID}/disable`, {})).disabled, true);
+  assert.equal((await h.control(PACKAGE_PLUGIN_ID, "disable")).state, "disabled");
   const project = await h.page(h.projectPath);
   assert.equal(entryOf(project.text, PACKAGE_PLUGIN_ID), undefined, "gone from the project's switcher");
   assert.deepEqual(stagesOf(project.text), [], "and its stage is not drawn");
-  assert.equal((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`)).status, 404, "its page is not there");
-  await h.home.web.post(`/api/plugins/${PACKAGE_PLUGIN_ID}/enable`, {});
+  // A project answers a switched-off package's page with its "not running" refusal (409), never the package's page.
+  const off = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
+  assert.equal(off.status, 409, "its page is not there");
+  assert.ok(!off.text.includes('"mode":"installed"'));
+  await h.control(PACKAGE_PLUGIN_ID, "enable");
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "back on the tool bar");
-  assert.equal((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`)).status, 200, "and its page opens");
+  assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 200, "and its page opens");
 });
 
 test("RAC-2623 a package that did not come back stays on the tool bar, and its page says why instead of framing it", mac, async t => {
   const h = await navHome(t);
   await h.install();
-  // Its approval is gone, as when a Home was copied without it: the package is installed and cannot start.
+  const surface = packageSurface((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID);
+  assert.ok(surface, "it draws its stage while it runs");
+  // Its approval is gone, as when a project was copied without it: the package is installed and cannot start. The approval is the project's.
   await h.home.close(); await h.home.host.close();
-  const db = new DatabaseSync(join(h.home.home, "plugin-runtime", "plugin-runtime.db"));
-  try { db.prepare("DELETE FROM plugin_private_values WHERE item_key = ?").run(APPROVED + PACKAGE_PLUGIN_ID); } finally { db.close(); }
+  const db = new DatabaseSync(h.project.database_path);
+  try { assert.equal(db.prepare("DELETE FROM plugin_private_values WHERE item_key = ?").run(APPROVED + PACKAGE_PLUGIN_ID).changes, 1, "the approval was there"); } finally { db.close(); }
   const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
   const served = await serveTestHost(null, { home: h.home.home, host });
   try {
-    await host.homePlugins!.ready();
     const reason = /找不到此安装的批准记录/u;
-    assert.match(host.homePlugins!.packageError(PACKAGE_PLUGIN_ID) ?? "", reason);
-    assert.ok(entryOf((await h.page(h.projectPath, served.origin)).text, PACKAGE_PLUGIN_ID), "it is still in the switcher");
-    const opened = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`, served.origin);
+    const project = await h.page(h.projectPath, served.origin);
+    const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);
     assert.match(opened.text, reason, "the page says why");
-    assert.ok(!opened.text.includes("<iframe"), "and does not frame the package");
-    assert.match((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`, served.origin)).text, reason, "the framed page is not the package's either");
-    const project = await h.page(h.projectPath, served.origin);
-    assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in a project");
+    assert.ok(!opened.text.includes('"mode":"installed"'), "and is not the package's page");
+    assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
+    assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
+    assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-plugin-id="${escaped(surface)}"`, "u"), "with its button");
     assert.match(project.text, reason, "the project's placeholder says why");
-    // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b).
-    const surface = `data-work-surface="${escaped(PACKAGE_PLUGIN_ID)}"`, mark = "data-(?:home|project)-plugin-unavailable";
-    assert.match(project.text, new RegExp(`<[^>]*(?:${surface}[^>]*${mark}|${mark}[^>]*${surface})`, "u"));
+    // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
+    const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";
+    assert.match(project.text, new RegExp(`<[^>]*(?:${at}[^>]*${mark}|${mark}[^>]*${at})`, "u"));
   } finally { await served.close(); await host.close(); }
 });
 
@@ -156,10 +168,10 @@ test("RAC-2624 a package that was uninstalled leaves the tool bar and has no pag
   const h = await navHome(t);
   await h.install();
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID));
-  await h.home.web.post(`/api/plugins/${PACKAGE_PLUGIN_ID}/uninstall`, { keep_data: false });
+  await h.control(PACKAGE_PLUGIN_ID, "uninstall");
   assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined);
   assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined);
-  assert.equal((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`)).status, 404);
+  assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 404);
 });
 
 test("RAC-2626 the tool bar's entries are the person's page only: no action view an agent, an MCP client or a workflow is shown carries them, and a plugin is shown none without a caller the Host issued", mac, async t => {
@@ -182,57 +194,57 @@ test("RAC-2622.1 a package whose publisher was taken back leaves the tool bar an
   await h.install();
   assert.ok(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), "it runs, so it is offered");
   await h.home.web.post("/api/settings/plugin-publishers/revoke", { key_id: new HomeConsentLedger(h.home.home).publishers()[0]!.key_id });
-  await h.home.host.homePlugins!.reconcilePublishers();
-  assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined, "stopped by the Home, it is no longer offered");
-  assert.equal((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`)).status, 404, "and has no page");
+  // Each open project stops what the publisher signed once the revoke has answered (`onPublisherRevoked`): wait for this one's.
+  const deadline = Date.now() + 10_000;
+  while (entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(entryOf((await h.page(h.projectPath)).text, PACKAGE_PLUGIN_ID), undefined, "stopped by the project, it is no longer offered");
+  assert.equal((await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"))).status, 404, "and has no page");
   assert.deepEqual(stagesOf((await h.page(h.projectPath)).text), [], "no stage is drawn for it in a project");
 });
 
-test("RAC-2621.1 the first request after a start can be a package's page: the Home registers its packages once it has started", mac, async t => {
+test("RAC-2621.1 the first request after a start can be a package's page: the project registers its packages once it has started", mac, async t => {
   const h = await navHome(t);
   await h.install();
   await h.home.close(); await h.home.host.close();
   const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
   const served = await serveTestHost(null, { home: h.home.home, host });
   try {
-    // Nothing has asked the Home to start yet: refreshing the package's page, or opening the window again after a restart, is the first request.
-    const opened = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`, served.origin);
+    // Nothing has asked the project to start yet: refreshing the package's page, or opening the window again after a restart, is the first request.
+    const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);
-    assert.ok(opened.text.includes(`<iframe src="/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench&amp;installation=`), "the page frames the package");
+    assert.match(opened.text, /"mode":"installed"/u, "the page is the package's");
   } finally { await served.close(); await host.close(); }
 });
 
-test("RAC-2621.2 a framed page is the page of a package running in this Home and nothing else: not a switched-off or removed one", mac, async t => {
+test("RAC-2621.2 a framed page is the page of a package running in this project and nothing else: not a switched-off or removed one", mac, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID);
   await h.install(SECOND_PLUGIN_ID);
-  await h.home.web.post(`/api/plugins/${SECOND_PLUGIN_ID}/disable`, {});
+  await h.control(SECOND_PLUGIN_ID, "disable");
   const gone = "com.example.gone";
   await h.install(gone);
-  await h.home.web.post(`/api/plugins/${gone}/uninstall`, { keep_data: false });
+  await h.control(gone, "uninstall");
   // The running package answers, so the marker below is known to be what a framed page carries.
-  const running = await h.page(`/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`);
+  const running = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(running.status, 200);
   assert.match(running.text, /"mode":"installed"/u);
   // The keys nothing registers (absent, forged, a built-in's) need no package: `home-plugin-stage-pages.test.ts`.
-  for (const [what, key] of Object.entries({ "switched off": SECOND_PLUGIN_ID, uninstalled: gone })) {
-    const framed = await h.page(`/plugins/${key}?frame=workbench`);
+  // A switched-off package is refused as not running (409); an uninstalled one has no page at all (404).
+  for (const [what, key, status] of [["switched off", SECOND_PLUGIN_ID, 409], ["uninstalled", gone, 404]] as const) {
+    const framed = await h.page(h.pluginPath(key, "?frame=workbench"));
     assert.ok(!framed.text.includes('"mode":"installed"'), `${what}: the answer is not an installed package's page`);
     assert.ok(!framed.text.includes("page_id"), `${what}: no page token is given out`);
-    assert.equal(framed.status, 404, `${what}: there is no such page`);
+    assert.equal(framed.status, status, `${what}: there is no such page`);
   }
 });
 
-test("RAC-2621.3 the framed page carries the Home page's policy and a project opens its installed stage in the opaque Workbench frame", mac, async t => {
+test("RAC-2621.3 the framed page carries the project page's policy and a project opens its installed stage in the opaque Workbench frame", mac, async t => {
   const h = await navHome(t);
   await h.install();
-  const framed = await fetch(`${h.home.origin}/plugins/${PACKAGE_PLUGIN_ID}?frame=workbench`);
+  const framed = await fetch(`${h.home.origin}${h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench")}`);
   assert.equal(framed.status, 200);
   assert.match(framed.headers.get("content-security-policy") ?? "", /frame-ancestors 'self'/u, "only this origin frames it");
   assert.equal(framed.headers.get("x-frame-options"), "SAMEORIGIN");
-  const outer = /<iframe src="\/plugins\/[^"]*\?frame=workbench&amp;installation=[^"]+"[^>]*>/u.exec((await h.page(`/plugins/${PACKAGE_PLUGIN_ID}`)).text)?.[0];
-  assert.ok(outer, "the Home page embeds the package document");
-  assert.doesNotMatch(outer, /\bsandbox\b/u, "the Home package page is itself isolated");
   const stage = stagesOf((await h.page(h.projectPath)).text).find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   assert.ok(stage, "the project carries the package stage as an inert document");
   assertStageSource(stage.source, `${h.projectPath}plugins/${PACKAGE_PLUGIN_ID}`);
@@ -251,27 +263,6 @@ test("RAC-2621.3 the framed page carries the Home page's policy and a project op
       const frame = `iframe[data-plugin-frame=${JSON.stringify(stage.surface)}]`;
       assert.deepEqual(await page.evaluate(`(() => {const frame = document.querySelector(${JSON.stringify(frame)});
         return [frame.sandbox.contains('allow-scripts'), frame.sandbox.contains('allow-same-origin'), frame.contentDocument];})()`), [true, false, null]);
-      const toggle = `[data-plugin-toggle="${PACKAGE_PLUGIN_ID}"]`;
-      const button = `document.querySelector(${JSON.stringify(toggle)})`;
-      const openMembership = async () => {
-        if (await page.evaluate("document.querySelector('[data-plugin-picker-toggle]')?.getAttribute('aria-expanded') !== 'true'")) await page.click("[data-plugin-picker-toggle]");
-        if (!await page.evaluate(`${button}?.getClientRects().length`)) await page.click("[data-rail-tools-toggle]");
-        const point = await page.evaluate<{ x: number; y: number }>(`(() => {
-          const tile = ${button}.closest('[data-plugin-tile]');
-          tile.scrollIntoView({ block: 'center', behavior: 'instant' });
-          const { x, y, width, height } = tile.getBoundingClientRect();
-          return { x: x + width / 2, y: y + height / 2 };
-        })()`);
-        await page.command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
-      };
-      await openMembership();
-      await page.click(toggle);
-      await page.click(toggle);
-      const stageSelector = JSON.stringify(`[data-installed-plugin="${PACKAGE_PLUGIN_ID}"]`);
-      await page.wait(`${button}?.dataset.state === 'available' && !document.querySelector(${stageSelector})`);
-      await openMembership();
-      await page.click(toggle);
-      await page.wait(`${button}?.dataset.state === 'added' && document.querySelector(${stageSelector})`);
     } finally { await browser.close(); }
   });
 });

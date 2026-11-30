@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
-import { RELOAD_ON_MEMBERSHIP_IDS, builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
+import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
 
 // The switcher lists every plugin a project could have, once, as a tile that reads the same in both states, and each tile
 // carries the same two buttons (open it beside; add it to or remove it from the project) — specs/archive/plugin-picker-dock. The
@@ -15,7 +15,7 @@ if (!workbenchWords.ok) throw new Error(`the Workbench's words do not read: ${JS
 installTextForTest({ packs: [workbenchWords.value], locale: "zh" });
 
 const primitives = {
-  L: (value: string) => value,
+  readText: (value: string) => value,
   escapeHtml: (value: unknown) => String(value).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;"),
   icon: (name: string) => `<svg data-icon="${name}"></svg>`,
 };
@@ -171,6 +171,18 @@ test("RAC-1821 the rail's third argument is the directory: the nav opens on its 
   assert.doesNotMatch(html, /personal-sidebar-footer/, "no account footer section is written");
   assert.doesNotMatch(html, /account-global-items/, "and no placeholder for its items");
   assert.match(html, /<\/div>\s*<\/nav>\s*$/, "the rail's nav closes right after its own content");
+});
+
+// V10 (batch 109): removing a plugin takes along only what requires it; one that only turns on with it stays and is named as affected.
+test("removing Git names Coding as affected, not as removed with it, since Coding only turns on with Git; Feed still goes with Inbox", () => {
+  const directory = builtinPluginDirectory().filter(entry => ["goals", "inbox", "feed", "git", "coding"].includes(entry.id))
+    .map(entry => ({ ...entry, ...entry.id === "feed" ? { companions: ["inbox"], requires: ["inbox"] } : entry.id === "coding" ? { companions: ["git"], requires: [] } : {} }));
+  for (const id of ["git", "coding"]) assert.ok(directory.some(entry => entry.id === id), `the build ships ${id}`);
+  const html = renderPluginRail(primitives, ["goals", "inbox", "feed", "git", "coding"], directory);
+  const git = tileOf(html, "git").wrapper;
+  assert.doesNotMatch(git, /data-dependents=/, "removing Git removes nothing else");
+  assert.match(git, /data-affected="[^"]*Coding/u, "and says Coding is affected");
+  assert.match(tileOf(html, "inbox").wrapper, /data-dependents="Feed/u, "a plugin that requires Inbox still goes with it");
 });
 
 /** RAC-1822: only the project home has a label of its own; an entry of the directory named market is a plugin like any other. */

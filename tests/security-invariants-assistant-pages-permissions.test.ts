@@ -38,7 +38,7 @@ async function until<T>(label: string, check: () => T | undefined | Promise<T | 
   }
 }
 
-async function fixture(t: TestContext, homePlugins: readonly PluginDefinition[] = []) {
+async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-pages-permission-"));
   // Both the real Memory policy and the plugin supervisor must see the same project's catalog record.
   await runWithMolisWorkHome(home, () => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]));
@@ -63,7 +63,7 @@ async function fixture(t: TestContext, homePlugins: readonly PluginDefinition[] 
   let policy: (caller: ActionCallContext, view: ActionView) => void | Promise<void> = () => {};
   let local: MolisWorkLocalHost | undefined;
   const open = async () => {
-    local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { home: homePlugins }, actionAvailability: async (caller, view) => {
+    local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: plugins }, actionAvailability: async (caller, view) => {
       await policy(caller, view);
       return { available: true };
     } });
@@ -416,7 +416,7 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
 test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
   const pluginId = "com.example.fixture.permission-location";
   const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
-    title: "Move a note", description: "Set the note's folder or collection", kind: "operation", scope: "home", audiences: ["user", "agent"],
+    title: "Move a note", description: "Set the note's folder or collection", kind: "operation", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } }, additionalProperties: false },
     delegation: {
@@ -438,9 +438,10 @@ test("APR-11: an empty target needs a label from its own provider before it can 
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
     async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
   };
+  // The plugin runs in the project's partition (batch 109-3); the work and its grant are that project's.
   const f = await fixture(t, [plugin]);
-  const work = f.store.create({ actor_id: person, title: "Move a note", scope: { kind: "personal" }, origin: null });
-  const client = bindActionClient(f.host.homeActionClient(), () => ({ ...f.caller, project_id: null }));
+  const work = createWork(f, "Move a note");
+  const client = f.person;
   const view = (await client.discover()).find(row => row.capability_id === action.capability_id);
   assert.ok(view?.availability.available && view.provider.plugin_id === pluginId, JSON.stringify(view));
   const proposal = (key: "folder" | "collection") => ({ work_id: work.work_id, lifetime: "work" as const, choices: [{

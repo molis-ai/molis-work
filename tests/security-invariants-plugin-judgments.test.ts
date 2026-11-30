@@ -49,7 +49,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   const serial = define("serial", "command", write ? [JW] : []), look = define("look", "query", []);
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, required: true, reason: "记自己场景的判断" })),
+    permissions: ["storage:private", `${short}:read`, `${short}:write`, ...grants].map(permission => ({ permission, reason: "记自己场景的判断" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, bare, serial, look],
     ...(hasScene ? { action_scenes: [scene] } : {}),
     databases: { project: { store_name: short, version: 1, read_permission: `${short}:read`, write_permission: `${short}:write`,

@@ -148,6 +148,9 @@ function artifactKey(pluginId: string, publisherSignature: string, version: stri
  * the plugin was started without a stored release). Reads only: the table is not created, so a database opened read-only works,
  * and one that never ran a start has no table and answers null.
  */
+/** Archived release texts already checked by `validateArtifact` in this process (one per distinct release). */
+const validatedArtifactTexts = new Set<string>();
+
 export function readPluginReleaseManifest(db: Pick<PluginRuntimeReleaseArtifactDatabase, "prepare">,
   record: Pick<PluginInstanceRecord, "plugin_id" | "publisher_signature" | "version" | "manifest_digest">): PluginManifest | null {
   if (!db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'plugin_runtime_release_artifacts'").get()) return null;
@@ -156,7 +159,12 @@ export function readPluginReleaseManifest(db: Pick<PluginRuntimeReleaseArtifactD
     .get(record.plugin_id, record.publisher_signature, record.version, record.manifest_digest) as { artifact_json: string } | undefined;
   if (!row) return null;
   const artifact = JSON.parse(row.artifact_json) as PluginRuntimeReleaseArtifact;
-  validateArtifact(artifact);
+  // The same stored text always validates the same way: re-digesting it on every read (the Home overview reads each installation's
+  // Manifest per read) only repeats work. A changed text is validated afresh.
+  if (!validatedArtifactTexts.has(row.artifact_json)) {
+    validateArtifact(artifact);
+    validatedArtifactTexts.add(row.artifact_json);
+  }
   if (artifact.plugin_id !== record.plugin_id || artifact.publisher_signature !== record.publisher_signature
     || artifact.version !== record.version || artifact.manifest_digest !== record.manifest_digest) {
     throw new Error("Plugin Runtime 发行物与安装记录不一致");

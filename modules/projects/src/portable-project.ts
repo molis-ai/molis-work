@@ -65,7 +65,7 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
       db.prepare('UPDATE projects SET display_name=?,created_at=?,updated_at=? WHERE project_id=?').run(v.project.title,v.project.created_at,v.project.updated_at,key);
       db.prepare('DELETE FROM project_portable_plugins WHERE project_id=?').run(key);
       for(const plugin of v.plugins)db.prepare('INSERT INTO project_portable_plugins(project_id,plugin_id) VALUES(?,?)').run(key,plugin);
-      // Do not change partition_plugins, exclusions, local paths, bindings, authorizations or execution state.
+      // Do not change partition_plugins, local paths, bindings, authorizations or execution state.
     },
   };
 }

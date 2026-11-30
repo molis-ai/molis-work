@@ -443,8 +443,8 @@ export interface AssistantWorkObject {
 export interface AssistantWorkSurroundings {
   environment: {
     scope: { kind: "personal" } | { kind: "project"; project_id: string; title: string | null };
-    /** For a work a plugin carries: its session's directory, and that directory's repository as the project's workspace reads it. */
-    executor?: { workspace: { name: string; path: string } | null; git: AssistantWorkGit | null; problem?: string };
+    /** For a work a plugin carries: its session's directory. */
+    executor?: { workspace: { name: string; path: string } | null; problem?: string };
   };
   /** The person's connections, each as its own status says: set up, signed in, and whether its tools can be called. */
   connections: AssistantWorkConnection[];
@@ -452,16 +452,6 @@ export interface AssistantWorkSurroundings {
   /** What this work's executor can call now: the Assistant's actions by provider, and the ones that cannot run with their owner's reason. A plugin that carries the work keeps its own tools. */
   tools: { executor: "assistant" | "plugin"; callable: Array<{ provider: string; count: number }>; unavailable: Array<{ title: string; provider: string; reason: string }>; problem?: string };
   read_at: string;
-}
-/** A directory's repository: its branch (null on a detached HEAD), how far it is from its upstream, and what is not committed. */
-export interface AssistantWorkGit {
-  /** The remote's owner/name, without any credentials in its address; null with no remote. */
-  repository: string | null;
-  branch: string | null;
-  ahead: number;
-  behind: number;
-  changed: number;
-  conflicted: number;
 }
 export interface AssistantWorkConnection {
   connection_id: string;

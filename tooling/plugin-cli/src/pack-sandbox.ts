@@ -15,11 +15,10 @@ export interface PackSandboxOptions {
   version: string;
   publisherId: string;
   publisherKeyId: string;
-  scope?: 'project' | 'home';
   icon?: PluginIconName;
   upgradesFrom?: string[];
   migratableFrom?: string[];
-  homeDatabase?: import('@molis-ai/molis-work-plugin-sdk').SandboxManifestInput['homeDatabase'];
+  partitionDatabase?: import('@molis-ai/molis-work-plugin-sdk').SandboxManifestInput['partitionDatabase'];
   projectDatabase?: import('@molis-ai/molis-work-plugin-sdk').SandboxManifestInput['projectDatabase'];
   stateMachines?: SandboxPackageManifest['state_machines'];
   agent?: SandboxPackageManifest['agent'];
@@ -42,7 +41,6 @@ function contractInput(raw: unknown): SandboxPluginContract {
 
 /** An unsigned sandbox container, ready for the existing sign/verify commands; never recursively packs a release directory. */
 export async function packSandboxProject(directory: string, output: string, options: PackSandboxOptions): Promise<PluginPackageBundle> {
-  if (options.scope !== undefined && options.scope !== 'home' && options.scope !== 'project') invalid('scope 只能是 project 或 home');
   if (options.icon !== undefined && !PLUGIN_ICON_NAMES.includes(options.icon)) invalid('icon 必须是 SDK 图标名');
   const read = await packageFileReader(directory), files: PluginPackageBundle['payload']['files'] = [];
   const readJson = async (name: string): Promise<unknown> => {
@@ -67,13 +65,12 @@ export async function packSandboxProject(directory: string, output: string, opti
     textDeclarations: { plugin_id: contract.pluginId, name_text: options.nameText, summary: options.summary, summary_text: options.summaryText },
     stageTitleText: options.stageTitleText,
     presentation: surface.presentation !== undefined, effects: effectsFromContract(contract),
-    ...(options.scope === 'home' ? { runtime: { scope: 'home' } } : {}),
     ...(options.icon ? { icon: options.icon } : {}),
     upgradeCompatibility: options.upgradesFrom?.length || options.migratableFrom?.length ? {
       ...(options.upgradesFrom?.length ? { compatible_from_versions: options.upgradesFrom } : {}),
       ...(options.migratableFrom?.length ? { migratable_from_versions: options.migratableFrom } : {}),
     } : undefined,
-    homeDatabase: options.homeDatabase, projectDatabase: options.projectDatabase, stateMachines: options.stateMachines,
+    partitionDatabase: options.partitionDatabase, projectDatabase: options.projectDatabase, stateMachines: options.stateMachines,
   });
   void projectedAgent; void projectedMethods;
   const manifest: SandboxPackageManifest = { ...fixed, ...(options.agent !== undefined ? { agent: options.agent } : {}), ...(options.methods !== undefined ? { methods: options.methods } : {}) };
@@ -93,7 +90,7 @@ export async function packSandboxProject(directory: string, output: string, opti
 
 /** Explicit publishing choices, never a user-supplied Manifest or derived permission list. */
 export function sandboxPackOptions(args: readonly string[]): PackSandboxOptions {
-  const allowed = new Set(['name', 'name-text', 'view-title-text', 'summary', 'summary-text', 'version', 'publisher-id', 'publisher-key-id', 'scope', 'icon', 'compatible-from', 'migratable-from', 'home-database', 'project-database', 'state-machines', 'agent', 'methods']);
+  const allowed = new Set(['name', 'name-text', 'view-title-text', 'summary', 'summary-text', 'version', 'publisher-id', 'publisher-key-id', 'icon', 'compatible-from', 'migratable-from', 'partition-database', 'project-database', 'state-machines', 'agent', 'methods']);
   const fields = new Map<string, string>();
   for (let i = 0; i < args.length; i += 2) {
     const key = args[i]?.slice(2), value = args[i + 1];
@@ -101,18 +98,17 @@ export function sandboxPackOptions(args: readonly string[]): PackSandboxOptions 
     fields.set(key, value);
   }
   const need = (key: string) => fields.get(key)?.trim() || invalid('pack-sandbox 缺少 --' + key);
-  const scope = fields.get('scope') ?? 'project', icon = fields.get('icon');
-  if (scope !== 'project' && scope !== 'home') return invalid('scope 只能是 project 或 home');
+  const icon = fields.get('icon');
   if (icon && !PLUGIN_ICON_NAMES.some(value => value === icon)) invalid('icon 必须是 SDK 图标名');
   const json = (key: string): unknown => { try { return JSON.parse(fields.get(key)!); } catch { return invalid('--' + key + ' 必须是 JSON'); } };
-  return { name: need('name'), version: need('version'), publisherId: need('publisher-id'), publisherKeyId: need('publisher-key-id'), scope,
+  return { name: need('name'), version: need('version'), publisherId: need('publisher-id'), publisherKeyId: need('publisher-key-id'),
     ...(fields.has('name-text') ? { nameText: json('name-text') as SandboxPackageManifest['name_text'] } : {}),
     ...(fields.has('view-title-text') ? { stageTitleText: json('view-title-text') as SandboxPackageManifest['name_text'] } : {}),
     ...(fields.has('summary') ? { summary: need('summary') } : {}),
     ...(fields.has('summary-text') ? { summaryText: json('summary-text') as SandboxPackageManifest['summary_text'] } : {}),
     ...(icon ? { icon: icon as PluginIconName } : {}), ...(fields.has('compatible-from') ? { upgradesFrom: fields.get('compatible-from')!.split(',') } : {}),
     ...(fields.has('migratable-from') ? { migratableFrom: fields.get('migratable-from')!.split(',') } : {}),
-    ...(fields.has('home-database') ? { homeDatabase: json('home-database') as PackSandboxOptions['homeDatabase'] } : {}),
+    ...(fields.has('partition-database') ? { partitionDatabase: json('partition-database') as PackSandboxOptions['partitionDatabase'] } : {}),
     ...(fields.has('project-database') ? { projectDatabase: json('project-database') as PackSandboxOptions['projectDatabase'] } : {}),
     ...(fields.has('state-machines') ? { stateMachines: json('state-machines') as PackSandboxOptions['stateMachines'] } : {}),
     ...(fields.has('agent') ? { agent: json('agent') as SandboxPackageManifest['agent'] } : {}), ...(fields.has('methods') ? { methods: json('methods') as SandboxPackageManifest['methods'] } : {}) };

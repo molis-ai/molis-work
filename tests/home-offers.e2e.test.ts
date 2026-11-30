@@ -1,34 +1,23 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { waitForHomeRow } from "./fixtures/home-rows.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { definePlugin, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionDefinition, SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { withFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 const captures = reviewEvidenceUrl("home-offer-actions/");
 
 test("RAC-214: Home renders and executes unknown plugin offers and Inbox status without restoring the retired Talk entry", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null); if (!browser) return;
-  const { localHost, store, projectId, command, sessionId, evaluate, waitFor, click, navigate, origin, reloadPage, web } = browser;
-  assert.ok(localHost); assert.ok(projectId);
-  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
-  const feed = createLocalFeedApplication(store.db);
-  const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "offers-browser" }).source;
-  const item = feed.ingestItem({ source, externalId: "unknown-offer", title: "新插件可以处理的材料", summary: "检查插件自己的真实结果", body: "未核查的原始材料", occurredAt: new Date().toISOString(), attention: false }).item;
-  const taggedEntry = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
-  const inboxItem = feed.ingestItem({ source, externalId: "inbox-offer", title: "完成这条 Inbox 事项", summary: "更新原始 Inbox 状态", body: "Inbox 正文", occurredAt: new Date().toISOString(), attention: false }).item;
-  const entry = feed.ensureInboxEntryForFeedItem(projectId, inboxItem.item_id, "manual").entry;
-  await feed.flushPendingJudgments();
-  store.db.exec("CREATE TABLE fixture_home_tags (id TEXT PRIMARY KEY, tag TEXT NOT NULL, revision INTEGER NOT NULL)");
-  store.db.prepare("INSERT INTO fixture_home_tags VALUES (?, '', 1)").run(item.item_id);
-  const read = () => store.db.prepare("SELECT tag, revision FROM fixture_home_tags WHERE id = ?").get(item.item_id) as { tag: string; revision: number };
+  // What the provider works on, filled in once the browser's project has its materials; the provider reads it only when it is called.
+  let material!: { db: SqliteDatabase; projectId: string; itemId: string; entryId: string };
+  const read = () => material.db.prepare("SELECT tag, revision FROM fixture_home_tags WHERE id = ?").get(material.itemId) as { tag: string; revision: number };
   const offers = defineSubjectOffersAction("unknown.browser.offers", 1, ["inbox_entry"], "材料标记", ["fixture:read"], [
     { offer_id: "unknown.mark-review", title: "标记待核查", action: { capability_id: "unknown.browser.tag", version: 1 } },
   ]);
@@ -41,21 +30,37 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   const offersReady = new Promise<void>(resolve => { releaseOffers = resolve; });
   const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.browser-offers", version: "1.0.0", name: "材料标记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-browser-offers" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, required: false, reason: "处理自己的材料标记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
+    permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "处理自己的材料标记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
     async start() { return { kind: "app", actions: [{ ...offers, handle: async (_caller, value) => {
       await offersReady;
       const input = value as SubjectOffersInput;
-      if (input.subject.id !== taggedEntry.entry_id || read().tag) return { offers: [] };
-      return { offers: [{ offer_id: "unknown.mark-review", title: "标记待核查", action: { capability_id: write.capability_id, version: 1 }, input: { id: item.item_id, revision: read().revision, tag: "needs-review", request_id: input.request_id } }] };
+      if (input.subject.id !== material.entryId || read().tag) return { offers: [] };
+      return { offers: [{ offer_id: "unknown.mark-review", title: "标记待核查", action: { capability_id: write.capability_id, version: 1 }, input: { id: material.itemId, revision: read().revision, tag: "needs-review", request_id: input.request_id } }] };
     } }, { ...write, handle: (caller, value) => {
-      assert.equal(caller.actor_id, "web-user"); assert.equal(caller.project_id, projectId);
+      assert.equal(caller.actor_id, "web-user"); assert.equal(caller.project_id, material.projectId);
       const input = value as { id: string; revision: number; tag: string };
-      const result = store.db.prepare("UPDATE fixture_home_tags SET tag = ?, revision = revision + 1 WHERE id = ? AND revision = ?").run(input.tag, input.id, input.revision);
+      const result = material.db.prepare("UPDATE fixture_home_tags SET tag = ?, revision = revision + 1 WHERE id = ? AND revision = ?").run(input.tag, input.id, input.revision);
       assert.equal(result.changes, 1); writes++; return read();
     } }] }; } });
-  const runtime = new PluginRuntime(new SqlitePluginRuntimeRepository(store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
-  const installed = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
-  await runtime.start(installed.install_id);
+  // The provider is a plugin of this Host, run in the project like any other (batch 109-3: a project library keeps no install table of its own).
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, {}, { project: [plugin] }); if (!browser) return;
+  const { localHost, store, projectId, command, sessionId, evaluate, waitFor, click, navigate, origin, reloadPage, web } = browser;
+  assert.ok(localHost); assert.ok(projectId);
+  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
+  const feed = createLocalFeedApplication(store.db);
+  const source = createLocalFeedSourceService(store.db, projectId).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "offers-browser" }).source;
+  const item = feed.ingestItem({ source, externalId: "unknown-offer", title: "新插件可以处理的材料", summary: "检查插件自己的真实结果", body: "未核查的原始材料", occurredAt: new Date().toISOString(), attention: false }).item;
+  const taggedEntry = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual").entry;
+  const inboxItem = feed.ingestItem({ source, externalId: "inbox-offer", title: "完成这条 Inbox 事项", summary: "更新原始 Inbox 状态", body: "Inbox 正文", occurredAt: new Date().toISOString(), attention: false }).item;
+  const entry = feed.ensureInboxEntryForFeedItem(projectId, inboxItem.item_id, "manual").entry;
+  await feed.flushPendingJudgments();
+  store.db.exec("CREATE TABLE fixture_home_tags (id TEXT PRIMARY KEY, tag TEXT NOT NULL, revision INTEGER NOT NULL)");
+  store.db.prepare("INSERT INTO fixture_home_tags VALUES (?, '', 1)").run(item.item_id);
+  material = { db: store.db, projectId, itemId: item.item_id, entryId: taggedEntry.entry_id };
+  const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_id);
+  // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
+  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_id); await platform.runtime.stop(installed.install_id); };
+  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_id)).status, "running");
   // The original Inbox offers and another provider's offer use the same Peek and the same execution gateway.
   const TAG = "[...document.querySelectorAll('[data-home-offer]')].find(button => button.textContent === '标记待核查')";
   const clickTag = async () => click(`[data-home-offer="${await evaluate<string>(`${TAG}.dataset.homeOffer`)}"]`);
@@ -75,7 +80,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     assert.ok(await evaluate(`Array.from(document.querySelector('[data-map-key="yes"]').options).some(option => option.value === '${choiceKey}' && option.textContent === '标记待核查')`));
     await click('[data-functions-step="fn"]');
     await capture("rules-declared-choice");
-    await runtime.stop(installed.install_id);
+    await withdraw();
     await reloadPage();
     await waitFor(`document.querySelector('[data-map-key="yes"]')?.selectedOptions[0]?.textContent.includes('原动作不可用')`);
     assert.equal(await evaluate("document.querySelector('[data-map-key=\"yes\"]').value"), choiceKey);
@@ -86,7 +91,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     const preserved = withFunctionsService(browser.homeDirectory, service => service.get(draft.id));
     assert.equal(preserved.instructions, "保留原条件，补充一句");
     assert.deepEqual(preserved.scene_map, draft.scene_map, "editing another field must not silently delete unavailable action references");
-    await runtime.start(installed.install_id);
+    await restore();
     await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__homeRequests=[]; const originalFetch=window.fetch; window.fetch=(url,options)=>{window.__homeRequests.push(String(url));return originalFetch(url,options)}" }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
     await waitForHomeRow(browser, `[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`, "io.molis.work.inbox");
@@ -170,7 +175,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await clickTag();
     await waitFor("typeof window.releaseLostOfferResponse === 'function'");
     assert.equal(writes, 2);
-    await runtime.stop(installed.install_id);
+    await withdraw();
     await evaluate("window.releaseLostOfferResponse()");
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认')");
     assert.equal(writes, 2); assert.deepEqual(read(), { tag: "needs-review", revision: 4 });
@@ -181,10 +186,10 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
     await click(`[data-home-subject-kind="inbox_entry"][data-home-subject-id="${taggedEntry.entry_id}"] .mw-presentation__row-title`);
     await waitFor("document.querySelector('[data-home-offers]')?.textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找')");
     assert.equal(writes, 2, "stopping the provider never converts uncertainty into a retry");
-    await runtime.start(installed.install_id);
+    await restore();
     await click('[data-home-offers-reload]');
     await waitFor(`!document.querySelector('[data-home-offers]').textContent.includes('执行结果还没确认') && !document.querySelector('[data-home-offers]').textContent.includes('正在查找') && !${TAG}`);
     assert.equal(writes, 2, "the owner confirms the old offer no longer applies without resubmitting it");
     assert.equal(await evaluate("Array.from({length:sessionStorage.length},(_,index)=>sessionStorage.key(index)).filter(key=>key!==null).some(key=>key.startsWith('molis.home-action:'))"), false);
-  } finally { releaseOffers(); await runtime.stop(installed.install_id); }
+  } finally { releaseOffers(); }
 });

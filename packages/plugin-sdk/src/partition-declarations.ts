@@ -66,14 +66,17 @@ function marketProblems(value: unknown): string[] {
   return [];
 }
 
+/** `{ key }` naming a line in the plugin's own language files. */
+const textKey = (value: unknown): boolean => isRecord(value) && Object.keys(value).length === 1 && typeof value.key === "string" && /^[a-z0-9][a-z0-9_.-]{0,159}$/u.test(value.key);
+
 function dependencyProblems(value: unknown, pluginId: string): string[] {
   if (value === undefined) return [];
   if (!Array.isArray(value)) return ["dependencies 必须为数组"];
   if (value.length > PLUGIN_DEPENDENCY_LIMIT) return [`dependencies 至多 ${PLUGIN_DEPENDENCY_LIMIT} 项`];
   const problems: string[] = [], seen = new Set<string>();
   for (const entry of value) {
-    if (!isRecord(entry) || only(entry, ["plugin_id", "enable_with", "optional", "reason"]).length || typeof entry.plugin_id !== "string" || !PLUGIN_ID.test(entry.plugin_id)) {
-      problems.push("dependencies 的每一项要有合法的 plugin_id 与 reason，可选 enable_with、optional");
+    if (!isRecord(entry) || only(entry, ["plugin_id", "enable_with", "optional", "reason", "reason_text"]).length || typeof entry.plugin_id !== "string" || !PLUGIN_ID.test(entry.plugin_id)) {
+      problems.push("dependencies 的每一项要有合法的 plugin_id 与 reason，可选 enable_with、optional、reason_text");
       continue;
     }
     if (entry.plugin_id === pluginId) problems.push("dependencies 不能写插件自己");
@@ -82,6 +85,7 @@ function dependencyProblems(value: unknown, pluginId: string): string[] {
     if (entry.enable_with !== undefined && entry.enable_with !== true) problems.push(`dependencies 里 ${entry.plugin_id} 的 enable_with 只能写 true`);
     if (entry.optional !== undefined && entry.optional !== true) problems.push(`dependencies 里 ${entry.plugin_id} 的 optional 只能写 true`);
     if (typeof entry.reason !== "string" || entry.reason.trim().length === 0 || entry.reason.length > 200) problems.push(`dependencies 里 ${entry.plugin_id} 要写一句给本人看的 reason（至多 200 字）`);
+    if (entry.reason_text !== undefined && !textKey(entry.reason_text)) problems.push(`dependencies 里 ${entry.plugin_id} 的 reason_text 只能写 { key }，key 是这个插件语言文件里的键`);
   }
   return problems;
 }

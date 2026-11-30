@@ -64,6 +64,7 @@ export declare const OBSERVATION_SERVICE_PREFIXES: {
     readonly scheduler: "scheduler";
     readonly connections: "connections";
     readonly grants: "grants";
+    readonly vcs: "vcs";
 };
 
 export declare const OBSERVATION_SOURCE_CLASSES: readonly ["real", "first_read", "catch_up", "imported", "trial", "replay", "demo", "system_check"];

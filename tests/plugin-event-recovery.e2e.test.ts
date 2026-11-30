@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SqlitePluginEventsRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { NOTICES_REST, NOTICES_WAIT, PRESS_NOTICES } from "./fixtures/attention-ways.js";
@@ -23,7 +24,8 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   assert.equal(await evaluate("document.querySelector('[data-plugin-notifications]')"), null, "the title bar has no bell of its own");
   const db = openTestSqlite(databasePath), repository = new SqlitePluginEventsRepository(db);
   t.after(() => db.close());
-  const installs = new SqlitePluginRuntimeRepository(db).list();
+  // The installations are the Home's one install table (batch 109-3); a partition's library keeps none, and its reader reads the Home's rows.
+  const installs = pluginInstallRecords(db).list();
   const source = installs.find(record => record.plugin_id === "io.molis.work.coding")!;
   const subscriber = installs.find(record => record.plugin_id === "io.molis.work.git")!;
   assert.ok(source && subscriber);
@@ -37,6 +39,10 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
     delivered_sequence: event.sequence - 1, state: "quarantined" as const, retry_at: null,
     last_error_code: "plugin.subscriber_outcome_unknown", updated_at: new Date().toISOString() };
   repository.saveCursor(cursor);
+  // This installation's own position: a library a demo seed opened under a throwaway Home keeps that Home's positions, under its install
+  // generation, beside this one (an orphan nothing reads; BL-cross-home-event-positions, for batch 113's identity work).
+  const ownPosition = (row: { subscriber_plugin_id: string; subscriber_generation: string; event_type_id: string }) => row.subscriber_plugin_id === subscriber.plugin_id
+    && row.subscriber_generation === subscriber.installation_generation && row.event_type_id === CODING_FILE_CHANGED_EVENT;
   const denied = await fetch(origin + endpoint + "/recover", { method: "POST", headers: { origin, "content-type": "application/json" }, body: "{}" });
   assert.equal(denied.status, 403, "Runtime management requires the local control token");
   assert.deepEqual(repository.resolutions(projectId!), []);
@@ -91,7 +97,7 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
     assert.deepEqual(repository.resolutions(projectId!), []);
   }
   await click('[data-plugin-event-cancel]');
-  assert.equal(repository.listCursors(projectId!).find(row => row.subscriber_plugin_id === subscriber.plugin_id && row.event_type_id === CODING_FILE_CHANGED_EVENT)!.revision, cursor.revision);
+  assert.equal(repository.listCursors(projectId!).find(ownPosition)!.revision, cursor.revision);
 
   await click('[data-plugin-event-open]');
   repository.saveCursor({ ...cursor, revision: randomUUID() });
@@ -133,7 +139,7 @@ test("event recovery uses real project HTTP and SQLite, preserves failed confirm
   const history = repository.resolutions(projectId!);
   assert.equal(history.length, 1); assert.equal(history[0]!.decision, "skip");
   assert.equal(history[0]!.actor_id, "web-user"); assert.equal(history[0]!.event_id, event.event_id);
-  assert.equal(repository.listCursors(projectId!).find(row => row.subscriber_plugin_id === subscriber.plugin_id && row.event_type_id === CODING_FILE_CHANGED_EVENT)!.delivered_sequence, event.sequence);
+  assert.equal(repository.listCursors(projectId!).find(ownPosition)!.delivered_sequence, event.sequence);
   assert.equal(await evaluate("document.querySelector('[data-plugin-events-history]').hidden"), false);
   assert.equal(await evaluate(`(()=>{const stamp=document.querySelector('[data-plugin-events-history-list] time');
     return stamp.textContent===new Date(${JSON.stringify(history[0]!.resolved_at)}).toLocaleString('zh-CN');})()`), true);

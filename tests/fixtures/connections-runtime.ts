@@ -1,6 +1,8 @@
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture } from "./home-runtime.js";
 
 /** A Home plugin declaring one connection slot (`services.connections`, S-57; GitHub unless `service` names another), with the actions its checks call. */
 export function connectionsProbe(name = "connectionsprobe", options: { permissions?: string[]; execution?: "sandbox"; slots?: boolean; binding?: "per_record"; service?: string } = {}) {
@@ -24,7 +26,7 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   const definition: PluginDefinition = { execution: options.execution, manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connections-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: permission === "storage:private", reason: "连接服务测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [send, query, serial, plain],
     ...(declared ? { connections: { slots: [{ slot_id: "github", service_id: options.service ?? "github", reason: "读取本人的 GitHub 通知", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}),
   }, async start(context) {
@@ -34,10 +36,8 @@ export function connectionsProbe(name = "connectionsprobe", options: { permissio
   return { id, definition, permissions, contexts, send, query, serial, plain, behavior };
 }
 
-export async function grantConnections(host: MolisWorkLocalHost, probe: ReturnType<typeof connectionsProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id)! };
+/** The probe granted everything it declares in one project's partition, where a fixture plugin runs since batch 109-3. */
+export async function grantConnections(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof connectionsProbe>) {
+  const granted = await grantPartitionFixture(host, space, probe.id, probe.permissions);
+  return { ...granted, install: granted.install! };
 }

@@ -14,7 +14,7 @@ function manifest() {
     plugin_id: "com.example.notes", version: "1.0.0", name: "Notes", kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: "artifact:write", required: true, reason: "分享用户选择的笔记" }],
+    permissions: [{ permission: "artifact:write", reason: "分享用户选择的笔记" }],
     capabilities: { provides: [], consumes: [] },
     // This plugin shares a process item. It does not publish a pinned artifact.
     artifacts: { produces: [], consumes: [] },
@@ -68,7 +68,7 @@ test("wire Manifest rejects missing shapes, invalid permissions and incompatible
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
   }
   assert.throws(() => parsePluginManifest({ ...manifest(), permissions: [
-    { permission: "artifact:write", reason: "write", required: "yes" },
+    { permission: "artifact:write", reason: "write", required: true },
   ] }), (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.permission_invalid");
   assert.throws(() => parsePluginManifest({ ...manifest(), entrypoints: [
     { deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" },

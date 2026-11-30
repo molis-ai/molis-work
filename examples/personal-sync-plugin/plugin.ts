@@ -28,7 +28,7 @@ export function createPersonalNotesSample(version = '1.0.0') {
   const definition = definePlugin({
     manifest: { schema_version: 1, host_api_version: 1, plugin_id: 'com.example.personal-notes', version,
       name: '个人同步笔记样例', kind: 'app', publisher: { publisher_id: 'sample-author', signature: 'sample-author-binding' },
-      entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', required: true, reason: '保存笔记和原子同步日志' }],
+      entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions:[readAction,changeAction],
       sync: { protocol_version: 1, collections: [{ id: 'notes', title: '笔记与附件', schema_version: 1, requires: [] }] } },

@@ -7,7 +7,6 @@ import { createSandboxRunner, type SandboxRunner, type SandboxServices } from '@
 import { resolvePluginComponentCall } from '@molis-ai/molis-work-design-system';
 import { effectsFromContract, sandboxPluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { SandboxError } from '@molis-ai/molis-work-plugin-sandbox';
-import { hostNetwork } from '../installed-plugin-network.js';
 import { buildManifest } from './build-project.js';
 import { FRAME_QUERY } from '../plugin-builder-surface.js';
 import type { runBuilderBrowserAcceptance } from './browser.js';
@@ -16,7 +15,7 @@ import { releaseVersion, type InstalledRelease } from '../installed-release.js';
 import { studioManifestWords } from './studio-words.js';
 import { buildSources, readPluginPrompts } from '../installed-plugin-prompts.js';
 import { capabilityLimits, latestCapability, slowOperations, type Lane } from '../installed-plugin-capabilities.js';
-import { catalogCapabilities, standIn, type CatalogCapability } from '../installed-plugin-catalog.js';
+import { standIn, type CatalogCapability } from '../installed-plugin-catalog.js';
 import { STABLE_PREVIEW } from './storage.js';
 import type { AgentBuild, AgentStudioOptions, Studio } from './agent-surface.js';
 import type { AgentBuilderStore } from '@molis-ai/molis-work-plugin-studio';
@@ -92,22 +91,16 @@ export function createStudioPreview(options: AgentStudioOptions, studio: Studio,
   const accepting = new Set<string>();
   const currentBuild = (identity: Readonly<SandboxIdentity>) => {
     const build = identity.installationId.startsWith(STABLE_PREVIEW) ? studio.workflow.store.get(identity.installationId.slice(STABLE_PREVIEW.length)) : undefined;
-    return build?.design?.contract.pluginId === identity.pluginId && (build.runtimeScope === 'home' ? identity.projectId === null : identity.projectId === options.projectId) ? build : undefined;
+    return build?.design?.contract.pluginId === identity.pluginId && identity.projectId === options.projectId ? build : undefined;
   };
   const live = (identity: Readonly<SandboxIdentity>) => !!currentBuild(identity) && !accepting.has(identity.installationId.slice(STABLE_PREVIEW.length));
   const projectCapability = installed.capabilityFor(live);
-  const homeCapability = options.homeActions && catalogCapabilities({ actions: options.homeActions, catalog: () => studio.catalog('home'), live,
-    declaration: identity => { const build = currentBuild(identity); return build ? { manifest: studioDraftManifest({ pluginId: identity.pluginId, name: build.title, icon: build.design!.icon, connections: build.design!.connections,
-      publisher: { publisher_id: 'molis-studio', signature: 'agent-built:' + build.id }, presentation: !!build.design!.presentation, effects: buildEffects(build), contract: build.design!.contract, runtime: { scope: 'home' } }) } : undefined; },
-    granted: identity => { const build = currentBuild(identity); return build ? buildEffects(build).capabilities ?? [] : []; } });
-  const standIns: NonNullable<SandboxServices['capability']> = { async call(context, id, input) {
-    const entry = latestCapability((await studio.catalog(context.identity.projectId === null ? 'home' : 'project')).filter(item => item.offered && item.installed), id);
+  const standIns: NonNullable<SandboxServices['capability']> = { async call(_context, id, input) {
+    const entry = latestCapability((await studio.catalog()).filter(item => item.offered && item.installed), id);
     if (!entry) throw new Error('目标范围没有开放给插件的能力：' + id);
     return standIn(entry, input);
   } };
-  // Home trials have no access to the author's project network-secret namespace.
-  const homeNetwork = hostNetwork({ reach: () => 'read' });
-  const networkFor = (build: AgentBuild) => build.runtimeScope === 'home' ? homeNetwork : installed.network;
+  const networkFor = (_build: AgentBuild) => installed.network;
   // A draft has no installation to bind an account to. Examples can exercise the unbound path without a live credential.
   const needsInstallation = async (): Promise<never> => { throw new Error('安装插件并连接账号后才能使用服务'); };
   const draftAccountServices: Pick<SandboxServices, 'connections' | 'imageGeneration'> = {
@@ -126,9 +119,7 @@ export function createStudioPreview(options: AgentStudioOptions, studio: Studio,
   };
   const storageChains = new Map<string, Promise<unknown>>();
   const previewFor = (build: AgentBuild): SandboxServices => {
-    const capability = build.runtimeScope === 'home' ? homeCapability : projectCapability;
-    if (!capability) throw new Error('当前宿主没有提供个人空间的能力服务');
-    return { ...previewServices(storage, storageChains), ...draftAccountServices, capability, network: networkFor(build) };
+    return { ...previewServices(storage, storageChains), ...draftAccountServices, capability: projectCapability, network: networkFor(build) };
   };
   const clearPreview = (buildId: string) => { for (const home of [false, true]) storage.delete(previewStorageKey(STABLE_PREVIEW + buildId, home)); };
   const runnerChains = new Map<string, Promise<unknown>>();
@@ -161,7 +152,7 @@ export function createStudioPreview(options: AgentStudioOptions, studio: Studio,
       const used = new Set(buildEffects(build).capabilities);
       const policies = capabilities.filter(item => used.has(item.id)).map(item => [item.id, item.version, item.provider_id, item.execution]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
       const info = await stat(bundle);
-      const key = `${build.runtimeScope ?? 'project'}:${bundle}:${info.mtimeMs}:${info.size}:${JSON.stringify(policies)}`;
+      const key = `project:${bundle}:${info.mtimeMs}:${info.size}:${JSON.stringify(policies)}`;
       assertCurrent?.();
       const slot = build.id + '|' + lane;
       const current = studio.runners.get(slot);
@@ -179,7 +170,7 @@ export function createStudioPreview(options: AgentStudioOptions, studio: Studio,
         grants: buildEffects(build),
         services: previewFor(build),
         limits: capabilityLimits(buildEffects(build), capabilities),
-        identity: { projectId: build.runtimeScope === 'home' ? null : options.projectId, installationId: STABLE_PREVIEW + build.id, pluginId: build.design.contract.pluginId, namespace: 'preview' },
+        identity: { projectId: options.projectId, installationId: STABLE_PREVIEW + build.id, pluginId: build.design.contract.pluginId, namespace: 'preview' },
       });
       studio.runners.set(slot, { key, runner });
       void runner.catch(() => {
@@ -207,7 +198,7 @@ export function createStudioPreview(options: AgentStudioOptions, studio: Studio,
     if (binding === 'read' && trial.fault && !trial.fault.consumed && trial.fault.componentId === componentId && trial.fault.operationId === call.operationId) {
       trial.fault.consumed = true; throw new Error('STUDIO_ACCEPTANCE_READ_FAILURE');
     }
-    const capabilities = await studio.catalog(trial.build.runtimeScope);
+    const capabilities = await studio.catalog();
     assertCurrent();
     const runner = await runnerFor(trial.build, slowOperations(trial.build.design!.contract, capabilities).has(call.operationId) ? 'slow' : 'quick', capabilities, assertCurrent);
     assertCurrent();

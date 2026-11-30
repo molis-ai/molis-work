@@ -11,6 +11,7 @@ import { loadResults, outcomeLabel } from "./results.js";
 import type { DecisionOutcome, ResultsAnswer, OperationRecord, PrSupportAnswer, SummaryAnswer, Translate } from "./types.js";
 
 const uiText = globalThis.t;
+const say = globalThis.say;
 
 /** An operation by what it is called, here and in the record (whose tools carry a git- prefix); undefined for one the page does not know. */
 export function operationLabel(_L: Translate, name: string): string | undefined {
@@ -32,7 +33,9 @@ export function operationLabel(_L: Translate, name: string): string | undefined 
 function recordItem(page: GitPage, op: OperationRecord): HTMLElement {
   const { readText } = page, item = document.createElement("li");
   item.dataset.outcome = op.outcome;
-  const text = `${operationLabel(readText, String(op.tool).replace(/^git-/, "")) || op.tool} · ${outcomeLabel(readText, op.outcome)} · ${(op.detail || op.failure_reason || op.summary || "")}`;
+  // What it produced or what it does are Git's words, drawn in the viewer's language; a failure reason is the platform's record, as it is.
+  const said = op.detail_text ? say.text(op.detail_text) : op.failure_reason || (op.summary_text ? say.text(op.summary_text) : "");
+  const text = `${operationLabel(readText, String(op.tool).replace(/^git-/, "")) || op.tool} · ${outcomeLabel(readText, op.outcome)} · ${said}`;
   for (const [index, part] of text.split(/(https:\/\/[^\s，。）)]+)/).entries()) {
     if (index % 2 === 0) { item.append(part); continue; }
     const link = document.createElement("a");

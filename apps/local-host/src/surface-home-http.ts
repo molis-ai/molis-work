@@ -15,7 +15,7 @@ import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { grantSurfaceHomeText } from "./surface-home-text.js";
 import { pluginRouteControl } from "./plugin-route-control.js";
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
-import type { HomeDirectoryEntry, SurfaceHomeCatalogReader } from "./surface-home-directory.js";
+import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { homeReference as reference, ownerReader, projectHomeDisplay, projectHomePeek, type HomeReadSample } from "./surface-home-display.js";
 import { assertHomeDisplayReader, homeObjectClick, openHomeObject, openProvedHomeObject, stageNavigation } from "./surface-home-open.js";
 import { homeFormDiscovery } from "./surface-home-form-authority.js";
@@ -104,6 +104,14 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
   const assertCurrent = () => {
     requireSynchronous(transport.assert_authority_current?.());
     const now = records.get(target.installation.install_id);
+    // A card drawn from the build's Manifest (taken out before it ever ran here) has no row behind it: until the member is shown again, the
+    // card must still be current and no installation may have appeared since.
+    if (target.installation.installation_generation === UNSTARTED_GENERATION) {
+      if (card.isShownMember(member)) return;
+      if (now) throw changed();
+      card.assertCurrent();
+      return;
+    }
     if (!now || now.plugin_id !== entry.plugin.plugin_id || now.publisher_trust !== "host" || now.publisher_signature !== entry.record.publisher_signature
       || !sameInstalledRelease(target.installation, now)) throw changed();
     if (card.isShownMember(member)) return;

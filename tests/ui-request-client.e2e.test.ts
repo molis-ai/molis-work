@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { grantHomeProbe, homeProbe, person } from "./fixtures/home-runtime.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -94,27 +95,29 @@ function assertDirectoryPathBounds(layout: DirectoryPathLayout, label: string): 
 }
 
 test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and prior history, and a real click withdraws it", { timeout: 90_000 }, async t => {
-  const probe = homeProbe("directorystatus");
+  // The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), so its folder is chosen in that project.
+  const probe = homeProbe("directorystatus", undefined, "project");
   probe.permissions.push("directory:read");
   probe.definition.manifest.permissions = [...probe.definition.manifest.permissions,
-    { permission: "directory:read", reason: "Read the selected test folder", required: false }];
+    { permission: "directory:read", reason: "Read the selected test folder" }];
   let chosen = "", reading = "";
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read({ grant_id: reading }));
-  const browser = await openGoalBrowser(t, "empty", undefined, null, undefined, undefined,
-    { chooseDirectory: async () => ({ status: "picked", path: chosen }) }, { home: [probe.definition] });
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined,
+    { chooseDirectory: async () => ({ status: "picked", path: chosen }) }, { project: [probe.definition] });
   if (!browser) return;
-  const { localHost, homeDirectory, origin, command, sessionId, evaluate, waitFor, click, navigate } = browser;
-  assert.ok(localHost);
-  await grantHomeProbe(localHost, probe);
+  const { localHost, homeDirectory, origin, command, sessionId, evaluate, waitFor, click, navigate, projectId, databasePath } = browser;
+  assert.ok(localHost); assert.ok(projectId);
+  const space = { project_id: projectId, reference: molisWorkHostProjectReference({ databasePath, projectId }) };
+  await grantHomeProbe(localHost, space, probe);
   const broken = join(homeDirectory, "a".repeat(128) + " 空格  中文目录"), healthy = await mkdtemp("/tmp/mw-dir-");
   t.after(() => rm(healthy, { recursive: true, force: true }));
   await mkdir(broken);
   await writeFile(join(broken, "note.md"), "a real directory read before its identity changes");
   const page = origin + "/settings/directories";
   await navigate(() => command("Page.navigate", { url: page }, sessionId));
-  const select = () => evaluate<{ grant_id: string; root: string }>("molisWorkRequest('/api/host/directory-grants', { body: " + JSON.stringify({ plugin_id: probe.id }) + " })");
+  const select = () => evaluate<{ grant_id: string; root: string }>("molisWorkRequest(" + JSON.stringify(`/projects/${projectId}/api/host/directory-grants`) + ", { body: " + JSON.stringify({ plugin_id: probe.id }) + " })");
   chosen = broken; const old = await select(); reading = old.grant_id;
-  assert.equal(JSON.parse(await localHost.homeActionClient().invoke<string>(person(probe.permissions), probe.ask, {})).outcome, "directory");
+  assert.equal(JSON.parse(await localHost.actionClient(space.reference).invoke<string>(person(probe.permissions, projectId), probe.ask, {})).outcome, "directory");
   chosen = healthy; const current = await select();
   await rename(broken, broken + "-old"); await mkdir(broken);
   await navigate(() => command("Page.navigate", { url: page }, sessionId));
@@ -207,5 +210,5 @@ test("PG049-STATUS-04 PG049-WRAP-01 real settings shows invalid identity and pri
   await Promise.all(answers); assert.equal(confirmations, 1);
   const after = await evaluate<{ grants: Array<{ grant_id: string; directory_status: string; read_count: number }> }>("molisWorkRequest('/api/host/directory-grants')");
   assert.deepEqual(after.grants.map(grant => [grant.grant_id, grant.directory_status, grant.read_count]), [[current.grant_id, "current", 0]]);
-  assert.equal(JSON.parse(await localHost.homeActionClient().invoke<string>(person(probe.permissions), probe.ask, {})).outcome, "denied");
+  assert.equal(JSON.parse(await localHost.actionClient(space.reference).invoke<string>(person(probe.permissions, projectId), probe.ask, {})).outcome, "denied");
 });

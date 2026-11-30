@@ -36,7 +36,7 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
     assert.equal(key_id, publisher.identity, "signed by the key the step was given, and named in the Manifest");
     const { manifest, skills } = parseContentPackage(bundle.payload);
     assert.deepEqual([manifest.kind, manifest.runtime?.scope, manifest.publisher.publisher_id, manifest.name, manifest.name_text],
-      ["content", "home", "molis-work", "设计与无障碍", { key: "design-accessibility.directory.name" }]);
+      ["content", undefined, "molis-work", "设计与无障碍", { key: "design-accessibility.directory.name" }], "installed in a partition like every signed package (batch 109-3): no Home scope");
     assert.deepEqual([manifest.entrypoints, manifest.permissions, manifest.capabilities, manifest.ui.contributions],
       [[], [], { provides: [], consumes: [] }, []], "nothing to start, grant, provide or place");
     const methods = manifest.methods ?? [];
@@ -119,5 +119,11 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
     await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
     assert.equal(existsSync(join(out, "bundled")), false);
+    // No scope to choose (batch 109-3): a signed package is installed into a project's partition only, so `scope` is a key it does not take.
+    for (const scope of ["home", "project"]) {
+      await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope }));
+      await assert.rejects(packBundledContent(copy, join(out, "bundled"), newPublisher().signer), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+      assert.equal(existsSync(join(out, "bundled")), false);
+    }
   } finally { await rm(out, { recursive: true, force: true }); }
 });

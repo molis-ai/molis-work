@@ -8,12 +8,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+/**
+ * The probes run in each partition (batch 109-3: no Home runtime runs an ordinary plugin), granted there; their actions are called in that
+ * project. The person still binds an installation's slot at the Home: the installation is the Home's one.
+ */
+async function serve(t: TestContext, definitions: PluginDefinition[]) {
+  const served = await serveHomeRuntime(t, { pluginFixtures: { project: definitions } });
+  const space = await served.project("Connections");
+  return { ...served, space, client: served.host.actionClient(space.reference), as: (permissions: readonly string[]) => person(permissions, space.project_id) };
+}
 
 // S-57 (docs/system/SECURITY-INVARIANTS.md): a plugin's `services.connections` sends requests with the account the person bound to one of
 // its declared slots. The plugin never sees the credential; it reaches only the slot's service origin, only public addresses, redirects
@@ -28,7 +38,7 @@ function manifest(extra: Partial<PluginManifest> & Record<string, unknown>, perm
   return {
     schema_version: 1, host_api_version: 1, plugin_id: "com.example.connectionsmanifest", version: "1.0.0", name: "Connections", kind: "app",
     publisher: { publisher_id: "example", signature: "connections-manifest" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: false, reason: "连接服务测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
 }
@@ -51,17 +61,17 @@ test("S-57 the SDK reads connection slots only with the permission, on a service
 
 test("S-57 the Host gives the service only to a plugin whose Manifest declares connections:use with its slots", async t => {
   const declared = connectionsProbe("connectionsdeclared"), undeclared = connectionsProbe("connectionsnone", { permissions: [] });
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [declared.definition, undeclared.definition] } });
-  await grantConnections(host, declared); await grantConnections(host, undeclared);
+  const { host, space } = await serve(t, [declared.definition, undeclared.definition]);
+  await grantConnections(host, space, declared); await grantConnections(host, space, undeclared);
   assert.deepEqual(Object.keys(declared.contexts.at(-1)!.services!.connections!), ["request", "describe", "release"]);
   assert.equal(undeclared.contexts.at(-1)!.services!.connections, undefined);
 });
 
 test("S-57 a request is refused outside the instance's own concurrent action declaring connections:use, and before anything is sent", async t => {
   const one = connectionsProbe("connectionsone"), two = connectionsProbe("connectionstwo");
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [one.definition, two.definition] } });
-  await grantConnections(host, one); await grantConnections(host, two);
-  const client = host.homeActionClient(), caller = person(one.permissions), service = () => one.contexts.at(-1)!.services!.connections!;
+  const { host, space, client, as } = await serve(t, [one.definition, two.definition]);
+  await grantConnections(host, space, one); await grantConnections(host, space, two);
+  const caller = as(one.permissions), service = () => one.contexts.at(-1)!.services!.connections!;
   // Outside every call: `start`, a timer, a route.
   await assert.rejects(service().request("github", { url: "https://api.github.com/user" }), code("plugin.connections_call_required"));
   await assert.rejects(client.invoke(caller, one.plain, {}), code("plugin.connections_permission_undeclared"));
@@ -96,9 +106,9 @@ test("S-57 a request is refused outside the instance's own concurrent action dec
 
 test("S-57 RAC-656 a plugin writes no credential header of its own, in any header a service takes one in and in any case", async t => {
   const one = connectionsProbe("connectionsheaders");
-  const { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [one.definition] } });
-  await grantConnections(host, one);
-  const client = host.homeActionClient(), caller = person(one.permissions);
+  const { host, space, client, as } = await serve(t, [one.definition]);
+  await grantConnections(host, space, one);
+  const caller = as(one.permissions);
   // The Host writes the person's credential where the service's registry entry says (S-69): Authorization (Bearer, Bot, Basic or
   // bare), PRIVATE-TOKEN, X-Figma-Token. A plugin writing any of them, beside or instead of it, is refused before anything is sent.
   for (const name of ["Authorization", "authorization", "Proxy-Authorization", "Cookie", "PRIVATE-TOKEN", "private-token", "Private-Token", "X-Figma-Token", "x-figma-token"]) {
@@ -109,23 +119,24 @@ test("S-57 RAC-656 a plugin writes no credential header of its own, in any heade
 
 test("S-57 only the person binds a slot; a bound account that is no longer usable is refused rather than sent without it", async t => {
   const probe = connectionsProbe("connectionsbound");
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const { install } = await grantConnections(host, probe);
+  const { host, home, space, client: inProject, as } = await serve(t, [probe.definition]);
+  const { install } = await grantConnections(host, space, probe);
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const slot = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github" };
-  const bind = { ...slot, service_id: "github", connection_id: connection.connection_id }, client = host.homeActionClient();
+  // The person binds it in the project the installation runs in (its slot's account is the installation's, every project's).
+  const bind = { ...slot, service_id: "github", connection_id: connection.connection_id }, client = inProject;
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) {
-    await assert.rejects(client.invoke({ ...person(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), ActionError, audience);
+    await assert.rejects(client.invoke({ ...as(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), ActionError, audience);
   }
   assert.equal(withConnectorConnections(home, store => store.binding(pluginSlotScope(install.install_id), probe.id, "github")), null, "nothing was bound");
-  const bound = await client.invoke(person(MANAGEMENT), connectorPluginSlotActions.bind, bind) as { connection: { connection_id: string } | null };
+  const bound = await client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, bind) as { connection: { connection_id: string } | null };
   assert.equal(bound.connection?.connection_id, connection.connection_id);
   assert.equal(JSON.stringify(bound).includes(BEARER_VALUE), false, "the binding never returns the credential");
   // Disconnected: the plugin's request is refused before anything leaves, and the credential is not in the refusal.
   withConnectorConnections(home, store => store.disconnect(connection.connection_id));
-  await assert.rejects(client.invoke(person(probe.permissions), probe.send, {}),
+  await assert.rejects(inProject.invoke(as(probe.permissions), probe.send, {}),
     (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && !String((error as Error).message).includes(BEARER_VALUE));
-  const unbound = await client.invoke(person(MANAGEMENT), connectorPluginSlotActions.bind, { ...bind, connection_id: null }) as { connection: unknown };
+  const unbound = await client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, { ...bind, connection_id: null }) as { connection: unknown };
   assert.equal(unbound.connection, null);
 });
 
@@ -134,11 +145,12 @@ test("S-57 only the person binds a slot; a bound account that is no longer usabl
 // each is refused and nothing is bound. Unbinding asks nothing, so a binding a plugin no longer declares can still be taken away.
 test("S-57 RAC-652 the person binds an installation slot only where an installation here declares it, for its service", async t => {
   const probe = connectionsProbe("connectionsdeclared"), records = connectionsProbe("connectionsdeclaredrecords", { binding: "per_record" });
-  const { host, home } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition, records.definition] } });
-  const { install } = await grantConnections(host, probe), { install: recordsInstall } = await grantConnections(host, records);
+  const { host, home, space, client, as } = await serve(t, [probe.definition, records.definition]);
+  const { install } = await grantConnections(host, space, probe), { install: recordsInstall } = await grantConnections(host, space, records);
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const bind = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github", service_id: "github", connection_id: connection.connection_id };
-  const client = host.homeActionClient(), invoke = (input: typeof bind) => client.invoke(person(MANAGEMENT), connectorPluginSlotActions.bind, input);
+  // "Here" is the project the installations run in.
+  const invoke = (input: typeof bind) => client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, input);
   const stored = (install_id: string, plugin_id: string) => withConnectorConnections(home, store => store.binding(pluginSlotScope(install_id), plugin_id, "github"))?.connection_id ?? null;
   await assert.rejects(invoke({ ...bind, slot_id: "gitlab" }), code("connector.plugin_slots.slot_undeclared"));
   await assert.rejects(invoke({ ...bind, service_id: "gmail" }), code("connector.plugin_slots.slot_undeclared"));
@@ -157,16 +169,17 @@ test("S-57 RAC-652 the person binds an installation slot only where an installat
 // saves it as the person through bind@1, which checks the installation's Manifest again: a slot it does not declare is refused there.
 test("S-57 RAC-653 the connections page lists a plugin's installation slot and the person's choice binds it, checked like any bind", async t => {
   const probe = connectionsProbe("connectionspicker"), records = connectionsProbe("connectionspickerrecords", { binding: "per_record" });
-  const { host, home, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition, records.definition] } });
-  const { install } = await grantConnections(host, probe); await grantConnections(host, records);
+  const { host, home, request, space } = await serve(t, [probe.definition, records.definition]);
+  const { install } = await grantConnections(host, space, probe); await grantConnections(host, space, records);
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: BEARER_VALUE }));
-  const page = async () => { const response = await request("/settings/connectors"); assert.equal(response.status, 200); return response.text(); };
+  // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
+  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   assert.ok(listed.includes(`&quot;install_id&quot;:&quot;${install.install_id}&quot;`), "the installation slot is listed");
   assert.ok(!listed.includes("connectionspickerrecords"), "a per_record slot is chosen where its plugin shows the record, not here");
   assert.ok(listed.includes(`<option value="${connection.connection_id}">`), "the person's account of that service is offered, not yet chosen");
   assert.equal(listed.includes(BEARER_VALUE), false);
-  const save = (body: Record<string, unknown>, path = "/api/settings/connectors/plugin-slots") => request(path, { method: "POST", body });
+  const save = (body: Record<string, unknown>, path = `/api/settings/connectors/plugin-slots?project=${space.project_id}`) => request(path, { method: "POST", body });
   const slot = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github", service_id: "github" };
   const refused = await save({ ...slot, slot_id: "gitlab", connection_id: connection.connection_id });
   assert.deepEqual([refused.status, (await refused.json() as { code: string }).code], [400, "connector.plugin_slots.slot_undeclared"]);
@@ -185,11 +198,12 @@ test("S-57 RAC-653 the connections page lists a plugin's installation slot and t
 // account saved before its site was pinned needs connecting again, which is the one way it becomes usable.
 test("S-57 RAC-657 the connections page tells the truth about a tenant's service: no account sends nothing, an unpinned account needs reconnecting", async t => {
   const probe = connectionsProbe("connectionstenant", { service: "jira" });
-  const { host, home, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const { install } = await grantConnections(host, probe);
+  const { host, home, request, space } = await serve(t, [probe.definition]);
+  const { install } = await grantConnections(host, space, probe);
   const pinned = activateConnectorConnection(home, { kind: "token", input: { serviceId: "jira", displayName: "Acme Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` } });
   const old = withConnectorConnections(home, store => store.createToken({ serviceId: "jira", displayName: "Old Jira", token: `acme.atlassian.net|me@example.com|${BEARER_VALUE}` }));
-  const page = async () => { const response = await request("/settings/connectors"); assert.equal(response.status, 200); return response.text(); };
+  // The page opened in the project lists the installations that run there (batch 109-3: none runs on the Home's own).
+  const page = async () => { const response = await request(`/settings/connectors?project=${space.project_id}`); assert.equal(response.status, 200); return response.text(); };
   const listed = await page();
   assert.ok(listed.includes("不用账号（插件不能请求这个服务）") && !listed.includes("不用账号（请求不带凭据）"), "no account means no request, and the page says so");
   assert.ok(listed.includes(`<option value="${pinned.connection_id}">Acme Jira</option>`), "an account with its site pinned is offered as it is");
@@ -207,8 +221,8 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
 });
 
 test("S-57 a request whose call lost its authority after DNS never leaves", async t => {
-  const probe = connectionsProbe("connectionsrevoked"), { host } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantConnections(host, probe);
+  const probe = connectionsProbe("connectionsrevoked"), { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantConnections(host, space, probe);
   let active = true, granted = true, sent = 0, atDns: (() => void) | undefined;
   // The Host's port rechecks the call once the address is known (`dispatch.beforeEffect`); authority lost by then stops the request.
   const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; } };
@@ -223,7 +237,7 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
     await assert.rejects(service.request("github", { url: "https://api.github.com/user" }), code("actions.forbidden"));
     return first;
   };
-  await host.homeActionClient().invoke(person(probe.permissions), probe.send, {});
+  await client.invoke(as(probe.permissions), probe.send, {});
   assert.equal(sent, 1, "only the request made while the call held its authority was sent");
 });
 

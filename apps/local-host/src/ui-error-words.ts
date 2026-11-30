@@ -120,6 +120,7 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   "actions.host_closed": "common.error.unavailable",
   "actions.delivery_unknown": "common.error.upstream",
   "actions.outcome_unknown": "common.error.outcome-unknown",
+  "vcs.uncertain": "common.error.outcome-unknown",
   "actions.execution_failed": "common.error.internal",
   "files.too_large": "common.error.too-large",
   // Account & space codes (horizontal/account is upstream English — always localized at Host exit)

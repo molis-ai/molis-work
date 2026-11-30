@@ -4,9 +4,8 @@
  * Host rebuilds it from a sandbox package to check the package's own Manifest against it; this is the one place that writes it.
  */
 import { createHash } from 'node:crypto';
-import { PLUGIN_PROJECTS_EXIST_PERMISSION, pluginErrors, type HomePluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginManifest, type PluginOwnerFileEntry, type SandboxPackageManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLUGIN_PROJECTS_EXIST_PERMISSION, pluginErrors, type PartitionPluginDatabaseDeclaration, type PluginDatabaseDeclaration, type PluginManifest, type PluginOwnerFileEntry, type SandboxPackageManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { sandboxAgentDeclarations } from './sandbox-agent-declarations.js';
-import { isSandboxSourceOperation } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { SandboxEffects, SandboxPluginContract } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { PLUGIN_PRESENTATION_CAPABILITY, type TextRef } from '@molis-ai/molis-work-contracts/platform/ui';
 import type { PluginIconName } from './ui/icon.js';
@@ -23,29 +22,23 @@ import { sandboxLocaleProblems } from './locale-declarations.js';
 export const SANDBOX_IMAGE_PERMISSIONS = Object.freeze({ read: 'image-api:read', write: 'image-api:write', generate: 'image-api:generate' });
 const MODEL_READ = 'model:read', MODEL_INVOKE = 'model:invoke';
 
-type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'homeDatabase' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
-const HOME_READ = 'home-database:read', HOME_WRITE = 'home-database:write', FILE_READ = 'owner-files:read', FILE_WRITE = 'owner-files:write';
+type DerivedEffects = Pick<SandboxEffects, 'scenes' | 'artifacts' | 'storage' | 'background' | 'projects' | 'model' | 'modelSettings' | 'imageGeneration' | 'database' | 'projectDatabase' | 'connections' | 'materials' | 'ownerFiles' | 'networkDomains' | 'secretRefs' | 'capabilities'>;
+const FILE_READ = 'owner-files:read', FILE_WRITE = 'owner-files:write';
 
 /**
  * The Manifest's permission rows a contract's effects derive: the package writes only the effects, and the Host writes the rows (so the two never disagree).
- * Each is optional: the person approves it at installation, and a call that needs one the person did not approve is refused by the Host's client.
+ * The person's one consent at installation covers every row (install means grant, user decision 2026-11-28).
  */
 export function sandboxDerivedPermissions(effects: DerivedEffects | undefined): NonNullable<PluginManifest['permissions']> {
   if (!effects) return [];
-  return [...(effects.projects?.includes('exist') ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: '检查已持有的项目编号是否仍存在', required: false }] : []), ...serviceRows(effects, true)];
-}
-
-/** Actual requested rows, distinct from the read/write pair a resource's shape declares. Recomputed from the saved validated contract. */
-export function sandboxRequestedPermissions(effects: DerivedEffects | undefined): string[] {
-  return ['storage:private', ...(effects?.projects?.includes('exist') ? [PLUGIN_PROJECTS_EXIST_PERMISSION] : []), ...serviceRows(effects).map(row => row.permission),
-    ...projectedRows(effects).map(row => row.permission)];
+  return [...(effects.projects?.includes('exist') ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: '检查已持有的项目编号是否仍存在' }] : []), ...serviceRows(effects, true)];
 }
 
 type PermissionRow = NonNullable<PluginManifest['permissions']>[number];
 /**
- * Switches for effects a sandboxed package's signed Manifest has no row for (BL-701, user decision 2026-11-09 A). The Host projects them
+ * Rows for effects a sandboxed package's signed Manifest has no row for (BL-701, user decision 2026-11-09 A). The Host projects them
  * from the verified release onto its installation, beside the Manifest and never into it, so the signed bytes and digest stay as they are.
- * Each is optional and starts off: what the person approved at installation is the most it can reach, the switch whether it may now.
+ * The person sees them in the install preview, and the one consent at installation grants them with the Manifest's rows.
  */
 const PROJECTED_ROWS: ReadonlyArray<readonly [keyof SandboxEffects, string, string]> = [
   ['networkDomains', 'network:request', '访问这个插件安装时获准的网站'],
@@ -57,7 +50,7 @@ const PROJECTED_ROWS: ReadonlyArray<readonly [keyof SandboxEffects, string, stri
 
 function projectedRows(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined, declared: ReadonlySet<string> = new Set(['connections:use'])): PermissionRow[] {
   return PROJECTED_ROWS.filter(([key, permission]) => effects?.[key]?.length && !declared.has(permission))
-    .map(([, permission, reason]) => ({ permission, reason, required: false }));
+    .map(([, permission, reason]) => ({ permission, reason }));
 }
 
 function withPermissionReasons(rows: readonly PermissionRow[], reasons?: Readonly<Record<string, TextRef>>): PermissionRow[] {
@@ -67,7 +60,7 @@ function withPermissionReasons(rows: readonly PermissionRow[], reasons?: Readonl
 }
 
 /**
- * The installation's switches beyond its Manifest's rows, from what its verified release asks for (`effects`, the union of its operations'):
+ * The installation's rows beyond its Manifest's, from what its verified release asks for (`effects`, the union of its operations'):
  * the Host attaches them to the sandboxed definition it builds and the Runtime counts them in the grants it may hold (BL-701). An
  * integration's Manifest has no `connections:use` row, so its source connection is one of them; an app's Manifest already has it.
  */
@@ -75,20 +68,12 @@ export function sandboxProjectedPermissions(manifest: Pick<PluginManifest, 'perm
   return withPermissionReasons(projectedRows(effects, new Set(manifest.permissions.map(row => row.permission))), permissionReasons);
 }
 
-/**
- * The switches one operation needs before its code runs (BL-701). A background launcher's `effects` already hold its targets'
- * (`sandboxOperationEffects`). The Manifest's own rows are not among them: the Host's client for each service checks those at each call.
- */
-export function sandboxOperationSwitches(effects: Partial<Record<keyof SandboxEffects, readonly string[]>> | undefined): string[] {
-  return projectedRows(effects).map(row => row.permission);
-}
-
 /** Exact per-operation service permissions. A read-only operation cannot borrow a write grant held by its installation. */
 export function sandboxOperationPermissions(effects: DerivedEffects | undefined, hasProjectDatabase = false): string[] {
-  return [...(effects?.background?.length || effects?.homeDatabase?.length || hasProjectDatabase && effects?.projectDatabase?.length || effects?.ownerFiles?.length ? ['storage:private'] : []), ...serviceRows(effects).map(row => row.permission)];
+  return [...(effects?.background?.length || effects?.database?.length || hasProjectDatabase && effects?.projectDatabase?.length || effects?.ownerFiles?.length ? ['storage:private'] : []), ...serviceRows(effects).map(row => row.permission)];
 }
 
-function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<{ permission: string; reason: string; required: false }> {
+function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<{ permission: string; reason: string }> {
   if (!effects) return [];
   const rows: Array<{ permission: string; reason: string }> = [];
   const add = (permission: string, reason: string) => { if (!rows.some(row => row.permission === permission)) rows.push({ permission, reason }); };
@@ -105,10 +90,6 @@ function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<
   if (images?.includes('read')) add(SANDBOX_IMAGE_PERMISSIONS.read, '查看你的图片连接');
   if (images?.includes('bind')) add(SANDBOX_IMAGE_PERMISSIONS.write, '选择它用哪个图片连接（只能用你已经设好地址的连接）');
   if (images?.includes('generate')) { add(SANDBOX_IMAGE_PERMISSIONS.generate, '用你的图片连接生成图片，可能产生费用'); add(MODEL_INVOKE, '生成图片会用到你的图片账户'); }
-  if (effects.homeDatabase?.length) {
-    if (shape || effects.homeDatabase.includes('read')) add(HOME_READ, '读取这个插件自己的 Home 库');
-    if (shape || effects.homeDatabase.includes('write')) add(HOME_WRITE, '写入这个插件自己的 Home 库');
-  }
   if (effects.ownerFiles?.length) {
     if (shape || effects.ownerFiles.includes('read')) add(FILE_READ, '读取这个插件自己声明的文件');
     if (shape || effects.ownerFiles.includes('write')) add(FILE_WRITE, '写入这个插件自己声明的文件');
@@ -117,7 +98,7 @@ function serviceRows(effects: DerivedEffects | undefined, shape = false): Array<
   for (const [effect, reason] of [['read', '读取交给这个插件的文档内容'], ['fetch', '读取本次批准的网站内容'], ['fetch_local', '读取本机页面'], ['original', '保留并读取你交给这个插件的原文件']] as const) {
     if (effects.materials?.includes(effect)) add('materials:' + effect, reason);
   }
-  return rows.map(row => ({ ...row, required: false }));
+  return rows;
 }
 
 export interface SandboxManifestInput {
@@ -133,11 +114,6 @@ export interface SandboxManifestInput {
   upgradeCompatibility?: PluginManifest['upgrade_compatibility'];
   /** A package's own declaration, for one whose contract says nothing of states; a contract that does is the only source (SMP-11). */
   stateMachines?: PluginManifest['state_machines'];
-  /**
-   * Where the plugin runs: absent for a project, `{ scope: "home" }` for one instance every project shares (BL-628). A published package
-   * writes its checked target scope. Whether the Home takes it is the install's to decide (S-80), not the form's.
-   */
-  runtime?: PluginManifest['runtime'];
   /** Optional scene declared by this plugin for memory classification and Skill binding (`memory_scene`). */
   memoryScene?: PluginManifest['memory_scene'];
   /** The icon of the plugin's page in the navigation; absent means the Host's default. */
@@ -153,32 +129,32 @@ export interface SandboxManifestInput {
   stageTitleText?: TextRef;
   /** Optional localized permission reasons keyed by permission name; defaults to `contract.permission_reasons`. */
   permissionReasons?: Readonly<Record<string, TextRef>>;
-  /** The author chooses only version/schema; the store and read/write names are deterministic platform output. */
-  homeDatabase?: Pick<HomePluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
+  /**
+   * The package's own library in each partition (`databases.partition`, `sdk.database`, batch 109-3). The author chooses only version and schema;
+   * the store and read/write names are deterministic platform output. A package declares this or `projectDatabase`, not both.
+   */
+  partitionDatabase?: Pick<PartitionPluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
   projectDatabase?: Pick<PluginDatabaseDeclaration, 'version' | 'schema' | 'upgrades'>;
   connections?: PluginManifest['connections'];
   ownerFiles?: readonly PluginOwnerFileEntry[];
+  /** Other plugins it relies on in the same partition; one marked `enable_with` is enabled with it where it is installed (V9, batch 109-3). */
+  dependencies?: PluginManifest['dependencies'];
 }
 
 function sandboxResources(input: SandboxManifestInput): Pick<PluginManifest, 'databases' | 'connections' | 'owner_files'> {
-  const { effects, homeDatabase, projectDatabase, connections, ownerFiles } = input;
+  const { effects, partitionDatabase, projectDatabase, connections, ownerFiles } = input;
   const refuse = (message: string): never => { throw pluginErrors.declaration_invalid('沙箱资源：' + message); };
-  if (!!homeDatabase !== !!effects?.homeDatabase?.length || projectDatabase && !effects?.projectDatabase?.length || !!connections !== !!effects?.connections?.length || !!ownerFiles !== !!effects?.ownerFiles?.length) {
+  if (!!partitionDatabase !== !!effects?.database?.length || projectDatabase && !effects?.projectDatabase?.length || !!connections !== !!effects?.connections?.length || !!ownerFiles !== !!effects?.ownerFiles?.length) {
     refuse('库、连接槽和文件条目必须与操作实际声明的 effects 一致');
   }
-  if (homeDatabase && input.runtime?.scope !== 'home') refuse('Home 库只给 Home 范围的包');
-  const dualInstance = input.runtime?.scope === 'home' && input.runtime.dual_instance === true;
-  if (projectDatabase && input.runtime?.scope === 'home' && !dualInstance) refuse('Home 范围的包没有项目库');
-  if (dualInstance && input.contract?.operations.some(op => op.effects.projectDatabase?.length && (op.effects.homeDatabase?.length || op.effects.modelSettings?.length || op.effects.imageGeneration?.length))) {
-    refuse('双实例包的单个操作不能同时声明项目库与 Home 专属效果（homeDatabase、modelSettings、imageGeneration）');
-  }
+  if (partitionDatabase && projectDatabase) refuse('分区独立库与项目库只能声明一个');
   const storeName = 'sbxdb-' + createHash('sha256').update(input.pluginId).digest('hex').slice(0, 32);
   const library = (scope: Pick<PluginDatabaseDeclaration, 'schema' | 'version' | 'upgrades'>, read_permission: string, write_permission: string) => ({
     store_name: storeName, version: scope.version, schema: scope.schema, read_permission, write_permission,
     ...(scope.upgrades === undefined ? {} : { upgrades: scope.upgrades }),
   });
-  const databases = homeDatabase || projectDatabase ? {
-    ...(homeDatabase ? { home: library(homeDatabase, HOME_READ, HOME_WRITE) } : {}),
+  const databases = partitionDatabase || projectDatabase ? {
+    ...(partitionDatabase ? { partition: library(partitionDatabase, 'storage:private', 'storage:private') } : {}),
     ...(projectDatabase ? { project: library(projectDatabase, 'storage:private', 'storage:private') } : {}),
   } : undefined;
   const resources: Pick<PluginManifest, 'databases' | 'connections' | 'owner_files'> = {
@@ -226,22 +202,16 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     input = { ...input, effects: effectsFromContract(input.contract) };
   }
   assertSandboxUpgradeValidator(sandboxUpgradeFields(input), input.contract);
-  const source = input.contract?.home_source;
-  if (source !== undefined && (!source || typeof source !== 'object' || Object.keys(source).some(key => !['integrations', 'connection_services', 'source_presentations'].includes(key)) || !source.integrations?.length || !source.connection_services?.length || input.runtime?.scope !== 'home' || !input.runtime.dual_instance)) {
-    throw pluginErrors.declaration_invalid('个人来源须在双实例应用的 Home 登记一个来源和它的连接服务');
-  }
-  const appEffects = source && input.contract ? effectsFromContract({ ...input.contract, operations: input.contract.operations.filter(op => !isSandboxSourceOperation(op.id)) }) : input.effects;
   const { contribution_id: uiId } = sandboxUiDeclaration(input);
   const stateMachines = input.contract?.state_machines === undefined ? input.stateMachines : contractStateMachines(input.contract);
   if (input.effects?.background?.length && !input.contract) throw pluginErrors.declaration_invalid('后台操作需要完整合同来派生动作');
   const actionIdentity = input.actionIdentity ?? { buildId: sandboxPackageBuildId(input.pluginId, input.publisher.signature), version: 1 };
   const scenes = input.contract ? sandboxScenes(input.contract, actionIdentity.buildId) : [];
-  if (scenes.length && input.runtime?.scope === "home" && !input.runtime.dual_instance) throw pluginErrors.declaration_invalid("判断场景需要项目实例");
   const actions = input.contract && (input.contract.agent_scenario !== undefined || input.contract.presentation !== undefined || input.contract.settings_entries !== undefined || input.contract.read_groups !== undefined || input.contract.operations.some(operation =>
     operation.effects.scenes?.length || operation.background_job || operation.effects.background?.length || operation.external !== undefined || operation.read_protocol !== undefined || operation.action_protocol !== undefined || operation.trusted_review !== undefined
     || operation.start !== undefined || operation.title_text !== undefined || operation.description_text !== undefined))
     ? sandboxOperationActions({ contract: input.contract, ...actionIdentity,
-      title: input.name, scope: input.runtime?.scope === 'home' ? 'home' : 'project', dualInstance: input.runtime?.scope === 'home' && input.runtime.dual_instance === true,
+      title: input.name, scope: 'project',
       upgradeOperation: sandboxUpgradeOperation(sandboxUpgradeFields(input)), hasProjectDatabase: !!input.projectDatabase }) : undefined;
   const products = input.contract?.artifact_types?.map(type => {
     if (!type || Object.keys(type).some(key => !['artifact_type_id','schema_version','title','preview_operation','searchable_fields'].includes(key)) || !input.contract?.operations.some(op => op.id === type.preview_operation && op.read_protocol?.kind === 'artifact_preview')) throw pluginErrors.declaration_invalid('成果类型需要声明自己的预览操作');
@@ -249,7 +219,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
       preview: { capability_id: sandboxActionId(actionIdentity.buildId, type.preview_operation), version: actionIdentity.version },
       ...(type.searchable_fields ? { searchable_fields: type.searchable_fields } : {}) };
   }) ?? [];
-  if (products.length && (!input.effects?.artifacts?.includes('write') || input.runtime?.scope === 'home' && !input.runtime.dual_instance)) throw pluginErrors.declaration_invalid('成果发布需要项目实例和成果写入权限');
+  if (products.length && !input.effects?.artifacts?.includes('write')) throw pluginErrors.declaration_invalid('成果发布需要成果写入权限');
   const readGroups = input.contract?.read_groups?.map(group => ({
     group_id: group.group_id, title: group.title,
     ...(group.title_text === undefined ? {} : { title_text: group.title_text }),
@@ -294,11 +264,10 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     entrypoints: [{ deployment: 'local', entrypoint: './plugin.mjs' }],
     ...sandboxUpgradeFields(input),
     ...(stateMachines === undefined ? {} : { state_machines: stateMachines }),
-    ...(input.runtime ? { runtime: input.runtime } : {}),
     ...(input.memoryScene === undefined ? {} : { memory_scene: input.memoryScene }),
-    ...source,
-    ...sandboxResources({ ...input, effects: appEffects }),
-    permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(appEffects)], permissionReasons),
+    ...(input.dependencies?.length ? { dependencies: input.dependencies.map(dependency => ({ ...dependency })) } : {}),
+    ...sandboxResources(input),
+    permissions: withPermissionReasons([{ permission: 'storage:private', reason: '保存这个插件自己的数据' }, ...sandboxDerivedPermissions(input.effects)], permissionReasons),
     ...(scenes.length ? { action_scenes: scenes } : {}),
     capabilities: { provides: [], consumes: input.presentation ? [PLUGIN_PRESENTATION_CAPABILITY.capability_id] : [] }, artifacts: { produces: products, consumes: [] },
     ...(input.presentation ? { requires: [{ ...PLUGIN_PRESENTATION_CAPABILITY, reason: '此插件需要整页组合与详情渲染器 v1' }] } : {}),
@@ -328,8 +297,8 @@ export interface SandboxIntegrationManifestInput {
 
 /**
  * The Manifest of a sandboxed integration (BL-530): an Integration Plugin with one local entrypoint and the private storage grant, its
- * own services and integrations, the Home as where it runs (`runtime.scope`, as every package of the Home writes it, BL-628), and nothing
- * to show: no route, no view.
+ * own services and integrations, and nothing to show: no route, no view. Like every signed package it is installed in a partition and runs
+ * there (batch 109-3): it writes no `runtime`.
  */
 export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInput): PluginManifest {
   const permissionReasons = input.permissionReasons ?? input.contract?.permission_reasons;
@@ -340,11 +309,9 @@ export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInpu
     entrypoints: [{ deployment: 'local', entrypoint: './plugin.mjs' }],
     ...sandboxUpgradeFields({ upgradesFrom: input.upgradesFrom }),
     ...(input.stateMachines === undefined ? {} : { state_machines: input.stateMachines }),
-    permissions: withPermissionReasons([{ permission: 'storage:private', required: true, reason: '保存这个插件自己的数据' }], permissionReasons),
+    permissions: withPermissionReasons([{ permission: 'storage:private', reason: '保存这个插件自己的数据' }], permissionReasons),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { ...localeFields(input.pluginId, input.contract), contributions: [] },
-    // An integration's sources are the Home's: one registry, which every project's Feed reads (BL-530).
-    runtime: { scope: 'home' },
     connection_services: input.connection_services, integrations: input.integrations,
     ...(input.source_presentations ? { source_presentations: [...input.source_presentations] } : {}),
   };

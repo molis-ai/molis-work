@@ -2,12 +2,10 @@ import { pluginSyncDatabaseDeclaration } from './plugin-sync-database.js';
 import { pluginErrors, type HomePluginDatabaseDeclaration, type PluginDefinition, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InstalledLibraryOwner } from "./installed-plugin-libraries.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { assertProjectRowsEntries, sandboxRefusal } from "./plugin-project-rows.js";
 
 /** A plugin on the Host's start list; the library in the Home it is given, if any, is the one its Manifest declares (`databases.home`). */
 interface PluginDatabaseEntry {
   readonly definition: PluginDefinition;
-  readonly dual_instance?: true;
 }
 
 /** A plugin library's name: one directory of the Home. */
@@ -23,19 +21,14 @@ export const PLUGIN_LIBRARY_NAME = /^[a-z][a-z0-9-]*$/u;
  * plugin's) or any other entry of the Home (`config`, `agent-runtime`, another plugin's store, ...) is refused. It is the same service as the
  * Home-level instances have (`openPluginDatabase`). Sandboxed definitions and platforms that reach no Home cannot be given one.
  */
-export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], home: PluginPlatformHome | null, scope: "home" | "project"): void {
-  assertProjectRowsEntries(entries, scope);
+export function assertDatabaseEntries(entries: readonly PluginDatabaseEntry[], home: PluginPlatformHome | null): void {
   const taken = new Set<string>();
-  for (const { definition, dual_instance } of entries) {
+  for (const { definition } of entries) {
     const rawDatabase = definition.manifest.databases?.home;
     const database = rawDatabase && pluginSyncDatabaseDeclaration(definition.manifest, rawDatabase);
     if (!database) continue;
     const id = definition.manifest.plugin_id;
-    // A signed dual-instance sandbox package's Home library belongs exclusively to its Home half; the project half never opens it.
-    if (definition.execution === "sandbox" && scope === "project" && definition.manifest.runtime?.scope === "home" && definition.manifest.runtime.dual_instance === true) continue;
     if (definition.execution === "sandbox") throw new Error(`沙箱插件 ${id} 不能有 Home 库：库是宿主进程里的服务，沙箱里的代码拿不到`);
-    // The Host has already recognized this project half; with no Home it receives only project services, never a Home handle.
-    if (home === null && scope === "project" && dual_instance) continue;
     if (home === null) throw new Error(`插件 ${id} 声明了 Home 库，但这个插件平台没有 Home`);
     const name = database.store_name;
     if (!PLUGIN_LIBRARY_NAME.test(name)) throw new Error(`库名 ${JSON.stringify(name)} 必须是一个目录名（小写字母开头，只含小写字母、数字和连字符）`);
@@ -75,10 +68,6 @@ export function homeLibraryFor(definition: PluginDefinition, given: HomePluginDa
   if (declared === undefined) return undefined;
   // Sandbox definitions use the installed owner even when a start list gives an unrelated native binding.
   if (given !== undefined && definition.execution !== "sandbox") return { declaration: pluginSyncDatabaseDeclaration(definition.manifest, given) };
-  if (declared.project_rows && definition.execution === "sandbox") throw sandboxRefusal(definition);
-  if (declared.project_rows) {
-    throw pluginErrors.declaration_invalid(`插件 ${id} 声明了 project_rows：启动名单之外的 Home 库还不能由平台按项目删（BL-620）`);
-  }
   if (record === null || record.plugin_id !== id) {
     throw pluginErrors.declaration_invalid(`插件 ${id} 声明了 Home 库 ${declared.store_name}，但没有它的安装记录：库的发布者取自安装记录`);
   }

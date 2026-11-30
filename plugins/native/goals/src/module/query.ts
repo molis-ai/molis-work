@@ -37,9 +37,9 @@ export class GoalsQueryService implements GoalsQueryApi {
 
   listActivePolicyBindings(projectId: string, goalId?: string) { return this.#repository.listActivePolicyBindings(projectId, goalId); }
   listPolicyHistory(projectId: string) { return this.#repository.listPolicyHistory(projectId); }
-  listWorkEventGoalLinks(projectId: string) { return this.facts.listWorkEventGoalLinks(projectId); }
-  listDependencies(projectId: string, goalId: string) { return this.facts.listDependencies(projectId, goalId); }
-  activeReplacement(projectId: string, goalId: string) { return this.facts.activeReplacement(projectId, goalId); }
+  listWorkEventGoalLinks() { return this.facts.listWorkEventGoalLinks(); }
+  listDependencies(goalId: string) { return this.facts.listDependencies(goalId); }
+  activeReplacement(goalId: string) { return this.facts.activeReplacement(goalId); }
 
   getBoard(projectId: string): GoalsBoardRecord | null {
     return this.#repository.getBoard(projectId);

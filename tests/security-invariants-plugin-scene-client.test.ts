@@ -45,7 +45,7 @@ function probe(short: string, options: ProbeOptions = {}) {
   const wait = define("wait", "command", "concurrent"), serial = define("serial", "command"), look = define("look", "query");
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: grants.map(permission => ({ permission, required: true, reason: "用自己的场景" })),
+    permissions: grants.map(permission => ({ permission, reason: "用自己的场景" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [wait, serial, look],
     ...(hasScene ? { action_scenes: [scene] } : {}), upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const attempt = (input: StepInput) => {

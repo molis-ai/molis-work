@@ -2,17 +2,19 @@ import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-w
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { grantPartitionFixture } from "./home-runtime.js";
 
 interface Input { url?: string; key?: string; max?: number }
 
 /**
- * A Home plugin that uses the three material services beyond `materials:read` and `materials:fetch`: `materials:fetch_local` (read a
+ * A plugin that uses the three material services beyond `materials:read` and `materials:fetch`: `materials:fetch_local` (read a
  * page on this machine), `materials:original` (keep and re-read the file the person gave the Host's entry in an import). Every action
  * declares only the permission its service needs, in a concurrent action, as the Runtime requires. Its routes are the real HTTP entry
- * an import goes through; `forge` is a plugin that tries to put a file on the call itself. `required` makes every permission one the
- * installation needs, so a project-level fixture starts with them granted.
+ * an import goes through; `forge` is a plugin that tries to put a file on the call itself. Installed, it holds every permission it
+ * declares (install means grant, batch 109: a Manifest permission no longer says `required`).
  */
-export function localOriginalProbe(name = "localoriginal", options: { permissions?: string[]; version?: string; required?: boolean } = {}) {
+export function localOriginalProbe(name = "localoriginal", options: { permissions?: string[]; version?: string } = {}) {
   const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[]): ActionDefinition<Input, unknown> => ({
@@ -40,7 +42,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   const definition: PluginDefinition = { manifest: {
     schema_version: 1, host_api_version: 1, plugin_id: id, version: options.version ?? "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `local-original-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: permissions.map(permission => ({ permission, required: options.required === true || permission === "storage:private", reason: "本机页面与原始文件测试声明" })),
+    permissions: permissions.map(permission => ({ permission, reason: "本机页面与原始文件测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,
     routes: [route("claim", "POST"), route("claim-get", "GET"), route("forge", "POST")],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] },
@@ -65,11 +67,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   return { id, name, definition, permissions, contexts, local, source, claim, original, release, behavior };
 }
 
-/** Grants every permission the probe declares, as the person would, and starts it again with them. */
-export async function grantLocalOriginal(host: MolisWorkLocalHost, probe: ReturnType<typeof localOriginalProbe>) {
-  const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, probe.permissions);
-  await platform.supervisor.restart(probe.id);
-  return { platform, install: platform.runtime.get(install.install_id) };
+/** Grants every permission the probe declares in one project's partition (where it runs since batch 109-3), as the person would, and starts it again with them. */
+export function grantLocalOriginal(host: MolisWorkLocalHost, space: { project_id: string; reference: LocalHostProjectReference }, probe: ReturnType<typeof localOriginalProbe>) {
+  return grantPartitionFixture(host, space, probe.id, probe.permissions);
 }

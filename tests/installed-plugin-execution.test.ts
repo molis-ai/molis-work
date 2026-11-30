@@ -285,7 +285,7 @@ for (const mode of ['cancelled', 'revoked'] as const) test(`PLIB-10 S-18 an inst
     declaration: () => ({ manifest: definition.manifest }), granted: () => effects.capabilities }), capabilities: catalog });
   // The installed definition as the Host builds it, with the tables a release's Manifest will declare once the creator writes them.
   const definition: PluginDefinition = { ...generated, manifest: { ...generated.manifest, databases: { project: tables },
-    permissions: [...generated.manifest.permissions, ...[tables.read_permission, tables.write_permission].map(permission => ({ permission, required: true, reason: '读写自己的表' }))] } };
+    permissions: [...generated.manifest.permissions, ...[tables.read_permission, tables.write_permission].map(permission => ({ permission, reason: '读写自己的表' }))] } };
   const count = () => Number((store.db.prepare('SELECT count(*) AS n FROM sbxtables_notes').get() as { n: number }).n);
   let withdraw = () => {};
   try {

@@ -80,7 +80,7 @@ function refusedWith(code: string): (error: unknown) => boolean {
 
 const storedRows = (db: SqliteDatabase) => db.prepare("SELECT workspace_id, canonical_path, realpath_verified FROM workspaces ORDER BY workspace_id").all() as Array<{ workspace_id: string; canonical_path: string; realpath_verified: number }>;
 
-test("SSC-20 a new project has its default output directory: no path in the catalog, the folder under this Home's outputs, ok before it is made", () => {
+test("SSC-20 a new project has its default output directory: no path in the catalog, the folder under this Home's outputs, not created, never missing, before it is made", () => {
   withHome(env => {
     const id = env.create("甲");
     const directories = env.projects.query.projectDirectories(id);
@@ -89,7 +89,7 @@ test("SSC-20 a new project has its default output directory: no path in the cata
     assert.deepEqual(output!.roles, ["output"]);
     assert.equal(output!.canonical_path, join(env.outputs, id));
     assert.equal(output!.display_name, "默认输出目录");
-    assert.equal(output!.state, "ok", "a default output directory that is not made yet is not missing");
+    assert.equal(output!.state, "not_created", "a default output directory that is not made yet is not missing: it is not created yet");
     assert.equal(existsSync(env.outputs), false, "registering a project makes no folder");
     const firstEvent = (env.db.prepare("SELECT event_id FROM project_events WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1").get(id) as { event_id: string }).event_id;
     assert.equal(output!.workspace_id, projectOutputWorkspaceId(projectOutputHash(id, firstEvent)));

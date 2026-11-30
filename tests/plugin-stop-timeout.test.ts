@@ -10,7 +10,8 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
-import { grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { homeProbe } from "./fixtures/home-runtime.js";
+import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
 /*
  * BL-367 (specs/visual-ui-experience/work-items/batch27-runtime-contracts/spec.md): the Host waits PLUGIN_STOP_HOOK_MS (2 s, user
@@ -52,24 +53,35 @@ function hanging() {
   return { entered, settle: () => settle, hook: () => new Promise<void>((resolve, reject) => { entered.push(performance.now()); settle = { resolve, reject }; }) };
 }
 
-test("B27-STOP-01 B27-STOP-04 a Home plugin whose stop hook never returns is disabled over HTTP after the time limit, logged once, not a failure", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("stophang"), lines = timeoutLines(t), crashes = unhandled(t), hang = hanging();
-  const { host, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  const { install } = await grantHomeProbe(host, probe);
+/**
+ * A probe served in a project's partition, where every plugin runs since batch 109-3 (no Home runtime runs an ordinary plugin), granted what it
+ * declares. A Host fixture has no person's switch in a project (that door is a signed package's), so `disable` switches its instance off the
+ * way that door does (the supervisor stops restarting it, the Runtime stops it) and `enable` switches it on again.
+ */
+async function partitionStop(t: TestContext, probe: ReturnType<typeof homeProbe>) {
+  const f = await servePartition(t, [probe.definition], {}, "Stop timeout");
+  const { platform, install } = await f.grant(probe);
   const route = (operation: string) => `/api/plugins/${probe.id}/${operation}`;
+  const disable = async () => { platform.supervisor.revoke(probe.id); await platform.runtime.stop(install.install_id); };
+  const enable = async () => { assert.equal((await platform.supervisor.enable(probe.id)).status, "running"); };
+  return { ...f, platform, install, route, disable, enable, record: () => platform.runtime.get(install.install_id) };
+}
+
+test("B27-STOP-01 B27-STOP-04 a partition plugin whose stop hook never returns is switched off after the time limit, logged once, not a failure", { timeout: 60_000 }, async t => {
+  const probe = homeProbe("stophang", undefined, "project"), lines = timeoutLines(t), crashes = unhandled(t), hang = hanging();
+  const { space, request, install, route, disable, enable, record: current } = await partitionStop(t, probe);
   assert.equal((await request(route("save"), { method: "POST", body: { text: "kept" } })).status, 200);
   const old = probe.contexts.at(-1)!;
   probe.behavior.stop = hang.hook;
-  const { value: disabled, ms } = await watched("Home 停用", request(route("disable"), { method: "POST", body: {} }));
-  assert.equal(disabled.status, 200, "停用照常完成");
+  const { ms } = await watched("项目里停用", disable());
   assert.ok(ms >= PLUGIN_STOP_HOOK_MS - 50, `宿主等了期限（${Math.round(ms)} 毫秒）`);
   assert.equal(hang.entered.length, 1, "钩子进去过一次");
-  const record = host.homePlugins!.installation(probe.id)!;
+  const record = current();
   assert.deepEqual([record.state, record.last_error_code, record.recovery_count], ["disabled", null, 0], "超时不是故障：不记错误码、不占恢复额度");
   assert.notEqual((await request(route("state"))).status, 200, "旧实例的路由不再答");
   assert.equal(old.services!.storage!.get("note"), undefined, "旧服务在停之后什么都不做（BL-411）");
   assert.deepEqual(lines().map(entry => [entry.level, entry.area, entry.fields]), [["warn", "plugins", { code: "plugin.stop_timeout", plugin_id: probe.id,
-    install_id: install.install_id, installation_generation: old.installation_generation, scope: "home", timeout_ms: PLUGIN_STOP_HOOK_MS }]],
+    install_id: install.install_id, installation_generation: old.installation_generation, scope: "project", timeout_ms: PLUGIN_STOP_HOOK_MS }]],
     "一行，只有 id 和数字");
 
   // The late hook settling (a rejection here) reaches nothing: no unhandled rejection, no second line, no change to the record.
@@ -78,25 +90,23 @@ test("B27-STOP-01 B27-STOP-04 a Home plugin whose stop hook never returns is dis
   assert.deepEqual(crashes, []);
   assert.equal(lines().length, 1);
   probe.behavior.stop = async () => {};
-  assert.equal((await request(route("enable"), { method: "POST", body: {} })).status, 200, "再启用开出新的激活");
-  assert.equal(host.homePlugins!.installation(probe.id)!.state, "running");
-  assert.deepEqual(await (await request(route("state"))).json(), { value: "kept", project_id: null }, "数据按原规则保留，新激活能读");
+  await enable();
+  assert.equal(current().state, "running", "再启用开出新的激活");
+  assert.deepEqual(await (await request(route("state"))).json(), { value: "kept", project_id: space.project_id }, "数据按原规则保留，新激活能读");
 });
 
 test("B27-STOP-04 controls: a hook that returns in time logs nothing; one that throws in time keeps the existing failure path", { timeout: 60_000 }, async t => {
-  const probe = homeProbe("stopcontrol"), lines = timeoutLines(t);
-  const { host, request } = await serveHomeRuntime(t, { pluginFixtures: { home: [probe.definition] } });
-  await grantHomeProbe(host, probe);
-  const route = (operation: string) => `/api/plugins/${probe.id}/${operation}`;
+  const probe = homeProbe("stopcontrol", undefined, "project"), lines = timeoutLines(t);
+  const { disable, enable, record } = await partitionStop(t, probe);
   probe.behavior.stop = () => new Promise<void>(resolve => { setTimeout(resolve, 100); });
-  assert.equal((await watched("按时返回的停用", request(route("disable"), { method: "POST", body: {} }))).value.status, 200);
-  assert.deepEqual([host.homePlugins!.installation(probe.id)!.state, host.homePlugins!.installation(probe.id)!.last_error_code], ["disabled", null]);
+  await watched("按时返回的停用", disable());
+  assert.deepEqual([record().state, record().last_error_code], ["disabled", null]);
   assert.equal(lines().length, 0, "按时返回不写超时");
   probe.behavior.stop = async () => {};
-  assert.equal((await request(route("enable"), { method: "POST", body: {} })).status, 200);
+  await enable();
   probe.behavior.stop = async () => { throw new Error("清理失败"); };
-  await watched("按时抛错的停用", request(route("disable"), { method: "POST", body: {} }));
-  const failed = host.homePlugins!.installation(probe.id)!;
+  await watched("按时抛错的停用", disable());
+  const failed = record();
   assert.equal(failed.last_error_code, "plugin.executor_failed", "按时抛错照原路径记故障");
   assert.equal(lines().length, 0, "也不是超时");
 });

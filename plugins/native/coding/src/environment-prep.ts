@@ -1,4 +1,5 @@
-import { workspaceReadActions, writerDirectoryCapabilities } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CodingBeforeWrite } from "./route-entry.js";
 import { codingActionControl } from "./route-entry.js";
@@ -48,7 +49,10 @@ async function inspectGitSummary(
   workspaceId: string,
   control: ControlArg,
 ): Promise<{ isGitRepo: boolean; branch: string | null; headCommit: string | null; dirtyCount: number; conflictedCount: number; merging: boolean } | null> {
-  const git = await actions.invoke(workspaceReadActions.git, { workspace_id: workspaceId, kind: "summary" }, control);
+  // Without Git the folder reads as no repository: the environment is still checked, with no branch and no worktrees.
+  const notRepository = { isGitRepo: false, branch: null, headCommit: null, dirtyCount: 0, conflictedCount: 0, merging: false };
+  if (!gitAnswers(actions, GIT_ACTIONS.inspect)) return notRepository;
+  const git = await actions.invoke(GIT_ACTIONS.inspect, { workspace_id: workspaceId, kind: "summary" }, control);
   if (git.outcome === "summary") {
     return {
       isGitRepo: true,
@@ -60,7 +64,7 @@ async function inspectGitSummary(
     };
   }
   if (git.outcome !== "not-a-repository") return null;
-  return { isGitRepo: false, branch: null, headCommit: null, dirtyCount: 0, conflictedCount: 0, merging: false };
+  return notRepository;
 }
 
 interface RootInspection {
@@ -142,9 +146,9 @@ export async function inspectCodingEnvironment(
     const root = await inspectRootDirectory(actions, workspaceId, control);
     if (!root) return unavailable();
 
-    // A non-repository or a repository with no first commit cannot have Host-created worktrees.
-    const listed = gitInfo.isGitRepo && gitInfo.headCommit
-      ? await actions.invoke(writerDirectoryCapabilities.list, { workspace_id: workspaceId }, control) : [];
+    // A non-repository, a repository with no first commit, or a project without Git cannot have writers' worktrees.
+    const listed = gitInfo.isGitRepo && gitInfo.headCommit && gitAnswers(actions, GIT_ACTIONS.writersList)
+      ? await actions.invoke(GIT_ACTIONS.writersList, { workspace_id: workspaceId }, control) : [];
     const problemCount = listed.filter(item => Boolean(item.problem)).length;
     const cleanupCount = hasActiveSessionRuns ? 0 : listed.length;
     const worktrees = { active: listed.length, problem_count: problemCount, cleanup_count: cleanupCount };

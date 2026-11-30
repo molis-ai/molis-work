@@ -27,7 +27,7 @@ import { selectionPorts } from '../plugin-builder-surface.js';
 import { captureWebSessionAuthority } from '../web-sessions.js';
 import { LOCAL_PAGE_CSP, readLocalWebBody, sendLocalWebJson } from '../web-http.js';
 import { ensureInstalledPlugins, INSTALLED_MODEL_KEY } from '../installed-plugin-host.js';
-import { capabilityCatalog, type CatalogCapability, type ProjectActions } from '../installed-plugin-catalog.js';
+import { type CatalogCapability, type ProjectActions } from '../installed-plugin-catalog.js';
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackHost } from '@molis-ai/molis-work-contracts/platform/loopback';
 import { hostLog } from "../host-log.js";
@@ -76,7 +76,7 @@ export interface Studio {
   /** The page's own origin; G7 opens the preview on the same local server. */
   origin?: string;
   runners: Map<string, { key: string; runner: Promise<SandboxRunner> }>;
-  catalog(scope?: 'project' | 'home'): Promise<CatalogCapability[]>;
+  catalog(): Promise<CatalogCapability[]>;
   /** Takes back what the studio answers the installed host for its trials. */
   stopTrials(): void;
   /** A proposal's picture from the images plugin (W7). */
@@ -135,11 +135,8 @@ async function openStudio(options: AgentStudioOptions): Promise<Studio> {
   const installed = await ensureInstalledPlugins({ ...options, homeDirectory: home });
   const storage = installed.storage, root = join(home, 'plugin-builder', options.projectId);
   const studio = { storage, root, runners: new Map() } as unknown as Studio;
-  studio.catalog = scope => {
-    if (scope !== 'home') return installed.catalog();
-    if (!options.homeActions || options.homeActions.project_id !== null) throw new Error('当前宿主没有提供个人空间的能力目录');
-    return capabilityCatalog(options.homeActions, options.actorId ?? 'web-user');
-  };
+  // A draft is checked and published for the partition it is made in (batch 109-3): its catalog is that partition's.
+  studio.catalog = () => installed.catalog();
   const models = studioModels(home, storage);
   const execute = <T>(buildId: string, run: () => Promise<T>) => withPassiveSyncExecution(home, options.projectId, BUILDER_PLUGIN_ID, buildId, run);
   const preview = createStudioPreview(options, studio, installed, execute);

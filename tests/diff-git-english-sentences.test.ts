@@ -4,7 +4,7 @@ import test from "node:test";
 
 import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiContribution, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_CLIENT_FACTORY_SCRIPT, headLabel, projectGit, renderGitChanges, sayUpstream } from "@molis-ai/molis-work-plugin-git";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
@@ -37,7 +37,7 @@ test("VUX-40: Diff's path and rename sentences read in English on the English pa
 
   // A Git rename and a mode change keep the paths they name; the notice that the text is the same is English too.
   const renamed = compareChangeSet({ content: { workspace: WS, path: ["new name.sh"], before_exists: true, after_exists: true, before: "echo\n", after: "echo\n",
-    source: { kind: "comparison", comparison_id: "x" }, git: { before_mode: "100644", after_mode: "100755", previous_path: ["old name.sh"] } },
+    source: { kind: "comparison", comparison_id: "x" }, file_meta: { before_mode: "100644", after_mode: "100755", previous_path: ["old name.sh"] } },
   source_plugin_id: "io.molis.work.git", content_version: 3 });
   assert.deepEqual(renamed.metadata_changes, ["重命名：old name.sh → new name.sh", "文件权限：新增执行权限（100644 → 100755）", "正文未改变"]);
   const english = shown("en", renamed).replace(/<[^>]*>/g, "");

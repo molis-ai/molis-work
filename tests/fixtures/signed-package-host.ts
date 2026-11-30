@@ -13,6 +13,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { PluginRuntime, PluginSupervisor, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, handlePluginTrustHttp, molisWorkHostProjectReference,
   pluginControlActions, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PACKAGE_PLUGIN_ID, type PackageFiles } from "./sandbox-package.js";
 
 // A project of the demo Home with a Host that installs signed packages as the person does (preview, then confirm): shared by the tests of S-84 (install,
@@ -47,10 +48,26 @@ export function observeSignedPackageLifecycle(t: TestContext) {
   return () => { assert.ok(runtime && supervisor, "the signed project package started under its production owners"); return { runtime, supervisor }; };
 }
 
-export async function installedPackageHost() {
+/**
+ * `catalog`: the demo project is one the Home's project catalog holds, as every project of a real Home is, and the Host reads the catalog,
+ * so what a partition enables and what the person switched off there (`partition_plugins`) is kept across a restart (batch 109-3, user
+ * decision 2026-11-28). Without it the project is a library the catalog has no record of: every installation is there and no switch-off is
+ * remembered, which is enough for a case that never restarts.
+ */
+export async function installedPackageHost(options: { catalog?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), "publisher-revoke-"));
-  let host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const databasePath = join(home, "project.sqlite"); seedDemoBoard(databasePath);
+  let databasePath = join(home, "project.sqlite");
+  if (options.catalog) {
+    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+    try { databasePath = (await catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })).project.database_path; } finally { catalog.close(); }
+  }
+  const open = () => {
+    const opened = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    if (options.catalog) opened.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    return opened;
+  };
+  let host = open();
+  if (!options.catalog) seedDemoBoard(databasePath);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
   const person = { ...caller, permissions: PLUGIN_INSTALL_PERMISSIONS, user_action: { source: "management" as const, conversation_ref: "s86:install", message_ref: "s86:confirm" } };
   const install = async (bundle: PluginPackageBundle) => {
@@ -105,8 +122,8 @@ export async function installedPackageHost() {
   const data = (installId: string) => host.withProject(reference, runtime => new SqlitePluginPrivateStorage(runtime.store.db).snapshotInstallationData(installId));
   return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
-    async reopen() { await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); },
-    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home), installInProject: async () => undefined, installInHome: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
+    async reopen() { await host.close(); host = open(); },
+    service: () => new PluginInstallService({ ledger: new HomeConsentLedger(home), packages: new SandboxPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }

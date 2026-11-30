@@ -151,9 +151,9 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
     }
     // A Git or worktree operation a plugin started has no round to return a comment to.
     const hostOperation = row();
-    hostOperation.request = { ...hostOperation.request, plugin_id, run: null, kind: "tool-operation",
-      operation: { operation_id: "op-1", workspace_id: "main", kind: "git-worktree" },
-      document: { kind: "tool-operation", tool: "git-worktree-create", summary: "创建独立工作树", fields: [] } };
+    hostOperation.request = { ...hostOperation.request, plugin_id, run: null, kind: "operation",
+      operation: { operation_id: "op-1", workspace_id: "main", kind: "git-worktree", writes_workspace: false, directory: "/main", plugin_text: { literal: "Coding" } },
+      document: { kind: "operation", title_text: { literal: "Create a worktree" }, action_text: { literal: "创建独立工作树" }, fields: [] } };
     assert.doesNotMatch(renderAgentReviewSurface({ rows: [hostOperation], primitives: p }), feedback, plugin_id);
   }
 });
@@ -246,15 +246,21 @@ test('current decisions precede collapsed history without hiding execution failu
   assert.match(html,/changed after preview/);
 });
 
-test('Git unknown results show a separate recovery entry, and content equality never reads as successful execution', async () => {
+test('a plugin operation with an unknown result shows a separate recovery entry, and content equality never reads as successful execution', async () => {
   const { renderAgentReviewRecovery } = await import('@molis-ai/molis-work-app-workbench');
   const item = row({ receipt: receipt({ effect_uncertain: '回执不可读' }) });
-  item.request.kind = 'git-index'; item.request.run = null;
-  item.request.operation = { kind: 'git-index', operation_id: 'op', workspace_id: 'w' };
-  item.request.document = { kind: 'git-index', action: 'stage', workspace_name: 'workspace', files: [{ path: 'note', before_text: 'before', after_text: 'after', before_mode: '100644', after_mode: '100644' }] };
+  item.request.kind = 'file-changes'; item.request.run = null;
+  const operation = { kind: 'git-index', operation_id: 'op', workspace_id: 'w', writes_workspace: true, directory: '/w', plugin_text: { literal: '<Git>' } };
+  item.request.operation = operation;
+  item.request.document = { kind: 'file-changes', title_text: { literal: 'Staged changes' }, action_text: { literal: 'Stage these' }, files: [{ path: 'note', before_text: 'before', after_text: 'after', before_mode: '100644', after_mode: '100644' }] };
+  // Without a declared reconcile action there is nothing to check against: no entry is offered.
+  assert.doesNotMatch(renderAgentReviewSurface({ rows: [item], primitives: p }), /data-agent-review-inspect/);
+  item.request.operation = { ...operation, reconcile_action: { capability_id: 'git.reconcile', version: 1 } };
   const html = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(html, /data-agent-review-inspect/); assert.doesNotMatch(html, /data-agent-review-approve/);
-  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true, files: [{ path: '<note>', text: '<img src=x>', mode: '100644' }] }, can_confirm_not_happened: false, message: '仍需原执行回执' }, p.escape);
+  // S-review-decision-provenance: the card names the plugin it is from, by the name the platform recorded, escaped as data.
+  assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
+  const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
   assert.match(recovery, /data-review-confirm-not disabled/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   item.receipt = receipt({ effect_error: '原操作未发生', reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });

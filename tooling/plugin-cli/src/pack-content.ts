@@ -18,6 +18,7 @@ export interface PackContentOptions {
   version: string;
   publisherId: string;
   publisherKeyId: string;
+  /** `home`: the person's own Skill pack, a member of every partition (user decision 2026-11-28). Only `pack-content` takes it. */
   scope?: 'project' | 'home';
   upgradesFrom?: string[];
   nameText?: PluginManifest['name_text'];
@@ -90,7 +91,11 @@ export async function contentDraftFromFolder(directory: string, options: Omit<Pa
   return { ...draft, files };
 }
 
-/** The publishing choices `pack-content` takes; the Manifest is written from them and from the Skills, never taken from the author. */
+/**
+ * The publishing choices `pack-content` takes; the Manifest is written from them and from the Skills, never taken from the author.
+ * `--scope home` packs the person's own Skill pack, installed once and a member of every partition (user decision 2026-11-28); a Skill-only
+ * content package is the only kind that may ask for it.
+ */
 export function contentPackOptions(args: readonly string[]): PackContentOptions {
   const allowed = new Set(['plugin-id', 'name', 'version', 'publisher-id', 'publisher-key-id', 'scope', 'compatible-from']);
   const fields = new Map<string, string>();

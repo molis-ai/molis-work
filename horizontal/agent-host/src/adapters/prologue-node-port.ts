@@ -16,7 +16,7 @@ import { GATEWAY_TOOLS, HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createCollaborationHost, readyStep, sessionBlock, type ContinuationStarts, type DispatchChecks } from "./prologue-collaboration.js";
 import { createPrologueImageIntake } from "./prologue-images.js";
-import { createPrologueGitReviews, GIT_REVIEW_RULE } from "./prologue-git.js";
+import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./prologue-plugin-operations.js";
 import { MAX_BROADCAST } from "./prologue-messages.js";
 import { workPaths } from "./prologue-project-work.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
@@ -86,8 +86,8 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
       { source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name: GATEWAY_TOOLS.change } },
       // A reversible change the person lets run without asking: the gateway itself refuses any other change on this tool.
       { source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name: GATEWAY_TOOLS.direct } },
-      // Host-initiated Git reviews (index, worktree, integration, operations) always stop for explicit person approval.
-      GIT_REVIEW_RULE,
+      // A plugin's declared reviewed operations (`services.reviews`) always stop for explicit person approval.
+      PLUGIN_OPERATION_REVIEW_RULE,
       // A suggestion, a delegated work, a memory: recorded under the Host's own rules and limits, as before, without asking.
       ...HOST_GOVERNED_TOOLS.map(name => ({ source: "runtime" as const, effect: "allow" as const, match: { what: "tool" as const, name } })),
       // The side panel's browser: looking is allowed, every action asks, the person's standing site decisions apply.
@@ -96,14 +96,14 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, host: Nod
   });
 }
 
-/** Git index reviews, their decisions kept encrypted in the Host's store. Only when the Host owns a review queue. */
-export function createNodeGitReviews(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
+/** Plugins' reviewed operations, their decisions kept encrypted in the Host's store. Only when the Host owns a review queue. */
+export function createNodePluginOperations(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
   if (!options.reviewQueue) return undefined;
-  const kind = `molis-git-review-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
+  const kind = `molis-plugin-operation-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
   const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> },
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
-    if (record?.tombstoned || !record && !decided) throw new Error("原 Git 审查记录不可读取");
+    if (record?.tombstoned || !record && !decided) throw new Error("原插件操作的审查记录不可读取");
     // An explicit reconciliation uses the already restored decision, including
     // when the optional old projection never committed. No source is inferred here.
     const original = decided ? undefined : await host.storage.readSecure({ kind, id });
@@ -114,8 +114,8 @@ export function createNodeGitReviews(options: PrologueNodeAdapterOptions, host: 
       await host.storage.commit({ kind, id, expectedVersion: record?.version ?? 0, metadata: { schema: 1 }, secureBody: bytes });
     } finally { original?.fill(0); bytes?.fill(0); }
   };
-  return createPrologueGitReviews({ runtime, queue: options.reviewQueue, decisionStore: decisions,
-    publish: value => stageTextResource(runtime, JSON.stringify(value), "git-index-review"), read: ref => readResource(runtime, ref),
+  return createProloguePluginOperations({ runtime, queue: options.reviewQueue, decisionStore: decisions,
+    publish: value => stageTextResource(runtime, JSON.stringify(value), "plugin-operation-review"), read: ref => readResource(runtime, ref),
     async saveDecision(id, value) {
       const bytes = new TextEncoder().encode(JSON.stringify(value));
       try { await host.storage.commit({ kind, id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: bytes }); }

@@ -38,7 +38,7 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
     escapeHtml: String, translate: (value: string) => value };
   const scope = partitionPluginScope(home, PERSONAL_SPACE_PROJECT_ID, TODO_PLUGIN_ID, installIdentity(definition.manifest));
   // The Host's own build starts it, as the per-partition supervisor does for a registration of this build.
-  const instance = await startPartitionPluginInstance(ports, scope, { definition, trust: HOST_BUILD_TRUST }, installs.db);
+  const instance = await startPartitionPluginInstance(ports, scope, [{ definition, trust: HOST_BUILD_TRUST }], installs.db);
   t.after(async () => {
     try { await instance.stop(); }
     finally { installs.db.close(); store.close(); await rm(home, { recursive: true, force: true }); }

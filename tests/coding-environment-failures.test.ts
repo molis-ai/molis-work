@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -26,7 +27,7 @@ for (const failure of ["binary-template", "large-package", "broken-git-index"] a
     await writeFile(path, failure === "binary-template" ? "LOCAL_URL=\0binary" : failure === "large-package"
       ? JSON.stringify({ name: "fixture", description: "x".repeat(300_000), scripts: { test: "node --test" } }) : "invalid index");
     const publicRead = failure === "broken-git-index"
-      ? await client.invoke(caller, workspaceReadActions.git, { workspace_id: workspaceId, kind: "summary" })
+      ? await client.invoke(caller, gitActions.inspect, { workspace_id: workspaceId, kind: "summary" })
       : await client.invoke(caller, workspaceReadActions.file, { workspace_id: workspaceId, path: [failure === "binary-template" ? ".env.example" : "package.json"], kind: "text" });
     assert.equal(publicRead.outcome, failure === "binary-template" ? "binary" : failure === "large-package" ? "too-large" : "error");
     type State = { sessions: unknown[]; environment_readiness: { workspace_id: string; status: string; [field: string]: unknown } };

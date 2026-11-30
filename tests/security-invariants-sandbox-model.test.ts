@@ -14,9 +14,10 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeStores, hostCompleteText, seedDemoBoard, type HostCompleteText, type HostTextOptions, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { DEFAULT_SANDBOX_LIMITS, MODEL_DATA_CHARS, createSandboxRunner, type SandboxLimits, assertContract, SandboxBroker, SandboxError, modelDeadlines, sandboxServicesFor } from "@molis-ai/molis-work-plugin-sandbox";
-import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { runtimeStore } from "./fixtures/home-sandbox.js";
+import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // S-66 for `services.model` (PG-017 P1): a sandboxed plugin asks the Host's text model through the broker. Three gates in series: the broker (the
 // operation's declared and approved `model` effect, a command for anything that spends the model, the shape of the request), the Host's client (the
@@ -50,7 +51,7 @@ function sandboxedProbe(instructions: readonly InstructionPrompt[]) {
   const state: { behavior: Behavior; model?: PluginModelClient } = { behavior: async () => null };
   const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: PLUGIN_ID, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-sbxmodel" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [{ permission: MODEL_INVOKE, required: false, reason: "让模型把材料压成一句话" }], capabilities: { provides: [], consumes: [] },
+    permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
   const definition: PluginDefinition = { manifest, execution: "sandbox", instructions,
     async start(context) {
@@ -271,7 +272,8 @@ test("S-66 RAC-2032 the longest data with the longest instruction a person can s
 });
 
 
-// RAC-2628: the service RPC is shorter than the original action's held model result. Use the production Home client and storage.
+// RAC-2628: the service RPC is shorter than the original action's held model result. Use the production client and storage of the probe's
+// instance in a partition (batch 109-3: an ordinary plugin runs in each partition, its private values in that partition's library).
 interface RpcRun {
   caller: ActionExecutionContext;
   storage: PluginPrivateStorage;
@@ -279,8 +281,8 @@ interface RpcRun {
   request(options?: { guard?(): Promise<void>; timeout?: number }): Promise<SandboxJson>;
   worker(limits: Pick<SandboxLimits, "operationTimeoutMs" | "serviceTimeoutMs">): Promise<SandboxJson>;
 }
-async function homeModelRpc(t: test.TestContext, reply: HostCompleteText) {
-  const probe = homeProbe("broker-lifetime");
+async function partitionModelRpc(t: test.TestContext, reply: HostCompleteText) {
+  const probe = partitionProbe("broker-lifetime");
   let behavior: (run: RpcRun) => Promise<string> = async () => "unset";
   const start = probe.definition.start!;
   const definition: PluginDefinition = { ...probe.definition, async start(context) {
@@ -316,19 +318,21 @@ async function homeModelRpc(t: test.TestContext, reply: HostCompleteText) {
     }) };
   } };
   const modelCalls: Array<{ prompt: string; options: HostTextRequestOptions }> = [];
-  const f = await serveHomeRuntime(t, { completeText: async (prompt, options = {}) => { modelCalls.push({ prompt, options }); return reply(prompt, options); }, pluginFixtures: { home: [definition] } });
-  const { platform, install } = await grantHomeProbe(f.host, probe);
-  return { ...f, probe, platform, install, modelCalls,
-    invoke: (next: typeof behavior, context: Partial<ActionCallContext> = {}) => { behavior = next; return f.host.homeActionClient().invoke({ ...person(probe.permissions), ...context }, probe.ask, {}); },
-    rows: () => runtimeStore(f.home, db => db.prepare("SELECT * FROM plugin_private_values WHERE install_id = ? ORDER BY item_key").all(install.install_id)),
-    value: async () => (await f.host.homeActionClient().invoke(person(probe.permissions), probe.state, {}) as { value: string | null }).value,
+  const f = await serveHomeRuntime(t, { completeText: async (prompt, options = {}) => { modelCalls.push({ prompt, options }); return reply(prompt, options); }, pluginFixtures: { project: [definition] } });
+  const space = await f.project("Model RPC"), client = f.host.actionClient(space.reference);
+  const { platform, install } = await grantPartitionFixture(f.host, space, probe.id, probe.permissions);
+  const rows = () => { const db = new DatabaseSync(space.database_path, { readOnly: true });
+    try { return db.prepare("SELECT * FROM plugin_private_values WHERE install_id = ? ORDER BY item_key").all(install.install_id); } finally { db.close(); } };
+  return { ...f, probe, platform, install, modelCalls, rows,
+    invoke: (next: typeof behavior, context: Partial<ActionCallContext> = {}) => { behavior = next; return client.invoke({ ...person(probe.permissions, space.project_id), ...context }, probe.ask, {}); },
+    value: async () => (await client.invoke(person(probe.permissions, space.project_id), probe.state, {}) as { value: string | null }).value,
   };
 }
 
 const rpcReply: HostCompleteText = async (_prompt, options = {}) => { await options.beforeDispatch?.(); return "RPC_RESULT"; };
 
 test("S-66 RAC-2628 normal model RPC cleanup preserves its production held result for the action's real storage commit", { timeout: 30_000 }, async t => {
-  const r = await homeModelRpc(t, rpcReply);
+  const r = await partitionModelRpc(t, rpcReply);
   assert.equal(await r.invoke(async ({ request, caller, storage, results }) => {
     const listeners = caller.signal ? getEventListeners(caller.signal, "abort").length : 0;
     assert.deepEqual(await request(), { text: "RPC_RESULT" });
@@ -343,7 +347,7 @@ test("S-66 RAC-2628 normal model RPC cleanup preserves its production held resul
 });
 
 test("S-66 RAC-2628 ordinary provider failure remains recordable after RPC cleanup while authority stands", { timeout: 30_000 }, async t => {
-  const r = await homeModelRpc(t, async (_prompt, options = {}) => { await options.beforeDispatch?.(); throw new Error("fixture provider failed"); });
+  const r = await partitionModelRpc(t, async (_prompt, options = {}) => { await options.beforeDispatch?.(); throw new Error("fixture provider failed"); });
   assert.equal(await r.invoke(async ({ request, caller, storage }) => {
     await assert.rejects(request(), { code: "plugin.model_failed" });
     assert.equal(r.modelCalls[0]!.options.signal!.aborted, false);
@@ -353,7 +357,7 @@ test("S-66 RAC-2628 ordinary provider failure remains recordable after RPC clean
 });
 
 for (const change of ["cancel", "revoke"] as const) test(`S-66 RAC-2628 ${change} after normal model RPC cleanup still refuses the real action's next checks and writes`, { timeout: 30_000 }, async t => {
-  const r = await homeModelRpc(t, rpcReply), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
+  const r = await partitionModelRpc(t, rpcReply), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
   const outer = new AbortController(), before = r.rows();
   const refused: string[] = [];
   const pending = r.invoke(async ({ request, caller, storage, results }) => {
@@ -371,7 +375,7 @@ for (const change of ["cancel", "revoke"] as const) test(`S-66 RAC-2628 ${change
   try {
     await Promise.race([entered.promise, pending.then(() => { throw new Error("action ended before commit barrier"); }, error => { throw error; })]);
     if (change === "cancel") outer.abort(new Error("original caller cancelled after RPC"));
-    else await r.platform.runtime.regrant(r.install.install_id, MODEL_INVOKE, false);
+    else await setInstallGrant(r.platform.runtime, r.install.install_id, MODEL_INVOKE, false);
   } finally { release.resolve(); }
   await rejection; await finished.promise;
   assert.deepEqual(refused, ["beforeEffect", "held result", "success write", "catch write"]);
@@ -379,7 +383,7 @@ for (const change of ["cancel", "revoke"] as const) test(`S-66 RAC-2628 ${change
 });
 
 for (const change of ["timeout", "cancel"] as const) test(`S-66 RAC-2628 ${change} after the model settles but while the broker exit guard waits invalidates the production held result`, { timeout: 30_000 }, async t => {
-  const r = await homeModelRpc(t, rpcReply), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
+  const r = await partitionModelRpc(t, rpcReply), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), finished = Promise.withResolvers<void>();
   const outer = new AbortController(), before = r.rows();
   const refusals: string[] = [];
   const pending = r.invoke(async ({ request, caller, storage, results }) => {
@@ -421,7 +425,7 @@ for (const change of ["timeout", "cancel"] as const) for (const response of ["co
   { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), aborted = Promise.withResolvers<unknown>(), finished = Promise.withResolvers<void>();
     const outer = new AbortController(); let dispatchedSignal: AbortSignal | undefined;
-    const r = await homeModelRpc(t, async (_prompt, options = {}) => {
+    const r = await partitionModelRpc(t, async (_prompt, options = {}) => {
       await options.beforeDispatch?.(); dispatchedSignal = options.signal!;
       const stopped = Promise.withResolvers<string>();
       const abort = () => { aborted.resolve(dispatchedSignal!.reason); stopped.reject(dispatchedSignal!.reason); };

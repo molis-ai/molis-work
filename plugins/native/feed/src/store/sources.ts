@@ -105,22 +105,22 @@ export class SourcesModule implements SourcesApi {
   };
 
   readonly missed: SourceMissedPulls = {
-    record: (_projectId, entry) => this.db.transaction(() => {
+    record: (entry) => this.db.transaction(() => {
       const at = Date.parse(entry.missed_at);
       this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), new Date(at - ENDED_KEPT_MS - RUN_MISSED_KEPT_MS).toISOString());
       this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
         ON CONFLICT(run_id) DO NOTHING`, entry.run_id, entry.source_id, entry.title, entry.due_at, entry.missed_at);
     }),
-    list: (projectId, limit, keptAfter) => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC LIMIT ?",
-      keptAfter, limit) as Row[]).map(row => missedPull(row, projectId)),
-    expired: (_projectId, bounds) => Number((this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed_missed_pulls
+    list: (limit, keptAfter) => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC LIMIT ?",
+      keptAfter, limit) as Row[]).map(row => missedPull(row)),
+    expired: (bounds) => Number((this.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM feed_missed_pulls
       WHERE decision IS NULL AND due_at <= ? AND (? IS NULL OR due_at > ? OR missed_at > ?)`,
     bounds.listed_after, bounds.told_at, bounds.counted_after, bounds.told_at))?.n ?? 0),
-    get: (projectId, runId) => {
+    get: (runId) => {
       const row = this.db.get("SELECT * FROM feed_missed_pulls WHERE run_id = ?", runId) as Row | undefined;
-      return row ? missedPull(row, projectId) : null;
+      return row ? missedPull(row) : null;
     },
-    decide: (_projectId, runId, decision, at) => { this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ?", decision, at, runId); },
+    decide: (runId, decision, at) => { this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ?", decision, at, runId); },
   };
 
   constructor(private readonly db: FeedSql) {}
@@ -316,7 +316,7 @@ function optionalText(value: unknown): string | null {
   return valueText || null;
 }
 
-function missedPull(row: Row, _projectId: string): MissedPullRecord {
+function missedPull(row: Row): MissedPullRecord {
   const decision = row.decision === "run_now" || row.decision === "skip" ? row.decision : null;
   return { run_id: String(row.run_id), source_id: String(row.source_id), title: String(row.title), due_at: String(row.due_at), missed_at: String(row.missed_at), decision };
 }

@@ -19,7 +19,7 @@ export interface GoalEventConfigRow {
 export class GoalEventConfigRecords {
   constructor(private readonly db: GoalsSqliteDatabase) {}
 
-  getConfig(_projectId: string, goalId: string): GoalEventConfigRow | null {
+  getConfig(goalId: string): GoalEventConfigRow | null {
     const row = this.db.prepare(
       "SELECT * FROM goal_event_configs WHERE goal_id = ?",
     ).get(goalId) as Row | undefined;
@@ -93,7 +93,7 @@ export class GoalEventConfigRecords {
     );
   }
 
-  getType(_projectId: string, goalId: string, typeId: string, version: number): GoalEventTypeDefinition | null {
+  getType(goalId: string, typeId: string, version: number): GoalEventTypeDefinition | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_types
       WHERE goal_id = ? AND type_id = ? AND type_version = ?
@@ -101,7 +101,7 @@ export class GoalEventConfigRecords {
     return row ? mapType(row) : null;
   }
 
-  latestType(_projectId: string, goalId: string, typeId: string): GoalEventTypeDefinition | null {
+  latestType(goalId: string, typeId: string): GoalEventTypeDefinition | null {
     const row = this.db.prepare(`
       SELECT *, rowid AS stored_row FROM goal_event_types
       WHERE goal_id = ? AND type_id = ?
@@ -110,7 +110,7 @@ export class GoalEventConfigRecords {
     return row ? mapType(row) : null;
   }
 
-  listLatestTypes(_projectId: string, goalId: string): GoalEventTypeDefinition[] {
+  listLatestTypes(goalId: string): GoalEventTypeDefinition[] {
     const rows = this.db.prepare(`
       SELECT t.*, t.rowid AS stored_row FROM goal_event_types t
       JOIN (
@@ -125,7 +125,7 @@ export class GoalEventConfigRecords {
     return rows.map(mapType);
   }
 
-  typeExistsOnGoal(_projectId: string, goalId: string, typeId: string): boolean {
+  typeExistsOnGoal(goalId: string, typeId: string): boolean {
     return Boolean(this.db.prepare(`
       SELECT 1 FROM goal_event_types WHERE goal_id = ? AND type_id = ? LIMIT 1
     `).get(goalId, typeId));

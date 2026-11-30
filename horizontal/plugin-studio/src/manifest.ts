@@ -8,7 +8,7 @@ export const builderSync:PluginSyncDeclaration={protocol_version:/* @version syn
 export const builderManifest:PluginManifest={
  schema_version:/* @version manifest.schema */ 1,host_api_version:/* @version host.api */ 1,plugin_id:BUILDER_PLUGIN_ID,version:/* @version product.release */ "0.1.0",name:'插件创作工作台',name_text: { key: "plugin-builder.directory.name" },summary:'用自然语言设计、构建并使用自己的插件。', summary_text: { key: "plugin-builder.directory.summary" },kind:'app',
  publisher:{publisher_id:'molis',signature:'official-plugin-builder-binding'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],
- permissions:[{permission:'storage:private',required:true,reason:'保存创作草稿、已发布定义和隔离的试用数据'}],
+ permissions:[{permission:'storage:private',reason:'保存创作草稿、已发布定义和隔离的试用数据'}],
  capabilities:{provides:[],consumes:[agent.listRuntimes,agent.createSession,agent.readSession,agent.startRun,agent.readRun,agent.controlRun,projectDirectoryActions.get].map(x=>x.capability_id)},
  artifacts:{produces:[],consumes:[]},
  sync:builderSync,

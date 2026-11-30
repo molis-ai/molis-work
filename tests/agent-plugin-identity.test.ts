@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { composeAgentHost } from "@molis-ai/molis-work-app-local-host";
-import { PluginHostExecutor, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, homelessInstallDatabase, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -30,7 +30,11 @@ async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
 test("real Plugin executor binds unknown Agent declarations and rejects forged owner/options and foreign sessions", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "plugin-agent-identity-"));
   const project = { project_id: "board", storage_key: join(home, "project.sqlite") };
-  const store = new LocalProjectDatabase(project.storage_key), artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
+  const store = new LocalProjectDatabase(project.storage_key);
+  // A library keeps no install table since batch 109-3: this one, served without a Home, reads the one beside it, as a platform without a
+  // Home does (`homelessInstallDatabase`). The installs here are the bare Runtime's own, so it reads none of them.
+  homelessInstallDatabase(store.db);
+  const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} } });
   let modelCalls = 0;
   t.mock.method(globalThis, "fetch", async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });

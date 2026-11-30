@@ -1,21 +1,17 @@
 /** The agent-host contract (`services/agent-host`): what a run asks a person to review, and the review queue. */
 import type { OwnedTextRef } from "../platform/ui-text.js";
+import type { ActionReference } from "../platform/actions.js";
+import type { PluginFileChangesReviewDocument, PluginOperationReviewDocument } from "../platform/plugin-reviews.js";
+import type { PluginVcsSourceRun } from "../platform/plugin-vcs.js";
 import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource } from "../platform/reviews.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
 import type { AgentWriteCheckNote } from "./agent-host-write-checkers.js";
 
-export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "git-index" | "git-integration";
-
 /**
- * The person-reviewed Host operations a plugin may start (PG-009). A plugin declares each one it starts as the Manifest
- * permission `review:<kind>`, and its installation must hold it: declaring and granting decide only whether the plugin may
- * ask, never the answer, which is a person's every time. A `review:` permission naming any other kind is refused when the
- * Manifest is read, so a plugin cannot make up a kind.
+ * What a review's document is. A plugin's declared operation (`services.reviews`, batch 109-2) is one of the platform's two shapes,
+ * `file-changes` or `operation`, whatever kind the plugin declared; the platform knows no plugin kind by name.
  */
-export const PLUGIN_REVIEW_KINDS = ["git-index", "git-operation", "git-worktree", "git-integration"] as const;
-export type PluginReviewKind = (typeof PLUGIN_REVIEW_KINDS)[number];
-/** The Manifest permission for one kind is this prefix followed by the kind, e.g. `review:git-index`. */
-export const PLUGIN_REVIEW_PERMISSION_PREFIX = "review:";
+export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "file-changes" | "operation";
 
 export interface AgentTextReviewDocument {
   kind: "text-edit";
@@ -111,19 +107,35 @@ export interface AgentRewindReviewDocument {
   files: Array<{ path: string; change: "restore" | "delete" | "create"; before_text: string | null; after_text: string | null }>;
 }
 
-export interface AgentGitIndexReviewDocument {
-  kind: "git-index";
-  action: "stage" | "unstage";
-  workspace_name: string;
-  files: Array<{ path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null }>;
-}
+/**
+ * A plugin's declared operation as the card shows it: the plugin's document in one of the two platform shapes, with the declared kind's
+ * title (`title_text`, the plugin's own words), both fixed when the review was asked.
+ */
+export type AgentPluginReviewDocument =
+  | (Omit<PluginFileChangesReviewDocument, "shape"> & { kind: "file-changes"; title_text: OwnedTextRef })
+  | (Omit<PluginOperationReviewDocument, "shape"> & { kind: "operation"; title_text: OwnedTextRef });
 
-export interface AgentGitIntegrationReviewDocument {
-  kind: "git-integration";
-  /** `subagent_id` names a parallel writer's child; a round that ran in one of the Host's worktrees has none. */
-  source: { session_id: string; run_id: string; subagent_id?: string; branch: string; base_commit: string; directory: string };
-  target_directory: string;
-  files: AgentGitIndexReviewDocument["files"];
+/**
+ * A plugin's declared operation (`services.reviews`): what the platform recorded when the installation asked, never read from the plugin
+ * afterwards. `kind` is the plugin's declared kind; the directory is where an approved execution writes, as the platform resolved it.
+ */
+export interface AgentPluginOperation {
+  operation_id: string;
+  workspace_id: string;
+  kind: string;
+  session_id?: never;
+  /** The declared kind writes into a project directory: other writers are told the folder is busy while it runs, and its settlement is broadcast. */
+  writes_workspace: boolean;
+  /** The canonical path of `workspace_id` as the platform resolved it when the review was asked. */
+  directory: string;
+  /** The asking plugin's name from its own Manifest, filled by the platform, never by the plugin: the card's origin (S-review-decision-provenance). */
+  plugin_text: OwnedTextRef;
+  /** Canonical paths the operation asked to be left alone while it runs (its `quiet_directories`, and a `source_run`'s place). */
+  quiet_directories?: string[];
+  /** The declared kind's query that answers an uncertain outcome. */
+  reconcile_action?: ActionReference;
+  /** The finished run the operation takes its source from, checked by the platform when asked, at approval and before execution. */
+  source_run?: PluginVcsSourceRun;
 }
 
 export type AgentReviewDocument =
@@ -131,8 +143,7 @@ export type AgentReviewDocument =
   | AgentCommandReviewDocument
   | AgentToolOperationReviewDocument
   | AgentMcpReviewDocument
-  | AgentGitIndexReviewDocument
-  | AgentGitIntegrationReviewDocument
+  | AgentPluginReviewDocument
   | AgentRewindReviewDocument;
 
 export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled" | "expired";
@@ -151,7 +162,7 @@ export interface AgentReviewRequest {
   /** Null for a manual operation; never fabricate an Agent Run. */
   run: AgentRunRef | null;
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
-    | { operation_id: string; workspace_id: string; kind: PluginReviewKind; session_id?: never };
+    | AgentPluginOperation;
   project_id: string;
   plugin_id: string;
   kind: AgentReviewKind;
@@ -207,10 +218,10 @@ export interface AgentReviewRow {
   work_permission_available?: true;
 }
 
-export interface AgentGitIndexObservation {
+/** What the kind's reconcile action answered about the place an uncertain operation was to change (`PluginReviewReconcileAnswer`). */
+export interface AgentReviewObservation {
   revision: string;
   observed_at: string;
-  files: Array<{ path: string; text: string | null; mode: "100644" | "100755" | null }>;
   matches_before: boolean;
   matches_after: boolean;
 }
@@ -218,9 +229,9 @@ export interface AgentGitIndexObservation {
 export interface AgentReviewRecoveryView {
   review_id: string;
   receipt: AgentReviewReceipt;
-  observation: AgentGitIndexObservation | null;
+  observation: AgentReviewObservation | null;
   can_confirm_not_happened: boolean;
-  /** A platform state message, or the complete original error from reading Git. */
+  /** A platform state message, or the complete original error from the kind's reconcile action. */
   message: OwnedTextRef | string;
 }
 

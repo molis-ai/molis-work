@@ -12,10 +12,11 @@ import { join } from "node:path";
 import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, LocalProjectDatabase, onAttentionChange, openPluginProjectLibrary, seedDemoBoard, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CODING_FILE_CHANGED_EVENT, CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { LOCAL_JOURNAL_SCHEMA_SQL, LocalSqliteJournal } from "@molis-ai/molis-work-storage";
-import { SqlitePluginEventsRepository, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestHome } from "./fixtures/test-home.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
  * W4-10: what waits on the person is one read, `GET /api/attention`, on the Home page and on each project page. It answers
@@ -95,7 +96,7 @@ test("W4-10-01 QA-022 a project page's attention read counts exactly the plugin 
   // Coding published a file change, Git's delivery was cut off with its outcome unknown, and an earlier installation's cursor caught up.
   const db = openTestSqlite(project.database_path);
   try {
-    const installs = new SqlitePluginRuntimeRepository(db).list();
+    const installs = installRecordsOf(db).list();
     const source = installs.find(record => record.plugin_id === "io.molis.work.coding"), subscriber = installs.find(record => record.plugin_id === "io.molis.work.git");
     assert.ok(source && subscriber, "Coding and Git run in the project");
     const events = new SqlitePluginEventsRepository(db), at = new Date().toISOString(), type = { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 };

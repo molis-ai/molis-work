@@ -204,8 +204,12 @@ ${TOP_CORNER_PART}
     if (toggle.dataset.state === 'available') { stopAsking(); void host.membership?.change(id, 'add'); return; }
     if (asking && asking.tile === tile) { stopAsking(); void host.membership?.change(id, 'remove'); return; }
     stopAsking();
-    const list = (tile.dataset.dependents || '').split('|').filter(Boolean).join(globalThis.t.text("common.list.separator"));
-    const message = list ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-also-removes-list", { list }) : globalThis.t.text("workbench.navigation-presentation.press-again-remove");
+    const listed = (value) => (value || '').split('|').filter(Boolean).join(globalThis.t.text("common.list.separator"));
+    const list = listed(tile.dataset.dependents), affected = listed(tile.dataset.affected);
+    const message = list && affected ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-also-removes-affects", { list, affected })
+      : list ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-also-removes-list", { list })
+      : affected ? globalThis.t.text("workbench.navigation-presentation.press-again-remove-affects-list", { affected })
+      : globalThis.t.text("workbench.navigation-presentation.press-again-remove");
     tile.querySelector('.plugin-rail-confirm').textContent = message;
     const title = toggle.getAttribute('title');
     toggle.setAttribute('title', message);

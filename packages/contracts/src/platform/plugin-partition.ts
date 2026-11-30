@@ -16,13 +16,15 @@ export interface PluginMarketDeclaration {
 /**
  * One entry of `dependencies`: another plugin this one relies on in the same partition (V9). `enable_with` turns it on with this one when
  * the person enables this one there, the same rule for every plugin (it replaces the hard-coded companions); `optional` says this plugin
- * still works without it. `reason` is shown to the person when the platform asks to enable it, in plain words.
+ * still works without it. `reason` is the original words; `reason_text`, a key in the plugin's own language files, is what the person reads
+ * when the platform asks to enable it or warns that removing it changes this plugin (batch 109-2).
  */
 export interface PluginDependencyDeclaration {
   readonly plugin_id: string;
   readonly enable_with?: true;
   readonly optional?: true;
   readonly reason: string;
+  readonly reason_text?: { readonly key: string };
 }
 /** The most dependencies one plugin declares. */
 export const PLUGIN_DEPENDENCY_LIMIT = 16;

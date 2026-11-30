@@ -47,7 +47,7 @@ function call(limits = SANDBOX_IMAGE_LIMITS) {
   return { controller, holder: new SandboxImageHolder(controller.signal, limits) };
 }
 const rpc = (b: SandboxBroker, holder: SandboxImageHolder | undefined, method: SandboxSdkMethod, args: SandboxJson[], op = operation(), signal = new AbortController().signal) =>
-  b.invoke(op, signal, method, args, undefined, undefined, undefined, undefined, holder);
+  b.invoke(op, signal, method, args, undefined, undefined, undefined, holder);
 const generate = (b: SandboxBroker, holder: SandboxImageHolder) => rpc(b, holder, "imageGeneration.generate", [request]) as Promise<SandboxImageDescriptor>;
 const range = (b: SandboxBroker, holder: SandboxImageHolder, value: Record<string, SandboxJson>) => rpc(b, holder, "imageGeneration.readRange", [value]) as Promise<SandboxImagePart>;
 /** Read a held result the way the worker does, part by part, and check every part is inside the channel's share. */
@@ -180,7 +180,7 @@ test("BL-918 B27-IMG-04 the result lives exactly as long as its call: ended, can
   // The original caller's authority is asked before every part.
   c = call(); held = await generate(b, c.holder);
   let allowed = true;
-  const guarded = (value: Record<string, SandboxJson>) => b.invoke(operation(), new AbortController().signal, "imageGeneration.readRange", [value], async () => { if (!allowed) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" }); }, undefined, undefined, undefined, c.holder);
+  const guarded = (value: Record<string, SandboxJson>) => b.invoke(operation(), new AbortController().signal, "imageGeneration.readRange", [value], async () => { if (!allowed) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" }); }, undefined, undefined, c.holder);
   await guarded({ result_id: held.result_id, image_index: 0, offset: 0, length: 1 });
   allowed = false;
   await assert.rejects(guarded({ result_id: held.result_id, image_index: 0, offset: 1, length: 1 }), code("actions.forbidden"));

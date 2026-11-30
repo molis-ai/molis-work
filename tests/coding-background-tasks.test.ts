@@ -104,8 +104,8 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
       for (const [id, state, at, options] of sessions) {
         await coding.create(noEffect, { project_id: project.project_id, session_id: id, title: `${id} 的任务`, runtime_id: "prologue", at });
         await coding.setState(noEffect, project.project_id, id, state as never, at);
-        if (options?.steps) await coding.setSteps(noEffect, project.project_id, id, options.steps);
-        if (options?.commands) await coding.setBackground(noEffect, project.project_id, id, options.commands.map((task_id, index) => ({ task_id, summary: `命令 ${task_id}`, started_at_ms: index + 1 })));
+        if (options?.steps) await coding.setSteps(noEffect, id, options.steps);
+        if (options?.commands) await coding.setBackground(noEffect, id, options.commands.map((task_id, index) => ({ task_id, summary: `命令 ${task_id}`, started_at_ms: index + 1 })));
       }
     } finally { store.close(); }
   };
@@ -208,9 +208,9 @@ test("W5-01-CODING-34 Coding's reader lists the sessions that are active or hold
   await add("done-subtask-only", "done", "2026-10-01T12:30:00.000Z");
   await add("archived", "running", "2026-10-01T13:00:00.000Z");
   await add("bad-json", "queued", "2026-10-01T14:00:00.000Z");
-  await coding.setSteps(noEffect, projectId, "done-with-steps", { mine: 2, subtasks: 0, unowned: 0 });
-  await coding.setSteps(noEffect, projectId, "done-subtask-only", { mine: 0, subtasks: 3, unowned: 0 });
-  await coding.setBackground(noEffect, projectId, "running", [{ task_id: "t1", summary: "dev server", started_at_ms: 1 }]);
+  await coding.setSteps(noEffect, "done-with-steps", { mine: 2, subtasks: 0, unowned: 0 });
+  await coding.setSteps(noEffect, "done-subtask-only", { mine: 0, subtasks: 3, unowned: 0 });
+  await coding.setBackground(noEffect, "running", [{ task_id: "t1", summary: "dev server", started_at_ms: 1 }]);
   await coding.archive(noEffect, projectId, "archived", "2026-10-01T13:30:00.000Z");
   store.db.prepare("UPDATE coding_sessions SET steps_json = 'not json', background_json = '{' WHERE session_id = 'bad-json'").run();
   const everything = () => JSON.stringify(store.db.prepare("SELECT * FROM coding_sessions ORDER BY session_id").all());

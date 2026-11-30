@@ -9,11 +9,15 @@ import { pagesActions, pagesContentActions } from "@molis-ai/molis-work-plugin-p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { queryProbe } from "./fixtures/action-query.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 
 test("AQD-05 actual MCP parent-only and partial grants refuse, full exact grants read Pages, and revocation survives a held call", { timeout: 90_000 }, async t => {
-  const probe = queryProbe("querymcp"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { home: [probe.definition] } } });
-  const project = await s.createProject("Query MCP", ["pages"]), platform = await s.host.homePlugins!.ready(), install = s.host.homePlugins!.installation(probe.id)!;
-  await platform.runtime.stop(install.install_id); platform.runtime.grant(install.install_id, ["storage:private", "pages:read"]); await platform.supervisor.restart(probe.id);
+  // The probe runs in the project's partition (batch 109-3), granted exactly its private storage and reading Pages.
+  const probe = queryProbe("querymcp", "project"), s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
+  const project = await s.createProject("Query MCP", ["pages"]);
+  await startProjectPlugins(s.host, project.reference);
+  await (await partitionInstallation(s.host, project, probe.id)).regrant(["storage:private", "pages:read"]);
   const page = await s.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: project.project_id, permissions: ["pages:write"] }, pagesActions.create,
     { title: "MCP material", markdown: "Exact delegated content" }) as { document: { id: string } };
   const context = { runtime_id: "query-client", stable_work_context_id: "query-session", host_declares_stable: true }, clientId = "runtime:query-client";

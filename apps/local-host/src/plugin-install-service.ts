@@ -1,4 +1,4 @@
-import type { InstalledPackageRepair } from './installed-plugin-common.js';
+import { isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
@@ -21,7 +21,7 @@ import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
-import type { PluginInstalledPermissionView, PluginInstalledView, PluginInstallPreview, PluginPublisherPin, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+import type { PluginInstalledView, PluginInstallPreview, PluginPublisherPin, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import type { InstalledRelease, PackageInstallChoices, PackageInstallSecret } from './installed-release.js';
 import { consentsChanged } from './consent-revision.js';
@@ -29,13 +29,11 @@ import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platf
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage, type KeptSandboxPackage } from './sandbox-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
 import { packagedRelease, type SandboxPackageStore } from './sandbox-package-store.js';
-import { assertHomePackageAllowed } from './home-package-admission.js';
 import { HOST_PLUGIN_IDS, RELEASE_PACKAGE_IDS } from './host-plugin-ids.js';
 import { assertUpgradeOf, upgradeRefusal } from './package-upgrade.js';
 import { isPendingUninstall } from './installed-plugin-lifecycle.js';
 import { installedPluginViews, jobViews, permissionViews, type InstalledPluginEntry } from './plugin-installed-view.js';
-import type { PermissionSwitchTarget } from './plugin-installed-view.js';
-import { sandboxProjectedPermissions, sandboxRequestedPermissions } from '@molis-ai/molis-work-plugin-sdk';
+import { sandboxProjectedPermissions } from '@molis-ai/molis-work-plugin-sdk';
 import { assertConnectorText, connectorWords } from "./connector-words.js";
 import { validateSandboxHomeSchema } from './plugin-sandbox-home-library.js';
 import { assertSurfacePresentation, withSurfacePresentationCheck, type SurfaceInstallCatalog } from './surface-installation.js';
@@ -68,8 +66,6 @@ export interface PluginInstallPorts {
   packages: SandboxPackageStore;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
   installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
-  /** Installs a release in the Home: one instance every project shares, which a package asks for in its Manifest (`runtime.scope`, BL-628). */
-  installInHome(release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
   /** The names of the keys already saved for a plugin where the package installs (a project, or the Home: null); never a value. A Host without it says none. */
   savedSecrets?(projectId: string | null, pluginId: string): Promise<readonly string[]>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
@@ -87,11 +83,10 @@ export interface PluginInstallPorts {
   control(projectId: string, input: ProjectPackageControl): Promise<PackageControlOutcome>;
   /** Repairs exactly the installation granted by a protected settings entry. */
   repair?(input: InstalledPackageRepair, caller: ActionExecutionContext): Promise<{ plugin_id: string; version: string }>;
-  /** Switches one optional permission of an installation in the project and restarts it on the new grants (`PluginRuntime.regrant`); a Host that cannot leaves it out. */
-  regrant?(projectId: string, installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void>;
-  /** The same two for the plugins that run as the Home's own instance (BL-700); a Host without a Home leaves them out. */
+  /** The plugins that run as the Home's own instance (BL-700); a Host without a Home leaves it out. */
   homeInstalled?(keptFor?: string): Promise<InstalledPluginEntry[]>;
-  homeRegrant?(installId: string, permission: string, granted: boolean, expected?: PermissionSwitchTarget): Promise<void>;
+  /** What 「个人空间里的插件」 lists: the Home's own surfaces and the personal partition's members (batch 109); the whole Home table when absent. */
+  personalSpaceInstalled?(): Promise<InstalledPluginEntry[]>;
   /** Switches a signed package installed in the Home off or on, or takes it off (BL-715); answers its state afterwards. A Host without a Home leaves it out. */
   homeControl?(pluginId: string, action: 'disable' | 'enable' | 'uninstall', input: { keep_data: boolean; target?: PluginUninstallTarget }, caller?: InstallAuthority): Promise<PackageControlOutcome>;
   /** The release's folder of the packages it ships uninstalled (`bundledPackagesDirectory`); a Host without one ships none. */
@@ -111,7 +106,6 @@ export interface BundledPluginView {
   name: string;
   summary: string | null;
   runtime_scope: 'home' | 'project';
-  dual_instance?: true;
   publisher: { publisher_id: string; key_id: string; pinned_label: string | null; revoked: boolean };
   /** `true`: the release ships it unsigned and this Home signs it with its own publisher identity when the person installs it; `key_id` is that identity's, empty before the Home has one. */
   signed_here?: true;
@@ -132,8 +126,6 @@ export interface PluginInstallPreviewResult {
   name: string;
   /** Where confirming installs it: the Home (one instance for every project, which reads no project's content) or the project the person is in. */
   runtime_scope: 'home' | 'project';
-  /** True when confirming installs both a Home half and a project half (PEQ-06). */
-  dual_instance?: true;
   preview: PluginInstallPreview;
   /** What the plugin's operations ask for in all: confirming approves exactly this. */
   effects: SandboxEffects;
@@ -179,19 +171,13 @@ interface Held extends PreviewOwner {
   expires: number;
 }
 
-/** What confirming answers: the installed plugin, and the optional switches of an upgrade that could not be moved (the upgrade itself stands). */
-export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; permission_changes_failed?: string[]; retained_cleanup_incomplete?: boolean }
+/** What confirming answers: the installed plugin. */
+export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; retained_cleanup_incomplete?: boolean }
 export interface PluginInstallConfirmInput {
   discard_kept_data?: boolean;
   preview_id: string;
   consent: boolean;
   pin_label?: string;
-  /**
-   * The optional permissions that are to be on once this is installed, of those the preview listed as optional and requested. A first
-   * installation starts with them; an upgrade moves each switch that differs from the installation's. Absent: a first installation
-   * holds only what is required, an upgrade keeps its switches.
-   */
-  optional_permissions?: string[];
 }
 
 /**
@@ -227,8 +213,6 @@ function requireHeldPreview(held: Held | undefined, who: PreviewOwner): Held {
 }
 
 const scopeOf = (manifest: KeptSandboxPackage['manifest']): 'home' | 'project' => manifest.runtime?.scope === 'home' ? 'home' : 'project';
-const isDualPackage = (manifest: KeptSandboxPackage['manifest']): boolean => manifest.runtime?.scope === 'home' && manifest.runtime.dual_instance === true;
-const rangeOf = (manifest: KeptSandboxPackage['manifest']): 'dual' | 'home' | 'project' => isDualPackage(manifest) ? 'dual' : scopeOf(manifest);
 
 /** Two different ids on one dotted path (`io.a.b` and `io.a.b.c`), one below the other: the Runtime's test for ids that may not share a path (S-75). */
 const nested = (a: string, b: string): boolean => a.startsWith(`${b}.`) || b.startsWith(`${a}.`);
@@ -270,14 +254,15 @@ function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly 
   return previews;
 }
 
-function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptSandboxPackage['manifest'], keyId: string, inHome: boolean, allowSameVersion = false): InstalledPluginEntry | undefined {
+function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptSandboxPackage['manifest'], keyId: string, inHome: boolean): InstalledPluginEntry | undefined {
   const present = entries.find(item => item.record.plugin_id === manifest.plugin_id && (!inHome || item.record.publisher_trust === 'pinned'));
   if (present && isPendingUninstall(present.record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没有清理完：请先在设置里重试卸载，再安装');
   if (present && present.record.publisher_signature !== keyId) {
     throw pluginErrors.definition_conflict(`这个插件已经由另一个发布者装进了${inHome ? ' Home' : '这个项目'}，两边不能互相替换：先卸载，再装`);
   }
   assertIdPathFree(manifest.plugin_id, keyId, entries);
-  if (present && !(allowSameVersion && present.record.version === manifest.version)) {
+  // A Skill pack is never refused as an upgrade: what is not one replaces the installed pack (user decision 2026-11-28, `isSkillPackReplacement`).
+  if (present && manifest.kind !== 'content') {
     assertUpgradeOf(manifest, present.record.version);
   }
   return present;
@@ -300,7 +285,7 @@ export class PluginInstallService {
       const pin = pins.find(item => item.key_id === key_id);
       const { name, summary } = projectDirectoryWords(manifest, localePacks && locale ? directoryWordResolver(localePacks, locale) : undefined);
       return { plugin_id: manifest.plugin_id, version: manifest.version, name, summary: summary ?? null,
-        runtime_scope: scopeOf(manifest), ...(isDualPackage(manifest) ? { dual_instance: true as const } : {}), publisher: { publisher_id: manifest.publisher.publisher_id, key_id, pinned_label: pin?.label ?? null, revoked: Boolean(pin?.revoked_at) } };
+        runtime_scope: scopeOf(manifest), publisher: { publisher_id: manifest.publisher.publisher_id, key_id, pinned_label: pin?.label ?? null, revoked: Boolean(pin?.revoked_at) } };
     };
     // A draft is this Home's to sign: it is listed only where this Host can sign one, under the identity it would be signed with.
     const here = this.ports.localSigner ? this.ports.localSigner.keyId() ?? '' : null;
@@ -334,25 +319,25 @@ export class PluginInstallService {
     this.assertPublisherStanding(key_id);
     assertSafeManifestPatterns(bundle.payload.manifest);
     const pkg = readKeptPackage(bundle.payload);
-    const { manifest } = pkg, runtime_scope = scopeOf(manifest), dual = isDualPackage(manifest);
-    if (runtime_scope === 'home') assertHomePackageAllowed(manifest);
-    if (manifest.databases?.home) await validateSandboxHomeSchema(manifest.databases.home);
+    const { manifest } = pkg, runtime_scope = scopeOf(manifest);
+    // A signed package is installed in a partition and runs there (batch 109-3): a package that asks for the Home is refused, except a personal
+    // Skill pack (Skills only, no code), which is installed once and is a member of every partition (user decision 2026-11-28).
+    if (runtime_scope === 'home' && !isPersonalSkillPack(manifest)) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
     if (manifest.databases?.partition) await validateSandboxHomeSchema(manifest.databases.partition);
-    this.assertScopeKept(manifest, message => pluginErrors.declaration_invalid(message));
     if (manifest.integrations?.length) assertConnectorText(manifest, { reader: pkg.localePacks });
     await this.assertIntegrationsFree(manifest);
     const releaseIds = this.ports.bundledDirectory && this.ports.bundledDirectory !== bundledPackagesDirectory()
       ? releasePackageIds(this.ports.bundledDirectory) : RELEASE_PACKAGE_IDS;
     assertNotHostId(manifest.plugin_id, 'bundled' in input, releaseIds);
-    const homes = runtime_scope === 'home' ? await this.ports.homeInstalled?.(manifest.plugin_id) ?? [] : [];
-    const projects = runtime_scope === 'project' || dual ? await this.ports.installed(who.project_id, manifest.plugin_id) : [];
-    const rows = runtime_scope === 'home' ? homes : projects;
-    const kept = { home: incompatibleGeneration(homes, manifest), project: incompatibleGeneration(projects, manifest) };
-    if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(runtime_scope === 'home' ? null : who.project_id));
+    const rows = await this.ports.installed(who.project_id, manifest.plugin_id);
+    const kept = { home: undefined, project: incompatibleGeneration(rows, manifest) };
+    if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));
     const current = rows.find(({ record }) => record.plugin_id === manifest.plugin_id && record.publisher_signature === manifest.publisher.signature && record.state !== 'uninstalled');
-    // Only an upgrade has bodies to compare: any other package is refused at the confirmation (S-84), even when the kept one is gone.
-    const installed = current && !upgradeRefusal(manifest, current.record.version) ? this.ports.packages.load(manifest.plugin_id, manifest.publisher.signature, current.record.version).packaged : undefined;
-    const skills = skillInstallPreviews(pkg, installed), agent_bodies = rolePreviews('agentBodies' in pkg ? pkg.agentBodies : [], installed && (installed.agentBodies ?? []));
+    // Only an upgrade has bodies to compare: any other package is refused at the confirmation (S-84), even when the kept one is gone. A Skill
+    // pack replaces the installed one, so its Skills are compared with the installed pack's whatever the versions (user decision 2026-11-28).
+    const skillPack = manifest.kind === 'content';
+    const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_id, manifest.publisher.signature, current.record.version).packaged : undefined;
+    const skills = skillInstallPreviews(pkg, installed, !skillPack), agent_bodies = rolePreviews('agentBodies' in pkg ? pkg.agentBodies : [], installed && (installed.agentBodies ?? []));
     const locale = caller?.locale ?? activeLocale();
     const resolve = manifestWordResolver(pkg.localePacks, locale);
     const name = projectDirectoryWords(manifest, resolve).name;
@@ -369,8 +354,8 @@ export class PluginInstallService {
       }
     }
     if (current) {
-      // A pack's Skills keep their state in the scope the pack installs into: the personal space for a home pack, this project otherwise.
-      const states = this.ports.skillStates?.(runtime_scope === "home" ? "home" : who.project_id, current.record.install_id);
+      // A pack's Skills keep their state in the partition the pack installs into.
+      const states = this.ports.skillStates?.(who.project_id, current.record.install_id);
       for (const skill of skills) skill.state = states?.get(skill.skill_id) ?? "off";
     }
     const requires = (manifest.requires ?? []).map(({ capability_id, version, optional, reason }) => ({ capability_id, version, optional: optional === true, reason,
@@ -380,15 +365,14 @@ export class PluginInstallService {
     const pin = this.assertPublisherStanding(key_id);
     const word = connectorWords(manifest.plugin_id, pkg.localePacks);
     const preview_id = randomUUID();
-    const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(runtime_scope === 'home' ? null : who.project_id, manifest.plugin_id) ?? [] : [];
-    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(dual ? { dual_instance: true as const } : {}), ...(agent_bodies.length ? { agent_bodies } : {}), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
+    const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_id) ?? [] : [];
+    const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(agent_bodies.length ? { agent_bodies } : {}), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}),
       effects: pkg.permissions, publisher: { key_id, pinned_label: pin?.label ?? null, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       ...(refs.length ? { secrets: refs.map(name => ({ name, saved: saved.includes(name) })) } : {}),
       preview: { plugin_id: manifest.plugin_id, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: pin !== undefined,
         permissions: permissionViews(
           manifest,
-          manifest.kind === 'app' ? sandboxRequestedPermissions(pkg.permissions) : undefined,
           sandboxProjectedPermissions(manifest, pkg.permissions, 'contract' in pkg ? pkg.contract.permission_reasons : undefined),
           resolve,
         ), declarations: declarationsNeedingConsent(manifest, () => undefined), jobs: jobViews(manifest) },
@@ -421,15 +405,6 @@ export class PluginInstallService {
     if (!manifest.integrations?.length) return;
     if (!this.ports.assertIntegrationsFree) throw pluginErrors.home_scope_unavailable('这里装不了集成包：没有可登记它的 Home');
     await this.ports.assertIntegrationsFree(manifest);
-  }
-
-  /** A plugin id keeps the range its first kept package gave it: a package of another range is refused rather than run where its Manifest never asked (BL-628, PEQ-06). */
-  private assertScopeKept(manifest: KeptSandboxPackage['manifest'], refuse: (message: string) => Error): void {
-    const kept = this.ports.packages.scopeOf(manifest.plugin_id, manifest.publisher.signature), range = rangeOf(manifest);
-    if (kept !== undefined && kept !== range) {
-      const label = kept === 'dual' ? '双实例' : kept === 'home' ? 'Home' : '项目';
-      throw refuse(`插件 ${manifest.plugin_id} 已经以「${label}」范围装过，它的范围不能更换：请给这个包换一个插件 ID`);
-    }
   }
 
   private async activeSkillScenesFor(runtimeScope: 'home' | 'project', projectId: string, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>> {
@@ -471,45 +446,36 @@ export class PluginInstallService {
     if (input.discard_kept_data === true) {
       if (!held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
     } else if (held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
-    const chosen = this.chosen(held, input.optional_permissions, secrets);
-    const { runHomeInstallation } = this.ports;
-    if (held.view.runtime_scope === 'home' && runHomeInstallation) {
-      return runHomeInstallation(assertOpen => this.confirmHeld(held, input.pin_label, who.actor_id, chosen, caller, assertOpen, complete));
-    }
-    if (held.view.runtime_scope === 'home' && held.pkg.manifest.presentation !== undefined) throw pluginErrors.declaration_invalid('这个宿主没有 Home 安装串行入口');
+    const chosen = this.chosen(held, secrets);
     return this.confirmHeld(held, input.pin_label, who.actor_id, chosen, caller, undefined, complete);
   }
 
   /**
-   * What the person chose besides agreeing, checked against what the preview showed: a switch only for a permission the preview listed
-   * as optional and requested, a key only for a reference the package names. Anything else is refused before the publisher is pinned or
-   * the package kept. A package installed as two halves takes no switches here: its halves are switched in the settings.
+   * What the person typed besides agreeing, checked against what the preview showed: a key only for a reference the package names.
+   * Anything else is refused before the publisher is pinned or the package kept. The agreement itself covers every permission the
+   * preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
    */
-  private chosen(held: Held, optional: readonly string[] | undefined, secrets: readonly PackageInstallSecret[]): { optional?: string[]; secrets: readonly PackageInstallSecret[] } {
-    const offered = held.view.preview.permissions.filter(row => !row.required && row.requested).map(row => row.permission);
-    if (optional?.some(permission => !offered.includes(permission))) throw pluginErrors.grant_denied('这个包没有请求这项可选权限，不能在安装时打开');
-    if (optional?.length && held.view.dual_instance) throw pluginErrors.grant_denied('这个插件在个人空间和项目里各有一半，可选权限装好后在设置里开');
+  private chosen(held: Held, secrets: readonly PackageInstallSecret[]): { secrets: readonly PackageInstallSecret[] } {
     const refs = held.pkg.permissions.secretRefs ?? [];
     if (secrets.some(secret => !refs.includes(secret.name)) || new Set(secrets.map(secret => secret.name)).size !== secrets.length) throw new ActionError('actions.input_invalid', '密钥和这个包声明的不一致');
-    return { ...(optional ? { optional: [...new Set(optional)] } : {}), secrets };
+    return { secrets };
   }
 
-  private async confirmHeld(held: Held, pinLabel: string | undefined, actorId: string, chosen: { optional?: string[]; secrets: readonly PackageInstallSecret[] }, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
-    const { runtime_scope, dual_instance, publisher: { key_id } } = held.view;
-    const dual = isDualPackage(held.pkg.manifest);
+  private async confirmHeld(held: Held, pinLabel: string | undefined, actorId: string, chosen: { secrets: readonly PackageInstallSecret[] }, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
+    const { runtime_scope, publisher: { key_id } } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
-    if (scopeOf(held.pkg.manifest) !== runtime_scope || (dual_instance === true) !== dual) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
-    this.assertScopeKept(held.pkg.manifest, message => pluginErrors.preview_unknown(message + '；请重新预览'));
+    if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
     // Another package may have taken one of its ids since the preview.
     await this.assertIntegrationsFree(held.pkg.manifest);
     this.assertPublisherStanding(key_id);
     // Each scope checks its own installations. Only the installed publisher can upgrade a signed package; another publisher is refused
-    // before it can be pinned or kept. An id belonging to the Host's own plugins was already refused at preview.
-    const inHome = runtime_scope === 'home';
+    // before it can be pinned or kept. An id belonging to the Host's own plugins was already refused at preview. A personal Skill pack is
+    // installed through the partition it is confirmed in, as any package, and is then a member of every partition (user decision 2026-11-28).
+    const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
     const homeEntries = inHome ? await (this.ports.homeInstalled?.() ?? []) : [];
-    const projectEntries = (!inHome || dual) ? await this.ports.installed(held.project_id) : [];
-    const homePresent = inHome ? checkExistingInstall(homeEntries, held.pkg.manifest, key_id, true, dual) : undefined;
-    const projectPresent = (!inHome || dual) ? checkExistingInstall(projectEntries, held.pkg.manifest, key_id, false, false) : undefined;
+    const projectEntries = !inHome ? await this.ports.installed(held.project_id) : [];
+    const homePresent = inHome ? checkExistingInstall(homeEntries, held.pkg.manifest, key_id, true) : undefined;
+    const projectPresent = !inHome ? checkExistingInstall(projectEntries, held.pkg.manifest, key_id, false) : undefined;
     if ((held.kept.home && homePresent) || (held.kept.project && projectPresent))
       throw pluginErrors.preview_unknown('原来的安装已经变化，请重新查看安装包');
     const upgraded = homePresent && homePresent.record.version !== held.pkg.manifest.version ? homePresent : projectPresent;
@@ -518,7 +484,8 @@ export class PluginInstallService {
       : undefined;
     if (upgraded) {
       // The installed package may have moved since the preview: its Skills' versions are asked again against the one installed now (SKC-04).
-      skillInstallPreviews(held.pkg, currentInstalled);
+      // A Skill pack replaces the installed one whatever its Skills' versions say (user decision 2026-11-28).
+      skillInstallPreviews(held.pkg, currentInstalled, held.pkg.manifest.kind !== 'content');
     }
     if ((held.pkg.manifest.methods?.length ?? 0) > 0) {
       // A scene plugin active at preview may have been disabled, uninstalled, or revoked before confirmation.
@@ -531,7 +498,6 @@ export class PluginInstallService {
     assertCurrent();
     const keep = async () => {
       assertCurrent();
-      this.assertScopeKept(held.pkg.manifest, message => pluginErrors.preview_unknown(message + '；请重新预览'));
       // The caller may have waited while the publisher was revoked, so use the live pin at the commit boundary.
       const currentPin = this.assertPublisherStanding(key_id);
       if (!currentPin) {
@@ -541,105 +507,26 @@ export class PluginInstallService {
         this.ports.ledger.pinPublisher({ key_id, public_key_spki_base64: held.spki, label, pinned_at: this.now(), pinned_by: actorId });
         consentsChanged();
       }
-      const directory = this.ports.packages.save(held.bundle, held.pkg);
+      // A Skill pack whose version is kept with other content replaces it (user decision 2026-11-28: only the latest stays); a package with code
+      // is refused as before.
+      const replaceSkillPack = held.pkg.manifest.kind === 'content' && this.ports.packages.keepsOther(held.bundle, held.pkg)
+        ? () => { this.ports.packages.save(held.bundle, held.pkg, true); } : undefined;
+      const directory = replaceSkillPack ? this.ports.packages.keptDirectory(held.pkg) : this.ports.packages.save(held.bundle, held.pkg);
       const release = packagedRelease(held.pkg, directory, this.now());
       // The installation owner checks authority and commits the dependent owner's state inside its compensation window.
-      const present = inHome ? homePresent : projectPresent;
-      // A first installation starts with the switches the person chose; an upgrade keeps its own and moves the ones that differ afterwards.
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
       const sharedSecrets = chosen.secrets.length ? { secrets: chosen.secrets } : {};
-      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets, ...(!present && chosen.optional?.length ? { optional: chosen.optional } : {}) };
+      const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project, ...sharedSecrets,
+        ...replaceSkillPack ? { replaceSkillPack } : {} };
       const discardScopes: InstallScope[] = [
         ...(held.kept.home ? [{ kind: 'home' as const }] : []),
         ...(held.kept.project ? [{ kind: 'project' as const, project_id: held.project_id }] : []),
       ];
       let preExposeErrors: unknown[] = [];
       await withDiscardCleanup(discardScopes, async discardCtx => {
-        if (dual) {
-          const homeOptional = !homePresent && chosen.optional?.length ? { optional: chosen.optional } : {};
-          const projectOptional = !projectPresent && chosen.optional?.length ? { optional: chosen.optional } : {};
-          const homeChoices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: held.kept.home, ...sharedSecrets, ...homeOptional };
-          const projectChoices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: held.kept.project, ...sharedSecrets, ...projectOptional };
-          const installProjectHalf = (commit?: () => void) => this.ports.installInProject(held.project_id, release, assertCurrent, commit, projectChoices);
-          if (!homePresent) await this.ports.installInHome(release, assertCurrent, complete, { ...homeChoices, installOtherHalf: installProjectHalf });
-          else if (held.kept.project && homePresent.record.version !== held.pkg.manifest.version) {
-            // Prove the replacement project works before moving an existing, possibly shared Home database.
-            await this.ports.installInProject(held.project_id, release, assertCurrent, complete, {
-              ...projectChoices,
-              installOtherHalf: commitProject => this.ports.installInHome(release, assertCurrent, commitProject, sharedSecrets),
-            });
-          } else if (homePresent.record.version !== held.pkg.manifest.version) {
-            const wrapDualPartialError = (error: unknown): never => {
-              let previousHomeManifest: PluginManifest | undefined;
-              try {
-                previousHomeManifest = this.ports.packages.load(homePresent.record.plugin_id, homePresent.record.publisher_signature, homePresent.record.version).packaged?.manifest;
-              } catch {
-                previousHomeManifest = undefined;
-              }
-              const homeDbChanged = Boolean(
-                previousHomeManifest?.databases?.home && held.pkg.manifest.databases?.home
-                && previousHomeManifest.databases.home.version !== held.pkg.manifest.databases.home.version,
-              );
-              const detail = error instanceof Error ? error.message : String(error);
-              const partialDetails = {
-                ...(error instanceof ActionError && error.details ? error.details : {}),
-                dual_partial_upgrade: true,
-                plugin_id: held.pkg.manifest.plugin_id,
-                project_id: held.project_id,
-                home_version: held.pkg.manifest.version,
-                previous_home_version: homePresent.record.version,
-                home_database_upgraded: homeDbChanged,
-              };
-              const partialMessage = homeDbChanged
-                ? `个人空间部分已升级到 ${held.pkg.manifest.version} 且数据库结构已变更，无法自动回退；项目部分升级失败：${detail}`
-                : `个人空间部分已升级到 ${held.pkg.manifest.version}，但项目部分升级失败（请重试或修复该项目半边）：${detail}`;
-              if (error instanceof ActionError) {
-                throw new ActionError(error.code, partialMessage, { kind: error.kind, details: partialDetails, cause: error });
-              }
-              throw pluginErrors.upgrade_activation_failed(partialMessage, partialDetails);
-            };
-            let projectAttempted = false;
-            let projectError: unknown;
-            let completed = false;
-            const runComplete = complete
-              ? () => {
-                  if (completed) return;
-                  completed = true;
-                  complete();
-                }
-              : undefined;
-            try {
-              await this.ports.installInHome(release, assertCurrent, runComplete, {
-                ...sharedSecrets,
-                installOtherHalf: async commitHome => {
-                  projectAttempted = true;
-                  try {
-                    await installProjectHalf(commitHome);
-                  } catch (error) {
-                    projectError = error;
-                    throw error;
-                  }
-                },
-              });
-            } catch (error) {
-              if (projectError !== undefined && error instanceof ActionError && error.code === 'plugin.upgrade_activation_failed') {
-                wrapDualPartialError(projectError);
-              }
-              throw error;
-            }
-            if (!projectAttempted) {
-              try {
-                await installProjectHalf(runComplete);
-              } catch (error) {
-                wrapDualPartialError(error);
-              }
-            }
-          } else {
-            await installProjectHalf(complete);
-          }
-        } else if (inHome) await this.ports.installInHome(release, assertCurrent, complete, choices);
-        else await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
+        if (inHome) throw pluginErrors.home_scope_unavailable('签名包按空间安装与运行，不再装进 Home');
+        await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
       });
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_id, version: held.pkg.manifest.version, publisher_key_id: key_id };
@@ -654,18 +541,7 @@ export class PluginInstallService {
           installed.retained_cleanup_incomplete = true;
         }
       }
-      if (!present || !chosen.optional) return installed;
-      // The upgrade stands whatever happens to a switch: each one that differs is moved as the settings move it, and one that fails is named.
-      const failed: string[] = [], held_now = new Set(present.record.grants), wanted = new Set(chosen.optional);
-      for (const row of held.view.preview.permissions) {
-        if (row.required || !row.requested || held_now.has(row.permission) === wanted.has(row.permission)) continue;
-        try {
-          assertCurrent();
-          if (inHome) await this.setHomePermission(present.record.install_id, row.permission, wanted.has(row.permission));
-          else await this.setPermission(held.project_id, present.record.install_id, row.permission, wanted.has(row.permission));
-        } catch { failed.push(row.permission); }
-      }
-      return failed.length ? { ...installed, permission_changes_failed: failed } : installed;
+      return installed;
     };
     return catalog ? withSurfacePresentationCheck(held.pkg.manifest, catalog, keep) : keep();
   }
@@ -702,44 +578,12 @@ export class PluginInstallService {
   }
 
   /**
-   * The person's switch for one optional permission of a plugin installed in this project (PG-002, S-94). The installation must be one of the
-   * project's; what the Manifest does not declare, or a required one switched off, is refused by the Runtime (`plugin.grant_denied`).
-   * Answers the installation's permissions as they stand after, and whether anything changed.
+   * A signed sandbox app's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
+   * shown with that recovery code instead of its permissions.
    */
-  async setPermission(projectId: string, installId: string, permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const { regrant } = this.ports;
-    return this.switchPermission(() => this.ports.installed(projectId), regrant && (expected => regrant(projectId, installId, permission, granted, expected)), installId, permission, granted, locale);
-  }
-
-  /** The same switch for a plugin that runs as the Home's own instance, shared by every project (BL-700, S-94). */
-  async setHomePermission(installId: string, permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const { homeInstalled, homeRegrant } = this.ports;
-    if (!homeInstalled) throw pluginErrors.state_invalid('这个宿主没有个人空间');
-    return this.switchPermission(homeInstalled, homeRegrant && (expected => homeRegrant(installId, permission, granted, expected)), installId, permission, granted, locale);
-  }
-
-  private async switchPermission(list: () => Promise<InstalledPluginEntry[]>, regrant: ((expected: PermissionSwitchTarget) => Promise<void>) | undefined, installId: string,
-    permission: string, granted: boolean, locale?: string): Promise<{ install_id: string; permissions: PluginInstalledPermissionView[]; changed: boolean }> {
-    const find = async () => (await list()).find(entry => entry.record.install_id === installId);
-    const before = await find();
-    if (!before?.manifest) throw pluginErrors.definition_missing('这里没有这个插件的安装，或读不到它安装时的声明');
-    if (granted) {
-      const requested = this.requested(before);
-      if (requested !== undefined && !requested.includes(permission)) throw pluginErrors.grant_denied('这个权限只是资源形状声明，本次操作没有请求，不能授予');
-    }
-    if (!regrant) throw pluginErrors.state_invalid('这个宿主不能改插件的授权');
-    await regrant(before.record);
-    const after = await find();
-    if (!after?.manifest) throw pluginErrors.definition_missing('这个插件的安装已经不在');
-    const held = new Set(before.record.grants);
-    return { install_id: installId, permissions: this.views([after], locale)[0]!.permissions.slice(),
-      changed: after.record.grants.length !== held.size || after.record.grants.some(grant => !held.has(grant)) };
-  }
-
-  private requested(entry: InstalledPluginEntry): readonly string[] | undefined {
-    if (entry.record.execution !== 'sandbox' || entry.record.publisher_trust !== 'pinned' || entry.manifest?.kind !== 'app') return undefined;
-    const saved = this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version);
-    return sandboxRequestedPermissions(saved.permissions);
+  private assertPackageReadable(entry: InstalledPluginEntry): void {
+    if (entry.record.execution !== 'sandbox' || entry.record.publisher_trust !== 'pinned' || entry.manifest?.kind !== 'app') return;
+    this.ports.packages.load(entry.record.plugin_id, entry.record.publisher_signature, entry.record.version);
   }
 
   private localeReaderFor(entry: InstalledPluginEntry) {
@@ -755,14 +599,19 @@ export class PluginInstallService {
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
-      try { return { ...entry, requestedPermissions: this.requested(entry) }; }
-      catch (error) { const code = (error as { code?: unknown } | null)?.code; return { ...entry, manifest: undefined, recoveryCode: typeof code === 'string' ? code : 'plugin.package_invalid' }; }
+      try {
+        this.assertPackageReadable(entry);
+        return entry;
+      } catch (error) {
+        const code = (error as { code?: unknown } | null)?.code;
+        return { ...entry, manifest: undefined, recoveryCode: typeof code === 'string' ? code : 'plugin.package_invalid' };
+      }
     }), this.ports.ledger, entry => manifestWordResolver(this.localeReaderFor(entry), targetLocale));
   }
 
-  /** The Home's own plugins as the settings page shows them: the same view as a project's, for the instance every project shares. */
+  /** The personal space's plugins as the settings page shows them (「个人空间里的插件」): the same view as a project's. */
   async homeInstalled(locale?: string): Promise<PluginInstalledView[]> {
-    return this.views(await (this.ports.homeInstalled?.() ?? []), locale);
+    return this.views(await (this.ports.personalSpaceInstalled?.() ?? this.ports.homeInstalled?.() ?? []), locale);
   }
 
   /** The project's installed plugins as their detail page shows them: trust, permissions, jobs and the person's agreements. */

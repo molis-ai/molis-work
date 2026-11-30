@@ -99,7 +99,7 @@ export function shelfStorePorts(store: () => ShelfStore, availability: (selectio
 /** The personal Shelf uses the public services and lifecycle of a Home plugin. */
 export function createHomeShelfPlugin(): PluginDefinition {
   return { manifest: shelfManifest, instructions: SHELF_INSTRUCTIONS, async start(context) {
-    for (const grant of shelfManifest.permissions) if (grant.required) context.requireGrant(grant.permission);
+    for (const grant of shelfManifest.permissions) context.requireGrant(grant.permission);
     const { store, model, actions, projects } = shelfServices(context);
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();

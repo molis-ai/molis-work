@@ -1,7 +1,7 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pathLabel } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
-import type { GitChange, GitHead, GitStatus } from "@molis-ai/molis-work-plugin-sdk";
+import type { GitChange, GitHead, GitStatus } from "./porcelain.js";
 
 /**
  * What the Git surface shows.

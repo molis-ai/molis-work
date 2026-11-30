@@ -67,17 +67,28 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
   return entries;
 }
 
-/** The two marks a package installed in the Home carries as a built-in Home plugin does: each only when exactly `true`. */
+/** The mark a plugin the Home runs carries: only when exactly `true`. */
 function homeMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home"> {
-  return { ...(entry.home === true ? { home: true as const } : {}) };
+  return entry.home === true ? { home: true as const } : {};
 }
 
-/** The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys (at most {@link MAX_COMPANIONS}). */
-function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions"> {
+/**
+ * The Host's marks on a chosen entry: a flag only when exactly `true`, companions as distinct keys (at most {@link MAX_COMPANIONS}), of
+ * those the ones it requires (absent: all of them), and its one-line reason for each dependency it worded one for.
+ */
+function trustedMarks(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "home" | "companions" | "requires" | "dependency_reasons"> {
   const companions = [...new Set((Array.isArray(entry.companions) ? entry.companions : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))].slice(0, MAX_COMPANIONS);
+  const requires = Array.isArray(entry.requires) ? companions.filter(companion => entry.requires!.includes(companion)) : undefined;
+  // Why it depends on each plugin, keyed by that plugin's id: what a removal of that plugin says it takes from this one (V10).
+  const given = entry.dependency_reasons && typeof entry.dependency_reasons === "object" ? Object.entries(entry.dependency_reasons) : [];
+  const reasons = given.flatMap(([id, reason]) => {
+    const clean = key(id), text = line(reason, 200);
+    return clean && text ? [[clean, text] as const] : [];
+  }).slice(0, MAX_COMPANIONS);
   return {
     ...homeMarks(entry),
-    ...(companions.length ? { companions } : {}),
+    ...(companions.length ? { companions, ...requires ? { requires } : {} } : {}),
+    ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
   };
 }
 
@@ -92,7 +103,8 @@ export function scriptJson(value: unknown): string {
 /**
  * What the page's scripts read of the directory: each plugin's key, whether its views accept objects, and the colour of its group
  * on the tab strip (the first `hue` its views declare; null when none does, and the strip picks one by the key). A plugin this
- * project offers a place for carries its position on the rail (`order`, 0 first; the rail's keys in the rail's order), which the tab workspace reads from the directory.
+ * project offers a place for carries its position on the rail (`order`, 0 first; the rail's keys in the rail's order): the tab
+ * workspace's ＋ lists those instead of reading the page's buttons.
  */
 export interface ClientDirectoryEntry {
   readonly id: string;

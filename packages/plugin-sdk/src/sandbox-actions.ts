@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { isSandboxSourceOperation } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import type { SandboxOperationContract, SandboxPluginContract, SandboxSchema, SandboxEffects } from '@molis-ai/molis-work-contracts/platform/plugin-sandbox';
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from '@molis-ai/molis-work-contracts/services/project-approvals';
 import { canonicalJsonText, isRecord } from './json-value.js';
@@ -14,12 +13,12 @@ import { validTrustedReviewRow } from './action-declarations.js';
 export const sandboxPackageBuildId = (pluginId: string, signature: string) => createHash('sha256').update(JSON.stringify([pluginId, signature])).digest('hex').slice(0, 32);
 export const sandboxActionId = (buildId: string, operationId: string) => 'generated.' + buildId.slice(0, 8) + '.' + operationId;
 
-function reviewDeclarationProblems(contract: SandboxPluginContract, scope: 'home' | 'project', dualInstance = false): string[] {
+function reviewDeclarationProblems(contract: SandboxPluginContract, scope: 'home' | 'project'): string[] {
   return contract.operations.flatMap(operation => {
     const review: unknown = operation.trusted_review;
     if (review === undefined) return [];
     const problem = (message: string) => ['Trusted review of ' + operation.id + ': ' + message];
-    if (scope !== 'project' && !dualInstance || operation.kind !== 'command' || operation.external !== undefined || operation.background_job !== undefined
+    if (scope !== 'project' || operation.kind !== 'command' || operation.external !== undefined || operation.background_job !== undefined
       || !operation.effects.projectDatabase?.includes('write') || Object.keys(operation.effects).some(key => key !== 'projectDatabase')) {
       return problem('the command must apply its change in its project database transaction');
     }
@@ -142,25 +141,25 @@ export function assertSandboxUpgradeValidator(manifest: Pick<PluginManifest, "up
 }
 
 /** One deterministic action projection for signed packages, generated releases and their running scopes. */
-export function sandboxOperationActions(input: { contract: SandboxPluginContract; buildId: string; version: number; title: string; scope: 'home' | 'project'; dualInstance?: boolean; upgradeOperation?: string; hasProjectDatabase?: boolean }): ActionDefinition[] {
-  const problems = [...sandboxBackgroundProblems(input.contract), ...sandboxStartProblems(input.contract), ...reviewDeclarationProblems(input.contract, input.scope, input.dualInstance)];
+export function sandboxOperationActions(input: { contract: SandboxPluginContract; buildId: string; version: number; title: string; scope: 'home' | 'project'; upgradeOperation?: string; hasProjectDatabase?: boolean }): ActionDefinition[] {
+  const problems = [...sandboxBackgroundProblems(input.contract), ...sandboxStartProblems(input.contract), ...reviewDeclarationProblems(input.contract, input.scope)];
   if (problems.length) throw pluginErrors.declaration_invalid(problems.join('; '));
   const agentTools = sandboxAgentTools(input.contract, input.buildId);
   const scopeOf = (operation: SandboxOperationContract): 'home' | 'project' => {
     if (operation.action_protocol?.kind === 'workflow_receive') {
-      if (input.scope === 'home' && !input.dualInstance) throw pluginErrors.declaration_invalid('workflow_receive needs a project installation or a project instance');
+      if (input.scope === 'home') throw pluginErrors.declaration_invalid('workflow_receive needs a project installation or a project instance');
       return 'project';
     }
     if (operation.effects.scenes?.length || operation.effects.artifacts?.length || operation.read_protocol?.kind === 'artifact_preview') return 'project';
     if (operation.read_protocol?.kind === 'work_terminal_prompt' || operation.read_protocol?.kind === 'resume_summary'
       || operation.action_protocol?.kind === 'placement_relation') return 'project';
     if (operation.project_instance) {
-      if (input.scope === 'home' && !input.dualInstance) throw pluginErrors.declaration_invalid('project_instance requires a project instance');
+      if (input.scope === 'home') throw pluginErrors.declaration_invalid('project_instance requires a project instance');
       return 'project';
     }
-    return input.dualInstance ? (operation.effects.projectDatabase?.length || operation.trusted_review !== undefined ? 'project' : 'home') : input.scope;
+    return input.scope;
   };
-  return input.contract.operations.filter(operation => operation.id !== input.upgradeOperation && !(input.contract.home_source && isSandboxSourceOperation(operation.id))).map(operation => {
+  return input.contract.operations.filter(operation => operation.id !== input.upgradeOperation).map(operation => {
     const actionScope = scopeOf(operation);
     const localized = {
       ...(operation.title_text === undefined ? {} : { title_text: operation.title_text }),

@@ -1,18 +1,36 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdtemp, writeFile, readFile, rm, realpath, chmod } from "node:fs/promises";
-import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { readWorkspaceGit } from "../apps/local-host/src/workspace-git.js";
-import { prepareGitIndex, inspectGitIndex } from "../apps/local-host/src/workspace-git-index.js";
+import { readStatusOrDiff, prepareGitIndex as prepareOf, inspectGitIndex } from "@molis-ai/molis-work-plugin-git";
+import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
+import { gatedWriter, grantFolders, testReadContext, testVcs, type TestVcs } from "./fixtures/test-vcs.js";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-const held = { plugin_id: "io.molis.work.git", install_id: "fixture", holds: () => true };
+import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
+const held = gitAuthority("git-index");
 const exec = promisify(execFile);
+
+// The index review moved from the Host into the Git plugin (batch 109-2): it reads and writes through the platform's executor, here a
+// stand-in over real git whose folders are the test's grants as they are now, so revoking them is answered on the next call.
+const opened: TestVcs[] = [];
+after(() => { for (const vcs of opened) vcs.close(); });
+type Context = ReturnType<typeof contextOf>;
+function contextOf(grants: () => readonly ProjectWorkspaceRef[]) {
+  const folders = grantFolders(grants), vcs = testVcs({ folders });
+  opened.push(vcs);
+  return { ...testReadContext(vcs, folders), vcs };
+}
+/** An index review executes with the writing client the approved review's execution gets (bound to its folder and card), unless a test gates it. */
+async function prepareGitIndex(context: Context, intent: Parameters<typeof prepareOf>[1]) {
+  const prepared = await prepareOf(context, intent);
+  const writer = () => context.vcs.writer({ workspace_id: intent.workspace_id, document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" }, files: prepared.files } });
+  return { ...prepared, writer, execute: (with_: PluginVcsWriteClient = writer()) => prepared.execute(with_) };
+}
 
 for (const revokeAt of ["preflight", "publish"] as const) test(`APR-08: Git index ${revokeAt} revocation refuses the original write`, async t => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "review-index-tail-")));
@@ -21,24 +39,18 @@ for (const revokeAt of ["preflight", "publish"] as const) test(`APR-08: Git inde
   await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
   await writeFile(path.join(root, "note"), "original\n"); await git("add", "note"); await git("commit", "-qm", "base");
   await writeFile(path.join(root, "note"), "reviewed\n");
-  const grants = [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[];
-  const diff = await readWorkspaceGit({ workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" }, grants);
+  const grants = [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[], context = contextOf(() => grants);
+  const diff = await readStatusOrDiff(context, { workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" });
   assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error("diff unavailable");
-  let armed = false, current = true;
-  const prepared = await prepareGitIndex({ workspace_id: "w", path: ["note"], action: "stage", revision: diff.revision }, async () => {
-    await Promise.resolve(); if (armed && revokeAt === "preflight") current = false; return grants;
-  });
+  let current = true;
+  const prepared = await prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diff.revision });
   const original = await readFile(path.join(root, ".git/index"));
-  if (revokeAt === "publish") {
-    const originalRead = fs.readFile;
-    t.mock.method(fs, "readFile", async (...args: Parameters<typeof fs.readFile>) => {
-      const value = await originalRead(...args);
-      if (String(args[0]).includes("molis-index-")) current = false;
-      return value;
-    });
-  }
-  armed = true;
-  await assert.rejects(prepared.execute(() => assert.ok(current, "original approval revoked")), /original approval revoked/);
+  // The platform checks the original review again before every write of the execution; it is revoked before the first write
+  // (preflight) or as the built index is about to replace the live one (publish).
+  const gated = gatedWriter(prepared.writer(), () => assert.ok(current, "original approval revoked"));
+  const writer: PluginVcsWriteClient = revokeAt === "publish" ? { ...gated, publishIndex: async input => { current = false; return gated.publishIndex(input); } } : gated;
+  if (revokeAt === "preflight") current = false;
+  await assert.rejects(prepared.execute(writer), /original approval revoked/);
   assert.deepEqual(await readFile(path.join(root, ".git/index")), original);
   assert.equal((await git("show", ":note")).stdout, "original\n");
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "reviewed\n");
@@ -48,10 +60,11 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-index-"))), index = path.join(root, ".git/index");
   const git = (...args: string[]) => exec("git", args, { cwd: root });
   let grants = [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[];
+  const context = contextOf(() => grants);
   const prepare = async (name: string, action: "stage" | "unstage") => {
-    const diff = await readWorkspaceGit({ workspace_id: "w", path: [name], kind: "diff", side: action === "stage" ? "worktree" : "index" }, grants);
+    const diff = await readStatusOrDiff(context, { workspace_id: "w", path: [name], kind: "diff", side: action === "stage" ? "worktree" : "index" });
     assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error(JSON.stringify(diff));
-    return prepareGitIndex({ workspace_id: "w", path: [name], action, revision: diff.revision }, async () => grants);
+    return prepareGitIndex(context, { workspace_id: "w", path: [name], action, revision: diff.revision });
   };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid"); await git("config", "core.filemode", "true");
@@ -65,19 +78,20 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
     const stale = await prepare("note", "stage"); await writeFile(path.join(root, "note"), "later\n");
     await assert.rejects(stale.execute(), /改变/); assert.equal((await git("show", ":note")).stdout, "base\n");
     const locked = await prepare("note", "stage"); await writeFile(index + ".lock", "other writer");
-    await assert.rejects(locked.execute(), /其他操作/); assert.equal(await readFile(index + ".lock", "utf8"), "other writer"); await rm(index + ".lock");
-    const revoked = await prepare("note", "stage"); grants = []; await assert.rejects(revoked.execute(), /授权/);
+    await assert.rejects(locked.execute(), { code: "vcs.index_locked" }); assert.equal(await readFile(index + ".lock", "utf8"), "other writer"); await rm(index + ".lock");
+    // A folder no longer the project's is refused by the platform's executor before anything runs (batch 109-2: a structured code).
+    const revoked = await prepare("note", "stage"); grants = []; await assert.rejects(revoked.execute(), { code: "vcs.directory_denied" });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test("Git unstage restores both names of a rename; unborn files can be removed from index without deleting disk files", async () => {
   const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-unstage-")));
   const git = (...args: string[]) => exec("git", args, { cwd: root });
-  const grants = [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[];
+  const grants = [{ workspace_id: "w", canonical_path: root, realpath_verified: true }] as ProjectWorkspaceRef[], context = contextOf(() => grants);
   const unstage = async (name: string) => {
-    const diff = await readWorkspaceGit({ workspace_id: "w", path: [name], kind: "diff", side: "index" }, grants);
+    const diff = await readStatusOrDiff(context, { workspace_id: "w", path: [name], kind: "diff", side: "index" });
     assert.equal(diff.outcome, "diff"); if (diff.outcome !== "diff") throw new Error("no diff");
-    return prepareGitIndex({ workspace_id: "w", path: [name], action: "unstage", revision: diff.revision }, async () => grants);
+    return prepareGitIndex(context, { workspace_id: "w", path: [name], action: "unstage", revision: diff.revision });
   };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
@@ -94,6 +108,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
   const root = await realpath(await mkdtemp(path.join(tmpdir(), 'git-recovery-')));
   const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: root });
   let grants: ProjectWorkspaceRef[] = [{ workspace_id: 'workspace', canonical_path: root, realpath_verified: true }];
+  const context = contextOf(() => grants);
   let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
     queue = new AgentReviewQueue();
@@ -102,19 +117,20 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
   };
   const observe = async (request: AgentReviewRequest) => {
     assert.ok(request.operation);
-    if (request.document.kind !== 'git-index') throw new Error('expected an index review');
-    return inspectGitIndex(request.operation.workspace_id, request.document, async () => grants);
+    if (request.operation.kind !== 'git-index' || request.document.kind !== 'file-changes') throw new Error('expected an index review');
+    return inspectGitIndex(context, request.operation.workspace_id!, request.document);
   };
   try {
     await git('init', '-b', 'main'); await git('config', 'user.name', 'Fixture'); await git('config', 'user.email', 'fixture@example.invalid');
     await writeFile(path.join(root, 'note'), 'base\n'); await git('add', 'note'); await git('commit', '-m', 'base');
     await writeFile(path.join(root, 'note'), '\uFEFFafter🙂\r\n');
-    const diff = await readWorkspaceGit({ kind: 'diff', workspace_id: 'workspace', path: ['note'], side: 'worktree' }, grants);
+    const diff = await readStatusOrDiff(context, { kind: 'diff', workspace_id: 'workspace', path: ['note'], side: 'worktree' });
     assert.equal(diff.outcome, 'diff'); if (diff.outcome !== 'diff') throw new Error('missing diff');
-    const prepared = await prepareGitIndex({ workspace_id: 'workspace', path: ['note'], action: 'stage', revision: diff.revision }, async () => grants);
-    const intent = { project_id: 'board', workspace_id: 'workspace', operation_id: 'unknown-operation', proposal_fingerprint: reviewProposalVersion({ root, revision: diff.revision, files: prepared.files }), document: { kind: 'git-index' as const, action: 'stage' as const, workspace_name: 'fixture', files: prepared.files } };
+    const prepared = await prepareGitIndex(context, { workspace_id: 'workspace', path: ['note'], action: 'stage', revision: diff.revision });
+    const intent = gitIntent({ project_id: 'board', workspace_id: 'workspace', operation_id: 'unknown-operation', proposal_fingerprint: reviewProposalVersion({ root, revision: diff.revision, files: prepared.files }), files: prepared.files, directory: root });
+    const another = (operation_id: string) => ({ ...intent, operation: { ...intent.operation, operation_id } });
     await start();
-    const request = await adapter.gitReviews!.prepare(intent, { authority: held, check: prepared.check, execute: async () => {
+    const request = await adapter.pluginOperations!.prepare(intent, { authority: held, check: prepared.check, execute: async () => {
       calls++; if (applied) await prepared.execute();
       throw Object.assign(new Error('lost original dispatch receipt'), { code: 'EFFECT_RECONCILE_REQUIRED' });
     } });
@@ -131,14 +147,15 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
     assert.equal(failedRead.message, original);
     assert.equal(failedRead.can_confirm_not_happened, false);
     const otherFailure = await queue.inspectRecovery(id, async () => { throw null; });
-    assert.deepEqual(otherFailure.message, { owner: "workbench", key: "workbench.agent-review.recovery-index-unreadable" });
+    // The platform's words for any plugin operation whose current state cannot be read (batch 109-2: the adapter knows no kind by name).
+    assert.deepEqual(otherFailure.message, { owner: "workbench", key: "workbench.agent-review.recovery-unreadable" });
     const control = { beforeEffect() {}, assertCurrent() {} };
     const refresh = await queue.recover({ review_id: id, action: 'refresh', actor_id: 'tester' }, observe, control);
     assert.ok(refresh.receipt.effect_uncertain); assert.equal(refresh.receipt.effect_settled, false); assert.equal(calls, 1);
     const input = { review_id: id, action: 'not-happened' as const, actor_id: 'tester', revision: initial.observation!.revision, reason: 'The fixture interrupted the execution before the index writer was called.' };
     if (applied) {
       await assert.rejects(queue.recover(input, observe, control), /不支持确认/);
-      await assert.rejects(adapter.gitReviews!.prepare({ ...intent, operation_id: 'next-operation' }, { ...prepared, authority: held }), /结果未知/);
+      await assert.rejects(adapter.pluginOperations!.prepare(another('next-operation'), { authority: held, check: prepared.check, execute: () => prepared.execute() }), /结果未知/);
       assert.equal((await git('show', ':note')).stdout, '\uFEFFafter🙂\r\n');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined);
     } else {
@@ -155,7 +172,7 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       await assert.rejects(queue.recover(input, async request => {
         if (++observations === 2) { await writeFile(path.join(root, 'other'), 'concurrent'); await git('add', 'other'); }
         return observe(request);
-      }, control), /保存核对依据期间暂存区已改变/);
+      }, control), /保存核对依据期间核对内容已改变/); // the platform's words for any plugin operation (batch 109-2)
       assert.ok(queue.receipt(id)?.effect_uncertain);
       await adapter.close(); await start(); await queue.refresh('board');
       assert.ok(queue.receipt(id)?.effect_uncertain); assert.equal(queue.receipt(id)?.reconciliation, undefined, 'saving provenance alone must not resolve the SDK effect');
@@ -168,8 +185,8 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
       await assert.rejects(queue.respond({ review_id: id, version: request.reference.version, decision: 'approve', actor_id: 'tester' }));
       await adapter.close(); await start(); await queue.refresh('board');
       assert.deepEqual(queue.receipt(id), resolved.receipt, 'SDK outcome and Host provenance survive restart');
-      assert.equal((await adapter.gitReviews!.prepare(intent, { ...prepared, authority: held })).review_id, id);
-      const next = await adapter.gitReviews!.prepare({ ...intent, operation_id: 'new-operation' }, { authority: held, check: async () => {}, execute: async () => { calls++; } });
+      assert.equal((await adapter.pluginOperations!.prepare(intent, { authority: held, check: prepared.check, execute: () => prepared.execute() })).review_id, id);
+      const next = await adapter.pluginOperations!.prepare(another('new-operation'), { authority: held, check: async () => {}, execute: async () => { calls++; } });
       await queue.respond({ review_id: next.review_id, version: next.reference.version, decision: 'reject', actor_id: 'tester' });
       assert.equal(calls, 1); assert.equal((await git('show', ':note')).stdout, 'base\n');
     }

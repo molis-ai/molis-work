@@ -5,12 +5,12 @@ import test from 'node:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
-import { SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
+
 import { getScheduledOperation, listScheduledOperationOccurrences, scheduledOperationActions,
   scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, type ScheduledOperationView } from '@molis-ai/molis-work-plugin-schedule';
 import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard } from '@molis-ai/molis-work-app-local-host';
-import { scheduleServiceFor } from '@molis-ai/molis-work-app-local-host';
+import { pluginInstallRecords, scheduleServiceFor } from '@molis-ai/molis-work-app-local-host';
 import { scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
 
@@ -54,7 +54,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   const store = await b.localHost!.withProject(ref, runtime => runtime.store);
   await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", permissions: [] }, ref);
-  const original = new SqlitePluginRuntimeRepository(store.db).list().find(row => row.plugin_id === owner.id)!;
+  const original = pluginInstallRecords(store.db).list().find(row => row.plugin_id === owner.id)!;
   const id = await makeUnknown(owner.actions(projectId), at => scheduleServiceFor(store.db).tick(new Date(Date.parse(at) + 1000)));
   await b.command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/` }, b.sessionId));
@@ -67,7 +67,7 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and rejects a 
   await child.click('[data-schedule-operation-form] footer [data-schedule-operation-close]');
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');
   await child.click('[data-schedule-operation-decision=skip]');
-  new SqlitePluginRuntimeRepository(store.db).save({ ...original, installation_generation: 'replacement' });
+  pluginInstallRecords(store.db).save({ ...original, installation_generation: 'replacement' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('安装或版本已变更')");
   assert.equal(getScheduledOperation(b.store.db, id)?.state, 'needs_review');

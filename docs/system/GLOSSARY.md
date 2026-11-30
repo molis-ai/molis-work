@@ -25,6 +25,10 @@
 | 动作目录 | 动作服务按调用者算出的、当下可发现的动作清单 | 能力库 | 共同目录、能力目录、能力板、动作库 |
 | 动作服务 | 注册、发现、授权、调用动作的共用服务 | 能力服务 | 统一动作服务（全称，可用） |
 | 有限委托（工作委托） | 本人对一项工作或持续工作选定的权限方式、范围和有效期；跨轮、等待和重启复用，越界、撤权、停止或内容变化后不再沿用；事实归 `horizontal/agent-host` 的 `WorkDelegationStore` | 授权与审批 | 持续授权（只说方式时）、工作权限（笼统时）、delegation grant（代码） |
+| 统一权限服务 | 全仓唯一的授权判断与记账服务（`UnifiedPermissionService`，合同 `platform/permissions`，实现归 `horizontal/project-approvals`）：授权按（作用域、主体键、能力）长期有效，只有本人手动撤销才失效并即时中止在途写入 | 权限与放行 | 各自的 `*-authority`、`*-policy`、`*-grants`、有限委托（第 113 批起收口到它） |
+| 调用主体（`CallPrincipal`） | 宿主签进调用上下文的「谁在调」：本人、助理、子代理、定时任务、工作流、插件（插件发起的 AI 工作也算这个插件）、外部 MCP 客户端或平台自身；永不从输入读。「是不是本人直接操作」只用 `isDirectHuman` 判 | 无（内部） | `isPerson`（各处口径不一的旧判断） |
+| 效应（`EffectClass`） | 一次调用对外界的影响档：`read`、`local_write`、`exec`、`external_send`、`destructive`；只有后两档（`C-08`）默认要问 | 无（内部） | 动作的三值 `effect`（第 113 批原地换成五档） |
+| 资产 UUID 与资产引用（`AssetRef`） | 每个对象、固定版本、文件一个 UUID，事实只在主人库里；别处只存「主人 ＋ 资产 UUID ＋ 当时的信息」，现况向主人读（合同 `platform/asset-ref`） | 引用、原对象已不在 | 跨库同提交、在别处复制一份事实 |
 | 人审（显式人审） | 某个动作在生效前必须由有权限的真人，按当前对象与版本作出决定；AI 代批、bot、插件自报都不算 | 待审批、人工确认 | 审批（泛称）、approval（混用）、确认（指一般确认时） |
 | 可信决定 | 本人经受保护入口提交、由平台记录到项目库 `project_review_decisions` 的不可变决定；记录决定、对象版本、选项、原入口与本人出处 | 审批来源里的本人决定 | 审批记录（指一般审查时）、平台批准（不准确） |
 | 受保护入口 | Host 为可信决定签发的唯一入口：Web `/api/project-approvals/*`、CLI `review-request`／`review-decide`、管理 MCP `molis_work_v1_review_request`／`molis_work_v1_review_decide`、验收卡 `/api/acceptance/decide`；身份与 `ActionUserAction` 只从入口上下文取，代码统一到 `decideProjectReview` | 无（内部） | 审批页（页面不是入口本身）、管理入口（只说传输时） |
@@ -414,6 +418,7 @@
 | --- | --- | --- |
 | `project_plugin_id` | 项目里启用与隐藏、插件切换器、工作面都用的短 id（`ProjectPluginId`） | `goals`、`form`、`plugin-builder` |
 | `manifest.plugin_id` | 插件的身份键，安装记录、事件订阅、发行物留存、提示词覆盖（`owner_id`）等都以它为键；签名变了同样视为另一个插件，旧授权、存储和绑定不继承（`docs/platform/PLUGIN-PLATFORM.md` §2） | `io.molis.work.todo` |
+| `plugin_uuid` | 插件唯一身份（第 113 批起，合同 `platform/plugin-identity`）：新建、打包、创作台生成时铸造的 UUID，内置插件各持固定值；授权主体键 `plugin:<uuid>`、分区库 `libraries/<uuid>.db` 都按它。允许同名，不认名字、版本、安装号或签名。`113-3A` 只定写法，Manifest 与各处换上去在后续步骤，换完后取代 `manifest.plugin_id` 与 `project_plugin_id` | `3f6c…-4…`（UUIDv4） |
 | `manifest.name` | Manifest 里的名字。它不只是导航标题缺省时的显示名：成果类型声明、「继续」与「被谁引用」入口（含按声明链接的插件分组的小标题）里的 `plugin_title` 取它（`apps/local-host/src/artifact-type-registry.ts:180,155,163,199`），成果预览里的「在 X 打开原对象」用它（`apps/local-host/src/artifact-library-http.ts:78`），动作提供方的标题也取它（`packages/plugin-runtime/src/action-provider.ts:34`），所以会出现在界面上 | `Forms`、`待办` |
 | 界面显示名 | `manifest.ui.views[].title`，插件切换器和标签页标题用它 | `Forms`、`角色` |
 | 目录与包名 | `plugins/native/<目录>`，`@molis-ai/molis-work-plugin-<目录>` | `plugins/native/todo` |

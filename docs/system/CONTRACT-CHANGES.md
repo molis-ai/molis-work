@@ -430,3 +430,14 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
 - **2026-11-28 第 109 批：项目里的插件也能单独选模型**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)；现行规则见 [S-60](security-invariants/S-60.md)）：只放宽，版本仍是 1。签名沙箱包在项目里的实例声明 `effects.modelSettings` 不再在启动或升级预检时以 `plugin.declaration_invalid` 拒，照样得到 `sdk.model.settings`；沙箱合同里 `project_instance` 操作可以声明 `modelSettings`（`sandbox.invalid_contract` 只拒 `project_instance` 不是 `true`，原文 `A project instance cannot declare Home-only effects` 改为 `Operation project_instance must be true when declared`）。选择按安装存在 Home 一级（`<Home>/plugin-files/<安装>/.model-settings/preference.json`），各项目共用；不留数据地卸载、且哪里都不再安装着时删去。调用方影响：仓库内无消费者需要改；外部包作者可以在项目里使用 `sdk.model.settings`。
 - **2026-11-28 第 109 批：项目里的插件页面在命令完成后自动重新读取**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)）：插件的命令在一个项目里完成后，宿主让这个插件在这个项目里的页面重新读取（它的 `/view-revision` 前进），和原先 Home 级插件一样，插件不必自己调 `services.ui.invalidate`；查询、被拒或取消的命令不动它，定时唤醒回执里写 `view_changed: false` 的照旧不动。只放宽，形状与版本不变。调用方影响：仓库内无消费者需要改；已在命令里自己调 `invalidate` 的插件照常可用（多前进一次，页面照样只重读一次最新的）。
 - **2026-11-28 第 109 批：插件路由默认提交上限统一 12 MiB**（用户 2026-11-28 定，[第 109 批记录](../../specs/post-anticorruption-roadmap/reference/batches/109.md)；现行规则见 [S-03](security-invariants/S-03.md)）：Manifest 的路由没写 `max_body_bytes` 时，宿主在每个项目里都最多读 12 MiB UTF-8 字节（`apps/local-host/src/plugin-route-operations.ts` 的 `PLUGIN_ROUTE_DEFAULT_BODY_BYTES`，原先项目里是 256,000），声明了照声明读，可以更小。`PluginRouteDeclaration.max_body_bytes` 的说明随之改；形状与版本不变。调用方影响：仓库内无消费者需要改；靠默认 256,000 拒大请求的插件要自己声明更小的上限。
+- **2026-11-30 第 113 批 `113-3A`：插件身份、统一权限服务、刷新与分页、资产引用的合同先行**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 2 节）：只新增，不改任何调用方，行为不变。
+  - **新子路径四个：**
+    - `platform/plugin-identity`：`PluginUuid`、`PLUGIN_UUID_PATTERN`、`isPluginUuid`、`pluginSubjectKey`、`pluginLibraryPath`、`PLATFORM_ID_PREFIX`；
+    - `platform/permissions`：统一权限服务的公共类型、`permissionScopeKey`、`subjectKeyOf`、能力名写法 `capability.*` 与保留前缀 `RESERVED_CAPABILITY_PREFIXES`、调用主体 `CallPrincipal` 与 `isDirectHuman`、`permissionSubjectOf`、效应 `EffectClass`；
+    - `platform/refresh`：`PluginRefreshPolicy`、统一刷新的输入输出、`InvalidateTarget`、游标分页 `PageRequest` / `Page<T>`；
+    - `platform/asset-ref`：`AssetUuid`、`AssetRef`、`AssetSnapshot`、`AssetBlobInfo`、`AssetResolution`、`isAssetUuid`。
+  - **`PLATFORM_ID_PREFIX` 搬家：** 搬到身份文件，`platform/plugin` 原处照旧转出，名字和值都不变。
+  - **Manifest 加可选 `local_access`：** 形状是 `{ files?, network?, reason_text }`。插件代码要直接读写本机文件或自行联网时声明；安装时问一次的那一问，在第 113 批后续步骤里接上。SDK 只核形状，没声明的插件不受影响。
+  - **SDK 新增：** `mintPluginUuid`、`mintAssetUuid`，并转出 `isPluginUuid`、`isAssetUuid`。
+  - **以后哪里会用：** 第 113 批后续步骤把 Manifest、内置常量、授权、分区库和路由换到 `plugin_uuid` 上，那时再按各自的 PR 记录调用方影响。
+  - **快照：** API 快照新增四份，`contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` 随之刷新。

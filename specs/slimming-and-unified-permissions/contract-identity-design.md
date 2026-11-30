@@ -131,6 +131,11 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **撤回补充（`prologue-inputs.ts` 的 `withdrawInput`）：** 改为看 `withdrawSteer` 的返回值。`withdrawn` 就是撤回成功；`already-applied` 就是告诉用户「已经放进上下文，撤不回了」；`not-found` 就转去撤排在会话里的那条。不再按 `AGENT_STEER_NOT_FOUND` / `AGENT_STEER_ALREADY_APPLIED` 分支，`tests/agent-input-delivery.test.ts` 的夹具同改。
   - **工具调用纠正：** `MODEL_TOOL_NOT_DECLARED` 和 `model-response-repair` 的 `tool-not-declared` 删掉以后，`prologue-stream.ts` 里的「工具调用纠正」执行活动没有来源了。模型点了没开放的工具，改为 agent 层回一条失败的工具结果，Work 就当普通的失败工具调用显示，删掉这段投影和 `tests/prologue-stream.test.ts` 里对应的断言。`plugins/native/coding/src/timeline-words.ts` 的匹配去掉这个码，`docs/horizontal/agent-host.md` 第 83 行和 `specs/coding-plugin/runtime-evidence.md` 里的描述同改（零死代码）。
   - **其余只是形状变化，换包时跟着改：** `idempotencyKey` 可省；`update-todo` 的条数和字数由 `config.agent.todo` 控制，超了截断并在结果里说明；`sleep`、同角色 `hand-off` 改为返回结果、不抛错；新增 `config.tool.surface`；`AGENT_TOOL_NOT_ALLOWED` 改为「这次请求没提供这个工具」。
+- **Host 合同与 Rust 1:1（上游）。** Work 只用 Node 宿主：`apps/desktop/src-tauri` 不引用上游 crate，那里的 `runtime-capabilities/*.json` 是 Work 自己的桌面权限；钩子都是进程内 handler（`prologue-review-documents.ts` 里的 `kind: "command"` 是命令审批单，不是命令型钩子）。所以「Tauri 授权档」和「钩子负载走 stdin」两条不适用。换包时要跟的：
+  - **HTTP 钩子出网通道：** Work 不用，`network` 里不写就是关，`{ model, mcp, loopback }` 不动。
+  - **本机模型不用钥匙。** Work 没有写死的假钥匙，但现在每个模型服务都必须有 API Key：`model-providers.ts` 的 `providerHealth` 没钥匙就判「还没有填 API Key」，起 Run 的 `credentialRef` 也是必填。所以用本机 Ollama 的人只能随便填一个，这就是要去掉的绕路。换包时改为：端点是回环地址的模型服务不要求钥匙，判断只用 `platform/loopback` 那一份；没钥匙时起 Run 给 `auth: "none"`、不给 `credentialRef`（`prologue-inference.ts` 已经这样做），健康状态判为可用。局域网主机要 App 点名才能免钥匙，等有人提再加，这次不做。改 `packages/contracts` 的 `providerHealth` 与设置页文案，归模型设置的主人。
+  - **`HostError` 新增的 `status`、`providerReason`、`retryable`，以及 `ModelNetworkInspect` 的 `retryable` / `retryAfterMs` / `unanswered`：** Work 的断线重试（`retryUnansweredModelCalls`）和报错转译直接读这些字段，不再自己猜。
+  - **`CommandRequest.stdin`、`readInteractive` 的 `waitMs`：** 都是可选的，Work 现在不用。Host 接口若有新增必填项，按上游换包清单 D 节逐个核对 Work 的两层 Host 包装（动作回执桥、效应存储守卫）。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 

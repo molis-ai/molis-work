@@ -27,9 +27,12 @@ const PANE_PART = String.raw`  const readText = host.translate;
   // Cut to at most n UTF-16 units (the Host counts units too) without ending on half of a two-unit character; inside the limit as it is.
   const cutWhole = (s, n) => s.length <= n ? s : s.slice(0, n).replace(/[\ud800-\udbff]$/u, "");
   const quoted = (focus) => cutWhole(focus.targets.map((target) => target.text).join("\n\n"), 20000);
+  // The selection's name in the Assistant, 「<label> · <object title>」: the Assistant takes a material's title of at most 200 units
+  // (its card check refuses the whole card past that), so a longer one is cut on a whole character and ends in "…". The object keeps its own title.
+  const selectionTitle = (label, focus) => { const whole = label + (focus.object.title ? " · " + focus.object.title : ""); return whole.length <= 200 ? whole : cutWhole(whole, 199) + "…"; };
   // What is in hand, for the Assistant's strip: the passage and the object it is from, never words written for the person.
   const inHand = (focus) => ({ new: true, source: { surface: focus.plugin_id, title: focus.object.title || "" }, object: focus.object,
-    materials: [{ title: globalThis.t.text("workbench.context-actions.selection") + (focus.object.title ? " · " + focus.object.title : ""), text: quoted(focus) }] });
+    materials: [{ title: selectionTitle(globalThis.t.text("workbench.context-actions.selection"), focus), text: quoted(focus) }] });
 
   const makeToolbar = ${CONTEXT_TOOLBAR_CLIENT_SCRIPT};
   const coarse = () => matchMedia("(pointer: coarse)").matches || innerWidth <= 760;

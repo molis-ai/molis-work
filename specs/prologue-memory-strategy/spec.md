@@ -3304,9 +3304,9 @@ Dreaming 是连接这四层的后台过程：拿原文核对笔记、补漏、�
 | P1 短合同补整理变更的撤销窗口与自动改动 `policy` + `trigger_evidence`；P2-02 的「空常驻不发召回」（上游 molis-ai/molis-prologue#121 已做，已随第 31 批换入公开 main `3825662d` 官方包生效、不改 Agent Host，并记下 `BL-1072` 方法下的零模型诊断值） | [31-2](../post-anticorruption-roadmap/reference/batches/31.md#batch-31-item-2)（已完成） | 同在 P1 历史与换包这一处 |
 | 请 Prologue 补：会话检索（上游 #121 已做）、按 P2-01 合同需要的「提炼结果带关系与目标版本」（视合同） | [62](../post-anticorruption-roadmap/reference/batches/62.md)「记忆与会话检索清单」 | 阶段 3 的换包窗口；窗口 B 提供 LRU 与按 scope 区间列行，63A-2 用它落实候选公平并核开轮召回 |
 | 记忆样本与逐段定位进评测平台 | [63](../post-anticorruption-roadmap/reference/batches/63.md) | 与 64 共同消费，到 76 汇合 |
-| P2-05 常驻层（工作记忆的热缓存） | [63A-3](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-3) | 热缓存即常驻层，叠在 63A-2 上；64-5 只读它 |
-| P2-01 形成质量 | [63A-1](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-1) | 与整理共用判断合同，先于 63A-2 |
-| P2-02 的 Molis 消费（含候选按 scope 公平收的 Host 侧）、P2-03、P2-04、用户控制 | [63A-2](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-2) | 等 63A-1、62 窗口 B 的 LRU 与 scope 区间列行、63 的样本与 SIM 账本、32-2、44-2、44-5 和宿主用量记账；清单第 4 项仅在 P2-01 合同需要时补 |
+| P2-05 常驻层（工作记忆的热缓存） | [63A-3](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-3)（现 [`116-4`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)，决定 73） | 热缓存即常驻层，叠在 63A-2 上；64-5 只读它 |
+| P2-01 形成质量 | [63A-1](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-1)（现 [`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)，决定 73） | 与整理共用判断合同，先于 63A-2 |
+| P2-02 的 Molis 消费（含候选按 scope 公平收的 Host 侧）、P2-03、P2-04、用户控制 | [63A-2](../post-anticorruption-roadmap/reference/batches/63a.md#batch-63a-item-2)（现 [`116-4`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)，决定 73） | 等 63A-1、62 窗口 B 的 LRU 与 scope 区间列行、63 的样本与 SIM 账本、32-2、44-2、44-5 和宿主用量记账；清单第 4 项仅在 P2-01 合同需要时补 |
 | 整理与常驻的长期观察 | [76](../post-anticorruption-roadmap/reference/batches/76.md) | 观察期满再下结论 |
 | P2-06 主题导览 | [BL-memory-topic-guide](../backlog/BL-memory-topic-guide.md) | 条件触发，不排批 |
 | 语义／混合召回、规模与查询下推 | 仍按 BL-memory-p2-semantic-recall、BL-memory-p2-scale 触发 | 触发前先过 MEM-65 的逐段定位 |
@@ -3323,5 +3323,5 @@ Dreaming 是连接这四层的后台过程：拿原文核对笔记、补漏、�
 ### 15.10 2026-11-20 Harness 与红队终校增补（[决定 57](../post-anticorruption-roadmap/reference/decisions.md#decision-57) ②、[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58) ②）
 
 - **上游与窗口落点（[62 批](../post-anticorruption-roadmap/reference/batches/62.md) 窗口 B → [63A](../post-anticorruption-roadmap/reference/batches/63a.md) 消费）**：`AuthenticatedEnvelopes` 改 LRU（替换 FIFO）与 Host 按 scope 区间列记忆行（关闭 `BL-1072`／`BL-1073`）落入第 62 批窗口 B，供 63A-2 消费。
-- **形成、去重、衰减与情景记忆（[63A-1／63A-2](../post-anticorruption-roadmap/reference/batches/63a.md)）**：先按既定 T-061 拆分 `MemoryService`；修复 `sameText()` 去标点导致比较符/否定词语义反转误合并；新增结构化情景记忆（`context → action → verified outcome → applicability`）；移除 `MEMORY_TIDY` 对 LLM 语义去重的 `similarity >= 0.3` 字面二次过滤门；将 0.70 底部时间衰减升级为真实指数半衰期衰减；常驻层（`63A-3`）置于静态 KV-Cache 前缀区；Dreaming 整理改动与效果对照记入第 63 批 SIM 账本。
+- **形成、去重、衰减与情景记忆（[63A-1／63A-2](../post-anticorruption-roadmap/reference/batches/63a.md)（现 [`116-3`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-3)、[`116-4`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-item-4)，决定 73））**：先按既定 T-061 拆分 `MemoryService`；修复 `sameText()` 去标点导致比较符/否定词语义反转误合并；新增结构化情景记忆（`context → action → verified outcome → applicability`）；移除 `MEMORY_TIDY` 对 LLM 语义去重的 `similarity >= 0.3` 字面二次过滤门；将 0.70 底部时间衰减升级为真实指数半衰期衰减；常驻层（`63A-3`）置于静态 KV-Cache 前缀区；Dreaming 整理改动与效果对照记入第 63 批 SIM 账本。
 - **后台学习预算与频率上限（决定 57 ②／决定 58）**：形成每次工作最多一次提炼；Dreaming 每个范围每天最多一轮、每轮条目与模型用量有硬上限，触线即停（初始值开工时按 63 批样本核实）；整理结果默认只在记忆设置里一行摘要呈现。

@@ -51,7 +51,7 @@
 
 | 缺口 | 现状（main `7a39c25bc`） | 去处 |
 | --- | --- | --- |
-| 输入回执阶段 4 后一半：Goal 页「来自对话的输入」（BL-314，RCPT-384～389） | 包里的 `inputQueueView`、`takeQueued`、`withdrawQueued` 只有 `adapters/prologue-node-port.ts` 在用；Goals 一侧没开工 | [53-1](../post-anticorruption-roadmap/reference/batches/53.md#batch-53-item-1)「Goal 对话输入」 |
+| 输入回执阶段 4 后一半：Goal 页「来自对话的输入」（BL-314，RCPT-384～389） | 包里的 `inputQueueView`、`takeQueued`、`withdrawQueued` 只有 `adapters/prologue-node-port.ts` 在用；Goals 一侧没开工 | [53-1](../post-anticorruption-roadmap/reference/batches/53.md#batch-53-item-1)（现 [`120-3`](../post-anticorruption-roadmap/reference/batches/120.md#batch-120-item-3)，决定 73）「Goal 对话输入」 |
 | P5 协作与关联线集成（BL-307，PA-13）：同一输入键和节点能找到消息、Run 和成果 | 没开工 | [31](../post-anticorruption-roadmap/reference/batches/31.md) 的「任务关联」。不需要换包，按 31 写的「现有 SDK 可做的消费者不等本窗口」可以先于换包做；[32-1](../post-anticorruption-roadmap/reference/batches/32.md#batch-32-item-1) 的后台任务要用它定位 |
 | P6 旧路径退出与恢复验收（BL-308，PA-14、PA-15、PA-21） | `prologue-recovery.ts` 接了一部分；存量会话在隔离副本里维护成现行形状的演练没做；Coding 的两个存储键见第 13 项 | [31](../post-anticorruption-roadmap/reference/batches/31.md) 的「恢复、退出旧路径」；关窗、重启、休眠后不补跑不双唤醒（PA-21）和 [25-1](../post-anticorruption-roadmap/reference/batches/25.md#batch-25-item-1) 是同一组行为，25-1 做常驻与休眠时一起验 |
 | 给子代理转用户的话记成 `app` 而不是人（SAI-03） | `adapters/prologue-run.ts` 两处 `control.steer({ text, source: "app" })` | [58](../post-anticorruption-roadmap/reference/batches/58.md)「输入归属」 |

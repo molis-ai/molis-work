@@ -14,6 +14,8 @@ import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
 /*
  * The side panel's browser on a real local Chrome (specs/archive/side-panel P2, P5): what the person sees and drives, and what
@@ -578,6 +580,130 @@ test("sign-ins last: a site's cookies survive the browser closing, and a browser
     site.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+/*
+ * BL-101 (PMR-30): the Assistant clicks a search box and the person approves "type Molis Work" seconds later. On the real
+ * side-panel page, through the real SDK round and review queue (only the model is scripted), the approval card names the
+ * field the text reaches; a delay alone changes nothing; a field that is replaced, or a focus the person moves elsewhere,
+ * refuses the input instead of writing it somewhere else; a click that leaves no focused field gives a card that cannot be
+ * approved, never a silent input into nothing.
+ */
+const BL101_FIELDS = `<textarea id="q" aria-label="搜索" style="position:absolute;left:40px;top:40px;width:300px;height:30px"></textarea>
+  <input id="other" aria-label="其他" style="position:absolute;left:40px;top:120px;width:300px;height:30px">`;
+const BL101_PAGES: Record<string, string> = {
+  plain: BL101_FIELDS,
+  // A framework swaps the box right after it gains focus and focuses the new node.
+  "rerender-on-focus": `${BL101_FIELDS}<script>let swapped = false; document.addEventListener('focusin', e => { if (swapped || e.target.id !== 'q') return; swapped = true;
+    setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); next.focus(); }, 50); });</script>`,
+  // A late script replaces the box while the card waits and does not restore focus.
+  "late-rerender": `${BL101_FIELDS}<script>document.addEventListener('focusin', e => { if (e.target.id !== 'q' || e.target.dataset.gen) return;
+    setTimeout(() => { const next = e.target.cloneNode(); next.dataset.gen = '2'; e.target.replaceWith(next); }, 1500); });</script>`,
+  // The visible box is a cover that keeps the click from focusing anything.
+  "no-focus": `${BL101_FIELDS}<div style="position:absolute;left:40px;top:40px;width:300px;height:30px;background:#eee" onmousedown="event.preventDefault()"></div>`,
+};
+
+test("BL-101: delayed text approval types into the approved field or refuses; it never lands elsewhere or silently nowhere", { timeout: 120_000 }, async t => {
+  const chrome = locateTestChrome(); assert.ok(chrome, "a dedicated test browser is required");
+  const home = await mkdtemp(join(tmpdir(), "bl101-")), root = await mkdtemp(join(tmpdir(), "bl101-agent-"));
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    const name = (request.url ?? "/").slice(1);
+    response.end(`<!doctype html><title>BL101 ${name}</title><body style="margin:0">${BL101_PAGES[name] ?? ""}</body>`);
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address(); assert.ok(address && typeof address !== "string");
+  const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: chrome, name: basename(chrome) }) });
+  const page = host.page("bl101"), surface = createBrowserSurfaceDriver(page);
+  t.after(async () => { await surface.close(); await host.close(); server.close(); await rm(home, { recursive: true, force: true }); await rm(root, { recursive: true, force: true }); });
+
+  const actions = [{ do: "pointer", x: 190, y: 55, button: "left", clicks: 1 }, { do: "text", text: "Molis Work" }];
+  let turn = 0, target: string | undefined;
+  const lastResult = (body: { messages?: { content?: unknown }[] }) => {
+    for (const message of [...(body.messages ?? [])].reverse()) {
+      const result = Array.isArray(message.content) ? message.content.find((item: { type?: string }) => item?.type === "tool_result") : undefined;
+      if (result) return JSON.stringify(result.content);
+    }
+    return "";
+  };
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages?: { content?: unknown }[] };
+    const current = turn++;
+    if (current === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
+    if (current > actions.length * 2) return cogniaScriptedResponse();
+    if (current % 2 === 1) {
+      target = /([A-Za-z0-9_-]+) — browser/u.exec(lastResult(body))?.[1] ?? target;
+      return cogniaScriptedResponse({ name: "surface-observe", input: { target, kind: "accessibility-tree" } });
+    }
+    const observation = /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))?.[1];
+    return cogniaScriptedResponse({ name: "surface-act", input: { observation, ...actions[(current - 2) / 2] } });
+  });
+  const queue = new AgentReviewQueue();
+  const adapter = await createPrologueNodeAdapter({
+    app: { appId: "io.molis.work.bl101", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only", surfaces: { driverFor: () => surface, siteDecisions: () => [] },
+  });
+  t.after(() => adapter.close());
+  const owner = { project_id: "project", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+  const role = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  const fields = async () => JSON.parse(String(await page.evaluate("JSON.stringify(Object.fromEntries([...document.querySelectorAll('textarea,input')].map(el => [el.id + (el.dataset.gen ? '#' + el.dataset.gen : ''), el.value])))"))) as Record<string, string>;
+  const focused = async () => String(await page.evaluate("(() => { const el = document.activeElement; return el && el !== document.body ? el.id + (el.dataset.gen ? '#' + el.dataset.gen : '') : 'body'; })()"));
+
+  const scenario = async (name: string, delay: number, personSwitches = false) => {
+    await page.navigate(`http://127.0.0.1:${address.port}/${name}`);
+    await until(() => page.snapshot(), state => state.title === `BL101 ${name}` && !state.loading, `the ${name} page`);
+    turn = 0; target = undefined;
+    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: name });
+    const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
+    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" };
+    const settled = () => adapter.read(run.ref).then(view => ["completed", "failed", "cancelled", "stopped"].includes(view.phase));
+    for (let n = 0; n < 3000 && !await settled(); n++) {
+      const review = queue.list(owner.project_id, "pending").find(item => !seen.has(item.review_id));
+      if (!review) { await new Promise(resolve => setTimeout(resolve, 10)); continue; }
+      seen.add(review.review_id);
+      const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
+      if (/Molis Work|输入文字/u.test(JSON.stringify(review.document))) {
+        row.focusAtCard = await focused();
+        row.card = JSON.stringify(review.document);
+        if (personSwitches) {
+          // The person clicks the other field in the side panel while the card waits.
+          await page.input({ type: "mouse", event: "down", x: 190, y: 135, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
+          await page.input({ type: "mouse", event: "up", x: 190, y: 135, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
+        }
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+      try { row.decision = (await queue.respond({ ...decision, decision: "approve" })).status; }
+      catch (error) { row.decision = (error as Error).message; await queue.respond({ ...decision, decision: "reject" }); }
+    }
+    await until(settled, Boolean, `the ${name} round to settle`);
+    return { ...row, fields: await fields() };
+  };
+
+  for (const delay of [0, 3_000]) {
+    const plain = await scenario("plain", delay);
+    assert.equal(plain.focusAtCard, "q"); assert.match(plain.card, /在「搜索」里输入/u);
+    assert.equal(plain.decision, "approved"); assert.deepEqual(plain.fields, { q: "Molis Work", other: "" }, `delay ${delay}`);
+  }
+  const moved = await scenario("plain", 3_000, true);
+  assert.match(moved.card, /在「搜索」里输入/u);
+  assert.match(moved.decision, /输入焦点已变化/u, "a focus the person moved refuses the approval before any input");
+  assert.deepEqual(moved.fields, { q: "", other: "" });
+
+  const swapped = await scenario("rerender-on-focus", 3_000);
+  assert.equal(swapped.focusAtCard, "q#2"); assert.match(swapped.card, /在「搜索」里输入/u);
+  assert.equal(swapped.decision, "approved"); assert.deepEqual(swapped.fields, { "q#2": "Molis Work", other: "" });
+
+  const replaced = await scenario("late-rerender", 3_000);
+  assert.match(replaced.card, /在「搜索」里输入/u);
+  assert.match(replaced.decision, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
+  assert.deepEqual(replaced.fields, { "q#2": "", other: "" });
+
+  const none = await scenario("no-focus", 0);
+  assert.equal(none.focusAtCard, "body");
+  assert.match(none.card, /输入内容或目标无法核对/u); assert.doesNotMatch(none.card, /在当前输入框里输入/u);
+  assert.doesNotMatch(none.decision, /^approved$/u, "a card without a focused field cannot be approved");
+  assert.deepEqual(none.fields, { q: "", other: "" });
 });
 
 test("BROWERR-01/BROWERR-02: no installed browser refuses with its current code and original message", async () => {

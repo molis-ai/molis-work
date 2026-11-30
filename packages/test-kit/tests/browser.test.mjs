@@ -114,6 +114,18 @@ test("the standard flags the README lists are exactly the ones the launcher pass
   });
 });
 
+test("a --disable-features in the extra flags joins the standard one instead of replacing it (Chrome keeps only the last)", async () => {
+  await withFakeChrome("ready", async ({ directory, executable, report }) => {
+    const chrome = await launchHeadlessChrome({ executable, profileDirectory: join(directory, "profile"),
+      extraArgs: ["--disable-features=Translate,OptimizationHints", "--window-size=800,600"] });
+    try {
+      const { args } = await report();
+      assert.deepEqual(args.filter((arg) => arg.startsWith("--disable-features=")), ["--disable-features=OptimizationHints,Translate"]);
+      assert.ok(args.includes("--window-size=800,600"));
+    } finally { await chrome.close(); }
+  });
+});
+
 test("a Chrome that exits before announcing the debugger rejects with the tail of its stderr", async () => {
   await withFakeChrome("exit", async ({ directory, executable }) => {
     await assert.rejects(launchHeadlessChrome({ executable, profileDirectory: join(directory, "profile") }),

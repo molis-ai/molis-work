@@ -256,7 +256,8 @@ function sandboxedPluginCall({ release, operations, context, host, identity, lan
         let failure = error;
         try { await beforeEffect(); } catch (current) { failure = current; }
         const gone = GONE.has((error as { code?: string }).code ?? '');
-        if (gone && lanes.get(lane) === pending) lanes.delete(lane);
+        // A process the runner shut down (its own refusal retires it, whatever that refusal's code) serves nothing more: the next call opens a new one.
+        if ((gone || active.stopped) && lanes.get(lane) === pending) lanes.delete(lane);
         const original = currentPluginAction();
         if (operation.trusted_review && original && !trustedDecisionSubmitted(original.caller) && failure instanceof ActionError) throw failure;
         if (policyChanged || error instanceof SandboxError && error.outcome === 'unknown') { outcomeUnknown = true; throw failure; }

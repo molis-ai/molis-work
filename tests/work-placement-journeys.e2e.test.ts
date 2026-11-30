@@ -110,9 +110,9 @@ test("placement journey: no project yet — start in the personal space, finish 
     await press(`[data-pages-export="${format}"]`);
     await card("已导出");
     let file = "";
-    // A brand-new Home's onboarding can download a browser component into the same download folder (a CRX). Wait for the
-    // file that carries what was written instead of taking the first name with the right extension; the assertions below
-    // still require the title and the body, so a stray download cannot satisfy this.
+    // Wait for the file that carries what was written instead of taking the first name with the right extension: Chrome's own
+    // model downloads once landed here as `downloads.html` (a CRX; the test browser now starts without them, see test-kit's
+    // launcher). The assertions below still require the title and the body, so a stray download cannot satisfy this.
     for (let tries = 0; !file; tries++) {
       const names = (await readdir(downloads)).filter(entry => entry.endsWith("." + format));
       for (const name of names) {

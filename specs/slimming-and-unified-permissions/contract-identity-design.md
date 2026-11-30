@@ -98,7 +98,15 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 - 主体：「谁在做」由 Work 从起 Run 时的 `CallPrincipal` 得到，不由 SDK 传；「对什么做」由 SDK 结构化给出，适配器据此算出第 2.3 节的能力名（`tool:`、`exec:`、`dir:`、`mcp-tool:`、`operate:surface`、`action:`）。
 - 拒绝：上游 SDK 不认识 Work 的词表，它的形状是 `{ outcome: "deny", why?: 给模型看的说明, detail?: 不透明载荷 }`，SDK 把 `detail` 原样带回。Work 的适配器在 `detail` 里放 §2.4 的 `floorId` 与 `reasonKey`（界面文字键），界面只走键，不用 `why` 的自由文本。
 - Work 的 `check` 直接回 allow（`via` 为 `action_as_grant`、`scope_default`、`tier_default`）时，SDK 按普通允许排位：盖不住「逃出沙箱」「沙箱内点名多要」「上传」这几种要专门批准的，它们只有经 `approvalCovers` 判过的候选授权才盖得住。所以 Work 的服务不用、也不应该拿 `scope_default` 去放行这几种。
-- `once` 与只活一轮的批准不经 Port、不落盘；照常经 Prologue 的决定事件进工作记录。
+- `once` 与只活一轮的批准不经 Port、不落盘。审批答复的寿命在 `effects.pendings.answer` 的返回值（`PendingOutcome.lifespan`）上，答复的一方就是 Work 的 `agent-host`，由它当场经 `ObservationSink` 记进工作记录，不需要另加运行事件。
+
+上游第一刀（molis-prologue `d9a966ac`，`permission-port.ts`、`runtime-permissions.ts`）已按上面的形状合入。Work 的适配器这样接：
+
+- `PermissionIdentity.scope` 给 `PermissionScopeKey`；`principal` 给 `subjectKeyOf(permissionSubjectOf(CallPrincipal))`。子代理不给 `deriveIdentity`，沿用父级，与「默认继承父级能力集」一致。`surface` 目标的主体键按第 2.2 节的补正记成被操作的站点或应用（`browser:<origin>`、`desktop_app:<bundleId>`），不是 `principal`。
+- **Runtime 级身份给一个不持有任何授权的主体**（如 `system:unbound`）：上游目前在「那一跑没登记身份」时退回 Runtime 级身份去问、去记。Work 这样给，退回时只会落到「问」，不会把授权记到更宽的主体上（`C-11`）。上游下一刀改成提案准备时定身份、查不到就不记不放行之后，这条仍保留，作为第二道。
+- `path.rootId` 就是目录库里项目关联目录的稳定 `dir_id`，对应能力 `dir:read:<dir_id>`、`dir:write:<dir_id>`。起 Run 时由 Work 把授权根按 `dir_id` 交给 SDK。没有 `rootId`（空串或缺省）的路径不可记、也不命中任何长期授权，只批这一次。跨重启不变的根 id（上游 PA-3）直接用 `dir_id`。
+- 数据源改写（上游策略主体 `other`）不加第七种目标：Work 的数据源都经动作或工具调用，落在 `tool`/`mcp-tool` 目标与 `action:<capability_id>` 能力上；以后真有不经动作的数据源写入再提。
+- `PermissionGrant.why` 是给模型和诊断看的原文，Work 存下但不上界面；界面「来源」一栏用 `GrantSource` 与 `subjectLabel`。
 
 相对 §2.4 的补正，随 `113-3A` 同步改回总规范：
 

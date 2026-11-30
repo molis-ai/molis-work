@@ -226,7 +226,8 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
     await assert.rejects(service.invoke(person(), definition as never, input as never), refused("actions.input_invalid"), `${definition.capability_id} ${Object.keys(input).join(",")}`);
   }
   const after = await service.invoke(person(), observationActions.recordsQuery, { use: "lookback", all_projects: true });
-  assert.deepEqual(after.records.map(record => record.record_id).sort(), across.records.map(record => record.record_id).sort(), "a refused clean-up removes no record");
+  const ids = (read: unknown) => (read as { records: Array<{ record_id: string }> }).records.map(record => record.record_id).sort();
+  assert.deepEqual(ids(after), ids(across), "a refused clean-up removes no record");
 });
 
 test("S-observation-records 9: disabled or disallowed observation uses immediately refuse queries, cached evidence reads and coverage", async t => {

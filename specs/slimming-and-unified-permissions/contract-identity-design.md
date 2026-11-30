@@ -154,7 +154,7 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
   - **会跑久的系统工具跟 `config.tool.maxTimeoutMs` 走，其余用 `quickTimeoutMs`（默认 30 秒）。** Work 配的是 `maxTimeoutMs: 300_000`（`prologue-node-port.ts`），换包后跑命令的单次上限从 30 秒变成 5 分钟。这个数保留：Coding 的构建和测试常常超过 30 秒，决定 70 也不许平台另加墙钟强杀；要调就调这个配置，不另加一层限制。抓网页、搜索等 Work 现在不提供（`RUNTIME_TOOLS_NOT_OFFERED`），不受影响。
   - **`DEFAULT_TOOL_LIMITS.maxTimeoutMs` 从 60 秒变 180 秒。** `prologue-action-gateway.ts`、`prologue-action-tools.ts` 拿它当默认参数，但产品里唯一的调用点 `prologue-round-gateway.ts` 显式传 `Math.min(60_000, runtime.tools.limits.maxTimeoutMs)`，行为不变；不传参的只有 `tests/assistant-business-gateway.test.ts` 里的夹具。换包时把这两个函数的 `timeoutMs` 改成必填、删掉对 SDK 默认值的引用，夹具显式传值，免得以后默认值再变时悄悄跟着变。
   - **夹紧、「还在跑」、`ledger-write-failed`：** Work 没有按 `TOOL_TIMEOUT` 显示的地方。按 `EFFECT_RECONCILE_REQUIRED` 显示「结果不确定」的只有 `prologue-stream.ts`，它认的是 Git、MCP、动作网关自己抛的这个码，这次不受影响；命令记录没存下时改为继续跑，不再走到这里，不用改。
-- **Runtime 与函数执行解锁（上游 R4-14，#192 等 CI 合入，提交号待报）。** 唯一要改的是子任务输入命令，不改会重发：
+- **Runtime 与函数执行解锁（上游 R4-14，#192，`43776a417`；改法统筹 11-29 无异议）。** 唯一要改的是子任务输入命令，不改会重发：
   - `prologue-subagent-conversation.ts` 的 `command` 用 `runtime.idempotent` 包住给子任务的输入（回答问题、停止、加额度、发消息、接续）。换包后回调抛错会自动放开键，只有错误码以 `_RECONCILE_REQUIRED` 结尾的 Prologue 错误才把键留在 pending。按「动手之前」和「动手之后」分开处理：
     1. **动手之前抛的错照常抛，放开键是对的。** 包括子任务执行已变、授权已撤（`subagentAuthorityProblem`）、`beforeStart` / `assertBeforeStart` 被拒；这时什么都没发生，同键重试是正当的。明确的拒绝仍返回 `not-applied`。
     2. **动手之后、不在已知拒绝名单里的错，一律改抛 `createPrologueError("EFFECT_RECONCILE_REQUIRED", …)`，原错放进 `cause`。** 动手指 `answerQuestion`、`subagents.cancel`、`extendBudget`、`subagents.send`、`continueChild` 这几次调用，以及 `continueChild` 返回空时的「缺少原始回执」。已知拒绝仍返回 `not-applied`：回答问题那四个码、接续时的 `agent.directory_unauthorized`。上游以后给有名字的显式出口替代后缀约定，出来后换过去。

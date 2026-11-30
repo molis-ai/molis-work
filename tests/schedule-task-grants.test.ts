@@ -400,7 +400,7 @@ test("BL-schedule-view-refresh-followups a pass that set a task for its next tim
   } finally { retry?.release(); await f.close(); }
 });
 
-test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their results and leave telling the open pages to the Host, which tells them only for a caller still holding its authority (tests/plugin-ui-invalidate.test.ts)", async () => {
+test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their results and leave telling the open pages to the Host (tests/plugin-ui-invalidate.test.ts)", async () => {
   const f = await reconcileHealthFixture();
   try {
     f.live(); f.stopping();

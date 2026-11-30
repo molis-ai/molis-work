@@ -15,9 +15,9 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 /**
  * A project plugin with one view (unless `views` is false) and a command whose handler makes its pages read again; with `tells: false` it
- * leaves that to the Host, and `after` runs once its write is done.
+ * leaves that to the Host.
  */
-function viewProbe(name: string, views = true, options: { readonly tells?: boolean; readonly after?: () => void } = {}) {
+function viewProbe(name: string, views = true, options: { readonly tells?: boolean } = {}) {
   const id = `com.example.${name}`, write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
     action: { title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", scope: "project", audiences: ["user"], permissions: [write],
@@ -37,7 +37,6 @@ function viewProbe(name: string, views = true, options: { readonly tells?: boole
       actions: [{ ...touch, async handle(caller) {
         await caller.beforeEffect();
         if (options.tells !== false) context.services!.ui.invalidate();
-        options.after?.();
         return "touched";
       } }],
       routes: [bindPluginActionRoute(context, touch, () => ({}), "touch")] };
@@ -136,23 +135,16 @@ test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision u
     "BL411-04 the Host logs the stopped instance's first call of the method, once");
 });
 
-test("BL-schedule-view-refresh-followups MR21-10 after a command the Host has the plugin's pages read again only while the caller holds its authority, and a refresh that fails keeps the result", { timeout: 60_000 }, async t => {
-  let revokeAfterWrite = false, revoked = false;
-  const quiet = viewProbe("viewsquiet", true, { tells: false, after: () => { if (revokeAfterWrite) revoked = true; } });
+test("BL-schedule-view-refresh-followups MR21-10 after a command the Host has the plugin's pages read again, and a refresh that fails keeps the result", { timeout: 60_000 }, async t => {
+  const quiet = viewProbe("viewsquiet", true, { tells: false });
   const { revision, s, project } = await viewRig(t, [quiet]);
   const touch = quiet.definition.manifest.actions![0]!;
-  const invoke = async () => s.host.actionClient(project.reference).invoke({ ...await s.host.localPersonContext(project.reference),
-    assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } }, touch, {});
+  const invoke = async () => s.host.actionClient(project.reference).invoke(await s.host.localPersonContext(project.reference), touch, {});
   const initial = await revision(quiet);
   assert.equal(await invoke(), "touched");
-  const told = await revision(quiet);
-  assert.notEqual(told, initial, "a command by a caller that still holds its authority has the plugin's pages read again");
-  // The caller loses its authority once the write is done: the result stands, and no page is told (C-09).
-  revokeAfterWrite = true;
-  assert.equal(await invoke(), "touched");
-  assert.equal(await revision(quiet), told, "a caller whose authority is gone has no page told");
+  assert.notEqual(await revision(quiet), initial, "a command that succeeded has the plugin's pages read again");
+  // A scheduled wakeup that lost its authority after its write tells none: tests/security-invariants-plugin-scheduler.test.ts.
   // Telling the pages fails (a plugin being stopped): the command that succeeded keeps its result.
-  revokeAfterWrite = false; revoked = false;
   const homePlugins = s.host.homePlugins!;
   homePlugins.invalidateView = () => { throw new Error("the plugin is being stopped"); };
   try { assert.equal(await invoke(), "touched", "a refresh that fails does not turn the command into a failure"); }

@@ -219,81 +219,92 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         return Boolean(target && (target.closest('[data-top-corner-list]') || target.getClientRects().length));
       });
       return to ? to[1] : ${JSON.stringify(selector)}; })()`);
-    const point = await evaluate<{ x: number; y: number; covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
-      if (!element) throw new Error('Missing click target: ' + ${JSON.stringify(selector)});
-      // Reach an entry the way a person would: the side panel, the full plugin list, a collapsed source drawer, or the menu it sits in.
-      // Each step looks at the current state, so it is safe to repeat (a list closing from the previous choice, say).
-      const reveal = (element) => {
-        const picker = element.closest('[data-plugin-picker-popover]');
-        if (picker && picker.hidden) document.querySelector('[data-plugin-picker-toggle]')?.click();
-        // The project home and the other projects are in the list under the top strip's first place (§4「底栏第十三版」第 1 条).
-        const corner = element.closest('[data-top-corner-list]');
-        if (corner && corner.hidden) document.querySelector('[data-top-corner-toggle]')?.click();
-        // An event is a row of 办完, 在办 or 接下来, opened from its count inside the input (§4「底栏第十三版」第 4 条).
-        const rows = element.closest('[data-work-list-rows]');
-        if (rows && rows.hidden) document.querySelector('[data-work-list="' + rows.dataset.workListRows + '"]')?.click();
-        // An entry of the conversation's 「…」 is reached by opening that menu (36A-3: 另起一件、全部工作、详情 moved into it).
-        const moreMenu = element.closest('[data-assistant-more-menu]');
-        if (moreMenu && moreMenu.hidden) document.querySelector('[data-assistant-more]')?.click();
-        const sidePanel = element.closest('[data-side-panel]');
-        // The side opens from its switch at the right end of the top strip (specs/screen-polish §3 方案 C, POLISH-05).
-        const sideSwitch = document.querySelector('[data-side-toggle]');
-        if (sidePanel && sidePanel.hidden) (sideSwitch ?? document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]'))?.click();
-        // A side view is chosen in the list that opens from the view's name on the side sheet: open the side, then the list.
-        const sideViews = element.closest('[data-side-tabs][data-side-menu]');
-        if (sideViews && sideViews.hidden) {
-          if (document.body.dataset.sideOpen !== 'true') sideSwitch?.click();
-          document.querySelector('[data-side-ear]')?.click();
-        }
-        const rail = element.closest('.plugin-rail-items');
-        if (rail && !element.getClientRects().length && !rail.classList.contains('is-tools-open')) rail.querySelector('[data-rail-tools-toggle]')?.click();
-        // A Goal tab opens on its Frame; its workspace (directory, records, timeline) is behind 打开工作区.
-        const goalWork = element.closest('[data-goal-node-workspace], [data-goal-event-document], [data-goal-stage-list]');
-        const workEntry = [...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length);
-        if (goalWork && !element.getClientRects().length && workEntry) workEntry.click();
-        const sourceRail = element.closest('[data-feed-source-rail]');
-        if (sourceRail && !sourceRail.getClientRects().length) sourceRail.parentElement?.querySelector('[data-feed-rail-toggle]')?.click();
-        const menu = element.closest('details:not([open])');
-        if (menu && !menu.querySelector(':scope > summary')?.contains(element)) menu.querySelector(':scope > summary')?.click();
-      };
-      reveal(element);
-      await new Promise(resolve => requestAnimationFrame(resolve));
-      // A background refresh can disable and replace a button after the caller's ready check. Wait at most 5 s,
-      // reacquiring the current node after layout, before sending any pointer event (ASC-38, ASC-39).
-      const deadline = performance.now() + 5_000;
-      while (true) {
-        element = document.querySelector(${JSON.stringify(selector)});
-        if (!element) throw new Error('Click target disappeared: ' + ${JSON.stringify(selector)});
+    // The page may still move between measuring and pressing (a line that shows and hides above the target, a row sliding in): right
+    // before pressing, the target must still be what is under the point; otherwise measure again.
+    let point: { x: number; y: number; covered: boolean };
+    for (let attempt = 1; ; attempt++) {
+      point = await evaluate<{ x: number; y: number; covered: boolean }>(`(async () => { let element = document.querySelector(${JSON.stringify(selector)});
+        if (!element) throw new Error('Missing click target: ' + ${JSON.stringify(selector)});
+        // Reach an entry the way a person would: the side panel, the full plugin list, a collapsed source drawer, or the menu it sits in.
+        // Each step looks at the current state, so it is safe to repeat (a list closing from the previous choice, say).
+        const reveal = (element) => {
+          const picker = element.closest('[data-plugin-picker-popover]');
+          if (picker && picker.hidden) document.querySelector('[data-plugin-picker-toggle]')?.click();
+          // The project home and the other projects are in the list under the top strip's first place (§4「底栏第十三版」第 1 条).
+          const corner = element.closest('[data-top-corner-list]');
+          if (corner && corner.hidden) document.querySelector('[data-top-corner-toggle]')?.click();
+          // An event is a row of 办完, 在办 or 接下来, opened from its count inside the input (§4「底栏第十三版」第 4 条).
+          const rows = element.closest('[data-work-list-rows]');
+          if (rows && rows.hidden) document.querySelector('[data-work-list="' + rows.dataset.workListRows + '"]')?.click();
+          // An entry of the conversation's 「…」 is reached by opening that menu (36A-3: 另起一件、全部工作、详情 moved into it).
+          const moreMenu = element.closest('[data-assistant-more-menu]');
+          if (moreMenu && moreMenu.hidden) document.querySelector('[data-assistant-more]')?.click();
+          const sidePanel = element.closest('[data-side-panel]');
+          // The side opens from its switch at the right end of the top strip (specs/screen-polish §3 方案 C, POLISH-05).
+          const sideSwitch = document.querySelector('[data-side-toggle]');
+          if (sidePanel && sidePanel.hidden) (sideSwitch ?? document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]'))?.click();
+          // A side view is chosen in the list that opens from the view's name on the side sheet: open the side, then the list.
+          const sideViews = element.closest('[data-side-tabs][data-side-menu]');
+          if (sideViews && sideViews.hidden) {
+            if (document.body.dataset.sideOpen !== 'true') sideSwitch?.click();
+            document.querySelector('[data-side-ear]')?.click();
+          }
+          const rail = element.closest('.plugin-rail-items');
+          if (rail && !element.getClientRects().length && !rail.classList.contains('is-tools-open')) rail.querySelector('[data-rail-tools-toggle]')?.click();
+          // A Goal tab opens on its Frame; its workspace (directory, records, timeline) is behind 打开工作区.
+          const goalWork = element.closest('[data-goal-node-workspace], [data-goal-event-document], [data-goal-stage-list]');
+          const workEntry = [...document.querySelectorAll('[data-frame-goal-work]')].find(button => button.getClientRects().length);
+          if (goalWork && !element.getClientRects().length && workEntry) workEntry.click();
+          const sourceRail = element.closest('[data-feed-source-rail]');
+          if (sourceRail && !sourceRail.getClientRects().length) sourceRail.parentElement?.querySelector('[data-feed-rail-toggle]')?.click();
+          const menu = element.closest('details:not([open])');
+          if (menu && !menu.querySelector(':scope > summary')?.contains(element)) menu.querySelector(':scope > summary')?.click();
+        };
         reveal(element);
-        if (element.getClientRects().length) {
-          element.scrollIntoView({block:'nearest',behavior:'instant'});
-          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        // A background refresh can disable and replace a button after the caller's ready check. Wait at most 5 s,
+        // reacquiring the current node after layout, before sending any pointer event (ASC-38, ASC-39).
+        const deadline = performance.now() + 5_000;
+        while (true) {
           element = document.querySelector(${JSON.stringify(selector)});
           if (!element) throw new Error('Click target disappeared: ' + ${JSON.stringify(selector)});
-          const rect = element.getBoundingClientRect();
-          if (rect.width && rect.height && (${options.allowDisabled === true} || !element.matches(':disabled'))) {
-            const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
-            return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,covered:!element.contains(hit)};
+          reveal(element);
+          if (element.getClientRects().length) {
+            element.scrollIntoView({block:'nearest',behavior:'instant'});
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            element = document.querySelector(${JSON.stringify(selector)});
+            if (!element) throw new Error('Click target disappeared: ' + ${JSON.stringify(selector)});
+            const rect = element.getBoundingClientRect();
+            if (rect.width && rect.height && (${options.allowDisabled === true} || !element.matches(':disabled'))) {
+              const hit = document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+              return {x:rect.x+rect.width/2,y:rect.y+rect.height/2,covered:!element.contains(hit)};
+            }
           }
-        }
-        if (performance.now() >= deadline) throw new Error((element.matches(':disabled') ? 'Disabled' : 'Hidden') + ' click target: ' + ${JSON.stringify(selector)});
-        await new Promise(resolve => setTimeout(resolve, 33));
-      } })()`);
-    if (point.covered) {
-      // What shows only while the pointer is on its row (a row's own buttons) shows once the pointer is there, as for a person;
-      // what is still covered then really is.
-      await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
-      const hit = await evaluate<string | null>(`(async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-        const element = document.querySelector(${JSON.stringify(selector)}); const hit = document.elementFromPoint(${point.x}, ${point.y});
-        if (!element || element.contains(hit)) return null;
-        const style = getComputedStyle(element), rect = element.getBoundingClientRect();
-        return (hit?.outerHTML.slice(0, 400) ?? 'nothing') + ' (target: pointer-events ' + style.pointerEvents + ', visibility ' + style.visibility
-          + ', rect ' + [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(',') + ', viewport ' + innerWidth + 'x' + innerHeight
-          // Where the target sits in its scroll boxes: a click that scrolled nothing says which ancestor could not.
-          + ', ancestors ' + (() => { const boxes = []; for (let box = element.parentElement; box && boxes.length < 12; box = box.parentElement) {
-              const box_style = getComputedStyle(box); boxes.push(String(box.className || box.tagName).split(' ')[0] + '[overflow-y ' + box_style.overflowY + ', client ' + box.clientHeight + ', scroll ' + box.scrollHeight + ', top ' + Math.round(box.scrollTop) + ']'); }
-            return boxes.join(' > '); })() + ')'; })()`);
-      if (hit !== null) throw new Error("Click target " + selector + " is covered by " + hit);
+          if (performance.now() >= deadline) throw new Error((element.matches(':disabled') ? 'Disabled' : 'Hidden') + ' click target: ' + ${JSON.stringify(selector)});
+          await new Promise(resolve => setTimeout(resolve, 33));
+        } })()`);
+      if (point.covered) {
+        // What shows only while the pointer is on its row (a row's own buttons) shows once the pointer is there, as for a person;
+        // what is still covered then really is.
+        await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
+        const hit = await evaluate<string | null>(`(async () => { await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          const element = document.querySelector(${JSON.stringify(selector)}); const hit = document.elementFromPoint(${point.x}, ${point.y});
+          if (!element || element.contains(hit)) return null;
+          const style = getComputedStyle(element), rect = element.getBoundingClientRect();
+          return (hit?.outerHTML.slice(0, 400) ?? 'nothing') + ' (target: pointer-events ' + style.pointerEvents + ', visibility ' + style.visibility
+            + ', rect ' + [rect.x, rect.y, rect.width, rect.height].map(Math.round).join(',') + ', viewport ' + innerWidth + 'x' + innerHeight
+            // Where the target sits in its scroll boxes: a click that scrolled nothing says which ancestor could not.
+            + ', ancestors ' + (() => { const boxes = []; for (let box = element.parentElement; box && boxes.length < 12; box = box.parentElement) {
+                const box_style = getComputedStyle(box); boxes.push(String(box.className || box.tagName).split(' ')[0] + '[overflow-y ' + box_style.overflowY + ', client ' + box.clientHeight + ', scroll ' + box.scrollHeight + ', top ' + Math.round(box.scrollTop) + ']'); }
+              return boxes.join(' > '); })() + ')'; })()`);
+        // Something sliding in can cover the target for a moment: measure again, and only a target still covered at the last try is.
+        if (hit !== null) { if (attempt === 5) throw new Error("Click target " + selector + " is covered by " + hit); continue; }
+      }
+      // Null when the target is under the point; otherwise what is there now, so a target that keeps moving says what it was mistaken for.
+      const elsewhere = await evaluate<string | null>(`(() => { const element = document.querySelector(${JSON.stringify(selector)}), hit = document.elementFromPoint(${point.x}, ${point.y});
+        return element?.contains(hit) ? null : (hit?.outerHTML.slice(0, 300) ?? 'nothing'); })()`);
+      if (elsewhere === null) break;
+      if (attempt === 5) throw new Error(`Click target ${selector} kept moving away from where it was measured: at (${point.x}, ${point.y}) is ${elsewhere}`);
     }
     await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
     await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);

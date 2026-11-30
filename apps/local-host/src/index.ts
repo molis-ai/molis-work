@@ -239,6 +239,8 @@ export { intakeKey } from "./contextual/contextual-choice.js";
 export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-data.js";
 export { scheduleServiceFor } from "./project-clock.js";
+/** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
+export { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
 export { createLocalWebAssets } from "./web-assets.js";

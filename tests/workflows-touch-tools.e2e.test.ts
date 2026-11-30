@@ -124,10 +124,22 @@ test("VUX-06/29: station tools need no tap or focus without hover, remain hittab
   assert.deepEqual(await evaluate("[scrollX,scrollY]"), scroll.page, "touch scroll does not jump the page");
   assert.equal(await evaluate("document.activeElement === document.body"), true, "scrolling does not focus a station");
   await showStation(b, 0);
+  // Measure the tool only once the chain has stopped moving: the touch scroll above may still be coasting, and nothing else animates.
+  await waitFor(`(() => { const left = document.querySelector('[data-wf-chain]').scrollLeft;
+    window.wfStill = window.wfLastLeft === left ? (window.wfStill ?? 0) + 1 : 0; window.wfLastLeft = left;
+    return window.wfStill >= 6 && document.getAnimations().every(motion => motion.playState !== 'running' || motion.effect?.getComputedTiming().endTime === Infinity); })()`);
   const original = b.saved(b.b.workflow_id).stations.map(station => station.station_id);
   const move = (await evaluate<Tool[]>(tools(0)))[0]!;
   await touchGesture(b, move, 60);
-  await waitFor(`${stations}[0] !== ${JSON.stringify(original[0])} && document.querySelector('[data-wf-save-state]').dataset.state === 'saved'`);
+  try {
+    await waitFor(`${stations}[0] !== ${JSON.stringify(original[0])} && document.querySelector('[data-wf-save-state]').dataset.state === 'saved'`);
+  } catch (error) {
+    // Says which half did not happen (main's run 46087367847 timed out here too): the move itself, or the save that follows it.
+    const scene = await evaluate(`({ order: ${stations}, save: document.querySelector('[data-wf-save-state]')?.dataset.state,
+      left: document.querySelector('[data-wf-chain]').scrollLeft, tool: ${JSON.stringify(move)},
+      hit: document.elementFromPoint(${move.x}, ${move.y})?.outerHTML.slice(0, 160) })`);
+    throw new Error(`the touch move did not settle: ${JSON.stringify({ original, scene })}`, { cause: error });
+  }
   const expected = [original[1], original[0], original[2]];
   assert.deepEqual(await evaluate(stations), expected);
   assert.deepEqual(b.saved(b.b.workflow_id).stations.map(station => station.station_id), expected, "the touch action uses the existing persisted move path");

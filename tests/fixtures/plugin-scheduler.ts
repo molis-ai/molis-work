@@ -9,16 +9,17 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { createScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import type { CallSettled } from "@molis-ai/molis-work-kernel";
 import { pluginActions } from "./plugin-actions.js";
 
 
-export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date } = {}) {
+export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled } = {}) {
   const directory = options.directory ?? mkdtempSync(join(tmpdir(), "plugin-scheduler-")), file = join(directory, "project.db");
   if (!existsSync(file)) seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const scheduler = createScheduleService(store.db, { now: options.now });
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (id: string) => store.eventCursor(id) };
-  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  const actions = pluginActions(store, DEMO_PROJECT_ID, options.settled);
   const platform = createPluginPlatform({ db: store.db, project_id: DEMO_PROJECT_ID, actor_id: "tester", actions, scheduler,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });

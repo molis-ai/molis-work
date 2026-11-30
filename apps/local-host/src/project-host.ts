@@ -772,26 +772,14 @@ function hostCallReports(host: Pick<MolisWorkLocalHost, "callLog" | "search" | "
     const provider = action.provider_id, projectId = caller.project_id, askedByPage = commandFromPluginPage(caller);
     if (outcome.ok && action.operation === "command" && provider) {
       host.search?.changed(provider, projectId);
+      // A scheduled wakeup has its pages told only once its owner's receipt is checked, and none if it was revoked or cancelled meanwhile
+      // (plugin-scheduler-owner.ts); every other command that succeeded tells them.
       refreshAfterScheduledAction(caller, action, () => {
-        // Only a caller that still holds its authority has the pages told: one revoked or cancelled after its write tells none. Product
-        // behaviour carried over from Schedule (MR21-10, BL-schedule-view-refresh-followups), not a security floor.
-        if (!callerStillCurrent(caller, action)) return;
         host.homePlugins?.invalidateView(provider);
         if (projectId) partitionCommandCompleted(home(), projectId, provider, askedByPage);
       });
     }
   } };
-}
-
-/** Whether a settled call's caller is still live and holds the authority it called with. */
-function callerStillCurrent(caller: ActionCallContext, action: ActionReference): boolean {
-  if (caller.signal?.aborted) return false;
-  try {
-    caller.assert_authority_current?.({ provider_id: action.provider_id, capability_id: action.capability_id, version: action.version });
-  } catch {
-    return false;
-  }
-  return true;
 }
 
 /** The Host's own providers are `system` and belong to no plugin; this is not a way to hand-register a plugin's actions. */

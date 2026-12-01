@@ -53,8 +53,8 @@ export const operations = {
 function changeResources(files: PackageFiles, manifest: PluginManifest, options: { services?: boolean; binding?: "per_record" } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
-  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [], additionalProperties: false };
-  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"], additionalProperties: false };
+  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [] };
+  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"] };
   read.effects = { storage: ["read"], ownerFiles: ["read"] };
   write.effects = { storage: ["write"], ownerFiles: ["read", "write"] };
   if (options.services) {
@@ -80,8 +80,8 @@ const PARTITION_CODE = CODE;
 function partitionResources(files: PackageFiles, manifest: PluginManifest, options: { schema?: string; libraryVersion?: number; upgrades?: { from: number; sql: string }[]; upgradesFrom?: string[]; migratesFrom?: string } = {}) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as SandboxPluginContract;
   const read = contract.operations[0]!, write = contract.operations[1]!;
-  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [], additionalProperties: false };
-  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"], additionalProperties: false };
+  read.input = { type: "object", properties: { command: { type: "string", maxLength: 600000 } }, required: [] };
+  write.input = { type: "object", properties: { text: { type: "string", maxLength: 600000 } }, required: ["text"] };
   read.effects = { storage: ["read"], database: ["read"] };
   write.effects = { storage: ["write"], database: ["read", "write"] };
   // A release that moves its library declares where it migrates from and checks the earlier release's private data first (UPG-09).

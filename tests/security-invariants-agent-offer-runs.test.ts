@@ -11,7 +11,7 @@ const owner = { project_id: "project", plugin_id: "io.molis.work.coding", instal
 const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
   provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
 const DELETE: ActionView = { ...WRITE, capability_id: "fixture.notes.delete", action: { ...WRITE.action, title: "Delete every note" } };
 const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:00:00.000Z", title: "保存", summary: "存一条", reference: refOf(WRITE),

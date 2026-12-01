@@ -19,16 +19,16 @@ export type FormDraftResult = { status: "done"; form: FormRecord } | { status: "
 
 const string = { type: "string" }, bool = { type: "boolean" }, index = { type: "integer", minimum: 0 };
 const askedQuestion = { type: "object", properties: { index, id: string, prompt: string, type: { const: "choice" }, required: bool, multiple: bool, allow_other: bool,
-  options: { type: "array", items: { type: "object", properties: { index, label: string, description: string, recommended: bool }, required: ["index", "label"], additionalProperties: false } } },
-  required: ["index", "prompt", "type", "required", "multiple", "allow_other", "options"], additionalProperties: false };
+  options: { type: "array", items: { type: "object", properties: { index, label: string, description: string, recommended: bool }, required: ["index", "label"] } } },
+  required: ["index", "prompt", "type", "required", "multiple", "allow_other", "options"] };
 /** The action's input: the request, or the answer to what was asked first (the card's field values, read as the card names them). */
 export const FORM_DRAFT_INPUT_SCHEMA = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, expected_version: { type: "integer", minimum: 1 },
   prompt: { type: "string", maxLength: 500 }, interaction: { type: "object", properties: { interaction_id: { type: "string", minLength: 1, maxLength: 200 }, values: { type: "object" } },
-    required: ["interaction_id", "values"], additionalProperties: false } }, required: ["id", "prompt"], additionalProperties: false };
+    required: ["interaction_id", "values"] } }, required: ["id", "prompt"] };
 /** Done with the form as it now is (`form`), or the questions to answer first (`interaction`). One object, so an MCP tool returns it as it is. */
 export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
-    required: ["interaction_id", "why", "questions"], additionalProperties: false } }, required: ["status"], additionalProperties: false });
+    required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
 const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000, MAX_DRAFTED = 8;
 /** The card's footer line: what answering leads to here (the Host draws the card and puts it in the reader's language). */
 const ANSWER_NOTE = "回答后接着生成题目。";

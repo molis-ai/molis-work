@@ -19,8 +19,8 @@ const automaticSchedule: ActionDefinition<{ text: string; at: string }, { remind
   capability_id: "fixture.periodic.register", version: 1, operation: "command", action: {
     title: "Register reminder", description: "The plugin consumes the public Schedule action", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"], additionalProperties: false },
-    output_schema: { type: "object", properties: { reminderId: { type: "string" } }, required: ["reminderId"], additionalProperties: false },
+    input_schema: { type: "object", properties: { text: { type: "string" }, at: { type: "string" } }, required: ["text", "at"] },
+    output_schema: { type: "object", properties: { reminderId: { type: "string" } }, required: ["reminderId"] },
   },
 };
 function residentOwner() {

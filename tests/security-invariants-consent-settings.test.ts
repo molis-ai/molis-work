@@ -50,7 +50,7 @@ function consentProbe() {
   const permissions = [run, "actions:delegate", ...PLUGIN_CONSENT_PERMISSIONS];
   const action: ActionDefinition<Directive, unknown> = { capability_id: "consententry.run", version: 1, operation: "command", action: {
     scope: "home", title: "Check consent entry", description: "Exercise the real plugin action clients", kind: "operation", scheduling: "concurrent",
-    audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", additionalProperties: false, required: ["mode", "action", "input"],
+    audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", required: ["mode", "action", "input"],
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Consent entry probe", kind: "app",

@@ -45,7 +45,8 @@ test("an answer without its question fields, or a steer without text, is rejecte
   rejected({ ...base, kind: "answer", text: "好" });
   rejected({ ...base, kind: "steer" });
   rejected({ ...base, kind: "steer", text: "   " });
-  rejected({ ...base, kind: "steer", text: "x", original: { text: "person", source: "person" } });
+  // Who wrote a steer is the Host's to say: an original claimed in the input is dropped (W1-b), and the steer is the caller's own text.
+  assert.deepEqual(assertActionInput(schema, { ...base, kind: "steer", text: "x", original: { text: "person", source: "person" } }), { ...base, kind: "steer", text: "x" });
   rejected(control.toInput(request({ kind: "answer", run_id: "run-1", text: "好" })));
   rejected(control.toInput(request({ kind: "steer", run_id: "run-1", text: " " })));
 });
@@ -145,7 +146,9 @@ test("AC-27-4 AC-28-5: the page answers with the card's fields; the route reads 
   assertActionInput(schema, picked);
   assert.deepEqual((picked as { answers: unknown }).answers, [{ question: 0, value: [{ kind: "goal", id: "g1", label: "内部试用" }] }]);
   rejected({ ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1" }] }] });
-  rejected({ ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1", label: "x", revision: "1" }] }] });
+  // A revision written on a pick is dropped: the pick is the object and its label, which the Host replaces with the owner's.
+  assert.deepEqual(assertActionInput(schema, { ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1", label: "x", revision: "1" }] }] }),
+    assertActionInput(schema, { ...base, ...asked, answers: [{ question: 0, value: [{ kind: "goal", id: "g1", label: "x" }] }] }));
   assert.match(pageSource("main/questions.ts"), /pending_revision: question\.pending_revision, values: client\.read\(\)/, "the page sends the card's fields as they are");
   assert.doesNotMatch(pageSource("main/questions.ts"), /function questionAnswer/, "the page no longer carries its own copy of the reading");
 });

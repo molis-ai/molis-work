@@ -70,10 +70,14 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   const f = await serveHomeRuntime(t), project = await f.project("Person doors"), other = await f.project("Elsewhere");
   const post = (projectId: string, path: string, body: unknown) => f.request(`/projects/${projectId}${path}`, { method: "POST", body });
   assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: ASKED })).status, 200);
-  // Extra fields that claim an identity are not part of the contract: the input is refused as invalid, nothing is read for them.
+  // W1-b: extra fields that claim an identity are not part of the contract; they are dropped before the handler, so the read is the
+  // person's plain one in this project, whatever the body claimed.
+  const plain = await (await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult;
+  assert.notDeepEqual(plain.views[0]!.requirements, []);
   for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent" }, { project_id: other.project_id }, { person: true }]) {
-    const refused = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
-    assert.ok(refused.status >= 400, `a claim of ${Object.keys(claim)[0]} in the body is refused (${refused.status})`);
+    const claimed = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
+    assert.equal(claimed.status, 200, `a claim of ${Object.keys(claim)[0]} in the body is dropped`);
+    assert.deepEqual(await claimed.json(), plain);
   }
   const elsewhere = (await (await post(other.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult).views[0]!;
   assert.deepEqual(elsewhere.requirements, [], "the other project has nothing on that object");

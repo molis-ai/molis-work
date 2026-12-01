@@ -44,18 +44,23 @@ test("Goals actions keep the runtime author; the management caller and the first
   try {
     const input = { title: "通过同一动作", goal_id: "ACTION-GOAL", outcome: "用户能看到结果", idempotency_key: "create-one", source_kind: "runtime" as const };
     await assert.rejects(actions.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.create, input));
-    await assert.rejects(actions.invoke(caller, goalsActions.create, { ...input, actor_id: "forged" } as never), { code: "actions.input_invalid" });
-    const created = await bound.invoke(goalsActions.create, input);
+    // W1-b: an actor written into the input is dropped before the handler, so the goal is the caller's own.
+    const created = await bound.invoke(goalsActions.create, { ...input, actor_id: "forged" } as typeof input);
+    assert.doesNotMatch(JSON.stringify(await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.listEvents(project.project_id, input.goal_id))), /forged/u);
     assert.equal(created.goal.goal_id, input.goal_id);
     assert.equal(created.completion_effect, false);
     assert.equal((await bound.invoke(goalsActions.create, input)).replayed, true);
-    await assert.rejects(management.invoke(goalsActions.create, { ...input, actor_id: caller.actor_id, actor_kind: "runtime" } as never), { code: "actions.input_invalid" });
+    // Nor can the management caller name who is acting: the same answer as its plain call.
+    const outcome = (call: Promise<unknown>) => call.then(value => value, (error: { code?: string }) => ({ code: error.code }));
+    assert.deepEqual(await outcome(management.invoke(goalsActions.create, { ...input, actor_id: caller.actor_id, actor_kind: "runtime" } as never)),
+      await outcome(management.invoke(goalsActions.create, input)));
     const note = { goal_id: input.goal_id, body: "这句话必须到指定目标", idempotency_key: "note-one" };
     const recorded = await bound.invoke(goalsActions.note, note);
     assert.equal(recorded.recorded, true);
     assert.deepEqual(await actions.invoke(caller, goalsActions.note, note), { ...recorded, replayed: true });
     await assert.rejects(actions.invoke(caller, goalsActions.note, { ...note, body: "不同内容" }));
-    await assert.rejects(actions.invoke(caller, goalsActions.note, { ...note, project_id: "other-board" } as never), { code: "actions.input_invalid" });
+    // W1-b: another board written into the input is dropped: the call is the plain one and replays this board's note.
+    assert.deepEqual(await actions.invoke(caller, goalsActions.note, { ...note, project_id: "other-board" } as never), { ...recorded, replayed: true });
     await assert.rejects(actions.invoke(managementCaller("other-board", note.idempotency_key), goalsActions.note, note), { code: "actions.scope_mismatch" });
     await assert.rejects(actions.invoke({ ...caller, project_id: "other-project" }, goalsActions.note, note), { code: "actions.scope_mismatch" });
     const event = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project.project_id, input.goal_id, recorded.event_id));
@@ -169,7 +174,9 @@ async function openGoalsMcp(t: TestContext) {
     assert.equal((replay.structuredContent as { replayed: boolean }).replayed, true);
     const listed = await sdk.callTool({ name: molisWorkActionToolName(goalsActions.list), arguments: {} });
     assert.ok((listed.structuredContent as { goals: Array<{ goal_id: string }> }).goals.some(goal => goal.goal_id === input.goal_id));
-    assert.equal((await sdk.callTool({ name: noteName, arguments: { ...noteInput, actor_kind: "user" } })).isError, true);
+    // W1-b: a model that writes itself in as the person has that field dropped: the call is the plain one and replays the runtime's note.
+    const claimed = await sdk.callTool({ name: noteName, arguments: { ...noteInput, actor_kind: "user" } });
+    assert.deepEqual([claimed.isError, (claimed.structuredContent as { event_id: string; replayed: boolean }).event_id, (claimed.structuredContent as { replayed: boolean }).replayed], [false, eventId, true]);
     const invokeWork = async <Input, Output>(action: ActionDefinition<Input, Output>, payload: Omit<Input, "goal_id">): Promise<Output> => {
       const result = await sdk.callTool({ name: molisWorkActionToolName(action), arguments: { goal_id: input.goal_id, ...payload } });
       assert.equal(result.isError, false, JSON.stringify(result));
@@ -240,8 +247,13 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     await served.revoke(caller.actor_id, project.project_id, [views.find(v => v.capability_id === goalsActions.collection.capability_id)!]);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === collectionName), false);
     assert.equal((await sdk.callTool({ name: collectionName, arguments: {} })).isError, true);
+    // W1-b: a project, a database or an actor is not the caller's to give (the session is bound to its project); each is dropped, and the
+    // read is the caller's own in that project.
+    const plainSnapshot = (await sdk.callTool({ name: snapshotName, arguments: {} })).structuredContent;
     for (const args of [{ project_id: "foreign" }, { database_path: project.database_path }, { actor_id: "forged" }]) {
-      assert.equal((await sdk.callTool({ name: snapshotName, arguments: args })).isError, true);
+      const named = await sdk.callTool({ name: snapshotName, arguments: args });
+      assert.equal(named.isError, false, JSON.stringify(args));
+      assert.deepEqual(named.structuredContent, plainSnapshot, JSON.stringify(args));
     }
     await served.revoke(caller.actor_id, project.project_id, [views.find(v => v.capability_id === goalsActions.snapshot.capability_id)!]);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === snapshotName), false);
@@ -336,7 +348,9 @@ test("official MCP launcher: work records and tree proposals retain provenance a
     const absentReceipt = await sdk.callTool({ name: receiptName, arguments: { goal_id: input.goal_id, idempotency_key: "never-written" } });
     assert.equal(absentReceipt.isError, false, JSON.stringify(absentReceipt));
     assert.deepEqual(absentReceipt.structuredContent, { result: null });
-    assert.equal((await sdk.callTool({ name: receiptName, arguments: { goal_id: input.goal_id, idempotency_key: "public-progress", actor_id: "other-user" } })).isError, true);
+    // W1-b: a named actor is dropped, so the receipt read is the caller's own, not another user's.
+    assert.deepEqual((await sdk.callTool({ name: receiptName, arguments: { goal_id: input.goal_id, idempotency_key: "public-progress", actor_id: "other-user" } })).structuredContent,
+      receipt.structuredContent);
     const concern = await invokeWork(goalsActions.concern, { idempotency_key: "public-concern", action: "open", title: "继续核对", statement: "需要复查", blocks_closure: false, scope: { event_ids: [reported.events[0]!.event_id] } });
     assert.equal(concern.concern.status, "open");
     const requested = await invokeWork(goalsActions.requestDecision, { idempotency_key: "public-request", question: "是否允许发布？", purpose: "action",
@@ -388,7 +402,10 @@ test("official MCP launcher: work records and tree proposals retain provenance a
       assert.equal((await sdk.callTool({ name: tool, arguments: { ...treeQuery, idempotency_key: "forged-tree", confirm_all_pending: true,
         user_confirmed: true, authority: { actor_id: "user", actor_kind: "user", authority_source: "web" } } })).isError, true);
     }
-    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.treeSubmit), arguments: { ...treeInput, submitted_session_id: "forged" } })).isError, true);
+    // W1-b: a Session in the input is dropped, so it is the MCP session's plain retry and replays its own proposal under its own Session.
+    const namedSession = parseText(await sdk.callTool({ name: molisWorkActionToolName(goalsActions.treeSubmit), arguments: { ...treeInput, submitted_session_id: "forged" } }));
+    assert.equal(namedSession.replayed, true);
+    assert.equal(namedSession.proposal.submitted_session_id, "goals-actions-session");
     const treeSubmitView = views.find(v => v.capability_id === goalsActions.treeSubmit.capability_id)!;
     await served.revoke(caller.actor_id, project.project_id, [treeSubmitView]);
     assert.equal((await sdk.listTools()).tools.some(t => t.name === molisWorkActionToolName(goalsActions.treeSubmit)), false);

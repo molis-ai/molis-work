@@ -9,8 +9,8 @@ import { isIP } from 'node:net';
 import { assertSchema, assertMatches, isPublicAddress, validateNetworkRequest, createHttpsProxy } from '@molis-ai/molis-work-plugin-sandbox';
 
 test('strict schema validator rejects unknown keywords and checks nested constraints', () => {
-  for (const schema of [{ type: 'string', pattern: '.*' }, { type: 'object' }, { type: 'array' }, { type: 'object', properties: {}, required: ['missing'], additionalProperties: false }, { type: 'integer', minimum: 10, maximum: 1 }]) assert.throws(() => assertSchema(schema));
-  const schema = { type: 'object', properties: { count: { type: 'integer', minimum: 1 } }, required: ['count'], additionalProperties: false } as const;
+  for (const schema of [{ type: 'string', pattern: '.*' }, { type: 'object' }, { type: 'array' }, { type: 'object', properties: {}, required: ['missing'] }, { type: 'integer', minimum: 10, maximum: 1 }]) assert.throws(() => assertSchema(schema));
+  const schema = { type: 'object', properties: { count: { type: 'integer', minimum: 1 } }, required: ['count'] } as const;
   assertSchema(schema); assertMatches(schema, { count: 2 });
   for (const input of [{ count: 0 }, { count: 1.5 }, { count: 1, extra: true }, {}]) assert.throws(() => assertMatches(schema, input));
 });

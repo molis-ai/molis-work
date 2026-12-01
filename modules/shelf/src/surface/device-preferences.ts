@@ -18,7 +18,7 @@ export const shelfPreferences = {
 };
 
 const bool: SandboxSchema = { type: "boolean" }, text: SandboxSchema = { type: "string", minLength: 1 };
-const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: "object", properties, required, additionalProperties: false });
+const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: "object", properties, required });
 const array = (items: SandboxSchema): SandboxSchema => ({ type: "array", items });
 const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 }, carbon_modifiers: { type: "integer", minimum: 1, maximum: 65535 } });
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });

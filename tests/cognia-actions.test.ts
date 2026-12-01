@@ -53,7 +53,10 @@ test("Cognia capabilities are discovered in its partition without UI; grants and
   const { material } = await f.bound.invoke(actions.createMaterial, { title: "Stored", body: "Original Home data" });
   assert.equal((await readonly.invoke(actions.read, { id: material.id })).material.body, "Original Home data");
   assert.equal((await other.read()).materials.length, 0);
-  await assert.rejects(f.service.invoke(f.caller, actions.createMaterial, { title: "spoof", body: "x", actor_id: "other" }), { code: "actions.input_invalid" });
+  // An identity named in the input is dropped before the handler: the material is the caller's own.
+  const spoof = (await f.bound.invoke(actions.createMaterial, { title: "spoof", body: "x", actor_id: "spoofed-actor" } as never)).material;
+  assert.equal((await f.bound.invoke(actions.read, { id: spoof.id })).material.body, "x");
+  assert.doesNotMatch(JSON.stringify(spoof), /spoofed-actor/u);
   await assert.rejects(f.bound.invoke(actions.read, { id: material.id, revision: 0 }), { code: "actions.input_invalid" });
   await f.host.close(); const reopened = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   try { assert.equal((await bindActionClient(reopened.actionClient(f.reference), () => f.caller).invoke(actions.read, { id: material.id })).material.body, "Original Home data"); }

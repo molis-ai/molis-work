@@ -1,4 +1,4 @@
-import { closedObjectSchema as object } from "../platform/closed-object-schema.js";
+import { objectSchema as object } from "../platform/object-schema.js";
 
 // `SkillRef`'s closed schema as a literal, so `inputSchemaFor` can hold each request that carries one to its interface. No subpath exports
 // this file: `services/skills` exports the schema as `SKILL_REF_SCHEMA`. It lives apart because the work executor protocol, which

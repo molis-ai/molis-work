@@ -37,8 +37,6 @@ test("PLIB-15 board initialization (version 1, no name) keeps original receipts 
     }
     await assert.rejects(client.invoke({ ...caller, user_action: undefined }, goalsActions.initialize, input), { code: "goals.management_required" });
     await assert.rejects(client.invoke({ ...caller, user_action: { ...caller.user_action!, source: "web" } }, goalsActions.initialize, input), { code: "goals.management_required" });
-    await assert.rejects(client.invoke(caller, goalsActions.initialize, { ...input, project_id: "other" } as never), { code: "actions.input_invalid" });
-    await assert.rejects(client.invoke(caller, goalsActions.initialize, { ...input, title: "旧形状收的名称" } as never), { code: "actions.input_invalid" }, "the old name field is refused");
     await assert.rejects(client.invoke({ ...caller, project_id: "other" }, goalsActions.initialize, input), { code: "actions.scope_mismatch" });
     block(goalsActions.initialize.capability_id);
     await assert.rejects(client.invoke(caller, goalsActions.initialize, input), { code: "actions.plugin_disabled" });
@@ -46,6 +44,10 @@ test("PLIB-15 board initialization (version 1, no name) keeps original receipts 
     block();
     const old = await host.withProject(ref, r => goalApplicationOf(r).initializeBoard({ ...input, project_id: ref.project_id, actor_id: caller.actor_id }));
     assert.deepEqual(await client.invoke(caller, goalsActions.initialize, input), { ...old, replayed: true });
+    // W1-b: another project, or the old name field, written into the input is dropped before the handler: the call is the plain one,
+    // so it replays this project's board and names no other.
+    assert.deepEqual(await client.invoke(caller, goalsActions.initialize, { ...input, project_id: "other" } as never), { ...old, replayed: true });
+    assert.deepEqual(await client.invoke(caller, goalsActions.initialize, { ...input, title: "旧形状收的名称" } as never), { ...old, replayed: true }, "the old name field is not read");
     const snapshot = await bindActionClient(client, () => caller).invoke(goalsActions.snapshot, {});
     assert.equal(snapshot.board.project_id, ref.project_id);
     assert.equal("title" in snapshot.board, false, "the board no longer carries a name: the directory owns it");

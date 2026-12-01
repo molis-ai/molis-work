@@ -22,9 +22,10 @@ test("SKC-06 SKC-08 SKC-09: missing grants, revoked publisher and changed signed
     const read = () => h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref] }) as Promise<{ results: SkillBodyReadResult[] }>;
     const set = () => h.client.invoke(person, action(skillCatalogActions.setState), { scope: "project", install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state: "auto", expected_revision: 0 });
     await assert.rejects(h.client.invoke({ ...person, permissions: [] }, action(skillCatalogActions.readBodies), { refs: [skill.ref] }));
-    await assert.rejects(h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref], named: [skill.ref] }), { code: "actions.input_invalid" });
     await set();
     assert.equal((await read()).results[0]!.ok, true);
+    // A field the action does not declare is dropped before the handler (batch 113 W1-b): naming more refs that way reads nothing more.
+    assert.deepEqual(await h.client.invoke(person, action(skillCatalogActions.readBodies), { refs: [skill.ref], named: [skill.ref] }), await read());
     // SKP-11 (batch 42): a used Skill names only the entries that used it, and the listed result still meets the action's contract
     // (a contract that wanted every entry dropped all Skills from the page once one had been used).
     homeAgentDefinitions(h.home).skills.recordUse({ ref: skill.ref, name: skill.name, scope_ref: person.project_id, caller: "assistant", at: new Date().toISOString() });

@@ -41,8 +41,12 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   const saved = await post(first + "/connections", { name: "Runtime HTTP", api_format: "openai-images", base_url: `http://127.0.0.1:${address.port}/v1`, model: "fixture" });
   assert.equal(saved.status, 200, await saved.clone().text());
   const { connection } = await saved.json();
+  // W1-b: a project in the body is dropped; the job belongs to the project in the route, and the other project never sees it.
   const forged = await post(first + "/jobs", { request_id: "forged", connection_id: connection.id, prompt: "forged", project_id: two.project_id });
-  assert.equal(forged.status, 400, await forged.clone().text());
+  assert.equal(forged.status, 202, await forged.clone().text());
+  const forgedJob: ImageJob = (await forged.json()).job;
+  assert.equal(forgedJob.project_id, one.project_id);
+  assert.equal((await f.request(second + `/jobs/${forgedJob.id}`)).status, 404);
   assert.equal((await post(first + "/jobs", { prompt: "x".repeat(170_000) })).status, 413);
   const accepted = await post(first + "/jobs", { request_id: "real", connection_id: connection.id, prompt: "HTTP image" });
   assert.equal(accepted.status, 202, await accepted.clone().text());

@@ -17,7 +17,7 @@ test("directory reads installation once, while invocation and later discovery us
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => undefined }, actionAvailability: policy });
   const reference = { project_id: project.project_id, storage_key: project.database_path };
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", permissions: [] };
-  const empty = { type: "object", properties: {}, additionalProperties: false };
+  const empty = { type: "object", properties: {} };
   const query: ActionDefinition = { capability_id: "fixture.inbox.read", version: 1, operation: "query", action: {
     title: "Read", description: "Read owner data", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: empty } };
   const write: ActionDefinition = { capability_id: "fixture.inbox.write", version: 1, operation: "command", action: { ...query.action,

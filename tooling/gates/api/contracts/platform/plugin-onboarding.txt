@@ -20,7 +20,6 @@ export declare const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly "workspace_id"[];
-            readonly additionalProperties: false;
         };
         readonly materials: {
             readonly type: "array";
@@ -35,12 +34,10 @@ export declare const ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("title" | "ref")[];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly ("request_id" | "materials" | "code_root")[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DOCUMENTS_INPUT_SCHEMA: {
@@ -67,7 +64,6 @@ export declare const ONBOARDING_DOCUMENTS_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ("title" | "request_id" | "markdown" | "request_hash")[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
@@ -93,7 +89,6 @@ export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     readonly open: {
                         readonly type: "object";
@@ -114,16 +109,13 @@ export declare const ONBOARDING_DOCUMENTS_RESULT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ("id" | "surface" | "title")[];
-                        readonly additionalProperties: false;
                     };
                 };
                 readonly required: readonly ("subject" | "open")[];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly "parts"[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DOCUMENT_TEXT_MAX = 536870888;
@@ -143,7 +135,6 @@ export declare const ONBOARDING_DRAFT_GET_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly "ids"[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DRAFT_GET_MAX = 50;
@@ -203,7 +194,6 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ("state" | "text")[];
-                                    readonly additionalProperties: false;
                                 };
                                 readonly meta: {
                                     readonly type: "array";
@@ -229,24 +219,20 @@ export declare const ONBOARDING_DRAFT_GET_RESULT_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly "item_id"[];
-                                        readonly additionalProperties: false;
                                     }, {
                                         readonly type: "null";
                                     }];
                                 };
                             };
                             readonly required: readonly ["candidate_id", "title", "selected", "label", "meta", "decision"];
-                            readonly additionalProperties: false;
                         };
                     };
                 };
                 readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly "batches"[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DRAFT_INPUT_SCHEMA: {
@@ -285,12 +271,10 @@ export declare const ONBOARDING_DRAFT_INPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("title" | "text")[];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly ("title" | "request_id" | "origin" | "materials")[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA: {
@@ -316,7 +300,6 @@ export declare const ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ("id" | "expected_revision" | "keep")[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DRAFT_KEEP_MAX = 80;
@@ -373,7 +356,6 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                                     };
                                 };
                                 readonly required: readonly ("state" | "text")[];
-                                readonly additionalProperties: false;
                             };
                             readonly meta: {
                                 readonly type: "array";
@@ -399,23 +381,19 @@ export declare const ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly "item_id"[];
-                                    readonly additionalProperties: false;
                                 }, {
                                     readonly type: "null";
                                 }];
                             };
                         };
                         readonly required: readonly ["candidate_id", "title", "selected", "label", "meta", "decision"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly "batch"[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_DRAFT_MATERIALS_MAX = 50;
@@ -474,7 +452,6 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                                     };
                                 };
                                 readonly required: readonly ("state" | "text")[];
-                                readonly additionalProperties: false;
                             };
                             readonly meta: {
                                 readonly type: "array";
@@ -500,23 +477,19 @@ export declare const ONBOARDING_DRAFT_RESULT_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly "item_id"[];
-                                    readonly additionalProperties: false;
                                 }, {
                                     readonly type: "null";
                                 }];
                             };
                         };
                         readonly required: readonly ["candidate_id", "title", "selected", "label", "meta", "decision"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             readonly required: readonly ("revision" | "notes" | "candidates" | "reference_only" | "batch_id")[];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly "batch"[];
-    readonly additionalProperties: false;
 };
 
 export declare const ONBOARDING_TAKE_MATERIALS_MAX = 30;

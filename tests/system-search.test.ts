@@ -731,17 +731,17 @@ test("pages through results with a cursor bound to the query", async t => {
 // Decision 19 (specs/archive/repository-anti-corruption): searching an owner's data at query time had no producer in the product and was removed
 // with `defineSearchQueryAction`. What it declared is no longer a search source. The fixture below is what that helper produced on main
 // (canonical schemas, wording and audiences included), so these tests fail against the code that still honored it.
-const subjectSchema = { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"], additionalProperties: false };
+const subjectSchema = { type: "object", properties: { kind: { type: "string", minLength: 1 }, id: { type: "string", minLength: 1 } }, required: ["kind", "id"] };
 const retiredToken = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0-9_-]+$" };
-const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"], additionalProperties: false }] };
+const retiredOpen = { anyOf: [{ type: "null" }, { type: "object", properties: { surface: retiredToken, id: { type: "string", minLength: 1 } }, required: ["surface", "id"] }] };
 const retiredHit = { type: "object", properties: { subject: subjectSchema, revision: { type: "string", minLength: 1, maxLength: 200 }, title: { type: "string", maxLength: 1000 }, snippet: { type: "string", maxLength: 1000 },
-  updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"], additionalProperties: false };
+  updated_at: { type: ["string", "null"] }, open: retiredOpen }, required: ["subject", "revision", "title", "snippet", "updated_at", "open"] };
 const retiredQuery = { capability_id: "memos.search.query", version: 1, operation: "query" as const, action: {
   title: "备忘按需", description: "在备忘按需的原数据中按需搜索；结果不写入系统索引。", kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const,
   audiences: ["user", "agent", "workflow", "mcp", "plugin"] as ActionAudience[], permissions: ["memos:read"], subject_kinds: ["memo"], search_source: { kinds: personalKinds },
   input_type: "molis.search.query.request.v1", output_type: "molis.search.query.hits.v1",
-  input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "limit"], additionalProperties: false },
-  output_schema: { type: "object", properties: { hits: { type: "array", maxItems: 50, items: retiredHit } }, required: ["hits"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200 }, limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query", "limit"] },
+  output_schema: { type: "object", properties: { hits: { type: "array", maxItems: 50, items: retiredHit } }, required: ["hits"] } } };
 
 test("a declaration of the retired on-demand source protocol is refused, and cannot be registered", async t => {
   const f = await fixture(t);

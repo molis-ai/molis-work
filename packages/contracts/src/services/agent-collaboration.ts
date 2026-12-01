@@ -227,7 +227,7 @@ export interface AgentWorkGraphPort {
 }
 
 const SESSION_VIEWS_OUTPUT = {
-  type: "object", required: ["sessions"], additionalProperties: false,
+  type: "object", required: ["sessions"],
   properties: { sessions: { type: "array", items: { type: "object", required: ["session_id"], properties: { session_id: { type: "string" }, wait: { type: "object" }, continuation: { type: "object" } } } } },
 } as const;
 
@@ -241,21 +241,21 @@ const WORDS = (maxLength: number) => ({ type: "string", minLength: 1, maxLength,
 const STORY_POINTS = { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] } as const;
 /** One person's change, each kind with exactly its own fields (`AgentStepAmendment`). */
 const AMENDMENT = { oneOf: [
-  { type: "object", required: ["kind", "node", "reason"], additionalProperties: false, properties: { kind: { const: "skip" }, node: STEP, reason: WORDS(300) } },
-  { type: "object", required: ["kind", "after", "title", "acceptance"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "reason"], properties: { kind: { const: "skip" }, node: STEP, reason: WORDS(300) } },
+  { type: "object", required: ["kind", "after", "title", "acceptance"],
     properties: { kind: { const: "insert" }, after: STEP, title: WORDS(120), acceptance: WORDS(300), mine: { const: true }, origin: { type: "string", minLength: 1, maxLength: 200 }, parent_id: STEP, story_points: STORY_POINTS, estimate_source: { enum: ["agent", "human"] }, estimate_reason: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "note"], additionalProperties: false, properties: { kind: { const: "unblock" }, node: STEP, note: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "direction"], additionalProperties: false, properties: { kind: { const: "move" }, node: STEP, direction: { enum: ["up", "down"] } } },
-  { type: "object", required: ["kind", "node", "to"], additionalProperties: false, properties: { kind: { const: "assign" }, node: STEP, to: { enum: ["me", "session"] } } },
-  { type: "object", required: ["kind", "node", "state", "note"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "note"], properties: { kind: { const: "unblock" }, node: STEP, note: WORDS(500) } },
+  { type: "object", required: ["kind", "node", "direction"], properties: { kind: { const: "move" }, node: STEP, direction: { enum: ["up", "down"] } } },
+  { type: "object", required: ["kind", "node", "to"], properties: { kind: { const: "assign" }, node: STEP, to: { enum: ["me", "session"] } } },
+  { type: "object", required: ["kind", "node", "state", "note"],
     properties: { kind: { const: "resolve" }, node: STEP, state: { enum: ["succeeded", "failed"] }, note: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "story_points"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "story_points"],
     properties: { kind: { const: "estimate" }, node: STEP, story_points: STORY_POINTS, reason: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "progress", "basis"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "progress", "basis"],
     properties: { kind: { const: "progress" }, node: STEP, progress: { type: "number", minimum: 0, maximum: 1 }, basis: WORDS(500) } },
-  { type: "object", required: ["kind", "node", "reason"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "reason"],
     properties: { kind: { const: "remove-scope" }, node: STEP, reason: WORDS(300) } },
-  { type: "object", required: ["kind", "node", "action", "note"], additionalProperties: false,
+  { type: "object", required: ["kind", "node", "action", "note"],
     properties: { kind: { const: "reconcile" }, node: STEP, action: { enum: ["confirm-done", "rerun"] }, note: WORDS(500) } },
 ] } as const;
 
@@ -265,26 +265,26 @@ export const agentCollaborationActions = {
     capability_id: "agent.collaboration.read", version: 1, operation: "query",
     action: { title: "读取会话的等待与接续", description: "读取调用插件自己在这个项目里的会话在等什么、等到哪了，以及等完之后怎样接着做；只读，别的插件的会话不在回答里。", kind: "query", scope: "project", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id"], additionalProperties: false, properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } },
+      input_schema: { type: "object", required: ["runtime_id"], properties: { runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 } } },
       output_schema: SESSION_VIEWS_OUTPUT },
   } as ActionDefinition<AgentCollaborationReadInput, { sessions: AgentCollaborationSessionView[] }>,
   control: {
     capability_id: "agent.collaboration.control", version: 1, operation: "command",
     action: { title: "取消等待或提前接着做", description: "用户放弃调用插件自己一个会话的等待，或不等了直接接着做；只改等待与接续，不碰它在等的那件事。", kind: "operation", scope: "project", effect: "write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "kind", "wait_id"], additionalProperties: false, properties: {
+      input_schema: { type: "object", required: ["runtime_id", "kind", "wait_id"], properties: {
         runtime_id: { type: "string", minLength: 1 }, kind: { enum: ["cancel-wait", "continue-now"] }, wait_id: { type: "string", minLength: 1 },
         note: { type: "string", maxLength: 400 } } },
-      output_schema: { type: "object", required: ["session"], additionalProperties: false, properties: { session: { type: "object", required: ["session_id"] } } } },
+      output_schema: { type: "object", required: ["session"], properties: { session: { type: "object", required: ["session_id"] } } } },
   } as ActionDefinition<AgentCollaborationControlInput, { session: AgentCollaborationSessionView }>,
   /** The person changes a round's plan: the change is a report on the graph itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", version: 1, operation: "command",
     action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；按看到的版本提交，别人先改了就拒绝。", kind: "operation", scope: "project", effect: "write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "amendment", "expected_version"], additionalProperties: false, properties: {
+      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "amendment", "expected_version"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },
         amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } },
-      output_schema: { type: "object", required: ["board"], additionalProperties: false, properties: { board: { type: "object", required: ["version", "nodes"] } } } },
+      output_schema: { type: "object", required: ["board"], properties: { board: { type: "object", required: ["version", "nodes"] } } } },
   } as ActionDefinition<AgentCollaborationReviseInput, { board: AgentStepBoard }>,
 } as const;

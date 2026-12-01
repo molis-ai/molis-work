@@ -117,14 +117,14 @@ const token = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-zA-Z0
 const scope = { enum: ["project", "personal", "all"] };
 const sourceStatus = { type: "object", properties: { plugin_id: text, title: text, scope: { enum: ["project", "personal"] },
   state: { enum: ["ready", "indexing", "stale", "failed", "unavailable", "disabled"] }, reason: nullableText, indexed_at: nullableText, entries: { type: "integer", minimum: 0 } },
-  required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"], additionalProperties: false };
+  required: ["plugin_id", "title", "scope", "state", "reason", "indexed_at", "entries"] };
 const hit = { type: "object", properties: { hit_id: { type: "string", minLength: 1 }, subject: ACTION_SUBJECT_SCHEMA, project_id: nullableText, plugin_id: text, plugin_title: text,
-  source: { type: "object", properties: { capability_id: text, version: { type: "integer", minimum: 1 }, provider_id: text }, required: ["capability_id", "version", "provider_id"], additionalProperties: false },
+  source: { type: "object", properties: { capability_id: text, version: { type: "integer", minimum: 1 }, provider_id: text }, required: ["capability_id", "version", "provider_id"] },
   title: text, snippet: text, highlights: { type: "array", items: { type: "array", items: { type: "integer", minimum: 0 }, minItems: 2, maxItems: 2 } },
   revision: text, updated_at: nullableText, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] },
   locator: { type: "object", properties: { field: { enum: ["title", "summary", "content"] }, offset: { type: "integer", minimum: 0 }, length: { type: "integer", minimum: 0 }, text },
-    required: ["field", "offset", "length", "text"], additionalProperties: false } },
-  required: ["hit_id", "subject", "project_id", "plugin_id", "plugin_title", "source", "title", "snippet", "highlights", "revision", "updated_at", "open", "locator"], additionalProperties: false };
+    required: ["field", "offset", "length", "text"] } },
+  required: ["hit_id", "subject", "project_id", "plugin_id", "plugin_title", "source", "title", "snippet", "highlights", "revision", "updated_at", "open", "locator"] };
 const sources = { type: "array", items: sourceStatus };
 
 const metadata = {
@@ -155,33 +155,33 @@ export const searchActions = {
     title: "搜索内容", description: "在当前项目与个人范围里搜索已接入插件的真实内容，返回对象引用、所属插件、摘要与打开位置；只返回调用者当前可读取的来源。",
     input_schema: { type: "object", properties: { query: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, scope,
       kinds: { type: "array", maxItems: 50, items: token }, plugins: { type: "array", maxItems: 50, items: token }, cursor: nullableText,
-      limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query"], additionalProperties: false },
+      limit: { type: "integer", minimum: 1, maximum: 50 } }, required: ["query"] },
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, hits: { type: "array", items: hit }, next_cursor: nullableText, sources },
-      required: ["status", "hits", "next_cursor", "sources"], additionalProperties: false } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
+      required: ["status", "hits", "next_cursor", "sources"] } } } as ActionDefinition<SearchQueryRequest, SearchQueryResponse>,
   open: { capability_id: "search.open", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "打开搜索结果", description: "按原提供方重新核对搜索结果的对象仍存在且可读，返回当前打开位置；对象已删除时说明并移出索引。不修改业务数据。",
-    input_schema: { type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { hit_id: { type: "string", minLength: 1, maxLength: 2000 } }, required: ["hit_id"] },
     output_schema: { anyOf: [
       { type: "object", properties: { state: { const: "ok" }, hit_id: text, subject: ACTION_SUBJECT_SCHEMA, open: { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] }, title: text, revision: text },
-        required: ["state", "hit_id", "subject", "open", "title", "revision"], additionalProperties: false },
-      { type: "object", properties: { state: { enum: ["missing", "unavailable"] }, hit_id: text, reason: text }, required: ["state", "hit_id", "reason"], additionalProperties: false },
+        required: ["state", "hit_id", "subject", "open", "title", "revision"] },
+      { type: "object", properties: { state: { enum: ["missing", "unavailable"] }, hit_id: text, reason: text }, required: ["state", "hit_id", "reason"] },
     ] } } } as ActionDefinition<SearchOpenRequest, SearchOpenResponse>,
   references: { capability_id: "search.references", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     audiences: ["user", "plugin"] as ("user" | "plugin")[],
     title: "查找可引用的对象", description: "按种类在当前项目里查找调用者现在能读取的对象，供回答需要对象的问题时挑选；每一个都已向对象所属插件重新读取过。只读。",
     input_schema: { type: "object", properties: { kinds: { type: "array", minItems: 1, maxItems: 8, uniqueItems: true, items: token },
-      query: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["kinds", "query"], additionalProperties: false },
+      query: { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, limit: { type: "integer", minimum: 1, maximum: 20 } }, required: ["kinds", "query"] },
     output_schema: { type: "object", properties: { status: { enum: ["complete", "partial", "indexing", "empty_scope"] }, candidates: { type: "array", items: { type: "object",
-      properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"], additionalProperties: false } } },
-      required: ["status", "candidates"], additionalProperties: false } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
+      properties: { kind: text, id: text, label: text, revision: text, plugin_title: text, snippet: text }, required: ["kind", "id", "label", "revision", "plugin_title", "snippet"] } } },
+      required: ["status", "candidates"] } } } as ActionDefinition<SearchReferencesRequest, SearchReferencesResponse>,
   status: { capability_id: "search.status", version: 1, operation: "query", action: { ...metadata, permissions: [SEARCH_READ_PERMISSION],
     title: "搜索索引状态", description: "查看当前范围内各插件的索引状态：已就绪、首次索引中、读取失败或已停用。",
-    input_schema: { type: "object", properties: { scope }, additionalProperties: false },
-    output_schema: { type: "object", properties: { sources }, required: ["sources"], additionalProperties: false } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
+    input_schema: { type: "object", properties: { scope } },
+    output_schema: { type: "object", properties: { sources }, required: ["sources"] } } } as ActionDefinition<{ scope?: SearchScope }, SearchStatusResponse>,
   rebuild: { capability_id: "search.rebuild", version: 1, operation: "command", action: { ...metadata, kind: "operation" as const, effect: "write" as const, audiences: ["user"] as ("user")[],
     permissions: [SEARCH_MANAGE_PERMISSION], title: "重建搜索索引", description: "删除当前范围的搜索索引并按各插件原数据重新建立；不修改任何业务数据。",
-    input_schema: { type: "object", properties: { scope }, additionalProperties: false },
-    output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"], additionalProperties: false } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,
+    input_schema: { type: "object", properties: { scope } },
+    output_schema: { type: "object", properties: { cleared: { type: "integer", minimum: 0 }, sources }, required: ["cleared", "sources"] } } } as ActionDefinition<SearchRebuildRequest, SearchRebuildResponse>,
 };
 
 /* ---- Technical index port: implemented by packages/storage, used only by horizontal/search. No business meaning. ---- */

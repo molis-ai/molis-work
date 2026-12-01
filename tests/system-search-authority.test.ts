@@ -68,7 +68,7 @@ async function fixture(t: TestContext, defaultOpen = false) {
   const peer: ActionDefinition = { capability_id: "fixture.search.peer", version: 1, operation: "command", action: {
     title: "Independent grant", description: "Shares permissions without authority over this note", kind: "operation", scope: "project",
     audiences: ["user", "mcp"], permissions: ["form:read"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "boolean" },
+    input_schema: { type: "object" }, output_schema: { type: "boolean" },
   } };
   const entered = Promise.withResolvers<void>();
   const accepted = Promise.withResolvers<void>();

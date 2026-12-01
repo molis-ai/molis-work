@@ -5,7 +5,7 @@ import { ActionError, bindActionClient, retainActionAuthority, type ActionCallCo
   type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", permissions: ["fixture:write", "fixture:consume", "fixture:configure"] };
-const empty = { type: "object", additionalProperties: false };
+const empty = { type: "object" };
 const effect: ActionDefinition = { capability_id: "fixture.tail.effect", version: 1, operation: "command", action: {
   title: "Commit", description: "A real dispatcher effect", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
   subject_kinds: [], input_schema: empty, output_schema: { type: "integer" },
@@ -244,7 +244,7 @@ const reviewDefinition: ActionDefinition = {
     audiences: ["agent"],
     permissions: ["fixture:write"],
     subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   },
 };
 const reviewCaller: ActionCallContext = { actor_id: "agent", project_id: "p", audience: "agent", permissions: ["fixture:write"] };

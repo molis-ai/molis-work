@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type ActionCallContext, type ActionDefinition, type BoundActionClient, type WorkflowContentActions, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -171,17 +171,19 @@ test("W4-6-01 receive is v1 with a flat input and a required request id; the oth
   assert.equal(stations.receive.action.input_type, "molis.workflow.content.receive.input.v1");
   assert.equal(stations.receive.action.output_type, "molis.workflow.content.receive.output.v1");
   assert.deepEqual(stations.list.action.input_type, "molis.workflow.content.list.input.v1");
-  const schema = stations.receive.action.input_schema as { properties: Record<string, { minLength?: number; maxLength?: number } | undefined>; required: string[]; additionalProperties: boolean };
+  const schema = stations.receive.action.input_schema as { properties: Record<string, { minLength?: number; maxLength?: number } | undefined>; required: string[] };
   assert.deepEqual(Object.keys(schema.properties).sort(), ["body", "request_id", "source", "source_ref", "title", "url"]);
   assert.deepEqual([...schema.required].sort(), ["body", "request_id", "title"]);
   assert.deepEqual([schema.properties.request_id?.minLength, schema.properties.request_id?.maxLength], [1, 160]);
-  assert.equal(schema.additionalProperties, false);
+  // W1-b: a field the protocol does not declare is dropped before the handler instead of refusing the delivery.
+  const delivery = { title: "x", body: "y", request_id: "r-1" };
+  assert.deepEqual(assertActionInput(stations.receive.action.input_schema, { ...delivery, payload: {} }), delivery);
 
   const service = new ActionService();
   const register = (definition: ActionDefinition) => () => service.registerProvider({ provider: { provider_id: "old-shape", title: "old", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => ({ subject: { kind: "unknown_draft", id: "1" }, title: "x" }) }] });
   const oldShape: ActionDefinition = { ...stations.receive, version: 1, action: { ...stations.receive.action, input_type: "molis.workflow.content.receive.input.v1",
-    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } }, required: ["payload", "context"] } } };
   assert.throws(register(oldShape), /没有兑现工作流内容协议 receive v1 的输入合同/);
   // A flat input without the request id is the old shape too: the schema must be the protocol's own.
   const withoutRequestId: ActionDefinition = { ...stations.receive, action: { ...stations.receive.action,

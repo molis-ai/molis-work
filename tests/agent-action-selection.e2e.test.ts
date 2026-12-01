@@ -17,7 +17,7 @@ import { CODING_COMPOSER, CODING_OPEN, codingAdd, codingType } from "./fixtures/
 test("Character and Coding discover authorized unknown actions, preserve exact selections and explain withdrawn providers", { timeout: 180_000 }, async t => {
   const read: ActionDefinition = { capability_id: "unknown.character-notes.read", version: 2, operation: "query", action: {
     title: "读取校验笔记", description: "读取此插件的原始笔记", kind: "query", scope: "project", audiences: ["agent"], permissions: ["notes:read"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+    input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const write: ActionDefinition = { ...read, capability_id: "unknown.character-notes.write", operation: "command", action: { ...read.action, title: "修改校验笔记", kind: "operation", permissions: ["notes:write"] } };
   const plugin = definePlugin({ manifest: { plugin_id: "com.example.character-actions", version: "1.0.0", name: "校验笔记插件", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

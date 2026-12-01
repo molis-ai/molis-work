@@ -35,14 +35,18 @@ test("official MCP client discovers a Runtime plugin, persists data and isolates
     const read = await alice.callTool({ name: names[1]!, arguments: {} });
     assert.deepEqual(read.structuredContent, { result: [{ text: "MCP wrote this", actor: "alice" }] });
     assert.deepEqual((await bob.callTool({ name: names[1]!, arguments: {} })).structuredContent, { result: [] });
-    const rejected = await alice.callTool({ name: names[0]!, arguments: { text: "spoof", actor_id: "bob" } });
-    assert.equal(rejected.isError, true);
+    // W1-b: an actor written into the arguments is dropped before the handler, so the note is alice's own and bob is never named.
+    const spoofed = await alice.callTool({ name: names[0]!, arguments: { text: "spoof", actor_id: "bob" } });
+    assert.equal(spoofed.isError, false);
+    const after = await alice.callTool({ name: names[1]!, arguments: {} });
+    assert.deepEqual(after.structuredContent, { result: [{ text: "MCP wrote this", actor: "alice" }, { text: "spoof", actor: "alice" }] });
+    assert.deepEqual((await bob.callTool({ name: names[1]!, arguments: {} })).structuredContent, { result: [] });
     await alice.close();
     const restarted = await connect("project-one", "alice");
     await restarted.listTools();
-    assert.deepEqual((await restarted.callTool({ name: names[1]!, arguments: {} })).structuredContent, read.structuredContent);
+    assert.deepEqual((await restarted.callTool({ name: names[1]!, arguments: {} })).structuredContent, after.structuredContent);
     const db = new DatabaseSync(database);
     try { assert.deepEqual(JSON.parse(JSON.stringify(db.prepare("SELECT project, actor, text FROM notes").all())),
-      [{ project: "project-one", actor: "alice", text: "MCP wrote this" }]); } finally { db.close(); }
+      [{ project: "project-one", actor: "alice", text: "MCP wrote this" }, { project: "project-one", actor: "alice", text: "spoof" }]); } finally { db.close(); }
   } finally { await Promise.all(clients.map(client => client.close())); await rm(root, { recursive: true, force: true }); }
 });

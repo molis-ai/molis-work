@@ -10,11 +10,11 @@ type ReadConnections = (scope: ConnectorSetupCheckScope, signal?: AbortSignal) =
 const string = { type: "string", minLength: 1, maxLength: 300 };
 const params = { type: "object", properties: {
   connection_id: { type: "string", minLength: 1, maxLength: 100 },
-  expected_account: { anyOf: [{ type: "null" }, { type: "object", properties: { login: string, account_id: string }, required: ["login"], additionalProperties: false }] },
+  expected_account: { anyOf: [{ type: "null" }, { type: "object", properties: { login: string, account_id: string }, required: ["login"] }] },
   required_actions: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", properties: {
     capability_id: string, provider_id: string, version: { type: "integer", minimum: 1 },
-  }, required: ["capability_id", "provider_id", "version"], additionalProperties: false } },
-}, required: ["connection_id", "expected_account", "required_actions"], additionalProperties: false };
+  }, required: ["capability_id", "provider_id", "version"] } },
+}, required: ["connection_id", "expected_account", "required_actions"] };
 
 /** Watches existing owner facts; it never repairs, enables, checks a remote account or calls a business action. */
 export function connectorReadyChecker(read: ReadConnections): Checker {

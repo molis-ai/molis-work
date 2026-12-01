@@ -42,7 +42,7 @@ test("AIC-10: the fixture compiles except its marked lines, and each of those is
 
 const caller = { actor_id: "actor", project_id: null, audience: "user", permissions: [], beforeEffect: async () => undefined } as ActionExecutionContext;
 const definition: ActionDefinition<{ readonly id: string }, string> = { capability_id: "fixture.get", version: 3, operation: "query", action: {
-  title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false },
+  title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
 } };
 
 test("AIC-10: bindActionHandler hands over the input and caller, names the action, and leaves the handler's own timing alone", async () => {
@@ -82,7 +82,7 @@ test("AIC-10: inputSchemaFor gives back the schema it was handed, so wrapping a 
 
 test("AIC-10: defineAction built from a schema alone runs the handler with (context, input), and still checks the declaration", () => {
   const action = { title: "t", description: "d", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
-  const declared = { capability_id: "fixture.read", version: 1, operation: "query", action: { ...action, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } } } as const;
+  const declared = { capability_id: "fixture.read", version: 1, operation: "query", action: { ...action, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } } as const;
   const { definition: copied, handler } = defineAction(declared, (context, input) => `${context.actor_id}:${input.id}`);
   assert.deepEqual(copied, declared);
   assert.notEqual(copied, declared);
@@ -100,10 +100,10 @@ test("AIC-11: a plugin author gets the same tools from the SDK, not a second cop
 
 test("AIC-10: making the SDK's schema helpers generic left their values as they were, so no action's hash moves", () => {
   const properties = { a: { type: "string" }, b: { type: "integer" } };
-  assert.deepEqual(objectSchema(properties), { type: "object", properties, required: ["a", "b"], additionalProperties: false });
-  assert.deepEqual(objectSchema(properties, ["a"]), { type: "object", properties, required: ["a"], additionalProperties: false });
-  assert.deepEqual(objectSchema(properties, []), { type: "object", properties, required: [], additionalProperties: false });
-  assert.deepEqual(objectSchema({}), { type: "object", properties: {}, required: [], additionalProperties: false });
+  assert.deepEqual(objectSchema(properties), { type: "object", properties, required: ["a", "b"] });
+  assert.deepEqual(objectSchema(properties, ["a"]), { type: "object", properties, required: ["a"] });
+  assert.deepEqual(objectSchema(properties, []), { type: "object", properties, required: [] });
+  assert.deepEqual(objectSchema({}), { type: "object", properties: {}, required: [] });
   assert.deepEqual(arraySchema({ type: "string" }), { type: "array", items: { type: "string" } });
   assert.deepEqual(nullableSchema({ type: "string" }), { anyOf: [{ type: "string" }, { type: "null" }] });
 });

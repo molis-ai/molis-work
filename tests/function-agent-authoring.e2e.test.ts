@@ -31,12 +31,12 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
   const note = () => notes.prepare("SELECT content,state FROM fixture_agent_notes WHERE id = 'note-1'").get() as { content: string; state: string };
   const read: ActionDefinition = { capability_id: `Unknown.Notes:${randomUUID()}`, version: 1, operation: "query", action: {
     title: "读取原插件笔记", description: "读取原笔记正文和状态", kind: "query", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["notes:read"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
+    input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { content: { type: "string" }, state: { type: "string" } }, required: ["content", "state"] },
   } };
   const write: ActionDefinition = { ...read, capability_id: `Unknown.Save:${randomUUID()}`, version: 2, operation: "command", action: { ...read.action,
     title: "保存原插件笔记状态", kind: "operation", subject_kinds: ["agent_note"], permissions: ["notes:write"],
-    input_schema: { type: "object", properties: { state: { enum: ["reviewed", "later"] } }, required: ["state"], additionalProperties: false },
+    input_schema: { type: "object", properties: { state: { enum: ["reviewed", "later"] } }, required: ["state"] },
   } };
   const privateAction = { ...read, capability_id: "unknown.user-only", action: { ...read.action, audiences: ["user" as const] } };
   const plugin = definePlugin({ manifest: { plugin_id: "com.example.agent-notes", version: "1.0.0", name: "原插件笔记",

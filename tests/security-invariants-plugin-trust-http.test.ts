@@ -7,6 +7,7 @@ import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { projectInstallation } from "./fixtures/signed-package-host.js";
 import { residentManagement } from "./fixtures/resident-management.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 // ac-trust T7, the interface's door: a project's 插件 page reads what is installed and installs a signed package, and takes an agreement
 // back, through `/projects/<id>/api/plugin-trust/*`. RAC-407 every step that changes something is behind the control token and the page's origin, and the routes read nothing the entry says about
@@ -27,7 +28,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
   return { ...env, prefix, send, overview };
 }
 
-test("RAC-407 the plugin routes need the control token, take only the steps they name, and refuse a body that says who the person is", { timeout: 240_000 }, async t => {
+test("RAC-407 the plugin routes need the control token, take only the steps they name, and drop a body that says who the person is", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const bundle = signedPackage(newPublisher());
   const control = ["installed/disable", "installed/enable", "installed/uninstall"];
@@ -38,12 +39,16 @@ test("RAC-407 the plugin routes need the control token, take only the steps they
   assert.equal((await env.send("/api/plugin-trust/install/preview", { body: { bundle }, headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, "another origin");
   assert.equal((await env.send("/api/plugin-trust/install/preview", { method: "GET" })).status >= 400, true, "a read of a step");
   assert.equal((await env.send("/api/plugin-trust/nowhere", { body: {} })).status >= 400, true, "no such step");
-  const forged = await env.send("/api/plugin-trust/install/preview", { body: { bundle, user_action: { source: "web", conversation_ref: "a", message_ref: "b" } } });
-  assert.equal(forged.body.code, "actions.input_invalid", "the entry stamps who acted; the body is not read for it");
+  // The entry stamps who acted; a `user_action` in the body is dropped before the action reads it (batch 113 W1-b), so it changes nothing.
+  const said = { user_action: { source: "web", conversation_ref: "forged-conversation-ref", message_ref: "forged-message-ref" } };
+  const forged = await env.send<{ code?: string }>("/api/plugin-trust/install/preview", { body: { bundle, ...said } });
+  assert.equal(forged.status, 200, "the entry stamps who acted; the body is not read for it");
   for (const step of control) {
-    const said = await env.send(`/api/plugin-trust/${step}`, { body: { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, user_action: { source: "web", conversation_ref: "a", message_ref: "b" } } });
-    assert.equal(said.body.code, "actions.input_invalid", `${step}: the body is not read for who acted`);
+    const plain = await env.send(`/api/plugin-trust/${step}`, { body: { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true } });
+    const forgedStep = await env.send(`/api/plugin-trust/${step}`, { body: { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true, ...said } });
+    assert.deepEqual([forgedStep.status, (forgedStep.body as { code?: string }).code], [plain.status, (plain.body as { code?: string }).code], `${step}: the body is not read for who acted`);
   }
+  for (const forged of ["forged-conversation-ref", "forged-message-ref"]) assertWrittenNowhere(env.home, forged, "who acted, as a body said it");
   // An agreement is not taken back here: the one door for it is the Host's settings route (S-77), so this route has no such step.
   assert.equal((await env.send("/api/plugin-trust/consents/revoke", { body: { consent_id: "x" } })).status >= 400, true, "no revoke step on the plugin page's routes");
 });

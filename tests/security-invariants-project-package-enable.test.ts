@@ -16,7 +16,7 @@ import { PACKAGE_PLUGIN_ID, newPublisher, packageContract, signedAgentPackage, s
 import { installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
-const empty = { type: "object", additionalProperties: false } as const;
+const empty = { type: "object" } as const;
 const denied = () => new ActionError("actions.forbidden", "fixture withdrew the original enable permission");
 const hold = () => ({ entered: deferred(), release: deferred() });
 const enteredBefore = (pending: Promise<unknown>, marker: Promise<void>) =>

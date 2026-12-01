@@ -7,7 +7,7 @@ import {
   ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_LIMITS, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
   type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource,
 } from "../platform/blueprints.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { SandboxJson } from "../platform/plugin-sandbox.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
@@ -191,118 +191,118 @@ const exactAction = {
 const blueprintBody = { type: "object" } as const;
 const proposalBody = blueprintBody;
 const saveDraftInput = inputSchemaFor<BlueprintDraftSaveInput<InferActionInput<typeof blueprintBody>>>()({ oneOf: [
-  closedObjectSchema({ expected_revision: nullValue, blueprint: blueprintBody }),
-  closedObjectSchema({ draft_id: token, expected_revision: version, blueprint: blueprintBody }),
+  objectSchema({ expected_revision: nullValue, blueprint: blueprintBody }),
+  objectSchema({ draft_id: token, expected_revision: version, blueprint: blueprintBody }),
 ] });
-const draftReadInput = inputSchemaFor<BlueprintDraftReadInput>()(closedObjectSchema({ draft_id: token }));
-const draftResult = closedObjectSchema({ draft: closedObjectSchema({
+const draftReadInput = inputSchemaFor<BlueprintDraftReadInput>()(objectSchema({ draft_id: token }));
+const draftResult = objectSchema({ draft: objectSchema({
   source: blueprintDraftSourceSchema, blueprint: blueprintBody, locale,
 }) });
 
-const personalTarget = closedObjectSchema({ kind: { const: "personal" } });
+const personalTarget = objectSchema({ kind: { const: "personal" } });
 const previewTarget = { oneOf: [
   personalTarget,
-  closedObjectSchema({ kind: { const: "current_project" } }),
-  closedObjectSchema({ kind: { const: "new_project" }, display_name: token }),
+  objectSchema({ kind: { const: "current_project" } }),
+  objectSchema({ kind: { const: "new_project" }, display_name: token }),
 ] } as const;
 const adoptedTarget = { oneOf: [
-  personalTarget, closedObjectSchema({ kind: { const: "project" }, project_id: token }),
+  personalTarget, objectSchema({ kind: { const: "project" }, project_id: token }),
 ] } as const;
 const previewSelection = { oneOf: [
-  closedObjectSchema({ kind: { const: "create" } }),
-  closedObjectSchema({ kind: { enum: ["reuse", "update"] }, subject: ACTION_SUBJECT_SCHEMA }),
+  objectSchema({ kind: { const: "create" } }),
+  objectSchema({ kind: { enum: ["reuse", "update"] }, subject: ACTION_SUBJECT_SCHEMA }),
 ] } as const;
-const previewChange = closedObjectSchema({
+const previewChange = objectSchema({
   part_id: token, proposal: proposalBody, selection: previewSelection, action: exactAction,
 }, ["part_id"]);
-const previewInput = inputSchemaFor<BlueprintAdoptionPreviewInput<InferActionInput<typeof proposalBody>>>()(closedObjectSchema({
+const previewInput = inputSchemaFor<BlueprintAdoptionPreviewInput<InferActionInput<typeof proposalBody>>>()(objectSchema({
   source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, part_ids: partIds,
   changes: { ...items(previewChange), uniqueItems: true }, upgrade_of: token,
 }, ["source", "target", "part_ids"]));
 
-const applyInput = inputSchemaFor<BlueprintAdoptionApplyInput>()(closedObjectSchema({
+const applyInput = inputSchemaFor<BlueprintAdoptionApplyInput>()(objectSchema({
   preview_id: token, part_ids: partIds, request_id: token,
 }));
-const readInput = inputSchemaFor<BlueprintAdoptionReadInput>()(closedObjectSchema({ adoption_id: token }));
-const undoInput = inputSchemaFor<BlueprintAdoptionUndoInput>()(closedObjectSchema({ adoption_id: token, request_id: token }));
-const packInput = inputSchemaFor<BlueprintPackSaveInput>()(closedObjectSchema({ source: { oneOf: [
-  blueprintDraftSourceSchema, closedObjectSchema({ kind: { const: "adoption" }, adoption_id: token }),
+const readInput = inputSchemaFor<BlueprintAdoptionReadInput>()(objectSchema({ adoption_id: token }));
+const undoInput = inputSchemaFor<BlueprintAdoptionUndoInput>()(objectSchema({ adoption_id: token, request_id: token }));
+const packInput = inputSchemaFor<BlueprintPackSaveInput>()(objectSchema({ source: { oneOf: [
+  blueprintDraftSourceSchema, objectSchema({ kind: { const: "adoption" }, adoption_id: token }),
 ] } }));
-const packResult = closedObjectSchema({ preview_id: token });
+const packResult = objectSchema({ preview_id: token });
 
 const json = { type: ["null", "boolean", "number", "string", "array", "object"] } as const;
 const currentValue = { oneOf: [
-  closedObjectSchema({
+  objectSchema({
     state: { const: "present" }, value: json, origin: { oneOf: [BLUEPRINT_PART_ORIGIN_SCHEMA, nullValue] }, revision: ADOPTION_REVISION_SCHEMA, setting_source: { enum: SETTINGS_SOURCES }, value_unavailable: token,
   }, ["state", "value", "origin"]),
-  closedObjectSchema({ state: { const: "missing" } }),
-  closedObjectSchema({ state: { const: "unavailable" }, reason: token }),
+  objectSchema({ state: { const: "missing" } }),
+  objectSchema({ state: { const: "unavailable" }, reason: token }),
 ] };
 const previewCandidate = { oneOf: [
-  closedObjectSchema({ kind: { const: "owner" }, action: exactAction, subject: ACTION_SUBJECT_SCHEMA, current: currentValue }, ["kind", "action", "current"]),
-  closedObjectSchema({ kind: { const: "bundled" }, plugin_id: token, version: token }),
+  objectSchema({ kind: { const: "owner" }, action: exactAction, subject: ACTION_SUBJECT_SCHEMA, current: currentValue }, ["kind", "action", "current"]),
+  objectSchema({ kind: { const: "bundled" }, plugin_id: token, version: token }),
 ] };
 const previewFields = {
   part_id: token, title: OWNED_TEXT_REF_SCHEMA, summary: OWNED_TEXT_REF_SCHEMA, proposal: proposalBody, layer: { enum: SETTINGS_LAYERS }, candidates: items(previewCandidate),
   device_only: { const: true }, correction_type: { enum: ["boolean", "string", "json"] }, consequences: { ...items({ enum: SETTINGS_CONSEQUENCES }), uniqueItems: true }, affected_step_ids: partIds,
 } as const;
 const previewPart = { oneOf: [
-  closedObjectSchema({ ...previewFields, decision: { enum: actionableDecisions } }, ["part_id", "proposal", "layer", "candidates", "consequences", "affected_step_ids", "decision"]),
-  closedObjectSchema({ ...previewFields, decision: { const: "skip" }, reason: { enum: previewSkipReasons } }, ["part_id", "proposal", "layer", "candidates", "consequences", "affected_step_ids", "decision", "reason"]),
+  objectSchema({ ...previewFields, decision: { enum: actionableDecisions } }, ["part_id", "proposal", "layer", "candidates", "consequences", "affected_step_ids", "decision"]),
+  objectSchema({ ...previewFields, decision: { const: "skip" }, reason: { enum: previewSkipReasons } }, ["part_id", "proposal", "layer", "candidates", "consequences", "affected_step_ids", "decision", "reason"]),
 ] };
 const comparison = {
   part_id: token, current: currentValue, keep_user_changes: boolean,
-  dependency_changes: items(closedObjectSchema({ part_id: token, change: { enum: dependencyChanges } })),
+  dependency_changes: items(objectSchema({ part_id: token, change: { enum: dependencyChanges } })),
 };
 const nullableProposal = { oneOf: [proposalBody, nullValue] };
 const upgradePart = { oneOf: [
-  closedObjectSchema({ ...comparison, before: proposalBody, after: nullableProposal }),
-  closedObjectSchema({ ...comparison, before: nullValue, after: proposalBody }),
+  objectSchema({ ...comparison, before: proposalBody, after: nullableProposal }),
+  objectSchema({ ...comparison, before: nullValue, after: proposalBody }),
 ] };
-const previewResult = closedObjectSchema({
+const previewResult = objectSchema({
   preview_id: token, source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, locale, parts: items(previewPart),
-  upgrade: closedObjectSchema({ adoption_id: token, locale, parts: items(upgradePart, 2 * BLUEPRINT_LIMITS.parts) }),
+  upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart, 2 * BLUEPRINT_LIMITS.parts) }),
 }, ["preview_id", "source", "target", "locale", "parts"]);
 
 const part = { part_id: token };
-const receipt = closedObjectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });
+const receipt = objectSchema({ action: exactAction, subject: ACTION_SUBJECT_SCHEMA, revision: ADOPTION_REVISION_SCHEMA });
 const approval = { page_id: token, version, approval_request_id: token };
 const interrupted = [
-  closedObjectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),
-  closedObjectSchema({ ...part, state: { const: "failed" }, error: closedObjectSchema({ code: token, message: token }) }),
-  closedObjectSchema({ ...part, state: { const: "pending_verification" }, request_id: token, current: { enum: pendingCurrentStates } }, ["part_id", "state", "request_id"]),
-  closedObjectSchema({ ...part, state: { const: "skipped" }, reason: { enum: skipReasons } }),
+  objectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),
+  objectSchema({ ...part, state: { const: "failed" }, error: objectSchema({ code: token, message: token }) }),
+  objectSchema({ ...part, state: { const: "pending_verification" }, request_id: token, current: { enum: pendingCurrentStates } }, ["part_id", "state", "request_id"]),
+  objectSchema({ ...part, state: { const: "skipped" }, reason: { enum: skipReasons } }),
 ] as const;
 const applied = { ...part, state: { const: "applied" }, current: { enum: appliedCurrentStates } } as const;
 const applyStep = { oneOf: [
-  closedObjectSchema({ ...part, state: { const: "not_started" } }),
-  closedObjectSchema({ ...part, state: { const: "needs_install" }, preview_id: token }),
-  closedObjectSchema({ ...applied, outcome: { enum: ADOPTION_OUTCOMES }, receipt, approval: closedObjectSchema(approval) }, ["part_id", "state", "outcome", "receipt"]),
-  closedObjectSchema({ ...applied, outcome: { const: "reused" } }, ["part_id", "state", "outcome"]),
+  objectSchema({ ...part, state: { const: "not_started" } }),
+  objectSchema({ ...part, state: { const: "needs_install" }, preview_id: token }),
+  objectSchema({ ...applied, outcome: { enum: ADOPTION_OUTCOMES }, receipt, approval: objectSchema(approval) }, ["part_id", "state", "outcome", "receipt"]),
+  objectSchema({ ...applied, outcome: { const: "reused" } }, ["part_id", "state", "outcome"]),
   ...interrupted,
 ] };
 const undoStep = { oneOf: [
-  closedObjectSchema({ ...part, state: { const: "restored" }, receipt }),
-  closedObjectSchema({ ...part, state: { const: "detached" }, receipt }, ["part_id", "state"]),
+  objectSchema({ ...part, state: { const: "restored" }, receipt }),
+  objectSchema({ ...part, state: { const: "detached" }, receipt }, ["part_id", "state"]),
   ...interrupted,
 ] };
 const undoFields = { request_id: token, steps: items(undoStep) };
-const undoResult = closedObjectSchema({ operation: { enum: ["revert", "remove"] }, ...undoFields });
+const undoResult = objectSchema({ operation: { enum: ["revert", "remove"] }, ...undoFields });
 const adoptionIdentity = { adoption_id: token, source: BLUEPRINT_SOURCE_SCHEMA, target: adoptedTarget, locale };
-const applyResult = closedObjectSchema({ ...adoptionIdentity, steps: items(applyStep) });
-const readResult = closedObjectSchema({ ...adoptionIdentity, apply_steps: items(applyStep), latest_undo: { oneOf: [undoResult, nullValue] } });
-const undoOutput = (operation: UndoOperation) => closedObjectSchema({
-  adoption_id: token, undo: closedObjectSchema({ operation: { const: operation }, ...undoFields }),
+const applyResult = objectSchema({ ...adoptionIdentity, steps: items(applyStep) });
+const readResult = objectSchema({ ...adoptionIdentity, apply_steps: items(applyStep), latest_undo: { oneOf: [undoResult, nullValue] } });
+const undoOutput = (operation: UndoOperation) => objectSchema({
+  adoption_id: token, undo: objectSchema({ operation: { const: operation }, ...undoFields }),
 });
 
 const person = ["user"] as const;
 const drafting = ["user", "agent"] as const;
 const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
-  closedObjectSchema({}), closedObjectSchema({ adoption_id: token }), closedObjectSchema({ preview_id: token }),
+  objectSchema({}), objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
-const libraryOutput = closedObjectSchema({
-  drafts: items(closedObjectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA }), 50),
-  adoptions: items(closedObjectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput }), 50),
+const libraryOutput = objectSchema({
+  drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA }), 50),
+  adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput }), 50),
   preview: previewResult, target_created: boolean,
 }, ["drafts", "adoptions"]);
 

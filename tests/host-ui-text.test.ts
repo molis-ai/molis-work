@@ -121,7 +121,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const view: UiContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
     render: () => `<main data-work-surface="views-probe">${t("views-probe.main.title")}</main>` };
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false, properties: {} }, output_schema: { type: "string" } }, 1);
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } }, 1);
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "Views probe", kind: "app",
     publisher: { publisher_id: "example", signature: "views-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],

@@ -24,7 +24,7 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
   const db = new DatabaseSync(join(home, "notes.sqlite")); db.exec("CREATE TABLE notes (body TEXT NOT NULL)");
   const definition: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
     title: "Save note", description: "Write a reviewed note", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } } };
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
   const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, project_id: project.project_id, permissions: [] };
@@ -86,7 +86,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const project = { project_id: "project", storage_key: "memory:project" };
   const definition: ActionDefinition = { capability_id: "unknown.notes.write", version: 1, operation: "command", action: {
     title: "Save a note", description: "Store a note in the original project", kind: "operation", scope: "project", audiences: ["agent"],
-    permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
   const query: ActionDefinition = { ...definition, capability_id: "unknown.notes.count", operation: "query", action: { ...definition.action,
     title: "Count notes", kind: "query", input_schema: { type: "array", maxItems: 0 }, output_schema: { type: "integer" } } };
@@ -201,7 +201,7 @@ test("real SDK binds identical tools to separate callers and cancellation reache
   const project = { project_id: "p", storage_key: "memory:p" };
   const definition: ActionDefinition = { capability_id: "unknown.actor.read", version: 1, operation: "query", action: {
     title: "Read caller", description: "Read using the original caller", kind: "query", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"], additionalProperties: false },
+    input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
     output_schema: { type: "object", properties: { actor: { type: "string" } }, required: ["actor"] } } };
   const firstEntered = Promise.withResolvers<void>(), firstRelease = Promise.withResolvers<void>();
   const cancelEntered = Promise.withResolvers<void>(), cancelRelease = Promise.withResolvers<void>();

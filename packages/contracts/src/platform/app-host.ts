@@ -1,6 +1,5 @@
 import type { ContractDescriptor } from "./package.js";
 import type { ActionCallOrigin } from "./actions.js";
-import type { CallPrincipal } from "./permissions.js";
 export * from "./runtime-project-host.js";
 
 /** Async boundary for an existing, finite method API; does not add or dispatch operation names. */
@@ -72,8 +71,6 @@ export interface HostCapabilityCallOptions {
   before_effect?: () => void | Promise<void>;
   /** A stricter original-call fence, invoked synchronously without borrowing the target's authority. */
   assert_authority_current?: () => void;
-  /** Who is calling, signed by the Host (C-05); never business input and never taken from a plugin's options. */
-  readonly principal?: CallPrincipal;
 }
 export interface HostCapabilityInvocation extends ActionCallOrigin {
   readonly signal?: AbortSignal;

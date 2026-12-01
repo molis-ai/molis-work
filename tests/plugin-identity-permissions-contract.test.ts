@@ -8,7 +8,7 @@ import {
   capability, isDirectHuman, isReservedCapability, permissionScopeKey, permissionSubjectOf, subjectKeyOf, type CallPrincipal, type PermissionCaller,
   type PermissionCheckRequest, type PermissionGrantInput, type PermissionSubject,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { CREDENTIAL_PATH_NAMES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { mintAssetUuid, mintPluginUuid, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 test("a minted plugin or asset UUID is accepted; names, uppercase and other spellings are not", () => {
@@ -117,24 +117,39 @@ test("a check carries the signed caller, and a once grant names the call it lets
   assert.equal([request, unsigned, flagged, once, lasting, lastingByDefault, onceWithoutCall, lastingWithCall].length, 8);
 });
 
-test("C-03 T-04 the credential list: 7 exact names, 4 SSH key prefixes and 4 endings, in any segment and any case, with ~ expanded", () => {
-  const home = "/Users/someone";
+// The Prologue SDK's hard-sensitive list as molis-prologue main has it (packages/sdk/src/kernel/core/hard-sensitive.ts at f040fbf83).
+// The vendored rc.4 still carries the older list; when the package swap brings this version in, this copy gives way to
+// `import { HARD_SENSITIVE } from "@prologue/sdk"` and the assertions below stay as they are.
+const SDK_HARD_SENSITIVE = [
+  ".env", ".npmrc", ".netrc", ".git-credentials", ".pypirc", ".pgpass", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".pem", ".p12", ".pfx",
+  ".aws", ".ssh",
+] as const;
+
+test("C-03 T-04 the credential list is the SDK's hard-sensitive list, entry for entry, so an AI gets one answer through either path", () => {
+  assert.deepEqual([...CREDENTIAL_PATH_NAMES], [...SDK_HARD_SENSITIVE]);
+  // Each entry alone, and as a folder above a file, is a credential.
+  for (const entry of SDK_HARD_SENSITIVE) {
+    const name = entry === ".pem" || entry === ".p12" || entry === ".pfx" ? `key${entry}` : entry;
+    assert.equal(isCredentialPath(name), true, name);
+    assert.equal(isCredentialPath(`project/${name}/inner.txt`), true, `${name} as a folder`);
+  }
+});
+
+test("C-03 T-04 the credential list: any segment, any case, either separator; `.env` files and endings", () => {
   for (const path of [
-    "~/.ssh/config", "proj/.ssh/known_hosts", "~/.aws/credentials",
-    "id_rsa", "/keys/ID_ED25519", "id_ecdsa", "id_dsa", "id_rsa_work", "deploy/id_rsa_ci", "id_ed25519_github",
-    ".npmrc", "/repo/.netrc", ".git-credentials", ".pypirc", ".pgpass",
-    ".env", "app/.env.production", "deploy/prod.env", "config.env/settings.json",
-    "key.pem", "publisher-key.pem", "republish-signing.pem", "pub-signing-key.pem", "client.P12", "a.pfx",
-    "C:\\Users\\a\\.ssh\\id_rsa", "/Users/someone/./.ssh//id_ed25519",
-  ]) assert.equal(isCredentialPath(path, { home }), true, path);
+    "/Users/someone/.ssh/config", "proj/.ssh/known_hosts", "/Users/someone/.aws/credentials",
+    "/keys/ID_ED25519", ".NPMRC", "/repo/.netrc",
+    "app/.env.production", "deploy/prod.env", "config.env/settings.json",
+    "client.P12", "a.pfx", "private.pem",
+    "C:\\Users\\a\\.ssh\\id_rsa", "./.ssh//id_ed25519", "  .env  ",
+  ]) assert.equal(isCredentialPath(path), true, path);
 });
 
 test("C-03 T-04 templates, public keys, public certificates and look-alike names are not credentials", () => {
-  const home = "/Users/someone";
   for (const path of [
     ".env.example", ".env.sample", "app/.env.template",
-    "~/.ssh-notes.md", "id_rsa.pub", "id_ed25519_github.pub",
-    "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem", "pub.pem", "key.public.pem",
-    "environment.ts", "src/env/config.ts", "docs/ssh.md", "~",
-  ]) assert.equal(isCredentialPath(path, { home }), false, path);
+    ".ssh-notes.md", "id_rsa.pub", "id_rsa_notes.md", "id_dsa_docs/readme.md",
+    "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem",
+    "environment.ts", "src/env/config.ts", "docs/ssh.md", "src/credentials/form.ts", "",
+  ]) assert.equal(isCredentialPath(path), false, path);
 });

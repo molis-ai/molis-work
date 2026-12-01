@@ -53,7 +53,6 @@ async function useInstalled(t: test.TestContext, home: Awaited<ReturnType<typeof
   await home.host.homeActionClient().invoke(caller, ref, { note: "installed package really ran" });
   assert.deepEqual(JSON.parse(readFileSync(join(work, "mcp-notes.jsonl"), "utf8").trim()), { note: "installed package really ran" });
   removeManagedConnectorTool(home.home, installed.id); assert.equal(existsSync(installed.directory), true, "an active connection owns this installation reference");
-  const revision = withConnectorConnections(home.home, store => store.require(connected.connectionId).updated_at);
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: connected.connectionId });
   removeManagedConnectorTool(home.home, installed.id);
   assert.equal(existsSync(installed.directory), false); assert.equal(existsSync(join(work, "mcp-notes.jsonl")), true);

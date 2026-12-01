@@ -953,7 +953,6 @@ test("ASC-12 ASC-14: enabling a Home MCP checks the server and refreshes changed
       endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
     const client = localHost.homeActionClient();
     await client.invoke(caller, connectorManagementActions.check, { connection_id: started.connectionId });
-    const revision = () => withConnectorConnections(temp, store => store.require(started.connectionId).updated_at);
     await client.invoke(caller, connectorManagementActions.control, { connection_id: started.connectionId, action: "disable" });
     const before = remote.stats().initializationCount;
     extra = true;
@@ -1136,7 +1135,6 @@ for (const sse of [false, true]) test(`ASC-05 ASC-09 ASC-12: prepared anonymous 
   const restarted = new MolisWorkLocalHost({ homeDirectory: local.home });
   try {
     assert.deepEqual(await restarted.homeActionClient().invoke(caller, reference, { message: "Restored connection" }), { content: [{ type: "text", text: "Restored connection" }] });
-    const revision = () => withConnectorConnections(local.home, store => store.require(connected.connection_id).updated_at);
     await restarted.homeActionClient().invoke(caller, connectorManagementActions.control, { connection_id: connected.connection_id, action: "disable" });
     await assert.rejects(restarted.homeActionClient().invoke(caller, reference, { message: "Must not be sent" }));
     assert.equal(remote.stats().callCount, 2);

@@ -59,7 +59,6 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: an installed CLI keeps its own login, co
       const history = readFileSync(join(directory, ".home/calls.jsonl"), "utf8").trim().split("\n").map(row => JSON.parse(row));
       assert.equal(history.filter(args => args[0] === "project").length, 1);
       writeFileSync(join(home.home, "business-result.txt"), "keep");
-      const revision = withConnectorConnections(home.home, store => store.require(connected.connection_id).updated_at);
       await restored.homeActionClient().invoke(caller, connectorManagementActions.remove, { connection_id: connected.connection_id });
       assert.equal(existsSync(directory), false); assert.equal(readFileSync(join(home.home, "business-result.txt"), "utf8"), "keep");
     } finally { await served.close(); await restored.close(); }

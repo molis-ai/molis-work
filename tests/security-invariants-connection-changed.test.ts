@@ -157,8 +157,6 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
   const client = s.host.homeActionClient();
   const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
   const account = withConnectorConnections(s.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
-  const revision = async () => ((await client.invoke(caller, connectorManagementActions.list, {})) as { connections: { connection_id: string; revision: string }[] })
-    .connections.find(row => row.connection_id === account.connection_id)!.revision;
   await client.invoke(caller, connectorManagementActions.control, { connection_id: account.connection_id, action: "disable" });
   assert.deepEqual(s.broadcasts.map(item => item.payload), [{ connection_id: account.connection_id }]);
   t.mock.method(PluginHostEvents.prototype, "broadcast", () => { throw new Error("delivery failed"); });

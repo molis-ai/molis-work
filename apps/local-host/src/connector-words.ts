@@ -47,9 +47,9 @@ export const connectorLinks = (links: readonly PluginConnectionLink[], word: Con
 /** Built-ins add guide words alongside their actual declaration. Installed data has already passed the same file validator. */
 export function assertConnectorText(manifest: PluginManifest, source?: ConnectorTextSource): void {
   const reader = source?.reader, declared = manifest.ui.locales;
-  if (declared && (!reader || reader.owner !== manifest.plugin_id || reader.default !== declared.default
+  if (declared && (!reader || reader.owner !== manifest.plugin_uuid || reader.default !== declared.default
     || reader.available.length !== declared.available.length || declared.available.some(locale => !reader.pack(locale)))) {
-    throw pluginErrors.declaration_invalid(`集成 ${manifest.plugin_id} 的语言文件与声明不符`);
+    throw pluginErrors.declaration_invalid(`集成 ${manifest.plugin_uuid} 的语言文件与声明不符`);
   }
   const common = WORKBENCH_LANGUAGES.languages.flatMap(({ tag }) => workbenchPlatformText.pack(tag) ?? []);
   const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", workbenchPlatformText.default));
@@ -58,7 +58,7 @@ export function assertConnectorText(manifest: PluginManifest, source?: Connector
     if (!manifest.connection_services?.some(item => item.service_id === service)) throw pluginErrors.declaration_invalid(`集成没有声明连接服务 ${service}`);
     for (const method of methods) for (const word of [method.note, method.connected_note, ...method.links.map(link => link.label)]) {
       if (word === undefined || typeof word === "string") continue;
-      const ref = tryOwnedTextRef(word, manifest.plugin_id);
+      const ref = tryOwnedTextRef(word, manifest.plugin_uuid);
       if (ref && "literal" in ref) continue;
       const shared = ref?.key.startsWith("common.") ? workbenchPlatformText : null;
       const packs = shared ? common : (reader?.available ?? []).map(locale => reader?.pack(locale));

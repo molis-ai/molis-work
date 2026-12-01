@@ -105,7 +105,7 @@ export function pluginNoReopenRecords(): readonly string[] {
 
 /** Manifest `plugin_id` for each built-in plugin and hosted platform part, keyed by its `project_plugin_id`. */
 export function pluginManifestIds(): Readonly<Record<string, string>> {
-  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_id]));
+  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
 }
 
 const SURFACE_ALIAS_MAP = pluginSurfaceAliases();
@@ -140,7 +140,7 @@ export const DIRECT_WORK_SURFACE_IDS: ReadonlySet<string> = new Set([
 export const OWN_DIRECTORY_SURFACES: readonly string[] = shippedSurfaces;
 
 function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui">): PluginDirectory {
-  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: true, ...words(entry.manifest) }));
+  return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
 }
 
 /**
@@ -148,12 +148,12 @@ function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirector
  * their tab; they are never in the rail, the market, settings or a project's plugin list.
  */
 export function hostSurfaceDirectory(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: false,
+  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: false,
     ...drawCatalogText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 function hostSurfacePlacement(): PluginDirectory {
-  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_id, chosen: false, ...projectDirectoryWords(entry.manifest) }));
+  return HOST_FRAMED_SURFACES.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: false, ...projectDirectoryWords(entry.manifest) }));
 }
 
 /** The tab entries of the platform's own surfaces, from their own declarations (the same rule a plugin's tab follows). */
@@ -311,7 +311,7 @@ export function sideOpenedItemPlugins(entries: readonly PlacedPluginDeclarations
  */
 function directoryPlacements(directory: PluginDirectory): PlacedPluginDeclarations[] {
   return directory.map((entry) => {
-    const builtin = SHIPPED_WORKBENCH_PARTS.find((candidate) => candidate.project_plugin_id === entry.id && candidate.manifest.plugin_id === entry.plugin_id);
+    const builtin = SHIPPED_WORKBENCH_PARTS.find((candidate) => candidate.project_plugin_id === entry.id && candidate.manifest.plugin_uuid === entry.plugin_id);
     return { project_plugin_id: entry.id, manifest: { ui: { views: entry.ui.views } }, ...(builtin ? { workbench: builtin.workbench } : {}) };
   });
 }
@@ -354,7 +354,7 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
     if (!nav) return [];
     return [{
       id: entry.project_plugin_id,
-      runtime_id: entry.manifest.plugin_id,
+      runtime_id: entry.manifest.plugin_uuid,
       label: nav.title,
       glyph: nav.icon ?? "package",
       copy: listed.summary,

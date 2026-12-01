@@ -316,7 +316,7 @@ test("the Plugin Runtime does not install a plugin whose Manifest has a referenc
 
 test("every bundled Manifest's references hold, and the sweep sees each kind of reference", () => {
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
-  const failures = manifests.flatMap(manifest => inspectActionCrossReferences(manifest.actions).map(problem => `${manifest.plugin_id}: ${problem}`));
+  const failures = manifests.flatMap(manifest => inspectActionCrossReferences(manifest.actions).map(problem => `${manifest.plugin_uuid}: ${problem}`));
   assert.deepEqual(failures, []);
   // The sweep means something only while the bundled set exercises each kind of reference the rules check.
   const actions = manifests.flatMap(manifest => (manifest.actions ?? []).map(definition => definition.action));

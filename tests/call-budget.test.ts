@@ -262,7 +262,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
     }
   });
   const service = existingPartitionPluginHost(home.home)!;
-  await service.assembly.stopPlugin(todoManifest.plugin_id);
+  await service.assembly.stopPlugin(todoManifest.plugin_uuid);
   assert.equal((await home.host.partitions()).length >= 20, true, "twenty projects, the personal space besides");
   const open = home.host.projects().length, instances = existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0;
   measured.personalOverview = await overviewCounts();

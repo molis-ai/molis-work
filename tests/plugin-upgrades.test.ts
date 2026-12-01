@@ -51,7 +51,7 @@ test("compatible code can restore an older install without changing its version 
   const firstRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const firstSupervisor = new PluginSupervisor(firstRuntime);
   const first = await firstSupervisor.start([{ definition: old }]);
-  assert.deepEqual(first.running, [old.manifest.plugin_id]);
+  assert.deepEqual(first.running, [old.manifest.plugin_uuid]);
   const installId = firstRuntime.list()[0]!.install_id;
   const generation = firstRuntime.get(installId).installation_generation;
   assert.equal(v1Starts, 1);
@@ -59,12 +59,12 @@ test("compatible code can restore an older install without changing its version 
   const reopenedRuntime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const reopenedSupervisor = new PluginSupervisor(reopenedRuntime);
   const reopened = await reopenedSupervisor.start([{ definition: next }]);
-  assert.deepEqual(reopened.running, [next.manifest.plugin_id]);
+  assert.deepEqual(reopened.running, [next.manifest.plugin_uuid]);
   assert.equal(v2Starts, 1, "the declared compatible implementation can serve the existing installation");
   assert.equal(reopenedRuntime.get(installId).version, "1.0.0", "opening a project does not replace its install record");
   assert.deepEqual(reopenedRuntime.get(installId).grants, firstRuntime.get(installId).grants);
   assert.deepEqual(reopenedSupervisor.upgradeCandidates(), [{
-    plugin_id: next.manifest.plugin_id,
+    plugin_id: next.manifest.plugin_uuid,
     install_id: installId,
     installed_version: "1.0.0",
     target_version: "2.0.0",
@@ -72,7 +72,7 @@ test("compatible code can restore an older install without changing its version 
     can_upgrade: true,
   }]);
 
-  const upgraded = await reopenedSupervisor.upgrade(next.manifest.plugin_id);
+  const upgraded = await reopenedSupervisor.upgrade(next.manifest.plugin_uuid);
   assert.equal(upgraded.status, "running");
   assert.equal(reopenedRuntime.get(installId).version, "2.0.0");
   assert.equal(reopenedRuntime.get(installId).installation_generation, generation, 'a code upgrade does not transfer task ownership to a new installation');
@@ -120,7 +120,7 @@ test("a same-version Manifest change is usable only with an exact compatibility 
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const supervisor = new PluginSupervisor(runtime);
   const report = await supervisor.start([{ definition: changed }]);
-  assert.deepEqual(report.running, [changed.manifest.plugin_id]);
+  assert.deepEqual(report.running, [changed.manifest.plugin_uuid]);
   assert.equal(runtime.get(installed.install.install_id).version, "1.0.0");
   assert.equal(runtime.get(installed.install.install_id).manifest_digest, installed.install.manifest_digest);
   assert.deepEqual(supervisor.upgradeCandidates(), []);
@@ -240,7 +240,7 @@ test("SKC-10 S-skill-import cancellation during Runtime upgrade validation resto
   const next: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0", upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } },
     async validateUpgrade() { entered(); await held; } };
   try {
-    const pending = supervisor.upgrade(old.manifest.plugin_id, next, { assertCurrent: () => controller.signal.throwIfAborted() });
+    const pending = supervisor.upgrade(old.manifest.plugin_uuid, next, { assertCurrent: () => controller.signal.throwIfAborted() });
     const rejected = assert.rejects(pending, error => error === cancelled);
     await reached; controller.abort(cancelled); resume(); await rejected;
     const restored = runtime.get(before.install_id);

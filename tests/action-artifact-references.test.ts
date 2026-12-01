@@ -192,7 +192,7 @@ test("Runtime refuses to install a plugin whose type has no preview, and install
 
 test("every bundled Manifest parses under the rule, and the sweep covers every kind of type action", () => {
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
-  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_id}: ${verdict}`] : []; }), []);
+  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   const types = manifests.flatMap(manifest => [...manifest.artifacts.produces, ...manifest.artifacts.consumes]) as Array<Part>;
   for (const action of ["preview", "pin", "compare"]) assert.ok(types.some(type => type[action] !== undefined), `no bundled type declares ${action}`);
   assert.ok(manifests.some(manifest => manifest.actions?.some(item => intakeMaterial(item.action.intake, "artifact"))), "no bundled plugin declares a continue intake");

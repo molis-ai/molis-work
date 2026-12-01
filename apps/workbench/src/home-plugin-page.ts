@@ -35,12 +35,12 @@ export function renderHomePluginPage(entry: Pick<PluginRegistration, "project_pl
     projectTitle: project?.display_name ?? "",
     pack: {
       id,
-      plugin_id: entry.manifest.plugin_id,
+      plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
       assets: client?.assets ?? [],
       ...(client?.searchRow !== undefined ? { searchRow: client.searchRow } : {}),
     },
-    lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_id)}/`,
+    lifecycleRoute: `${pluginRouteBase(entry.manifest.plugin_uuid)}/`,
   };
   return renderWorkbenchDocument({ lang: htmlLang(), title: `${entry.manifest.name} · Molis Work`,
     body_attributes: { class: "immersive-workbench home-plugin-page", "data-home-side": side ? "true" : null, "data-side-view": side ? id : null, "data-project-id": project?.project_id ?? null, "data-route-prefix": route, ...(locale.accountRegistration ? {inert:true,'data-account-registering':true}:{}) },

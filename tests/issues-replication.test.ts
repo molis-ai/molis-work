@@ -16,7 +16,7 @@ const caller = {
 };
 
 test("Issue declares its owner projection and Runtime collection instead of a private database opener", () => {
- const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.manifest.plugin_id===issuesManifest.plugin_id);
+ const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.manifest.plugin_uuid===issuesManifest.plugin_uuid);
  assert.ok(entry);assert.equal(entry.sync,undefined);
  const collection=entry.manifest.sync!.collections.find(row=>row.id==='issues')!;
  assert.equal(collection.schema_version,1);assert.deepEqual(collection.tracking?.[0]?.where,[{column:'submitter_id',op:'eq',value:{actorId:true}}]);

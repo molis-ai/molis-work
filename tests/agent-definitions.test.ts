@@ -38,7 +38,7 @@ function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_id, { kind: "plugin", plugin_id: codingManifest.plugin_id, plugin_version: codingManifest.version,
+  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
@@ -70,7 +70,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const keys = new Set(prompts.map(prompt => prompt.key));
   for (const role of roles) for (const key of role.prompt_keys) assert.ok(keys.has(key), `${role.key} → ${key}`);
   // The system's Agents and the running plugin's, nothing else.
-  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), codingManifest.plugin_id].sort());
+  assert.deepEqual([...new Set(prompts.map(prompt => prompt.owner_id))].sort(), [...builtinAgents().map(agent => agent.owner_id), codingManifest.plugin_uuid].sort());
 });
 
 const NEXT_KEY = "system:contextual/contextual.next", SURFACE_KEY = "system:contextual/contextual.surface";

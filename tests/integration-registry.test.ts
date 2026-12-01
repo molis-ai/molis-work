@@ -43,10 +43,10 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   }
-  const rival = definePollingIntegrationPlugin({ ...definition, manifest: { ...manifest, plugin_id: "com.example.rival-pure" }, createProvider() { throw new Error("never"); }, presentSource: () => ({}) });
+  const rival = definePollingIntegrationPlugin({ ...definition, manifest: { ...manifest, plugin_uuid: "com.example.rival-pure" }, createProvider() { throw new Error("never"); }, presentSource: () => ({}) });
   await assert.rejects(registry.enable(rival), { code: "plugin.integration_declaration_conflict" });
   assert.equal(bound, 0); assert.equal(reads, 5);
-  await registry.disable(manifest.plugin_id);
+  await registry.disable(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
   const builtin = await homeIntegrationRegistry("/tmp/t402-pure-presentations-only");
   const cursor = (fields: Record<string, unknown>) => ({ rss_http: { schema: "molis-work-rss-http-v1", consecutive_failures: 0, ...fields } });
@@ -74,7 +74,7 @@ test("RAC-2507 an attached presentation cannot return data after its original pr
   await waiting; active = { ...original, presentSource: () => ({ home_url: "https://new.example.com" }) }; release(); await refused;
   assert.equal((await registry.presentSource("held-display", {})).home_url, "https://new.example.com");
   active = null; await assert.rejects(registry.presentSource("held-display", {}), { code: "plugin.integration_unavailable" });
-  await registry.detach(manifest.plugin_id);
+  await registry.detach(manifest.plugin_uuid);
 });
 
 // PG-046 (specs/archive/repository-anti-corruption/slices/feed-inbox-integration-registry.md): the Home's integration registry is built from
@@ -152,7 +152,7 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
-    plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
+    plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
@@ -605,7 +605,7 @@ test("RAC-2615-HELD a binding retains its provider before waiting; replacement c
 test("FSS-36 a signed connection service projects only its exact Home and current release words", async () => {
   const publisher = newPublisher(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
-  const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_id), key = prefix + ".card.title";
+  const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_uuid), key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
     const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"] } },
       connection_services: [{ ...service, title }] };
@@ -616,7 +616,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
       const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
       return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
     });
-    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_id, locale, messages: words[locale] }));
+    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
     return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };
@@ -649,7 +649,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   liveA = liveNext = false;
   const newSource = homeA.connectionServices()[0]!;
   assert.equal(runWithLocale("en", () => newSource.word({ key })), UI_TEXT_UNAVAILABLE, "withdrawal revokes the words before queued detach");
-  await homeA.detach(manifest.plugin_id);
+  await homeA.detach(manifest.plugin_uuid);
   assert.equal(runWithLocale("en", () => newSource.word({ key })), UI_TEXT_UNAVAILABLE);
   assert.deepEqual(titles("zh"), [undefined, "乙的连接"]);
 });

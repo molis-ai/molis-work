@@ -57,13 +57,13 @@ export function releasePackages(directory: string, ids: ReadonlySet<string>, loc
         if (raw !== undefined) {
           const { bundle, key_id } = verifyPluginPackageSignature(JSON.parse(raw));
           const { manifest } = readKeptPackage(bundle.payload);
-          return manifest.kind === 'content' && manifest.plugin_id === pluginId && key_id === signature;
+          return manifest.kind === 'content' && manifest.plugin_uuid === pluginId && key_id === signature;
         }
         const draft = readReleaseFile(path.join(directory, pluginId + DRAFT_SUFFIX));
         if (draft === undefined) return false;
         const { manifest } = readKeptPackage(completeContentPackagePayload(draftOf(JSON.parse(draft)), UNSIGNED));
         const key = localKey();
-        return key !== null && manifest.plugin_id === pluginId && manifest.kind === 'content' && key === signature;
+        return key !== null && manifest.plugin_uuid === pluginId && manifest.kind === 'content' && key === signature;
       } catch { return false; }
     },
   };
@@ -137,15 +137,15 @@ export async function readBundledPackages(directory: string): Promise<{ packages
         const draft = draftOf(JSON.parse(await readRegularFile(path.join(directory, file))) as unknown);
         const { manifest, localePacks } = readKeptPackage(completeContentPackagePayload(draft, UNSIGNED));
         if (manifest.kind !== 'content') throw pluginErrors.declaration_invalid('随安装包带上的只能是只有声明的插件（kind: "content"）');
-        if (file !== `${manifest.plugin_id}${DRAFT_SUFFIX}`) throw pluginErrors.package_invalid(`随包插件的待签文件要叫 ${manifest.plugin_id}${DRAFT_SUFFIX}`);
-        if (files.includes(manifest.plugin_id + '.json')) throw pluginErrors.package_invalid(`${manifest.plugin_id} 已经有签名的随包插件，不再认它的待签文件`);
+        if (file !== `${manifest.plugin_uuid}${DRAFT_SUFFIX}`) throw pluginErrors.package_invalid(`随包插件的待签文件要叫 ${manifest.plugin_uuid}${DRAFT_SUFFIX}`);
+        if (files.includes(manifest.plugin_uuid + '.json')) throw pluginErrors.package_invalid(`${manifest.plugin_uuid} 已经有签名的随包插件，不再认它的待签文件`);
         drafts.push({ file, draft, manifest, localePacks });
         continue;
       }
       const { bundle, key_id } = verifyPluginPackageSignature(JSON.parse(await readRegularFile(path.join(directory, file))) as unknown);
       const { manifest, localePacks } = readKeptPackage(bundle.payload);
       if (manifest.kind !== 'content') throw pluginErrors.declaration_invalid('随安装包带上的只能是只有声明的插件（kind: "content"）');
-      if (file !== `${manifest.plugin_id}.json`) throw pluginErrors.package_invalid(`随包插件的文件要叫 ${manifest.plugin_id}.json`);
+      if (file !== `${manifest.plugin_uuid}.json`) throw pluginErrors.package_invalid(`随包插件的文件要叫 ${manifest.plugin_uuid}.json`);
       packages.push({ file, bundle, manifest, key_id, localePacks });
     } catch (error) { refused.push({ file, error: refusal(error) }); }
   }

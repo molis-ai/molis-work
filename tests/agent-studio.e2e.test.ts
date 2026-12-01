@@ -192,7 +192,7 @@ test('FSS-74 BL-1049 BL-1057 a generated notebook publishes its words and icon, 
       await writeFile(new URL(name + '.png', shots), Buffer.from(image.data, 'base64'));
     }
     const account = withConnectorConnections(browser.homeDirectory, store => store.createToken({ serviceId: 'github', displayName: 'Reading account', token: 'test-only-studio-token' }));
-    const pluginId = bundle.payload.manifest.plugin_id;
+    const pluginId = bundle.payload.manifest.plugin_uuid;
     await browser.navigate(() => browser.command('Page.navigate', { url: browser.origin + prefix + '/plugins/' + pluginId }, browser.sessionId));
     const surface = await browser.evaluate<string>(`document.querySelector('[data-installed-plugin="${pluginId}"]').dataset.workSurface`);
     const frame = await pluginFrameBrowser(checked, browser, surface);
@@ -753,9 +753,9 @@ test('studio in English: its controls, labels, phases and boards are English', {
         pinStudioPublisher(home, publisher);
         packages.save(bundle, plugin);
         const installed = await ensureInstalledPlugins(options);
-        const release = packages.load(plugin.manifest.plugin_id, publisher.identity, plugin.manifest.version);
+        const release = packages.load(plugin.manifest.plugin_uuid, publisher.identity, plugin.manifest.version);
         await installed.lifecycle('install', release, { consent: true });
-        assert.ok(installed.installations().some(item => item.pluginId === plugin.manifest.plugin_id));
+        assert.ok(installed.installations().some(item => item.pluginId === plugin.manifest.plugin_uuid));
       }
       await page.evaluate(`(async()=>{const fetch=window.fetch;try{await new Promise(resolve=>{
         window.fetch=async(...args)=>{const response=await fetch(...args);if(String(args[0]).endsWith('/api/plugin-builder/studio/state'))await response.clone().json().then(resolve);return response;};

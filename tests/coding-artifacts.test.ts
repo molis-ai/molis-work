@@ -18,7 +18,7 @@ import { CHARACTER_ARTIFACT_TYPE, characterRoleActions } from "@molis-ai/molis-w
 
 test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   const parsed = parsePluginManifest(JSON.parse(JSON.stringify(codingManifest)));
-  assert.equal(parsed.plugin_id, "io.molis.work.coding");
+  assert.equal(parsed.plugin_uuid, "io.molis.work.coding");
   // ROLE-07: Coding reads the person's roles through Characters' role actions, never a role's 成果 version.
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === CHARACTER_ARTIFACT_TYPE));
   assert.ok([characterRoleActions.list, characterRoleActions.resolve].every(({ capability_id }) => parsed.capabilities.consumes.includes(capability_id)));

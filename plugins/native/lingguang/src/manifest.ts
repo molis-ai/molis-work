@@ -14,7 +14,7 @@ const MATERIAL_BYTES = 36_000_000;
 const BODY_BYTES = 1_000_000;
 
 export const lingguangManifest: PluginManifest = {
-  plugin_id: LINGGUANG_PLUGIN_ID,
+  plugin_uuid: LINGGUANG_PLUGIN_ID,
   sync: lingguangSync,
   version: "0.1.0",
   name: "灵光",

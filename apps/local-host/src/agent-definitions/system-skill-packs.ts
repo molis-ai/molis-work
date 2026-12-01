@@ -46,7 +46,7 @@ export function systemSkillPacks(directory = systemSkillsDirectory()): readonly 
         default_state?: unknown; manifest: Record<string, unknown>; files: Array<{ path: string; content_base64: string }> };
       if (default_state !== 'auto' && default_state !== 'manual') throw new Error('default_state 只能是 auto 或 manual');
       const kept = readKeptPackage(completeContentPackagePayload({ manifest: declared, files }, { publisher_id: 'molis-work', signature: SYSTEM_PACK_SIGNATURE }));
-      if (kept.manifest.kind !== 'content' || name !== `${kept.manifest.plugin_id}.json`) throw new Error('随系统带的技能包要是只有声明的插件，文件名是它的插件 ID');
+      if (kept.manifest.kind !== 'content' || name !== `${kept.manifest.plugin_uuid}.json`) throw new Error('随系统带的技能包要是只有声明的插件，文件名是它的插件 ID');
       const bytes = new Map(files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')]));
       packs.push({ manifest: kept.manifest, bodies: 'agentBodies' in kept ? kept.agentBodies : [], localePacks: kept.localePacks, default_state, file: at => bytes.get(at) });
     } catch (error) { hostLog.warn('skills', 'system_pack_unreadable', error, { file: name }); }

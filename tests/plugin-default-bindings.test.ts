@@ -30,7 +30,7 @@ const FILES = SNAPSHOT_SOURCE.plugin_id;
 const PROBE = "com.example.wordcount";
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[], pluginId = PROBE): PluginDefinition {
-  const manifest: PluginManifest = { plugin_id: pluginId, version: "1.0.0", name: "字数", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: "字数", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-wordcount" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },

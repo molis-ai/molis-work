@@ -651,7 +651,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const catalog = [{ id: "instance-only", name: "This instance's vocabulary", kind: "rss" as const, feed_url: "https://example.com/feed.xml", category: "technology", category_label: "技术", limitations: [] }];
   const definitions = Object.values(feedQueryActions);
   const service = new ActionService();
-  const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_id, plugin_id: feedManifest.plugin_id, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
+  const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
     handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null,
       stage: { sourceCatalog: () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;

@@ -266,7 +266,7 @@ test("PEQ-01 sibling built-in plugins do not require Goals and Inbox consumes no
   // that is not optional; reading Goals when the project has it (Coding's goals.contract.read) is not one.
   for (const manifest of [pagesManifest, codingManifest, feedManifest, inboxManifest]) {
     const onGoals = (manifest.dependencies ?? []).filter(entry => entry.plugin_id === "io.molis.work.goals" && !entry.optional);
-    assert.deepEqual(onGoals, [], `${manifest.plugin_id} must not require Goals`);
+    assert.deepEqual(onGoals, [], `${manifest.plugin_uuid} must not require Goals`);
   }
   assert.equal(inboxManifest.capabilities.consumes.includes("goals.contract.read"), false, "Inbox consumes no hardcoded goals.contract.read");
   assert.equal(inboxActions.stage.action.permissions.includes("goals:read"), false, "inbox.stage.read does not require goals:read");

@@ -53,7 +53,7 @@ async function bundledFolder() {
 function service(folder: string | undefined, home: string) {
   const ledger = new MemoryPluginConsentLedger(), installed: string[] = [];
   const install = new PluginInstallService({ ledger, packages: new SandboxPackageStore(home), now: () => "2026-11-08T00:00:00.000Z", ...(folder ? { bundledDirectory: folder } : {}),
-    installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_id}`); },
+    installInProject: async (_project, release) => { installed.push(`project ${release.packaged!.manifest.plugin_uuid}`); },
     installed: async () => [], homeInstalled: async () => [], control: async () => ({ state: "disabled" }) });
   const nothingWritten = () => {
     assert.deepEqual(ledger.publishers(), [], "no publisher was pinned");
@@ -124,7 +124,7 @@ test("08-10 S-bundled-packages a link, a file that is not a package, an unsigned
     await writeFile(join(b.folder, "com.example.unsigned.json"), JSON.stringify({ ...unsigned, signature: null, publisher_key: null }));
     await writeFile(join(b.folder, "com.example.renamed.json"), JSON.stringify(signedContentPackage(publisher, { pluginId: "com.example.other" })));
     const app = signedPackage(publisher);
-    await writeFile(join(b.folder, `${app.payload.manifest.plugin_id}.json`), JSON.stringify(app));
+    await writeFile(join(b.folder, `${app.payload.manifest.plugin_uuid}.json`), JSON.stringify(app));
     await mkdir(join(b.folder, "nested.json"));
     const s = service(b.folder, b.home);
     const list = await s.install.bundled();
@@ -133,7 +133,7 @@ test("08-10 S-bundled-packages a link, a file that is not a package, an unsigned
       "com.example.linked.json": "plugin.package_invalid",
       "com.example.renamed.json": "plugin.package_invalid",
       "com.example.unsigned.json": "plugin.signature_invalid",
-      [`${app.payload.manifest.plugin_id}.json`]: "plugin.declaration_invalid",
+      [`${app.payload.manifest.plugin_uuid}.json`]: "plugin.declaration_invalid",
       "nested.json": "plugin.package_invalid",
       "notes.txt": "plugin.package_invalid",
     });

@@ -121,7 +121,7 @@ test("FSS-52 with ui.locales, a plugin_id whose last segment cannot start a key 
   }
   for (const plugin_id of ["com.acme.3d-tool", "com.acme.7", "com.acme.tool-3d", "com.commons", "com.common.notes", "com.acme.a"]) {
     const parsed = parsePluginManifest(withLocales(LOCALES, {}, { plugin_id }));
-    assert.deepEqual([parsed.plugin_id, parsed.ui.locales], [plugin_id, LOCALES]);
+    assert.deepEqual([parsed.plugin_uuid, parsed.ui.locales], [plugin_id, LOCALES]);
   }
 });
 
@@ -129,7 +129,7 @@ test("FSS-52 a plugin_id longer than a text reference's owner is refused by its 
   const prefix = "com.example.";
   const longest = prefix + "a".repeat(TEXT_REF_LIMITS.owner - prefix.length);
   assert.equal(longest.length, 200);
-  assert.equal(parsePluginManifest(declarationManifest({ plugin_id: longest })).plugin_id, longest);
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_id: longest })).plugin_uuid, longest);
   assert.equal(manifestProblems(declarationManifest({ plugin_id: `${longest}a` })), "plugin_id 最长 200 个字符");
 });
 

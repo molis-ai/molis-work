@@ -49,7 +49,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
 
   // B2R-05 / UPP-32. The same saved interruption still has the original subject when the reader changes language.
   for (const late of [false, true]) {
-    const entry = reminder({ plugin_id: imagesManifest.plugin_id, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
+    const entry = reminder({ plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest), entry_key: `job:${late}`, late,
       interrupted: true, source_title: imagesManifest.name, title: "🌃 海报", open: { surface: "images", id: "poster" } });
     assert.equal(service.followUps.tellReminder(entry), true);
     assert.equal(service.followUps.tellReminder(entry), false);

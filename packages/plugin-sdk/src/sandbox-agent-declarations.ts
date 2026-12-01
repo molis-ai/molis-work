@@ -82,7 +82,7 @@ export function sandboxPromptId(entryId: string): string {
 export function sandboxAgentDeclarations(manifest: Pick<SandboxPackageManifest, "plugin_id" | "agent" | "methods">): Pick<PluginManifest, "agent" | "methods"> {
   const seen = new Set<string>();
   const roles = (manifest.agent ?? []).map(row => {
-    const ids = sandboxRoleIdentity(manifest.plugin_id, row.name);
+    const ids = sandboxRoleIdentity(manifest.plugin_uuid, row.name);
     if (seen.has(ids.entry_id)) invalid("正文派生标识重复");
     seen.add(ids.entry_id);
     return { row, ...ids };

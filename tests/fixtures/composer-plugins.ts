@@ -14,7 +14,7 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
  */
 
 const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = [], consumes: string[] = []): PluginManifest => ({
-  plugin_id: id, version: "1.0.0", name, kind: "app",
+  plugin_uuid: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: `composer-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });

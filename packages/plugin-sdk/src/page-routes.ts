@@ -160,7 +160,7 @@ export interface DeclaredPageRouteMatch extends PageRouteMatch {
 export function matchDeclaredPageRoute(manifests: Iterable<Pick<PluginManifest, "plugin_id" | "ui">>, pathname: string, query: { get(name: string): string | null }): DeclaredPageRouteMatch | null {
   for (const manifest of manifests) {
     const match = matchPageRoute(manifest.ui.page_routes ?? [], pathname, query);
-    if (match) return { plugin_id: manifest.plugin_id, ...match };
+    if (match) return { plugin_id: manifest.plugin_uuid, ...match };
   }
   return null;
 }

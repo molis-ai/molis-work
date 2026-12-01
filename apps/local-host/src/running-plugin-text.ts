@@ -23,7 +23,7 @@ export function runningPluginText(platform: Scope | null | undefined, release: R
   const { activation, manifest } = source, record = platform.runtime.get(activation.install_id);
   if (release.signature !== undefined && manifest.publisher.signature !== release.signature) return null;
   if (release.install_id !== undefined && activation.install_id !== release.install_id) return null;
-  if (record.state !== "running" || record.plugin_id !== release.plugin_id || manifest.plugin_id !== record.plugin_id
+  if (record.state !== "running" || record.plugin_id !== release.plugin_id || manifest.plugin_uuid !== record.plugin_id
     || record.installation_generation !== activation.installation_generation || manifest.version !== record.version
     || manifest.publisher.signature !== record.publisher_signature || pluginManifestDigest(manifest) !== record.manifest_digest) return null;
   return { manifest, reader: pluginTextReader(activation) };

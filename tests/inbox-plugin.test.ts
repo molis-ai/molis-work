@@ -31,7 +31,7 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
   const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, items: () => [], sources: () => [],
     readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), ensure: unexpected, reopen: unexpected, flush: async () => unexpected() });
   const definitions = Object.values(inboxContentActions), service = new ActionService();
-  const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_id, plugin_id: inboxManifest.plugin_id,
+  const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid,
     project_id: "board", title: "Inbox", kind: "plugin" }, definitions,
     handlers: handlers.filter(handler => definitions.some(definition => definition.capability_id === handler.capability_id)) });
   try {

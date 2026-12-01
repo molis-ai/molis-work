@@ -18,9 +18,9 @@ export function connectorDefinition(connectorId: string): PluginDefinition & {
 
 export function connectorText(definition: { manifest: PluginManifest; connectionText: { readLocale: PluginLocaleRead } }) {
   const source = pluginLocaleReader(definition.manifest, definition.connectionText.readLocale);
-  assert.ok(source, definition.manifest.plugin_id);
+  assert.ok(source, definition.manifest.plugin_uuid);
   const pack = source.pack("zh");
-  assert.ok(pack, definition.manifest.plugin_id);
+  assert.ok(pack, definition.manifest.plugin_uuid);
   const common = shippedPagePack("workbench", "zh");
   const words = createTextReader({ locale: "zh", packs: [common, pack] });
   return (word: PluginConnectionWord): string => {

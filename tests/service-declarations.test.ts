@@ -51,10 +51,10 @@ test("RAC-311 the Manifest's image_generation declares its store, names and the 
 });
 
 test("RAC-312 Images' image connections are its own Manifest's declaration and no registration names them", () => {
-  const find = (id: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_id === id)!;
+  const find = (id: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === id)!;
   assert.equal(find("io.molis.work.images").manifest.image_generation, IMAGES_IMAGE_GENERATION);
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_id), ["io.molis.work.images"]);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.runtime ?? {}), false, `${entry.manifest.plugin_id}: runtime.image_generation`);
+  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_uuid), ["io.molis.work.images"]);
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.runtime ?? {}), false, `${entry.manifest.plugin_uuid}: runtime.image_generation`);
 });
 
 /** The same definition whose Manifest also asks for `extra`, with the `model:invoke` permission image generation needs. */

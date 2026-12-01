@@ -91,7 +91,7 @@ export async function packBundledContent(directory: string, outputDirectory: str
   const payload = await contentPayloadFromFolder(join(directory, 'skills'), { ...options, publisherKeyId: signer.publisher_identity });
   const bundle = signPluginPackage({ payload, signature: null, publisher_key: null }, signer);
   verifyPluginPackageSignature(bundle);
-  const file = join(outputDirectory, `${payload.manifest.plugin_id}.json`);
+  const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
   await mkdir(outputDirectory, { recursive: true });
   await writePluginPackageFile(file, bundle);
   return { bundle, file };

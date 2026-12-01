@@ -42,10 +42,10 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
 });
 
 test("RAC-731 Shelf's terminal Agents are its Manifest's local_tools: one tool per engine, the permission is declared, and no other shipped plugin declares any", () => {
-  const shelf = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_id === "system.shelf")!;
+  const shelf = HOST_FRAMED_SURFACES.find(entry => entry.manifest.plugin_uuid === "system.shelf")!;
   assert.equal(shelf.manifest.local_tools, SHELF_LOCAL_TOOLS);
   assert.ok(shelf.manifest.permissions.some(entry => entry.permission === "local-tools:read"), "Shelf declares the permission");
   assert.deepEqual(SHELF_LOCAL_TOOLS.tools.map(tool => tool.tool_id), ["grok", "claude", "gemini", "opencode", "cursor", "codex", "kimi", "codebuddy", "qwen"]);
-  assert.deepEqual([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].filter(entry => entry.manifest.local_tools).map(entry => entry.manifest.plugin_id), ["system.shelf"]);
+  assert.deepEqual([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].filter(entry => entry.manifest.local_tools).map(entry => entry.manifest.plugin_uuid), ["system.shelf"]);
   assert.doesNotThrow(() => parsePluginManifest(JSON.parse(JSON.stringify(shelf.manifest))), "the declaration Shelf ships passes the same check as any plugin's");
 });

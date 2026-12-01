@@ -39,7 +39,7 @@ test("BL-915 B27-UN-02 B27-UN-04 B27-UN-05 a signed package taken off in a proje
     const pending = await served.web.post(`${trust}/install/preview`, { bundle }) as { preview_id: string };
     await served.web.post(`${trust}/install/confirm`, { preview_id: pending.preview_id, consent: true, pin_label: "Test publisher" });
     return (await served.web.get(`${trust}/overview`) as { plugins: Array<{ plugin_id: string; install_id: string }> })
-      .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_id)!.install_id;
+      .plugins.find(plugin => plugin.plugin_id === bundle.payload.manifest.plugin_uuid)!.install_id;
   };
   // An account bound to the installation (S-71): an uninstall takes the binding off with the last installation, unless the Home's install table
   // cannot be read to tell; then it is kept, and said so (RAC-863).

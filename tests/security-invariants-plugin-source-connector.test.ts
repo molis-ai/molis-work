@@ -29,7 +29,7 @@ const CONNECTOR = "sources:pull_connector", SECRET_VALUE = "fixture-token-value-
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = {
-  plugin_id: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
+  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
   publisher: { publisher_id: "example", signature: "connector-source" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -63,7 +63,7 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectorSourceClient({ ...manifest, plugin_id: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectorSourceClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
@@ -410,7 +410,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_id: id, name, version: "1.0.0", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
       publisher: { publisher_id: "example", signature: `fixture-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],

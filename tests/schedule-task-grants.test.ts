@@ -91,7 +91,7 @@ test("PWA-148 the reminders query returns this project's reminders only, never a
 
 test("PWA-148 every group's words have their English in the plugin's own translations", () => {
   for (const [name, manifest] of Object.entries(MANIFESTS)) {
-    const prefix = textKeyPrefix(manifest.plugin_id);
+    const prefix = textKeyPrefix(manifest.plugin_uuid);
     assertPageWords(name, (manifest.read_groups ?? []).flatMap(group =>
       ["title", "description"].map(field => `${prefix}.read-group.${group.group_id}.${field}`)));
   }

@@ -13,7 +13,7 @@ export const PROBE_VERSION = "1.0.0";
  * source, a kept background job and one method. It has no page of its own and names no other plugin.
  */
 export const probeManifest: PluginManifest = {
-  plugin_id: PROBE_PLUGIN_ID,
+  plugin_uuid: PROBE_PLUGIN_ID,
   version: PROBE_VERSION,
   name: "Probe",
   summary: "只为测试平台的生命周期：记下几条笔记，可搜索、可在侧栏文件里看到、可撤销。",

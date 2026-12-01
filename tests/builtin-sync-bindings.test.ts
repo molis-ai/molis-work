@@ -9,7 +9,7 @@ import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
 test('every registered browser factory parses after composing its shared helpers',()=>{
  for(const entry of BUILTIN_PLUGIN_CATALOG){
   const script=entry.workbench.clientFactory;
-  if(script)new Script('('+script+')',{filename:entry.manifest.plugin_id});
+  if(script)new Script('('+script+')',{filename:entry.manifest.plugin_uuid});
  }
 });
 
@@ -34,9 +34,9 @@ test('PCSYNC-03/25 each declared collection resolves its own explicit factory, i
 });
 
 test('PCSYNC-22 current built-in bindings all name a declared collection exactly once',()=>{
- const bindings=builtinSyncBindings();assert.deepEqual(bindings.map(({entry,collection})=>[entry.manifest.plugin_id,collection.id]).sort(),[['io.molis.work.plugin-builder','authoring'],['system.shelf','copies']]);
- const identities=bindings.map(({entry,collection})=>JSON.stringify([entry.manifest.plugin_id,collection.id]));assert.equal(new Set(identities).size,identities.length);
- for(const entry of BUILTIN_PLUGIN_CATALOG)for(const collection of entry.manifest.sync?.collections??[])assert.ok(Object.hasOwn(entry.sync??{},collection.id)||collection.sections||collection.tracking||collection.aggregates,`${entry.manifest.plugin_id}.${collection.id} declares a Runtime binding`);
+ const bindings=builtinSyncBindings();assert.deepEqual(bindings.map(({entry,collection})=>[entry.manifest.plugin_uuid,collection.id]).sort(),[['io.molis.work.plugin-builder','authoring'],['system.shelf','copies']]);
+ const identities=bindings.map(({entry,collection})=>JSON.stringify([entry.manifest.plugin_uuid,collection.id]));assert.equal(new Set(identities).size,identities.length);
+ for(const entry of BUILTIN_PLUGIN_CATALOG)for(const collection of entry.manifest.sync?.collections??[])assert.ok(Object.hasOwn(entry.sync??{},collection.id)||collection.sections||collection.tracking||collection.aggregates,`${entry.manifest.plugin_uuid}.${collection.id} declares a Runtime binding`);
  for(const entry of BUILTIN_PLUGIN_CATALOG)for(const id of Object.keys(entry.sync??{}))assert.ok(entry.manifest.sync?.collections.some(c=>c.id===id),`${entry.project_plugin_id}.${id}`);
 });
 
@@ -64,13 +64,13 @@ test('AC-M1-03 all 19 persistent built-ins resolve through static bindings or an
   const collections = entry.manifest.sync?.collections;
   assert.ok(collections?.length, `${entry.project_plugin_id} has a portable collection`);
   for (const collection of collections) {
-   const identity = key(entry.manifest.plugin_id, collection.id);
+   const identity = key(entry.manifest.plugin_uuid, collection.id);
    assert.ok(registered.has(identity), `${identity} has a real binding`);
    assert.ok(coordinator.has(identity), `${identity} is reachable through the coordinator`);
   }
  }
  for (const entry of BUILTIN_PLUGIN_CATALOG.filter(entry => excluded.has(entry.project_plugin_id))) {
   assert.equal(entry.manifest.sync, undefined);
-  assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_id), false);
+  assert.equal([...coordinator].some(value => JSON.parse(value)[0] === entry.manifest.plugin_uuid), false);
  }
 });

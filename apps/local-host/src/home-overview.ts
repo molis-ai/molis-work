@@ -49,10 +49,10 @@ function overviewManifests(home: string, kinds: readonly OverviewKind[]): { read
   const manifests = new Map<string, PluginManifest>(), installIds = new Map<string, string>();
   const offer = (manifest: PluginManifest, installId?: string) => {
     if (!manifest.overview_projection?.kinds.some(kind => kinds.includes(kind))) return;
-    const known = manifests.get(manifest.plugin_id);
+    const known = manifests.get(manifest.plugin_uuid);
     if (known && known.publisher.signature !== manifest.publisher.signature) return;
-    if (!known) manifests.set(manifest.plugin_id, manifest);
-    if (installId) installIds.set(manifest.plugin_id, installId);
+    if (!known) manifests.set(manifest.plugin_uuid, manifest);
+    if (installId) installIds.set(manifest.plugin_uuid, installId);
   };
   for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(entry.manifest);
   const host = existingPartitionPluginHost(home);
@@ -125,7 +125,7 @@ export async function overviewRowsFor(source: HomeOverviewSource, caller: Action
     }
     return [...partitionOverviewLibraries(home, [{ partition_id: partition.project_id,
       plugins: [...manifests.values()].flatMap(manifest => {
-        const allowed = reaches(manifest.plugin_id), installed = installIds.get(manifest.plugin_id);
+        const allowed = reaches(manifest.plugin_uuid), installed = installIds.get(manifest.plugin_uuid);
         if (allowed === false || (allowed === undefined && !installed)) return [];
         return [{ install_id: installed ?? installIdentity(manifest), manifest }];
       }) }]),
@@ -184,7 +184,7 @@ export function homeBackgroundTaskOf(row: OverviewIndexRow, manifest: PluginMani
   const reportsTo = row.fields.reports_to === "assistant";
   if (reportsTo && (state === "failed" || state === "interrupted") && !(now - Date.parse(updatedAt) <= REPORTED_ENDED_SHOWN_MS)) return null;
   const subject = { kind: row.plugin_id, id: row.row_id }, open = openOf(row), startedField = stringField(row, "started_at");
-  const surface = open?.surface ?? manifest.plugin_id;
+  const surface = open?.surface ?? manifest.plugin_uuid;
   return {
     id: `${row.install_id}:${row.row_id}`, subject, title, state, ...(stateWord(state) ? { step: stateWord(state)! } : {}), details: [], waiting: !cutOff && row.fields.waiting === true,
     ...(startedField ? { started_at: startedField } : {}), updated_at: updatedAt,
@@ -305,7 +305,7 @@ export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: Re
     if (row.kind !== "scheduled_run" || !manifest || !title || !dueAt) continue;
     const open = openOf(row), key = `${row.partition_id}\u0000${row.plugin_id}`;
     let owner = owners.get(key);
-    if (!owner) owners.set(key, owner = { project_id: row.partition_id, plugin_id: row.plugin_id, surface: open?.surface ?? manifest.plugin_id, title: manifest.name });
+    if (!owner) owners.set(key, owner = { project_id: row.partition_id, plugin_id: row.plugin_id, surface: open?.surface ?? manifest.plugin_uuid, title: manifest.name });
     const needs = (Array.isArray(row.fields.needs) ? row.fields.needs : []).filter((need): need is "network" | "model" => need === "network" || need === "model");
     const run = { run_id: row.row_id, title, due_at: dueAt, needs, open: open ? { surface: open.surface, id: open.id } : null, owner };
     const missedAt = stringField(row, "missed_at"), due = Date.parse(dueAt);

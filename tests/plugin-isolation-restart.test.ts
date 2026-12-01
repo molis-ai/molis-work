@@ -32,7 +32,7 @@ function appManifest(input: {
     reason: "测试依赖",
   }));
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -191,7 +191,7 @@ test("a Plugin cannot contribute a view its Manifest never declared", async () =
     id: "com.example.smuggler",
     contribution: (manifest) => ({
       kind: "app",
-      views: [view(manifest.plugin_id, "main"), view(manifest.plugin_id, "extra")],
+      views: [view(manifest.plugin_uuid, "main"), view(manifest.plugin_uuid, "extra")],
     }),
   });
   const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }));

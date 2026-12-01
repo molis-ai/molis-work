@@ -32,7 +32,7 @@ const PRODUCER = "com.example.notes", OTHER = "com.example.other";
 /** An installed app Plugin of another publisher, declaring `types` and link `kinds`. */
 function plugin(id: string, version: string, types: string[], kinds: string[] = []): PluginDefinition {
   const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
-  return { manifest: { plugin_id: id, version, name: id, kind: "app",
+  return { manifest: { plugin_uuid: id, version, name: id, kind: "app",
     publisher: { publisher_id: "example", signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [],
@@ -281,7 +281,7 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const report = await p.platform.start([entry({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition, { level: "host" })]);
   assert.deepEqual(report.failed, []);
   assert.equal(artifactLinkKinds().has("goal.input"), true);
-  p.supervisor.revoke(goalsManifest.plugin_id);
+  p.supervisor.revoke(goalsManifest.plugin_uuid);
   assert.equal(artifactLinkKinds().size, 0, "Goals absent: no kinds");
   assert.equal(types().includes(pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
 });
@@ -338,7 +338,7 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
 test("RAC-416 S-81 a producer the project cannot be asked about is refused, never passed", t => {
   const p = project(t, bareHome(t));
   assert.throws(() => p.write(OTHER, "example.note", "no-installation"), { ...undeclared, message: /不是这个项目里装着的插件/ }, "not installed in this project");
-  assert.throws(() => p.write(pagesManifest.plugin_id, "io.example.not-pages", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
+  assert.throws(() => p.write(pagesManifest.plugin_uuid, "io.example.not-pages", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
 
   const file = join(bareHome(t), "alone.db");
   seedDemoBoard(file);
@@ -434,7 +434,7 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   const z = plugin("com.example.unkept", "1.0.0", ["example.unkept"]);
   new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
   assert.throws(() => pa.install(plugin("com.example.third", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
-  assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_id && held.manifest === null), true);
+  assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
 
 /** A development installation: put in unsigned from a directory, with no release row kept for its Manifest. */
@@ -510,14 +510,14 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   const ledger = createContextLedger(p.store.db, { initializeSchema: false, authorize: () => true });
   ledger.commands.put({ actor_id: LOCAL_PERSON_ACTOR_ID, scope }, {
     key: "dyn-edge-a",
-    source: { module: "plugins", plugin_id: pluginA.plugin_id, object_type: "item", id: "item-a", version: null, scope, project_id: p.projectId },
+    source: { module: "plugins", plugin_id: pluginA.plugin_uuid, object_type: "item", id: "item-a", version: null, scope, project_id: p.projectId },
     target: { module: "artifacts", object_type: "artifact_version", id: "art-dyn", version: 1, scope, project_id: p.projectId },
     type: "example.dyn.a.link",
     cause: "dyn-a",
   });
   ledger.commands.put({ actor_id: LOCAL_PERSON_ACTOR_ID, scope }, {
     key: "dyn-edge-b",
-    source: { module: "plugins", plugin_id: pluginB.plugin_id, object_type: "item", id: "item-b", version: null, scope, project_id: p.projectId },
+    source: { module: "plugins", plugin_id: pluginB.plugin_uuid, object_type: "item", id: "item-b", version: null, scope, project_id: p.projectId },
     target: { module: "artifacts", object_type: "artifact_version", id: "art-dyn", version: 1, scope, project_id: p.projectId },
     type: "example.dyn.b.link",
     cause: "dyn-b",
@@ -531,21 +531,21 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
   const before = await invokeLinks();
   assert.deepEqual(before, { plugins: [], other: 2 }, "before watching, neither dynamic link kind is recognized");
 
-  const unwatchA = installedArtifacts.watch({ project_id: p.projectId, alive: () => true, effectiveManifests: () => [pluginA], knownPluginIds: () => [pluginA.plugin_id] });
-  const unwatchB = installedArtifacts.watch({ project_id: "other-project", alive: () => true, effectiveManifests: () => [pluginB], knownPluginIds: () => [pluginB.plugin_id] });
-  const unwatchHome = installedArtifacts.watch({ project_id: null, alive: () => true, effectiveManifests: () => [pluginHome], knownPluginIds: () => [pluginHome.plugin_id] });
+  const unwatchA = installedArtifacts.watch({ project_id: p.projectId, alive: () => true, effectiveManifests: () => [pluginA], knownPluginIds: () => [pluginA.plugin_uuid] });
+  const unwatchB = installedArtifacts.watch({ project_id: "other-project", alive: () => true, effectiveManifests: () => [pluginB], knownPluginIds: () => [pluginB.plugin_uuid] });
+  const unwatchHome = installedArtifacts.watch({ project_id: null, alive: () => true, effectiveManifests: () => [pluginHome], knownPluginIds: () => [pluginHome.plugin_uuid] });
   try {
     const aIds = artifactProducerSources(p.projectId).map(source => source.plugin_id);
     const bIds = artifactProducerSources("other-project").map(source => source.plugin_id);
-    assert.equal(aIds.includes(pluginA.plugin_id), true);
-    assert.equal(aIds.includes(pluginHome.plugin_id), true);
-    assert.equal(aIds.includes(pluginB.plugin_id), false, "project A must not see project B's artifacts");
-    assert.equal(bIds.includes(pluginB.plugin_id), true);
-    assert.equal(bIds.includes(pluginHome.plugin_id), true);
-    assert.equal(bIds.includes(pluginA.plugin_id), false, "project B must not see project A's artifacts");
+    assert.equal(aIds.includes(pluginA.plugin_uuid), true);
+    assert.equal(aIds.includes(pluginHome.plugin_uuid), true);
+    assert.equal(aIds.includes(pluginB.plugin_uuid), false, "project A must not see project B's artifacts");
+    assert.equal(bIds.includes(pluginB.plugin_uuid), true);
+    assert.equal(bIds.includes(pluginHome.plugin_uuid), true);
+    assert.equal(bIds.includes(pluginA.plugin_uuid), false, "project B must not see project A's artifacts");
 
     const during = await invokeLinks();
-    assert.deepEqual(during.plugins.map(item => item.plugin_id), [pluginA.plugin_id], "provider dynamically sees project A's newly watched link kind and excludes project B's");
+    assert.deepEqual(during.plugins.map(item => item.plugin_id), [pluginA.plugin_uuid], "provider dynamically sees project A's newly watched link kind and excludes project B's");
     assert.equal(during.other, 1);
   } finally {
     unwatchA();

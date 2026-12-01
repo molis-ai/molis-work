@@ -9,8 +9,8 @@ import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
  * trust level cannot take one of these ids or nest under one, whichever project or Home the plugin is installed in.
  */
 export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
-  ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_id),
-  ...HOST_SURFACE_REGISTRATIONS.map(entry => entry.manifest.plugin_id),
+  ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
+  ...HOST_SURFACE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...PLATFORM_SURFACES.map(surface => surface.provider_id),
 ]);
 

@@ -11,7 +11,7 @@ const cachedTextReaders = new Map<string, ReturnType<typeof createTextReader> | 
 function catalogReader(): PluginLocaleReader | null {
   if (cachedReader !== undefined) return cachedReader;
   cachedReader = pluginLocaleReader(
-    { plugin_id: CATALOG_OWNER, kind: "integration", ui: { locales: CATALOG_LOCALES } },
+    { plugin_uuid: CATALOG_OWNER, kind: "integration", ui: { locales: CATALOG_LOCALES } },
     (path) => {
       const url = new URL(`../${path}`, import.meta.url);
       return existsSync(url) ? readFileSync(url, "utf8") : null;

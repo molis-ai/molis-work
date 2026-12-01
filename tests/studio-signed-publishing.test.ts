@@ -34,7 +34,7 @@ test('SDK-1 PUB-1 the real workflow publishes complete signed bytes, preserves B
   assert.equal(release.packagePath, release.directory);
   const bundle = await readStudioDistribution(h.root, release), verified = verifyPluginPackageSignature(bundle);
   assert.equal(bundle.payload.manifest.runtime, undefined, 'a published package runs in the partition it is installed in (batch 109-3)');
-  assert.equal(bundle.payload.manifest.plugin_id, h.build.design!.contract.pluginId);
+  assert.equal(bundle.payload.manifest.plugin_uuid, h.build.design!.contract.pluginId);
   assert.equal(bundle.payload.manifest.version, '1.0.0');
   assert.equal(bundle.payload.manifest.publisher.signature, release.distribution!.publisher_key_id);
   assert.deepEqual(bundle.payload.files.map(file => file.path).sort(), ['contract.json', 'interface.json', 'manifest.json', 'plugin.mjs', 'prompts.json']);

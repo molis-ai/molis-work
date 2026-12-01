@@ -165,7 +165,7 @@ test("端口声明里的类型两两对得上，连线才可能是合法的", ()
   ];
   for (const manifest of manifests) {
     for (const port of manifest.ports?.outputs ?? []) {
-      outputs.set(`${manifest.plugin_id}:${port.port}`, {
+      outputs.set(`${manifest.plugin_uuid}:${port.port}`, {
         type: port.artifact_type_id,
         version: port.schema_version,
       });
@@ -179,7 +179,7 @@ test("端口声明里的类型两两对得上，连线才可能是合法的", ()
       assert.equal(
         produced.has(`${port.artifact_type_id}@${port.schema_version}`),
         true,
-        `${manifest.plugin_id}.${port.port} 等的是没人发布的 ${port.artifact_type_id}`,
+        `${manifest.plugin_uuid}.${port.port} 等的是没人发布的 ${port.artifact_type_id}`,
       );
     }
   }
@@ -194,9 +194,9 @@ test("每个插件声明的视图都有对应的 contribution", () => {
     const declared = new Set(manifest.ui.contributions);
     for (const view of manifest.ui.views ?? []) {
       assert.equal(
-        declared.has(view.contribution_id ?? `${manifest.plugin_id}.${view.view_id}`),
+        declared.has(view.contribution_id ?? `${manifest.plugin_uuid}.${view.view_id}`),
         true,
-        `${manifest.plugin_id} 的视图 ${view.view_id} 没有对应的 contribution`,
+        `${manifest.plugin_uuid} 的视图 ${view.view_id} 没有对应的 contribution`,
       );
     }
   }

@@ -118,7 +118,7 @@ test("real Host: the file tab lists and previews plugin files through the action
   // A plugin nobody told the Host about but a test fixture (batch 109-3: fixtures run in each partition): its declarations alone put its files in the panel.
   const entries = defineFileEntriesAction("newcomer.files.entries", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
   const content = defineFileContentAction("newcomer.files.content", 1, [{ kind: "newcomer-file", title: "新插件文件", surface: "newcomer" }], "新插件文件", ["newcomer:read"]);
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.newcomer-files", version: "1.0.0", name: "新插件",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.newcomer-files", version: "1.0.0", name: "新插件",
     kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "newcomer:read", reason: "读取文件" }], actions: [entries, content], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
@@ -147,8 +147,8 @@ test("real Host: the file tab lists and previews plugin files through the action
     assert.equal(preview.body.via, "content", "Pages previews its own Markdown");
     assert.match(preview.body.content.data, /^# 周报草稿\n[\s\S]*- 完成侧栏/u);
 
-    const { platform } = await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, plugin.manifest.plugin_id);
-    const installId = platform.supervisor.state(plugin.manifest.plugin_id)!.install_id!;
+    const { platform } = await grantPartitionFixture(host, { project_id: a.project_id, reference: ref }, plugin.manifest.plugin_uuid);
+    const installId = platform.supervisor.state(plugin.manifest.plugin_uuid)!.install_id!;
     const joined = ((await get("/api/side/files/sources")).body.sources as typeof sources).find(source => source.kinds.some(kind => kind.kind === "newcomer-file"));
     assert.ok(joined, "declared and running: listed");
     const newcomerFiles = (await get(`/api/side/files/entries?source=${encodeURIComponent(joined.id)}`)).body.page.entries as typeof listed;
@@ -208,7 +208,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
   const fixtures = (["good", "broken", "unset"] as const).map(name => {
     const sourceKinds = [{ kind: `${name}-file`, title: name, surface: name }];
     const entries = defineFileEntriesAction(`${name}.files.entries`, 1, sourceKinds, `${name} 来源`, [`${name}:read`]);
-    const plugin = definePlugin({ manifest: { plugin_id: `com.example.${name}-files`, version: "1.0.0", name,
+    const plugin = definePlugin({ manifest: { plugin_uuid: `com.example.${name}-files`, version: "1.0.0", name,
       kind: "app", publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: `${name}:read`, reason: "读取文件" }], actions: [entries], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [{ ...entries, ...bindFileEntriesHandler(entries, () => {

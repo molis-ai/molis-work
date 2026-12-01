@@ -35,7 +35,7 @@ export const DIFF_GIT_GROUP = "git-change-set";
  * activation, and Diff with nothing bound is a legitimate, explainable state.
  */
 export const diffManifest: PluginManifest = {
-  plugin_id: DIFF_PLUGIN_ID,
+  plugin_uuid: DIFF_PLUGIN_ID,
   version: "0.1.0",
   name: "Diff",
   summary: "比较固定版本，逐项阅读差异。", summary_text: { key: "diff.directory.summary" },

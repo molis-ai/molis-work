@@ -23,7 +23,7 @@ export {
 } from "./provider.js";
 
 export const gmailIntegrationManifest = {
-  plugin_id: "io.molis.work.integration.gmail",
+  plugin_uuid: "io.molis.work.integration.gmail",
   // 1.1.0: schema 2, declares its connection service and its Feed source (`connection_services`, `integrations`).
   // 1.2.0: declares its OAuth flow as data (W5-11).
   version: "1.3.0",

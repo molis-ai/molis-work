@@ -115,7 +115,7 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     assert.equal(document.artifact_type_id, declaration.artifact_type_id);
     assert.equal(document.schema_version, declaration.schema_version);
     assert.deepEqual(document.producer, {
-      plugin_id: pagesManifest.plugin_id,
+      plugin_id: pagesManifest.plugin_uuid,
       plugin_version: pagesManifest.version,
       binding_signature: pagesManifest.publisher.signature,
     });

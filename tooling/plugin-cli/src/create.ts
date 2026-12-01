@@ -88,5 +88,5 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
       + "It performs no network request, Team sharing, or Runtime configuration changes.\n",
   };
   for (const [name, contents] of Object.entries(files)) await writeFile(join(directory, name), contents, { flag: "wx" });
-  return { directory, plugin_id: manifest.plugin_id };
+  return { directory, plugin_id: manifest.plugin_uuid };
 }

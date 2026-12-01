@@ -254,8 +254,8 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
       if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
     }
   }
-  problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_id));
-  problems.push(...inspectEventDeclarations(parsed.plugin_id, parsed.events, declaredPermissions));
+  problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_uuid));
+  problems.push(...inspectEventDeclarations(parsed.plugin_uuid, parsed.events, declaredPermissions));
   problems.push(...inspectAgentDeclaration(
     parsed.agent,
     (parsed.ports?.inputs ?? []).map((input) => input.port),
@@ -322,7 +322,7 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
       problems.push(`视图 ${view.view_id} 的 context_binding 只支持 side 的 focused-object`);
     }
     if (!text(view.title)) problems.push(`视图 ${view.view_id} 缺少标题`);
-    const contributionId = view.contribution_id ?? `${parsed.plugin_id}.${view.view_id}`;
+    const contributionId = view.contribution_id ?? `${parsed.plugin_uuid}.${view.view_id}`;
     if (!contributions.has(contributionId)) {
       problems.push(`视图 ${view.view_id} 的 contribution ${contributionId} 未在 ui.contributions 声明`);
     }

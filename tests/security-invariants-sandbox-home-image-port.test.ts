@@ -186,7 +186,7 @@ function modelSettingsPackage() {
       'model.view': async (_input, sdk) => modelView(await sdk.model.settings.read()),
       'model.choose': async (input, sdk) => modelView(await sdk.model.settings.save({ provider_id: input.provider_id, model_id: input.model_id })),
     });\n`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       effects: effectsFromContract(contract) }));
   });
 }

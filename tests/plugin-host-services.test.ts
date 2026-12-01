@@ -69,7 +69,7 @@ function manifestFor(input: {
     }
     : {};
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -213,10 +213,10 @@ function definitionFor(rig: Harness, manifest: PluginManifest, actions: PluginAp
       }
       : {}),
     async start(context) {
-      rig.services[manifest.plugin_id] = context.services;
+      rig.services[manifest.plugin_uuid] = context.services;
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: [view(manifest.plugin_id)],
+        views: [view(manifest.plugin_uuid)],
         ...(actions.length > 0 ? { actions } : {}),
         ...((manifest.events?.subscribes ?? []).length > 0
           ? { onEvent: (event) => { rig.received.push(event.payload); } }

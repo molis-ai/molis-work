@@ -32,8 +32,8 @@ const who = { project_id: "project-one", actor_id: LOCAL_PERSON_ACTOR_ID };
 const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
 /** The record of a signed package as the Home's one install table keeps it (batch 109-3: there is no other). */
-const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: `install-${manifest.plugin_id}-${manifest.version}`, installation_generation: "1",
-  plugin_id: manifest.plugin_id, version: manifest.version, publisher_id: "publisher", publisher_signature: manifest.publisher.signature, manifest_digest: "digest",
+const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: `install-${manifest.plugin_uuid}-${manifest.version}`, installation_generation: "1",
+  plugin_id: manifest.plugin_uuid, version: manifest.version, publisher_id: "publisher", publisher_signature: manifest.publisher.signature, manifest_digest: "digest",
   deployment: "local", selected_entrypoint: "plugin.mjs", grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running", recovery_count: 0,
   last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 

@@ -33,7 +33,7 @@ const PLATFORM_PERMISSIONS = [
  * Runtime (`createInboxPlugin`, one instance per project).
  */
 export const inboxManifest: PluginManifest = {
-  plugin_id: INBOX_PLUGIN_ID,
+  plugin_uuid: INBOX_PLUGIN_ID,
   version: "0.1.0",
   name: "Inbox",
   summary: "只看需要你介入的事项。", summary_text: { key: "inbox.directory.summary" },

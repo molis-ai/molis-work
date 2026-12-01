@@ -61,7 +61,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", scope: "project",
       audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
-    return { manifest: { plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+    return { manifest: { plugin_uuid: `com.example.${name}`, version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [], consumes },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
@@ -211,11 +211,11 @@ test("one read action serves everyone: the whole file is for plugins, and a call
       assert.ok(definition.action.permissions.includes("workspace:read"), definition.capability_id);
     }
     // The plugin that calls the file read lists it; the repository read is the Git plugin's own action, not one it consumes. Both hold the permission.
-    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_id} consumes ${readFile.capability_id}`);
-    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_id} provides ${readGit.capability_id} itself`);
-    assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_id} declares ${readGit.capability_id}`);
+    assert.ok(codingManifest.capabilities.consumes.includes(readFile.capability_id), `${codingManifest.plugin_uuid} consumes ${readFile.capability_id}`);
+    assert.ok(!gitManifest.capabilities.consumes.includes(readGit.capability_id), `${gitManifest.plugin_uuid} provides ${readGit.capability_id} itself`);
+    assert.ok(gitManifest.actions?.some(action => action.capability_id === readGit.capability_id), `${gitManifest.plugin_uuid} declares ${readGit.capability_id}`);
     for (const manifest of [gitManifest, codingManifest]) {
-      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_id} holds workspace:read`);
+      assert.ok(manifest.permissions.some(item => item.permission === "workspace:read"), `${manifest.plugin_uuid} holds workspace:read`);
     }
 
     // A caller without the permission neither sees nor runs them; with it they are available.
@@ -324,10 +324,10 @@ test("a Home that installed Git and Coding before the read permission existed fo
     // Coding declares presentations (batch 15); a real Host checks them against its action directory, which is not what this test is about.
     const assertPresentation = () => undefined;
     const installed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation }).install({ trust: { level: "host" }, definition: { manifest: before, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local" }).install;
-    assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_id);
+    assert.ok(!installed.grants.includes("workspace:read"), manifest.plugin_uuid);
     const followed = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, assertPresentation }).install({ definition: { manifest, start: async () => ({ kind: "app" }) } as PluginDefinition, deployment: "local", trust: { level: "host" } }).install;
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
-    assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_id);
-    for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_id} keeps ${permission}`);
+    assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
+    for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);
   }
 });

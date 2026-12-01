@@ -35,7 +35,7 @@ export function declaredStageRequests(shown: readonly string[], match: DeclaredP
   const requests: Record<string, Readonly<Record<string, string>>> = {};
   for (const entry of entries) {
     const input = showing.has(entry.project_plugin_id) ? stageDataInput(entry.manifest) : undefined;
-    if (!input || !match || match.rejected || match.plugin_id !== entry.manifest.plugin_id) continue;
+    if (!input || !match || match.rejected || match.plugin_id !== entry.manifest.plugin_uuid) continue;
     requests[entry.project_plugin_id] = stageRequestParams(input, match.params);
   }
   return requests;

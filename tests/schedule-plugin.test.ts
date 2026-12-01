@@ -277,7 +277,7 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
 });
 
 test("N0705 rendered permission-read warning distinguishes retrying the read from the due task run in both languages", () => {
-  const host = new UiHost(); host.register({ ...scheduleUiContribution, descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_id } });
+  const host = new UiHost(); host.register({ ...scheduleUiContribution, descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_uuid } });
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   for (const locale of ["zh", "en"] as const) {

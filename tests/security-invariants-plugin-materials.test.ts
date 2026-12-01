@@ -246,7 +246,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   };
   const definition: PluginDefinition = {
     manifest: {
-      plugin_id: "com.example.materialsqueryprobe",
+      plugin_uuid: "com.example.materialsqueryprobe",
       version: "1.0.0",
       name: "materialsqueryprobe",
       kind: "app",
@@ -290,7 +290,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
     },
   };
   const { host, space, client, as } = await serve(t, [definition]);
-  await grantPartitionFixture(host, space, definition.manifest.plugin_id, permissions);
+  await grantPartitionFixture(host, space, definition.manifest.plugin_uuid, permissions);
   const result = await client.invoke(as(permissions), queryAction, {});
   assert.equal(result, "ok");
   assert.deepEqual(seen, ["extract"]);

@@ -16,7 +16,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const selection = { plugin_id: identity.plugin_id, publisher_id: identity.publisher_id, publisher_signature: identity.publisher_signature,
     collection_id: identity.collection.id, schema_version: identity.collection.schema_version };
   const installId = installIdentity({
-    plugin_id: selection.plugin_id,
+    plugin_uuid: selection.plugin_id,
     publisher: { publisher_id: selection.publisher_id, signature: selection.publisher_signature },
   } as PluginManifest);
   const byScope = new Map<string, RuntimeSyncOwner>();

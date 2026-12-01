@@ -17,11 +17,11 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.
 test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
-  assert.equal(parsePluginManifest(imagesManifest).plugin_id, "io.molis.work.images");
+  assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "io.molis.work.images");
   assert.equal(imagesManifest.databases?.partition?.store_name, "images");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_id);
+    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.id === "images")?.runtime_id, imagesManifest.plugin_uuid);
     assert.equal(railEntries(["images"]).find(entry => entry.id === "images")?.label, "图片");
   });
   assert.equal(imagesUiContribution.descriptor.navigation_id, "images");

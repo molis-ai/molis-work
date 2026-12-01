@@ -12,7 +12,7 @@ import { observationActions } from "@molis-ai/molis-work-contracts/services/obse
 const WORKFLOWS_BODY_BYTES = 400_000;
 
 export const workflowsManifest: PluginManifest = {
-  plugin_id: WORKFLOWS_PLUGIN_ID,
+  plugin_uuid: WORKFLOWS_PLUGIN_ID,
   sync: workflowsSync,
   version: "0.1.0",
   name: "工作流程",

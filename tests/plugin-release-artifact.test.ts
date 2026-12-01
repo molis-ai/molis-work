@@ -725,7 +725,7 @@ function definition(
 ): PluginDefinition {
   const label = variant?.build ? `${version} ${variant.build}` : version;
   const manifest: PluginManifest = {
-    plugin_id: PLUGIN_ID,
+    plugin_uuid: PLUGIN_ID,
     version,
     name: variant?.build ? `Release fixture ${variant.build}` : "Release fixture",
     kind: "app",

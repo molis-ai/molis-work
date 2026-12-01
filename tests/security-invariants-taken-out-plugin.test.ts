@@ -26,7 +26,7 @@ const entry = (projectPluginId: string) => {
   return found;
 };
 const view = (projectPluginId: string): Pick<ActionView, "provider"> => {
-  const pluginId = entry(projectPluginId).manifest.plugin_id;
+  const pluginId = entry(projectPluginId).manifest.plugin_uuid;
   return { provider: { provider_id: pluginId, plugin_id: pluginId, title: projectPluginId, kind: "plugin" } };
 };
 // Shelf is a platform part (44B): no catalog entry, the same id in every project.
@@ -53,7 +53,7 @@ const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.rec
 test("RAC-580 S-72 a plugin the project took out is reached only through a plugin the project has that embeds it", () => {
   const goals = entry("goals"), todo = entry("todo");
   const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_id: "io.example.embedding",
-    ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_id] } } };
+    ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_uuid] } } };
   // Without Todo (the person took it out) and with nothing that embeds it: out of reach.
   assert.deepEqual([...availableProjectPluginIds(["goals"], [goals, todo])], ["goals"]);
   // With Todo: reached.

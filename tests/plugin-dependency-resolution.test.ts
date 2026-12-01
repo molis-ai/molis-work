@@ -17,7 +17,7 @@ function manifest(input: {
     reason: "测试依赖",
   }));
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",

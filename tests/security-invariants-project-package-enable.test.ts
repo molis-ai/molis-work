@@ -318,11 +318,11 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
 
 function projectedNotes() {
   return signedPackage(newPublisher(), (files, manifest) => {
-    const contract = packageContract(manifest.plugin_id);
+    const contract = packageContract(manifest.plugin_uuid);
     const add = contract.operations[1]!;
     add.external = true;
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version,
       publisher: manifest.publisher, presentation: false, contract }));
   });
 }

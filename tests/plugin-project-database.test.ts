@@ -63,7 +63,7 @@ function probe(options: ProbeOptions = {}) {
       input_schema: { type: "object" }, output_schema: { type: "number" } } };
   const started: Array<PluginHostServices | undefined> = [];
   const preflight: Array<PluginUpgradeContext["services"]> = [];
-  const manifest: PluginManifest = { plugin_id: idOf(name), version, name: idOf(name), kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: idOf(name), version, name: idOf(name), kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [note, count],
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -332,8 +332,8 @@ test("RAC-302 every shipped plugin's Home library is registered to that plugin, 
     const library = entry.manifest.databases?.home;
     assert.equal(entry.home_store?.library, undefined, `${entry.project_plugin_id}: its library is the Manifest's, written once`);
     return [
-      ...entry.home_store ? [{ path: entry.home_store.path, owner: entry.manifest.plugin_id, baseline: undefined }] : [],
-      ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_id, baseline: pluginSyncDatabaseDeclaration(entry.manifest, library) }] : []];
+      ...entry.home_store ? [{ path: entry.home_store.path, owner: entry.manifest.plugin_uuid, baseline: undefined }] : [],
+      ...library ? [{ path: library.store_name, owner: entry.manifest.plugin_uuid, baseline: pluginSyncDatabaseDeclaration(entry.manifest, library) }] : []];
   });
   // Cognia, Images, Issues, Jelly and Todo keep a library in each partition since batch 108, Work Brief since 109 (databases.partition), not
   // one at Home; Feed's holds are the platform's evidence ledger's since 109. No shipped plugin keeps a Home library any more.

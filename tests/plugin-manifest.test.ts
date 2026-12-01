@@ -307,5 +307,5 @@ test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capita
     () => parsePluginManifest(manifest),
     (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
   );
-  for (const plugin_id of ["com.example.notes", "io.goalboard.example.notes", "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_id, plugin_id);
+  for (const plugin_id of ["com.example.notes", "io.goalboard.example.notes", "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_uuid, plugin_id);
 });

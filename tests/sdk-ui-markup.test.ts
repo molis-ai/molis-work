@@ -330,7 +330,7 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
   };
   assert.deepEqual(sdkUi.uiHelpDeclarationProblems(validManifest), []);
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: "io.molis.work.native.schedule",
     ui: {
       contributions: [],
       locales,
@@ -338,21 +338,21 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
     },
   }).length >= 3, "rejects foreign key prefix, section without body/items, and unknown default_topic");
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: "io.molis.work.native.schedule",
     ui: {
       contributions: [],
       help: { topics: [{ id: "page", title: { key: "schedule.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "schedule.help.what" } }] }] },
     },
   }).some((msg) => msg.includes("ui.locales")), "rejects plugin-owned keys when ui.locales is omitted");
   assert.deepEqual(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: "io.molis.work.native.schedule",
     ui: {
       contributions: [],
       help: { topics: [{ id: "page", title: { key: "common.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "common.help.load-failed-body" } }] }] },
     },
   }), [], "common.* keys do not require ui.locales");
   assert.ok(sdkUi.uiHelpDeclarationProblems({
-    plugin_id: "io.molis.work.native.schedule",
+    plugin_uuid: "io.molis.work.native.schedule",
     ui: {
       contributions: [],
       locales,

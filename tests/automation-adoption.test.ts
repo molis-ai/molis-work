@@ -324,7 +324,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   // 1. Register a CLI-only service (no token, no ready OAuth) and verify offerProjectAutomation never puts CLI-only or MCP-only services onto a proactive card.
   const registry = await homeIntegrationRegistry(fixture.home);
   const attached = await registry.attach({
-    plugin_id: "com.example.clionly",
+    plugin_uuid: "com.example.clionly",
     version: "1.0.0",
     name: "CLI Only Fixture",
     kind: "integration",
@@ -402,7 +402,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   const homeBundle = signedContentPackage(newPublisher(), { scope: "home", skills: [{ id: "home-review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: homeBundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true, pin_label: "Home Skill Publisher" });
-  await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_id);
+  await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_uuid);
 
   const offered = await offer(fixture, project);
   assert.equal(offered.offered, true);

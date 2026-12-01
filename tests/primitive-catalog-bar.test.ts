@@ -134,7 +134,7 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
 
   const thirdPartyManifest: PluginManifest = {
     ...BUILTIN_PLUGIN_CATALOG[0]!.manifest,
-    plugin_id: "io.example.vendor.tracker",
+    plugin_uuid: "io.example.vendor.tracker",
     name: "Vendor Tracker",
     ui: {
       contributions: ["vendor.tracker.stage"],

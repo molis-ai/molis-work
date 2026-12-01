@@ -47,7 +47,7 @@ export function reviewPlugins(host: MolisWorkLocalHost, reference: LocalHostProj
     async start(plugin_id: string, permissions: PluginManifest["permissions"], grants: readonly string[], consumes: readonly string[], provided?: ProvidedActions): Promise<string> {
       const name = plugin_id.split(".").at(-1)!;
       const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [...grants], definition: {
-        manifest: { plugin_id, version: "1.0.0", name, kind: "app",
+        manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
           publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
           permissions, capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...declaredReviews(name, permissions),
           ...(provided ? { actions: [...provided.definitions] } : {}) },

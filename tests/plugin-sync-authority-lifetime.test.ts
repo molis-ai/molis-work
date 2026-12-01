@@ -241,7 +241,7 @@ test('a content read crossing policy or account revocation cannot return its old
 for (const [manifest, collectionId, permissions] of [
   [goalsManifest, 'project_goals', ['journal:project', 'context-ledger:read', 'context-ledger:write']],
 ] as const) {
-  test(`${manifest.plugin_id} retained sync adapters recheck every platform grant`, async t => {
+  test(`${manifest.plugin_uuid} retained sync adapters recheck every platform grant`, async t => {
     let denied: string | undefined;
     const definition = manifest.sync!.collections.find(row => row.id === collectionId)!.sections!;
     const owner = projectPluginSyncFixture({

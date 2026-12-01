@@ -150,7 +150,7 @@ test("install preview and installedPluginViews localize manifest name_text and p
     name: "示例笔记",
     publisher: { publisher_id: "example", signature: "ed25519:sha256:aa" },
     presentation: false,
-    textDeclarations: { plugin_id: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
+    textDeclarations: { plugin_uuid: PACKAGE_PLUGIN_ID, name_text: { key: "notes.name" } },
     permissionReasons: { "storage:private": { key: "notes.perm.storage" } },
   });
   manifest.permissions = [

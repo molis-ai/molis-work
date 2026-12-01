@@ -11,7 +11,7 @@ export const verifySyncPluginDistribution: PluginDistributionVerifier = (release
   const {bundle,key_id}=verifyPluginPackageSignature(signedPackage);
   const {manifest,contract}=readKeptSandboxPackage(bundle.payload);
   const invalid=()=>new Error('签名分发物与发布记录不符');
-  if(!isDeepStrictEqual(signedPackage,bundle) || key_id!==release.publisherKeyId || manifest.plugin_id!==release.pluginId || manifest.version!==releaseVersion(release.version)
+  if(!isDeepStrictEqual(signedPackage,bundle) || key_id!==release.publisherKeyId || manifest.plugin_uuid!==release.pluginId || manifest.version!==releaseVersion(release.version)
     || manifest.publisher.publisher_id!=='molis-studio' || (manifest.runtime?.scope??'project')!==release.runtimeScope)throw invalid();
   const required=new Set<string>([...Object.values(SANDBOX_PACKAGE_FILES), ...(manifest.ui.locales?.available.map(tag => `locales/${tag}.json`) ?? [])]);
   if(files.size!==required.size || bundle.payload.files.length!==required.size)throw invalid();

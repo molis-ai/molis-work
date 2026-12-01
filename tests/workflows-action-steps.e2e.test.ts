@@ -227,7 +227,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
     output_schema: { type: 'object', properties: { note: { type: 'string' } }, required: ['note'] },
     result_view: { summary: '长结果已保存', text_pointer: '/note' },
   } }, () => ({ note }));
-  const plugin = definePlugin({ manifest: { plugin_id: 'com.example.fixture.long-result', version: '1.0.0', name: '长结果', kind: 'app',
+  const plugin = definePlugin({ manifest: { plugin_uuid: 'com.example.fixture.long-result', version: '1.0.0', name: '长结果', kind: 'app',
     publisher: { publisher_id: 'test', signature: 'test' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action.definition] },
     async start() { return { kind: 'app', actions: [action.handler] }; } });
@@ -246,7 +246,7 @@ test('FSS-36 unknown plugin results keep their original words beside English con
   await command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
   await mkdir('/tmp/action-workflow-result-review', { recursive: true });
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId: b.projectId! });
-  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_id);
+  await grantPartitionFixture(b.localHost!, { project_id: b.projectId!, reference }, plugin.manifest.plugin_uuid);
   const actions = bindActionClient(b.localHost!.actionClient(reference), () => ({ actor_id: 'web-user', project_id: b.projectId, audience: 'user',
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS] }));
   const { workflow, prior, instance } = await runWithLocale('en', async () => {

@@ -17,7 +17,7 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 type Part = Record<string, unknown>;
 
 /** The Manifest `plugin_id` of a built-in by its project key: whose words translate what its views declare. */
-const pluginIdOf = (projectPluginId: string): string => BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === projectPluginId)!.manifest.plugin_id;
+const pluginIdOf = (projectPluginId: string): string => BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === projectPluginId)!.manifest.plugin_uuid;
 
 const STATION = { id: "notes", title: "Notes", icon: "note", subject_kind: "note", read_permissions: [], write_permissions: [] };
 const creating = defineWorkflowContentActions({ ...STATION, create: true });

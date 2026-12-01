@@ -17,10 +17,10 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
   const disconnect: Array<() => void> = [];
   try {
-    const manifest = {plugin_id: "io.example.scope", ui: {}, actions: [], routes: []} as PluginManifest;
+    const manifest = {plugin_uuid: "io.example.scope", ui: {}, actions: [], routes: []} as PluginManifest;
     const activation = {manifest, install_id: "same-install", project_id: "same-project", actor_id: "web-user", assertCurrent() {}};
     for (const home of homes) disconnect.push(pluginPagesFor(home).connect(activation));
-    const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_id, "same-project", "web-user");
+    const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_uuid, "same-project", "web-user");
     const a = open(homes[0]!), b = open(homes[1]!);
     assert.notEqual(a.storage_scope, b.storage_scope);
     const reopened = open(homes[0]!);
@@ -498,7 +498,7 @@ test("RAC-2442 a page without install_id cancels its in-flight requests when the
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const manifest = { plugin_id: "io.example.registered", ui: {}, actions: [], routes: [] } as PluginManifest;
+    const manifest = { plugin_uuid: "io.example.registered", ui: {}, actions: [], routes: [] } as PluginManifest;
     const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
     const requestOf = async (pageId: string) => {
       const request = { headers: { "x-molis-plugin-page": pageId }, method: "GET" } as IncomingMessage;
@@ -531,7 +531,7 @@ test("B12 S-47 a page holding its own stream open keeps its authority; an idle p
   try {
     const authority = pluginPagesFor(home);
     const { manifest } = homeProbe("registered").definition;
-    const page = authority.open(manifest.plugin_id, null, "web-user", undefined,
+    const page = authority.open(manifest.plugin_uuid, null, "web-user", undefined,
       { manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true });
     const send = async () => {
       const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
@@ -567,7 +567,7 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
   try {
     const authority = pluginPagesFor(home);
     const reference = { capability_id: "io.example.registered.save", version: 1 };
-    const manifest = { plugin_id: "io.example.registered", ui: {}, routes: [],
+    const manifest = { plugin_uuid: "io.example.registered", ui: {}, routes: [],
       actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
     const invoked: unknown[] = [];
     const activation = () => ({ manifest, install_id: null, project_id: null, actor_id: "web-user", assertCurrent() {}, requestAllowed: () => true,
@@ -859,7 +859,7 @@ test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and ne
   try {
     const gate = deferred();
     const entered = deferred();
-    const opened = pages.open(manifest.plugin_id, "proj-lapse", "web-user", async () => {
+    const opened = pages.open(manifest.plugin_uuid, "proj-lapse", "web-user", async () => {
       entered.resolve();
       await gate.promise;
     });

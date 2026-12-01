@@ -252,7 +252,7 @@ export function sandboxPluginManifest(input: SandboxManifestInput): PluginManife
     };
   })();
   return {
-    plugin_id: input.pluginId, version: input.version, name: input.name, kind: 'app',
+    plugin_uuid: input.pluginId, version: input.version, name: input.name, kind: 'app',
     publisher: input.publisher,
     ...(actions ? { actions } : {}),
     ...(readGroups ? { read_groups: readGroups } : {}),
@@ -303,7 +303,7 @@ export interface SandboxIntegrationManifestInput {
 export function sandboxIntegrationManifest(input: SandboxIntegrationManifestInput): PluginManifest {
   const permissionReasons = input.permissionReasons ?? input.contract?.permission_reasons;
   return {
-    plugin_id: input.pluginId, version: input.version, name: input.name, kind: 'integration',
+    plugin_uuid: input.pluginId, version: input.version, name: input.name, kind: 'integration',
     ...directoryFields(input.textDeclarations),
     publisher: input.publisher,
     entrypoints: [{ deployment: 'local', entrypoint: './plugin.mjs' }],

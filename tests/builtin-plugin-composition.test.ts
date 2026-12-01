@@ -16,7 +16,7 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', version
 function futurePlugin(): PluginRegistration {
   const id = 'io.molis.work.future', contribution = id + '.panel';
   return { project_plugin_id: 'future', catalog_order: 1, summary: 'Future plugin',
-    manifest: { plugin_id: id, version: '1.0.0', name: 'Future', kind: 'native',
+    manifest: { plugin_uuid: id, version: '1.0.0', name: 'Future', kind: 'native',
       publisher: { publisher_id: 'fixture', signature: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -30,7 +30,7 @@ function futurePlugin(): PluginRegistration {
 }
 
 test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
-  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', catalog_order: 2, manifest: { ...entry.manifest, plugin_id: 'io.molis.work.other' },
+  const entry = futurePlugin(), second: PluginRegistration = { ...entry, project_plugin_id: 'other', catalog_order: 2, manifest: { ...entry.manifest, plugin_uuid: 'io.molis.work.other' },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);
@@ -50,7 +50,7 @@ test('RAC-635 a built-in contribution is registered under the plugin its Manifes
   // Native UI is composed statically, not redeemed as a Runtime contribution; the platform fills the owner from the catalog entry's Manifest (PG-098).
   const ui = createWorkbenchUiHost().list();
   // The platform's own framed surface (the studio, 47-1 C) is composed the same way, under its Manifest's owner.
-  const owners = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_id] as const)));
+  const owners = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_uuid] as const)));
   owners.set("io.molis.work.native.artifacts.browser.v1", "system.artifacts");
   owners.set("io.molis.work.native.artifacts.reference.v1", "system.artifacts");
   assert.ok(ui.length > 20, 'the catalog registers its contributions');
@@ -122,7 +122,7 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
 
 test('RAC-541 W5-02-REG-08 a client gets the clients its registration names in clientUses, mounted as the plugin they belong to', () => {
   const entry = futurePlugin(), at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_id: 'io.molis.work.' + id }, workbench: { order, contributions: [], ...workbench } });
+    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: 'io.molis.work.' + id }, workbench: { order, contributions: [], ...workbench } });
   const user = at('user', 1, { clientFactory: 'host => host.clients.lent({ root: "r" })', clientUses: ['lent'] });
   const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' });
   const packs = pluginWorkbenchPacks([lent, user]);

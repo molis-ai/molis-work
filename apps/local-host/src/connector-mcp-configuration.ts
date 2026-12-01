@@ -133,7 +133,7 @@ export function productMcpClientEligible(serviceId: string, owner: McpServiceOwn
     const contributions = new Map<string, OriginalMcpContribution>();
     for (const { manifest } of builtinIntegrationDefinitions()) for (const service of manifest.connection_services ?? []) {
       const method = service.auth.methods.find(declaredMcpMethod);
-      if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_id, publisher_id: manifest.publisher.publisher_id,
+      if (method) contributions.set(service.service_id, { plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id,
         publisher_signature: manifest.publisher.signature, declaration: mcpDeclarationFingerprint(method) });
     }
     originalMcpContributions = contributions;

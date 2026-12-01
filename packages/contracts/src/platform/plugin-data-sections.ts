@@ -69,10 +69,10 @@ function fallbackDataSections(
   const scopes = [...(["project", "home"] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, manifest.databases[scope]!] as const] : []),
     ...partition ? [["project", partition] as const] : []];
   if (scopes.length > 0) {
-    return scopes.map(([scope, db]) => ({ plugin_id: manifest.plugin_id, section_id: db.store_name, title: manifest.name, scope, schema_version: db.version, tables: [], files }));
+    return scopes.map(([scope, db]) => ({ plugin_id: manifest.plugin_uuid, section_id: db.store_name, title: manifest.name, scope, schema_version: db.version, tables: [], files }));
   }
   return manifest.owner_files
-    ? [{ plugin_id: manifest.plugin_id, section_id: manifest.owner_files.store_name, title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
+    ? [{ plugin_id: manifest.plugin_uuid, section_id: manifest.owner_files.store_name, title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
     : [];
 }
 
@@ -84,7 +84,7 @@ export function pluginDataSectionsFromManifest(
   const collections = manifest.sync?.collections ?? [];
   if (collections.length === 0) return fallbackDataSections(manifest, files);
   return collections.map(collection => ({
-    plugin_id: manifest.plugin_id, section_id: collection.id, title: collection.title,
+    plugin_id: manifest.plugin_uuid, section_id: collection.id, title: collection.title,
     scope: collection.database === "partition" ? "project" : collection.database ?? defaultScope(manifest), schema_version: collection.schema_version,
     tables: collectionTables(collection), files,
   }));

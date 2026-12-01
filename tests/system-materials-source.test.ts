@@ -16,7 +16,7 @@ const DIFF = "com.example.diff-reader";
 
 function consumerManifest(port = "before"): PluginManifest {
   return {
-    plugin_id: DIFF, version: "1.0.0", name: "Reader", kind: "app",
+    plugin_uuid: DIFF, version: "1.0.0", name: "Reader", kind: "app",
     publisher: { publisher_id: "fixture", signature: "fixture-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "Read the snapshot" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     process_items: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },

@@ -328,7 +328,7 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   // Disjoint document_source drivers coexist and resolve by source; duplicate document_source or managed_environment keys throw.
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
-      plugin_id: pluginId,
+      plugin_uuid: pluginId,
       version: "1.0.0",
       name: pluginId,
       kind: "integration",
@@ -377,7 +377,7 @@ test("44C-2 PSD-08 retries only the failed built-in driver and releases its fail
   const starts: string[] = [], stops: string[] = [];
   let interrupted: string | undefined;
   t.mock.method(IntegrationRegistry.prototype, "enable", function (this: IntegrationRegistry, driver: Parameters<IntegrationRegistry["enable"]>[0]) {
-    const id = driver.manifest.plugin_id;
+    const id = driver.manifest.plugin_uuid;
     return original.call(this, { ...driver,
       async start(context) {
         starts.push(id);

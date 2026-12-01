@@ -29,7 +29,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\there", "del\u007f", "x".repeat(129), 7, null];
 
 const manifest = {
-  plugin_id: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
+  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
   publisher: { publisher_id: "example", signature: "connection-records" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -65,7 +65,7 @@ function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugi
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
     if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
   } };
-  const client = createPluginConnectionsClient({ ...manifest, plugin_id: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
+  const client = createPluginConnectionsClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });

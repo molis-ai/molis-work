@@ -33,7 +33,7 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
  * `result` so whoever asked for an operation learns how it went.
  */
 export const gitManifest: PluginManifest = {
-  plugin_id: GIT_PLUGIN_ID,
+  plugin_uuid: GIT_PLUGIN_ID,
   version: "0.1.0",
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },

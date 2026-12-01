@@ -39,7 +39,7 @@ function localeListProblems(declared: unknown): string[] {
 
 export function localeDeclarationProblems(manifest: PluginManifest): string[] {
   const { locales } = manifest.ui;
-  return locales === undefined ? [] : ownerLocaleProblems(manifest.plugin_id, locales);
+  return locales === undefined ? [] : ownerLocaleProblems(manifest.plugin_uuid, locales);
 }
 
 function ownerLocaleProblems(owner: string, locales: unknown): string[] {

@@ -20,7 +20,7 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "com.example.text-page";
-const manifest = { plugin_id: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } } as PluginManifest;
+const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } } as PluginManifest;
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };
@@ -143,13 +143,13 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   assert.ok(platform && entry);
   const coding = captureRuntimeStageOwner(platform, "project", entry);
   const git = platform.supervisor.state("io.molis.work.git");
-  assert.ok(coding, JSON.stringify(platform.supervisor.state(entry.manifest.plugin_id)));
+  assert.ok(coding, JSON.stringify(platform.supervisor.state(entry.manifest.plugin_uuid)));
   assert.ok(git?.status === "running" && git.install_id, JSON.stringify(git));
   const { contribution_id, surfaces } = coding.view.descriptor;
   const main = surfaces?.find(surface => surface.surface_id === "workbench");
   assert.ok(main);
   const open = () => f.request(prefix + "/api/host/plugin-pages", { authorized: false, method: "POST", headers, body: {
-    plugin_id: entry.manifest.plugin_id, producer: coding.producer, mount: { contribution_id, surface: main.surface_id, target_slot_id: main.target_slot_id },
+    plugin_id: entry.manifest.plugin_uuid, producer: coding.producer, mount: { contribution_id, surface: main.surface_id, target_slot_id: main.target_slot_id },
   } });
   const grant = async () => {
     const response = await open();

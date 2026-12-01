@@ -101,11 +101,11 @@ test("S-upgrade-plugin-steps-scope: the scope starts from what the library holds
 
 test("S-upgrade-plugin-steps-scope: its own tables, on the other hand, a step may change, and the library opens with them", t => {
   const { db, file } = library(t);
-  const others = othersOf(libraryState(db), [...PROBE_TABLES, ledgerRow(PROBE_V1.plugin_id)]);
+  const others = othersOf(libraryState(db), [...PROBE_TABLES, ledgerRow(PROBE_V1.plugin_uuid)]);
   const v2 = at2("UPDATE probe_notes SET note = upper(note); DELETE FROM \"main\"; INSERT INTO \"if\" (note) VALUES ('more')");
   assert.equal(upgradeCode(db, v2), "ok");
   assert.equal(openCode(db, file, v2), "ok");
-  assert.deepEqual(othersOf(libraryState(db), [...PROBE_TABLES, ledgerRow(PROBE_V1.plugin_id)]), others);
+  assert.deepEqual(othersOf(libraryState(db), [...PROBE_TABLES, ledgerRow(PROBE_V1.plugin_uuid)]), others);
 });
 
 /**
@@ -206,7 +206,7 @@ test("S-upgrade-plugin-steps-scope: UPG-09 built-in and installed plugins admit 
 
 test("S-upgrade-plugin-steps-scope: every plugin of the Host's own build passes the first layer, so a step none may write cannot ship", () => {
   for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
-    assert.doesNotThrow(() => assertPluginUpgradeSteps(manifest), manifest.plugin_id);
-    for (const declared of [manifest.databases?.project, manifest.databases?.home]) if (declared) assert.doesNotThrow(() => pluginUpgradeSteps(declared), manifest.plugin_id);
+    assert.doesNotThrow(() => assertPluginUpgradeSteps(manifest), manifest.plugin_uuid);
+    for (const declared of [manifest.databases?.project, manifest.databases?.home]) if (declared) assert.doesNotThrow(() => pluginUpgradeSteps(declared), manifest.plugin_uuid);
   }
 });

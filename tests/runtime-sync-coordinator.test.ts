@@ -14,14 +14,14 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const check=()=>{if(!active)throw new Error('REVOKED');};
  const readHistory=async()=>{check();reads++;await Promise.resolve();if(revokeOnRead)active=false;check();return '{}';};
  const idle:SyncReplicaAdapter={next:()=>null,receive(){throw new Error('unexpected incoming');},acknowledge(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('unexpected resolve');}};
- const definition:PluginDefinition={manifest:{plugin_id:'com.example.syncfixture',name:'Fixture',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'fixture'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
+ const definition:PluginDefinition={manifest:{plugin_uuid:'com.example.syncfixture',name:'Fixture',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'fixture'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'content',replica:idle,async prepareUploads(){preparations++;await readHistory();completed++;return [];}},{collection_id:'journal',replica:{...idle,next(){throw new Error('Unselected owner must not be read');}}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_id]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_uuid]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,trust:HOST_BUILD_TRUST,grants:['storage:private']}]);
  f.closeWith(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const registrations=[];
  for(const id of ['content','journal']){
-  const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_id,id,{authorize:check,record:id=>runtime.get(id)});assert.ok(binding);
+  const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,id,{authorize:check,record:id=>runtime.get(id)});assert.ok(binding);
   registrations.push(runtimeSyncRegistration(f.homes[0],f.space.spaceId,[{projectId:'project',binding}],check));
  }
  const client=new PersonalSync({home:f.homes[0],spaceId:f.space.spaceId,endpoint:'http://127.0.0.1:8788',fetch:f.transport,authority:{signal:new AbortController().signal,assertCurrent:check,accessToken:async()=>'synthetic-only'},registrations});
@@ -30,7 +30,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  await client.save({...client.policy(),selections:[registrations[0]!.selection]});await client.run();assert.equal(client.status().error,null);assert.ok(preparations>0);assert.equal(reads,preparations);
  await assert.rejects(()=>registrations[0]!.prepare({key:JSON.stringify(['foreign-project','item']),value:{},revision:1,base:0,operationId:'foreign'}),/尚未安装/);
  const before=completed;revokeOnRead=true;await client.run();assert.equal(completed,before,'a revoked awaited read cannot continue preparing its owner');assert.throws(()=>client.status(),/REVOKED/);
- active=true;revokeOnRead=false;supervisor.revoke(definition.manifest.plugin_id);const prepared=preparations;await client.run();assert.equal(preparations,prepared,'a revoked installation is not revived by discovery');
+ active=true;revokeOnRead=false;supervisor.revoke(definition.manifest.plugin_uuid);const prepared=preparations;await client.run();assert.equal(preparations,prepared,'a revoked installation is not revived by discovery');
 });
 
 test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_libraries while mutating receive marks only its own install dirty', async t => {
@@ -50,7 +50,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  };
  const definition: PluginDefinition = {
   manifest: {
-   plugin_id: 'com.example.syncdirty', name: 'SyncDirty', version: '1.0.0', kind: 'app',
+   plugin_uuid: 'com.example.syncdirty', name: 'SyncDirty', version: '1.0.0', kind: 'app',
    publisher: { publisher_id: 'example', signature: 'syncdirty' },
    entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
    permissions: [{ permission: 'storage:private', reason: 'Owner records' }],
@@ -59,11 +59,11 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
   },
   async start() { return { kind: 'app', sync: [{ collection_id: 'content', replica }] }; },
  };
- const runtime = new PluginRuntime(undefined, undefined, { hostIds: new Set([definition.manifest.plugin_id]), actions: { registry: new ActionService() } });
+ const runtime = new PluginRuntime(undefined, undefined, { hostIds: new Set([definition.manifest.plugin_uuid]), actions: { registry: new ActionService() } });
  const supervisor = new PluginSupervisor(runtime);
  await supervisor.start([{ definition, trust: HOST_BUILD_TRUST, grants: ['storage:private'] }]);
  f.closeWith(async () => { for (const record of runtime.list()) if (record.state === 'running') await runtime.stop(record.install_id); });
- const binding = await bindRuntimeSyncCollection(supervisor, definition.manifest.plugin_id, 'content', { authorize() {}, record: id => runtime.get(id) });
+ const binding = await bindRuntimeSyncCollection(supervisor, definition.manifest.plugin_uuid, 'content', { authorize() {}, record: id => runtime.get(id) });
  assert.ok(binding);
  const registration = runtimeSyncRegistration(f.homes[0], f.space.spaceId, [{ projectId: 'proj-1', binding }], () => {});
  const installId = installIdentity(definition.manifest);
@@ -71,7 +71,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
 
  const index = openOverviewIndex({ homeDirectory: f.homes[0] });
  try {
-  index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_id, path: '/unused', kinds: ['task'] }, [], []);
+  index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }, [], []);
   index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'com.example.other', path: '/unused-other', kinds: ['task'] }, [], []);
   // Read-only polls must NOT dirty either installation.
   registration.withReplica(r => { r.counts(); r.next(); r.conflicts(); r.cursor(); });

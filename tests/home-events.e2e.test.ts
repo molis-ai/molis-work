@@ -25,7 +25,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
     input_schema: { type: "object", properties: { revision: { type: "integer" }, request_id: { type: "string" } }, required: ["revision", "request_id"] },
     output_schema: { type: "object", properties: { done: { type: "boolean" } }, required: ["done"] } } };
   let fail = false, writes = 0, eventReads = 0;
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.own-home-events", version: "1.0.0", name: "自有笔记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.own-home-events", version: "1.0.0", name: "自有笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "home-events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "操作原笔记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [events, context, offers, complete] },
     async start() { return { kind: "app", actions: [

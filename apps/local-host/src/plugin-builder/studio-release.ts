@@ -60,7 +60,7 @@ function reclaim(directory: string, build: AgentBuild, version: number, signer: 
   // Final directories are renamed only after every file is complete. Partial/foreign directories are never ours to erase.
   const { bundle } = verifyPluginPackageSignature(JSON.parse(readFileSync(join(directory, SIGNED), 'utf8')));
   const kept = readKeptSandboxPackage(bundle.payload);
-  if (bundle.payload.manifest.plugin_id !== build.design!.contract.pluginId || bundle.payload.manifest.version !== releaseVersion(version)
+  if (bundle.payload.manifest.plugin_uuid !== build.design!.contract.pluginId || bundle.payload.manifest.version !== releaseVersion(version)
     || bundle.payload.manifest.publisher.signature !== signer) throw new Error('未登记发行物不属于这个草稿版本，保留待检查');
   const roles = studioRoleMaterial(build.design!);
   if (!isDeepStrictEqual(bundle.payload.manifest.agent ?? [], roles.entries)) throw new Error('角色模板与当前草稿不符，保留待检查');
@@ -162,7 +162,7 @@ export async function readStudioDistribution(root: string, release: AgentRelease
   const stat = lstatSync(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('签名分发物不可读取');
   const { bundle } = verifyPluginPackageSignature(JSON.parse((await readBuildFile(received ? realpathSync(root) : directory, received ? staged + '/' + SIGNED : SIGNED, 64 * 1024 * 1024)).toString('utf8')));
-  if (bundle.payload.manifest.plugin_id !== release.pluginId || bundle.payload.manifest.version !== releaseVersion(release.version)
+  if (bundle.payload.manifest.plugin_uuid !== release.pluginId || bundle.payload.manifest.version !== releaseVersion(release.version)
     || bundle.payload.manifest.publisher.signature !== release.distribution.publisher_key_id
     || (bundle.payload.manifest.runtime?.scope ?? 'project') !== release.distribution.runtime_scope) throw new Error('签名分发物与发布记录不符');
   const kept = readKeptSandboxPackage(bundle.payload);

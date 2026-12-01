@@ -19,7 +19,7 @@ const TODAY = "2026-09-28";
 function partition(t: { after(fn: () => void): void }, home: string, project_id: string, now: () => Date) {
   const store = openTodoStore(home, now, project_id);
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin" },
+  service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
     definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
@@ -39,7 +39,7 @@ const titles = (result: TodoListResult) => result.items.map(item => item.title).
 
 test("manifest parses, every action runs in its partition and delete is the only irreversible one", () => {
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(todoManifest)));
-  assert.equal(manifest.plugin_id, "io.molis.work.todo");
+  assert.equal(manifest.plugin_uuid, "io.molis.work.todo");
   assert.equal(manifest.databases?.partition?.store_name, TODO_DATABASE.store_name);
   assert.equal(manifest.databases?.home, undefined);
   assert.deepEqual(manifest.overview_projection, { kinds: ["task"] });

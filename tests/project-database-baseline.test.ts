@@ -70,7 +70,7 @@ test("RAC-2360 an existing empty file initializes the complete current library a
     const current = new LocalProjectDatabase(file);
     try { assert.equal(current.db.pragma("user_version", { simple: true }), 1); } finally { current.close(); }
     assert.deepEqual(shapeOf(file), opened);
-    assert.deepEqual(ledgerOf(file).map(row => [row.plugin_id, row.version]), declaring.map(manifest => [manifest.plugin_id, manifest.databases!.project!.version]).sort());
+    assert.deepEqual(ledgerOf(file).map(row => [row.plugin_id, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.databases!.project!.version]).sort());
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -133,19 +133,19 @@ test("PLIB-01, PLIB-13: the library's baseline imports no plugin package, so no 
   assert.deepEqual(imported.filter(name => pluginPackages.has(name) || /plugins\/native\//.test(name)), []);
   for (const manifest of declaring) {
     for (const table of Object.keys(shape(manifest.databases!.project!.schema).tables)) {
-      assert.equal(table in shape(PROJECT_DATABASE_BASELINE.schema).tables, false, `${manifest.plugin_id}'s ${table} is not in the baseline`);
+      assert.equal(table in shape(PROJECT_DATABASE_BASELINE.schema).tables, false, `${manifest.plugin_uuid}'s ${table} is not in the baseline`);
     }
   }
 });
 
 test("RAC-2362 PLIB-02: every plugin's declared tables match the complete current business fixture", () => {
-  assert.deepEqual(declaring.map(manifest => manifest.plugin_id).sort(), ["io.molis.work.coding", "io.molis.work.feed", "io.molis.work.goals", "io.molis.work.inbox", "io.molis.work.risk", "io.molis.work.schedule"]);
+  assert.deepEqual(declaring.map(manifest => manifest.plugin_uuid).sort(), ["io.molis.work.coding", "io.molis.work.feed", "io.molis.work.goals", "io.molis.work.inbox", "io.molis.work.risk", "io.molis.work.schedule"]);
   const expected = shape(fixture("goal-event-history/approved.sql")).tables;
   for (const manifest of declaring) {
     // The business fixture does not activate Inbox's optional scene-binding store.
-    if (manifest.plugin_id === "io.molis.work.inbox") continue;
+    if (manifest.plugin_uuid === "io.molis.work.inbox") continue;
     // Risk (batch 17) is newer than every Goal history the fixture holds, and a new project does not carry it.
-    if (manifest.plugin_id === "io.molis.work.risk") continue;
+    if (manifest.plugin_uuid === "io.molis.work.risk") continue;
     for (const [table, now] of Object.entries(shape(manifest.databases!.project!.schema).tables)) {
       assert.ok(expected[table], `${table} is present in the independent current fixture`);
       assert.deepEqual(now, expected[table], table);
@@ -161,7 +161,7 @@ test("PLIB-09: the project is one root row; the platform's tables point at it an
   const pluginTables = declaring.flatMap(manifest => Object.keys(shape(manifest.databases!.project!.schema).tables));
   assert.deepEqual(pointing("project_root").filter(name => pluginTables.includes(name)), [], "no plugin table points at the root row (G3)");
   for (const name of pluginTables) assert.equal(tables[name]?.columns.some(column => column.name === "project_id"), false, `${name} carries no project_id (G3)`);
-  const goals = declaring.find(manifest => manifest.plugin_id === GOALS_PLUGIN_ID)!;
+  const goals = declaring.find(manifest => manifest.plugin_uuid === GOALS_PLUGIN_ID)!;
   const declared = Object.keys(shape(goals.databases!.project!.schema).tables);
   assert.ok(declared.includes("boards"), "the board is a table Goals declares, no longer one of the baseline's");
   assert.equal("boards" in shape(PROJECT_DATABASE_BASELINE.schema).tables, false);
@@ -184,7 +184,7 @@ test("a new project database is made at the baseline, its plugins' tables made a
   } finally { created.close(); }
   assert.deepEqual(shapeOf(project.database_path), opened);
   const ledger = ledgerOf(project.database_path);
-  assert.deepEqual(ledger.map(row => [row.plugin_id, row.publisher_signature, row.store_name, row.version]), declaring.map(manifest => [manifest.plugin_id, manifest.publisher.signature, manifest.databases!.project!.store_name, manifest.databases!.project!.version]).sort());
+  assert.deepEqual(ledger.map(row => [row.plugin_id, row.publisher_signature, row.store_name, row.version]), declaring.map(manifest => [manifest.plugin_uuid, manifest.publisher.signature, manifest.databases!.project!.store_name, manifest.databases!.project!.version]).sort());
 
   // Opening the project's pages starts its plugins and their owners; none of them makes a table of its own any more.
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: "project-database-baseline-token-123456789" });

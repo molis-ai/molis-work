@@ -34,7 +34,7 @@ const machineOf = (pluginId: string, states: StateMachineDeclaration["states"] =
 
 function manifestOf(pluginId: string, machines?: readonly unknown[], version = "1.0.0"): PluginManifest {
   return {
-    plugin_id: pluginId, name: pluginId, version, kind: "app",
+    plugin_uuid: pluginId, name: pluginId, version, kind: "app",
     publisher: { publisher_id: "state-registry", signature: "state-registry-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -47,7 +47,7 @@ function definitionOf(manifest: PluginManifest, delivered: (() => unknown) | und
   return {
     manifest,
     async start() {
-      starts.push(manifest.plugin_id);
+      starts.push(manifest.plugin_uuid);
       return { kind: "app", views: [], ...(delivered ? { state_machines: delivered() } : {}) } as PluginContribution;
     },
     async stop() {},
@@ -174,8 +174,8 @@ test("SMP-08 SMP-13 the registry reads stopped, switched-off and never-started i
     const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
     assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", version: null, scope: "platform",
       source: "platform", install_id: null, installation_state: null, machines: [PLUGIN_LIFECYCLE_MACHINE.describe()] });
-    assert.deepEqual(by.get(f.builtin.plugin_id), { owner: "plugin", owner_id: f.builtin.plugin_id, version: "1.0.0", scope: "project", source: "builtin",
-      install_id: null, installation_state: null, machines: [machineOf(f.builtin.plugin_id)] });
+    assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, version: "1.0.0", scope: "project", source: "builtin",
+      install_id: null, installation_state: null, machines: [machineOf(f.builtin.plugin_uuid)] });
     assert.equal(by.get(stopped)?.installation_state, "installed");
     assert.deepEqual(by.get(stopped)?.machines, [machineOf(stopped)]);
     assert.equal(by.get(off)?.installation_state, "disabled");

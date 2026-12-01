@@ -41,7 +41,7 @@ async function started(t: Parameters<typeof serveHomeRuntime>[0], probe = projec
   return { ...served, ...granted, space, grant, probe, remove, exist: (ids: string[]) => action.invoke({ ...probe.caller(), project_id: space.project_id }, probe.exist, { ids }) as Promise<Record<string, boolean>> };
 }
 
-const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_id: "com.example.projectsunit", version: "1.0.0", name: "projectsunit", kind: "app",
+const manifestWithout = (declared: boolean): PluginManifest => ({ plugin_uuid: "com.example.projectsunit", version: "1.0.0", name: "projectsunit", kind: "app",
   publisher: { publisher_id: "example", signature: "projects-unit" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: declared ? [{ permission: PLUGIN_PROJECTS_EXIST_PERMISSION, reason: "Ask" }] : [],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] });
@@ -59,7 +59,7 @@ function projectsPackage(ids: readonly string[]) {
         catch (error) { return [{id:'denied',text:error.code ?? String(error)}]; } },
       'notes.add': async () => true
     };`;
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher,
       presentation: false, effects: effectsFromContract(contract) }));
   });
 }
@@ -311,11 +311,11 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
     platforms.push(platform);
     let context: PluginStartContext | undefined;
-    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_id: `com.example.${name}`, name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
+    const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: `com.example.${name}`, name, publisher: { publisher_id: "example", signature: `fixture-${name}` } },
       async start(value) { context = value; return { kind: "app", actions: [] }; } };
     const report = await platform.start([{ definition, trust: { level: "host" } }]);
     assert.deepEqual(report.failed, []);
-    return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_id)! };
+    return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };
   assert.equal((await start("projectshalfnone", false)).services().projects, undefined);
   const declared = await start("projectshalf", true);

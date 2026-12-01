@@ -100,7 +100,7 @@ test("RAC-130 the actual English Skill catalog translates Todo names and usage g
   // Todo's Skills are listed where Todo is (batch 108: a plugin of each partition).
   const here = await f.project("Skills", ["todo"]);
   const answer = await f.host.actionClient(here.reference).invoke({ ...person(SKILLS_PERMISSIONS, here.project_id), locale: "en" }, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
-  const rows = answer.skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_id);
+  const rows = answer.skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
   assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"]]);
   assert.equal(rows[0]!.description, "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.");
   assert.equal(rows[1]!.description, "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.");
@@ -126,7 +126,7 @@ test("RAC-132 the Todo page asks the Host only through the shared request helper
 test("HTTP routes map to the same actions; fixed paths are not read as ids; each partition's page sees its own todos", { timeout: 60_000 }, async t => {
   const { request, project, personal } = await serveHomeRuntime(t);
   const here = await project("待办项目", ["todo"]), mineSpace = await personal(["todo"]);
-  const base = `/api/plugins/${todoManifest.plugin_id}`;
+  const base = `/api/plugins/${todoManifest.plugin_uuid}`;
   const call = async (where: "personal" | "project", method: "GET" | "POST", path: string, body?: Record<string, unknown>) => {
     const response = await request(`/projects/${encodeURIComponent(where === "project" ? here.project_id : mineSpace.project_id)}${base}${path}`, { method, body: method === "POST" ? body ?? {} : undefined });
     return { status: response.status, body: await response.json() as unknown };
@@ -188,7 +188,7 @@ for (const invalidation of ["none", "cancel", "disable"] as const) {
     const completeText: HostCompleteText = async () => { entered.resolve(); await release.promise; return ANSWER; };
     const { host, request, project, origin, token } = await serveHomeRuntime(t, { completeText });
     const here = await project("整理待办", ["todo"]);
-    const base = `/projects/${encodeURIComponent(here.project_id)}/api/plugins/${todoManifest.plugin_id}`, abort = new AbortController();
+    const base = `/projects/${encodeURIComponent(here.project_id)}/api/plugins/${todoManifest.plugin_uuid}`, abort = new AbortController();
     const outcome = host.actionClient(here.reference).invoke({ ...person([...TODO_ACTION_PERMISSIONS], here.project_id), signal: abort.signal }, todoOrganizeActions.extract, { materials: [MAIL] })
       .then(() => "ok", (error: { code?: string }) => error.code ?? "failed");
     await entered.promise;

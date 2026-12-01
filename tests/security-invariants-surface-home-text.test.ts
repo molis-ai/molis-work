@@ -26,7 +26,7 @@ function withLocales(definition: PluginDefinition, half: string) {
   const messages = words(half);
   return { definition: { ...definition, manifest }, localePacks: () => pluginLocaleReader(manifest, path => {
     const locale = /^locales\/(zh|en)\.json$/u.exec(path)?.[1];
-    return locale ? JSON.stringify({ format_version: 1, owner: manifest.plugin_id, locale, messages: messages(locale) }) : null;
+    return locale ? JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale, messages: messages(locale) }) : null;
   }) };
 }
 

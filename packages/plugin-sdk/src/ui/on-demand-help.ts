@@ -189,7 +189,7 @@ function inspectHelpObject(help: unknown, owner: string, path: string, allowStri
 export function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_id" | "ui">): string[] {
   const help = manifest.ui?.help;
   if (help === undefined) return [];
-  return inspectHelpObject(help, manifest.plugin_id, "ui.help", false, Boolean(manifest.ui?.locales));
+  return inspectHelpObject(help, manifest.plugin_uuid, "ui.help", false, Boolean(manifest.ui?.locales));
 }
 
 /** Validates `SandboxPluginContract.help` (VUX-55, VUX-59): allows literal copy or owned TextRefs. */

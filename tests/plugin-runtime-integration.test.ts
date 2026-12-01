@@ -284,7 +284,7 @@ function probeView(pluginId: string): UiContribution {
 
 function probeManifest(pluginId: string, extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",

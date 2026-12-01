@@ -25,7 +25,7 @@ export const snapshotReaderState = {
  * Manifests use it in place of a built-in plugin. It is a test fixture: it is never registered in the built-in catalog.
  */
 export const snapshotReaderManifest: PluginManifest = {
-  plugin_id: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
+  plugin_uuid: SNAPSHOT_READER.plugin_id, version: "1.0.0", name: "快照读取", kind: "app",
   publisher: { publisher_id: "molis", signature: "probe-snapshot-reader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "artifact:read", reason: "读取已固定的文本版本" }], capabilities: { provides: [], consumes: [] },
   actions: [snapshotReaderState], artifacts: { produces: [], consumes: [] },

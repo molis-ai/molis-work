@@ -44,7 +44,7 @@ const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "g
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.goals-ack", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "com.example.goals-ack", version: "1.0.0",
     name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
     capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
@@ -83,7 +83,7 @@ async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
     await started.services.actions.invoke(PROBE, {});
     const issued = seen.at(-1);
     assert.ok(issued, "the probe saw the plugin's call");
-    assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_id, "the caller is the one the Host issued that plugin");
+    assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_uuid, "the caller is the one the Host issued that plugin");
     return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", permissions, plugin_install_id: issued.install_id, host_plugin: issued };
   };
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);

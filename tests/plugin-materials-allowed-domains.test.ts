@@ -10,7 +10,7 @@ import { createPluginMaterialsClient, runInPluginAction, type PluginMaterialsDis
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 
 const manifest: PluginManifest = {
-  plugin_id: "com.example.domainsprobe", version: "1.0.0", name: "Domains probe", kind: "app",
+  plugin_uuid: "com.example.domainsprobe", version: "1.0.0", name: "Domains probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-domains" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

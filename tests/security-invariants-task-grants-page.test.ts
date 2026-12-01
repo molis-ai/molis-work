@@ -25,7 +25,7 @@ function plugin(plugin_id: string, name: string, titled: boolean) {
   const search = defineSearchEntriesAction(`${name}.search.entries`, 1, [{ kind: "grants_task", title: "任务", surface: name }, { kind: "grants_note", title: "笔记", surface: name }], "任务", []);
   const entries = [entry("grants_note", "daily", "不是任务"), entry("grants_task", "daily", "每天早上的简报"), entry("grants_task", "weekly", "每周回顾"),
     ...Array.from({ length: 499 }, (_, index) => entry("grants_task", `t${index}`, `任务 ${index}`)), entry("grants_task", "zlate", "排在第二页的任务")];
-  const definition: PluginDefinition = { manifest: { plugin_id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: titled ? [notes, search] : [notes],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],
@@ -165,7 +165,7 @@ test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instea
     ...Array.from({ length: 500 }, (_, index) => entry("grants_note", `n${index}`, `不是任务 ${index}`)),
     entry("grants_task", "second-page-task", "第二页里的任务"),
   ];
-  const definition: PluginDefinition = { manifest: { plugin_id: "com.example.skipfilter", version: "1.0.0", name: "skipfilter", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "com.example.skipfilter", version: "1.0.0", name: "skipfilter", kind: "app",
     publisher: { publisher_id: "example", signature: "skipfilter" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, search],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],

@@ -62,7 +62,7 @@ function changeResources(files: PackageFiles, manifest: PluginManifest, options:
     read.effects.materials = ["read"]; write.effects.materials = ["read", "fetch", "fetch_local", "original"];
     read.effects.networkDomains = write.effects.networkDomains = ["docs.t397.example"];
   }
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
     upgradesFrom: ["1.0.0"], effects: effectsFromContract(contract), ownerFiles: [{ name: "notes.txt", kind: "file" }, { name: "data", kind: "directory" }],
     ...(options.services ? { connections: { slots: [{ slot_id: "github", service_id: "github", reason: "查看本人账号", ...(options.binding ? { binding: options.binding } : {}) }] } } : {}) });
   Object.assign(manifest, rebuilt);
@@ -87,7 +87,7 @@ function partitionResources(files: PackageFiles, manifest: PluginManifest, optio
   // A release that moves its library declares where it migrates from and checks the earlier release's private data first (UPG-09).
   if (options.migratesFrom) contract.operations.unshift({ id: SANDBOX_VALIDATE_UPGRADE, kind: "query", input: { type: "string" }, output: { type: "boolean" },
     effects: {}, errors: [], examples: [{ input: options.migratesFrom, output: true }] });
-  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+  const rebuilt = sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
     ...(options.migratesFrom ? { contract, upgradeCompatibility: { migratable_from_versions: [options.migratesFrom] } } : { upgradesFrom: options.upgradesFrom ?? ["1.0.0"] }),
     effects: effectsFromContract(contract), partitionDatabase: { version: options.libraryVersion ?? 1, schema: options.schema ?? SCHEMA, ...(options.upgrades ? { upgrades: options.upgrades } : {}) } });
   Object.assign(manifest, rebuilt);
@@ -259,7 +259,7 @@ function observeStarts(t: TestContext) {
   const original = PluginSupervisor.prototype.start;
   t.mock.method(PluginSupervisor.prototype, "start", function(this: PluginSupervisor, ...args: Parameters<PluginSupervisor["start"]>) {
     const seen = starts.get(this) ?? new Set<string>();
-    for (const entry of args[0]) seen.add(entry.definition.manifest.plugin_id);
+    for (const entry of args[0]) seen.add(entry.definition.manifest.plugin_uuid);
     starts.set(this, seen);
     return original.apply(this, args);
   });
@@ -299,7 +299,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   const inbox = "io.molis.work.inbox";
   const withDependencies = signedPackage(publisher, (files, manifest) => {
     partitionResources(files, manifest);
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,
       upgradesFrom: ["1.0.0"], effects: effectsFromContract(JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!)), partitionDatabase: { version: 1, schema: SCHEMA },
       dependencies: [{ plugin_id: dependency, enable_with: true, reason: "keeps the notes it reads" }, { plugin_id: inbox, enable_with: true, reason: "puts notes in the inbox" },
         { plugin_id: ID + ".optional", optional: true, reason: "not enabled with it" }] }));
@@ -315,7 +315,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
 });
 
 test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
-  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_id, integration = "example-feed";
+  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
   const binds = (partition: string) => registry.bind(integration, "source", { source_id: "s1", connection_id: null, credential_ref: null, config: {} }, undefined, partition);

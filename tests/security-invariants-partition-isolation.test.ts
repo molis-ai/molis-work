@@ -161,7 +161,7 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 
 function partitionNotes(): PluginDefinition {
   return {
-    manifest: { plugin_id: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
+    manifest: { plugin_uuid: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
@@ -272,7 +272,7 @@ test("UPP-06 S-partition-isolation the per-partition starter runs the plugin on 
 const OVERVIEW_PLUGIN = "com.example.partition-todo";
 const overviewDeclaration: PluginDatabaseDeclaration = { store_name: "todo", version: 1, schema: `CREATE TABLE todos (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
   read_permission: "todo:read", write_permission: "todo:write" };
-const overviewManifest = { plugin_id: OVERVIEW_PLUGIN, databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
+const overviewManifest = { plugin_uuid: OVERVIEW_PLUGIN, databases: { partition: overviewDeclaration }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
 const person = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
 const assistant = { ...person, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
@@ -433,27 +433,27 @@ test("UPP-32 S-partition-wake-scope batch 108 on the Host: a Todo reminder and a
   await remind(c, "C 明天", later);
   await until("the reminders are in the due registry", () => [a, b, c].every(p => services.due.entries(p.project_id).length === 1));
   const imagesInstall = installIdentity(imagesManifest);
-  const deadline = (p: typeof a, key: string, at: string) => services.registerDue({ install_id: imagesInstall, plugin_id: imagesManifest.plugin_id, partition_id: p.project_id }, { entry_key: key, due_at: at });
+  const deadline = (p: typeof a, key: string, at: string) => services.registerDue({ install_id: imagesInstall, plugin_id: imagesManifest.plugin_uuid, partition_id: p.project_id }, { entry_key: key, due_at: at });
   deadline(b, "job:probe", soon);
   deadline(a, "job:later", later);
   deadline(c, "job:later", later);
   // Every project closes and every instance stops before the time comes: the partitions sleep.
   for (const p of [a, b, c]) await f.host.closeProject(p.reference);
-  await host.assembly.stopPlugin(todoManifest.plugin_id);
-  await host.assembly.stopPlugin(imagesManifest.plugin_id);
+  await host.assembly.stopPlugin(todoManifest.plugin_uuid);
+  await host.assembly.stopPlugin(imagesManifest.plugin_uuid);
   assert.deepEqual(host.assembly.instances(), [], "no instance runs before the time");
   assert.deepEqual(f.host.projects(), [], "and no project is open");
 
   const fallen = (p: typeof a, plugin: string) => services.due.entries(p.project_id).filter(entry => entry.plugin_id === plugin && Date.parse(entry.due_at) <= Date.parse(soon));
   t.mock.timers.setTime(Date.parse(soon));
-  await until("both fallen-due entries are settled", () => fallen(a, todoManifest.plugin_id).length === 0 && fallen(b, imagesManifest.plugin_id).length === 0);
+  await until("both fallen-due entries are settled", () => fallen(a, todoManifest.plugin_uuid).length === 0 && fallen(b, imagesManifest.plugin_uuid).length === 0);
   assert.deepEqual(host.assembly.instances().map(item => `${item.plugin_id}@${item.partition_id}`).sort(),
-    [`${imagesManifest.plugin_id}@${b.project_id}`, `${todoManifest.plugin_id}@${a.project_id}`].sort(),
+    [`${imagesManifest.plugin_uuid}@${b.project_id}`, `${todoManifest.plugin_uuid}@${a.project_id}`].sort(),
     "Todo wakes in A and Images in B; Todo in B, Images in A, C and the personal space stay asleep");
   assert.deepEqual(f.host.projects().map(project => project.project_id).sort(), [a.project_id, b.project_id].sort(), "only the woken partitions are opened; C stays closed");
   assert.deepEqual(services.due.entries(c.project_id).map(entry => entry.due_at), [later, later], "C's entries still wait");
-  assert.deepEqual(services.due.entries(b.project_id).filter(entry => entry.plugin_id === todoManifest.plugin_id).map(entry => entry.due_at), [later], "B's reminder still waits");
-  assert.deepEqual(services.due.entries(a.project_id).filter(entry => entry.plugin_id === imagesManifest.plugin_id).map(entry => entry.entry_key), ["job:later"]);
+  assert.deepEqual(services.due.entries(b.project_id).filter(entry => entry.plugin_id === todoManifest.plugin_uuid).map(entry => entry.due_at), [later], "B's reminder still waits");
+  assert.deepEqual(services.due.entries(a.project_id).filter(entry => entry.plugin_id === imagesManifest.plugin_uuid).map(entry => entry.entry_key), ["job:later"]);
 });
 
 // B2R-03/04. Use a wall-clock minute so the public calendar form, registry, timer and final notification agree.
@@ -483,13 +483,13 @@ test("UPP-32 a single Jelly event and a weekly occurrence due in a sleeping part
     if (count === 1) throw new Error("interrupt the first delivery receipt for this calendar event");
   }));
   for (const project of [a, b]) await f.host.closeProject(project.reference);
-  await assembly.assembly.stopPlugin(jellyManifest.plugin_id);
+  await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
   assert.deepEqual(f.host.projects(), []);
   // The owner's first failed receipt backs off one minute. Budget from the chosen wall-clock minute.
   await until("both calendar reminders were acknowledged", () => !due().length, when.getTime() - Date.now() + 80_000);
   assert.deepEqual([...attempts.keys()].sort(), keys);
   assert.ok(keys.every(key => attempts.get(key) === 2));
-  assert.deepEqual(assembly.assembly.instances().map(row => [row.partition_id, row.plugin_id]), [[a.project_id, jellyManifest.plugin_id]]);
+  assert.deepEqual(assembly.assembly.instances().map(row => [row.partition_id, row.plugin_id]), [[a.project_id, jellyManifest.plugin_uuid]]);
   assert.deepEqual(f.host.projects().map(row => row.project_id), [a.project_id]);
   await clock.timer.fire();
   assert.deepEqual([...attempts.keys()].sort(), keys);
@@ -517,7 +517,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
   const registry = assembly.services.due, key = "event:" + series.id + "@" + day;
   assert.ok(!registry.entries(a.project_id).some(row => row.entry_key === key));
   for (const project of [a, b]) await f.host.closeProject(project.reference);
-  await assembly.assembly.stopPlugin(jellyManifest.plugin_id);
+  await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
   // Stop the automatic arm in this clock-controlled case. Drive the same durable timer after the long shutdown.
   t.mock.method(assembly.services.timer, "arm", () => {});
   const { LocalHostHttpClient, projectPluginRevision } = await import("@molis-ai/molis-work-test-kit/local-host-http");
@@ -534,7 +534,7 @@ test("B2R-04 a dormant future series enters its reminder window after a ten-day 
     await assembly.services.timer.fire();
     assert.equal(registry.entries(a.project_id).find(row => row.entry_key === key)?.due_at, day + "T09:55:00.000Z");
     assert.ok(registry.entries(a.project_id).some(row => row.entry_key === "overview:refresh" && Date.parse(row.due_at) > Date.now()));
-    assert.deepEqual(assembly.assembly.instances().map(row => [row.partition_id, row.plugin_id]), [[a.project_id, jellyManifest.plugin_id]]);
+    assert.deepEqual(assembly.assembly.instances().map(row => [row.partition_id, row.plugin_id]), [[a.project_id, jellyManifest.plugin_uuid]]);
     t.mock.timers.setTime(Date.parse(day + "T09:55:00.000Z"));
     await assembly.services.timer.fire();
     await assembly.services.timer.fire();
@@ -563,7 +563,7 @@ test("B2R-03 B2R-04 Jelly resumes beyond its original window and delivers only r
   assert.ok(registry.entries(project.project_id).every(entry => !keys.some(key => entry.entry_key === "event:" + key)));
   assert.ok(registry.entries(project.project_id).some(entry => entry.entry_key === "overview:refresh"));
   await f.host.closeProject(project.reference);
-  await assembly.assembly.stopPlugin(jellyManifest.plugin_id);
+  await assembly.assembly.stopPlugin(jellyManifest.plugin_uuid);
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(dayAt(99) + "T09:55:00.000Z") });
   try {
     await assembly.services.timer.fire();
@@ -689,7 +689,7 @@ function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): Plugi
   const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
   return {
-    manifest: { plugin_id: SIGNED, version, name: "Signed partition notes", kind: "app",
+    manifest: { plugin_uuid: SIGNED, version, name: "Signed partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
@@ -933,7 +933,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   };
   const projDef: PluginDefinition = {
     manifest: {
-      plugin_id: "com.example.pitems", version: "1.0.0", name: "PItems", kind: "app",
+      plugin_uuid: "com.example.pitems", version: "1.0.0", name: "PItems", kind: "app",
       publisher: { publisher_id: "example", signature: "pitems-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
@@ -991,7 +991,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     });
     return {
       manifest: {
-        kind: "app", plugin_id: pluginId, name: pluginId, version,
+        kind: "app", plugin_uuid: pluginId, name: pluginId, version,
         publisher: { publisher_id: "example", signature: `sig-${pluginId}` },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
@@ -1023,19 +1023,19 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     databases: { partition: { ...declaration, store_name: "badsql", version: 2, upgrades: [{ from: 1, sql: "PRAGMA journal_mode = OFF;" }] } },
   });
   const installId = installIdentity(v1.manifest);
-  const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_id, installId);
-  const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_id, installId);
+  const scopeA = partitionPluginScope(home, a, v1.manifest.plugin_uuid, installId);
+  const scopeB = partitionPluginScope(home, b, v1.manifest.plugin_uuid, installId);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
   const homePort = { directory: home, completeText: () => null, stores: homeStores(), consents: new HomeConsentLedger(home), assertStorageOwner: () => ({} as never) };
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: pluginActions(storeA, a), home: homePort, inProcess: { admit: new Set([v1, v2, rival, badUpgrade]) }, installDatabase: installs.db, partitionScope: scopeA });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: pluginActions(storeB, b), home: homePort, inProcess: { admit: new Set([v1, v2]) }, installDatabase: installs.db, partitionScope: scopeB });
   try {
     const repA = await platA.start([{ definition: v1, releaseArtifact: { capture: () => "export {};", restore: () => v1 } }]);
-    assert.deepEqual(repA.running, [v1.manifest.plugin_id], `v1 must start without settings_entries self-conflict: ${JSON.stringify(repA)}`);
+    assert.deepEqual(repA.running, [v1.manifest.plugin_uuid], `v1 must start without settings_entries self-conflict: ${JSON.stringify(repA)}`);
     const repB = await platB.start([{ definition: v1, releaseArtifact: { capture: () => "export {};", restore: () => v1 } }]);
-    assert.deepEqual(repB.running, [v1.manifest.plugin_id], `second partition must also start without self-conflict: ${JSON.stringify(repB)}`);
+    assert.deepEqual(repB.running, [v1.manifest.plugin_uuid], `second partition must also start without self-conflict: ${JSON.stringify(repB)}`);
 
-    const upgraded = await platA.upgrade(v1.manifest.plugin_id, v2);
+    const upgraded = await platA.upgrade(v1.manifest.plugin_uuid, v2);
     assert.equal(upgraded?.status, "running", `upgrade reading v1 release from Home install table must succeed: ${JSON.stringify(upgraded)}`);
 
     // A setting is named under the plugin that declares it (user decision 2026-11-28, batch 109): another plugin may declare the same key.
@@ -1217,11 +1217,11 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
 
   // AP-03: close partition A and stop Todo, then write a reminder directly to A's todo.db (simulating cross-device sync).
   await f.host.closeProject(a.reference);
-  await host.assembly.stopPlugin(todoManifest.plugin_id);
+  await host.assembly.stopPlugin(todoManifest.plugin_uuid);
   assert.deepEqual(host.assembly.instances(), [], "no plugin instance running before sync arrival");
   const todoInstall = installIdentity(todoManifest);
   const remindAt = "2026-12-10T09:00:00.000Z";
-  const todoLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, todoManifest.plugin_id, todoInstall), f.home, todoManifest.databases!.partition!);
+  const todoLib = openPartitionPluginLibrary(partitionPluginScope(f.home, a.project_id, todoManifest.plugin_uuid, todoInstall), f.home, todoManifest.databases!.partition!);
   try {
     const db = todoLib.writer;
     const tx = { get: (sql: string, values: readonly unknown[] = []) => (db.prepare(sql).get(...(values as never[])) ?? null) as never,
@@ -1255,7 +1255,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const thirdPartyDecl: PartitionPluginDatabaseDeclaration = { store_name: "dormant-tasks", version: 1, schema: `CREATE TABLE items (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
-    plugin_id: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
+    plugin_uuid: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
     publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

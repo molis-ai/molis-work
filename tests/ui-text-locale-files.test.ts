@@ -205,7 +205,7 @@ test("FSS-53 the CLI's validate reads the language files beside the Manifest: a 
   assert.equal(await runPluginCli(["validate", file], output), 0, output.lines.join());
   assert.deepEqual(JSON.parse(output.lines[0]!).locale_notes.map((note: { code: string; locale: string }) => [note.code, note.locale]), [["ui.locale_missing_key", "zh"]]);
   // Validation only reads data.
-  assert.equal((await validatePluginManifestFile(file)).plugin_id, PLUGIN_ID);
+  assert.equal((await validatePluginManifestFile(file)).plugin_uuid, PLUGIN_ID);
 }));
 
 test("FSS-53 a development project's languages read from its directory, a language not used is not read even when it is broken", withProject(async (directory) => {
@@ -337,11 +337,11 @@ test("FSS-53 built-in registrations use the same declared language files as a pl
   assert.ok(entries.length > 1);
   assert.deepEqual(HOST_FRAMED_SURFACES.map(entry => entry.project_plugin_id).sort(), Object.keys(SURFACE_PACKAGES).sort(), "a new platform surface names its package here");
   for (const { entry, directory } of entries) {
-    assert.ok(entry.manifest.ui.locales, entry.manifest.plugin_id);
+    assert.ok(entry.manifest.ui.locales, entry.manifest.plugin_uuid);
     const available = new Set(entry.manifest.ui.locales.available);
-    assert.ok(available.has("zh") && available.has("en"), entry.manifest.plugin_id);
-    for (const tag of available) assert.ok(["zh", "en", "ja"].includes(tag), `${entry.manifest.plugin_id}: ${tag}`);
-    assert.deepEqual(inspectPluginLocales(entry.manifest, file => readFileSync(path.join(directory, file), "utf8")), [], entry.manifest.plugin_id);
+    assert.ok(available.has("zh") && available.has("en"), entry.manifest.plugin_uuid);
+    for (const tag of available) assert.ok(["zh", "en", "ja"].includes(tag), `${entry.manifest.plugin_uuid}: ${tag}`);
+    assert.deepEqual(inspectPluginLocales(entry.manifest, file => readFileSync(path.join(directory, file), "utf8")), [], entry.manifest.plugin_uuid);
   }
 });
 

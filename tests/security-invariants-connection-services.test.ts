@@ -28,7 +28,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(service_id: string): PluginManifest {
   return {
-    plugin_id: "com.example.connectionservices", version: "1.0.0", name: "Connection services", kind: "app",
+    plugin_uuid: "com.example.connectionservices", version: "1.0.0", name: "Connection services", kind: "app",
     publisher: { publisher_id: "example", signature: "connection-services" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

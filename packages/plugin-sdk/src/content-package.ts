@@ -80,7 +80,7 @@ function readBlueprintPack(manifest: PluginManifest, files: ReadonlyMap<string, 
   const original = read(blueprintFilePath());
   const others = manifest.blueprint.locales.map(locale => ({ locale, blueprint: read(blueprintFilePath(locale)) }));
   if (original === undefined || others.some(item => item.blueprint === undefined)) return undefined;
-  const blueprintProblems = inspectBlueprintLocales(original, others, { owner: manifest.plugin_id });
+  const blueprintProblems = inspectBlueprintLocales(original, others, { owner: manifest.plugin_uuid });
   problems.push(...blueprintProblems);
   return blueprintProblems.length === 0 ? { default: original as Blueprint, others: others as readonly { locale: string; blueprint: Blueprint }[] } : undefined;
 }

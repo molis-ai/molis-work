@@ -325,7 +325,7 @@ test("a partition plugin's source is searched with its partition: Todo's todos s
   for (const partition of ["a", "b", "personal"]) {
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());
-    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_id, plugin_id: todoManifest.plugin_id, title: "待办", kind: "plugin", project_id: partition },
+    f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin", project_id: partition },
       definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => "2026-10-01" }) });
   }
   await f.actions.invoke(person("a"), todoActions.create, { title: "复盘付款节奏（A）" });

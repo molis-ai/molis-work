@@ -5,7 +5,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host";
 
 /** Who declares 成果 types: the built-in Manifests, and the Host's own producers (Characters since CHR-1). */
-const PRODUCERS = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_id, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),
+const PRODUCERS = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),
   ...HOST_ARTIFACT_PRODUCERS];
 
 // specs/artifact-positioning A4/A7: every type a plugin pins into the 成果库 names itself and has a preview from its owner,
@@ -72,8 +72,8 @@ test("every visible 成果 type can be continued from, by a plugin that declares
     if (!material) continue;
     const declared = new Set([...entry.manifest.artifacts.produces, ...entry.manifest.artifacts.consumes].map(type => type.artifact_type_id));
     for (const type of material.artifact_types) {
-      if (!isArtifactContinueAction(action.action)) problems.push(`${entry.manifest.plugin_id} ${type.artifact_type_id}: ${action.capability_id} is not a continue action`);
-      else if (!declared.has(type.artifact_type_id)) problems.push(`${entry.manifest.plugin_id} ${type.artifact_type_id}: ${action.capability_id} continues a type its Manifest does not declare`);
+      if (!isArtifactContinueAction(action.action)) problems.push(`${entry.manifest.plugin_uuid} ${type.artifact_type_id}: ${action.capability_id} is not a continue action`);
+      else if (!declared.has(type.artifact_type_id)) problems.push(`${entry.manifest.plugin_uuid} ${type.artifact_type_id}: ${action.capability_id} continues a type its Manifest does not declare`);
       else continued.add(type.artifact_type_id);
     }
   }

@@ -51,7 +51,7 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   const declaredReceive = receiving(feedManifest).action.permissions;
   assert.deepEqual(declaredReceive.slice(0, feedNotificationActions.receive.action.permissions.length), feedNotificationActions.receive.action.permissions);
   assert.deepEqual(declaredNotificationReceivers([feedManifest]).map(item => [item.plugin_id, item.reference.capability_id, item.permissions]),
-    [[feedManifest.plugin_id, "feed.notifications.receive", declaredReceive]]);
+    [[feedManifest.plugin_uuid, "feed.notifications.receive", declaredReceive]]);
 });
 
 test("RAC-1011: the queue keeps a notification until a receiver takes it, once, and drops its body after", async () => {

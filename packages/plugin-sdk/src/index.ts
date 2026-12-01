@@ -190,7 +190,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
 }): ReturnType<PluginIntegrationContribution["bind"]> {
   return {
     connector_driver: {
-      driver_id: `${manifest.plugin_id}:connector`,
+      driver_id: `${manifest.plugin_uuid}:connector`,
       async health(control) {
         const health = await provider.health(control);
         await control.beforeEffect(); control.current();
@@ -224,7 +224,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           mode: result.mode,
           cursor_after: structuredClone(result.cursor),
           events: result.items.map((item, index) => ({
-            raw_event_id: `raw-event-${digest(`${manifest.plugin_id}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
+            raw_event_id: `raw-event-${digest(`${manifest.plugin_uuid}\u0000${item.externalId}\u0000${JSON.stringify(item)}`)}`,
             provider_dedupe_id: item.externalId,
             occurred_at: normalizeDate(item.occurredAt, observedAt),
             observed_at: observedAt,
@@ -238,7 +238,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
     },
     signal_adapter: {
       adapter: {
-        plugin_id: manifest.plugin_id,
+        plugin_id: manifest.plugin_uuid,
         version: manifest.version,
       },
       toSignalDraft(event, source) {
@@ -253,7 +253,7 @@ export function pollingIntegrationBinding({ manifest, provider, presentAccount, 
           payload,
           content_refs: [],
           provenance: {
-            provider_plugin_id: manifest.plugin_id,
+            provider_plugin_id: manifest.plugin_uuid,
             provider_plugin_version: manifest.version,
             project_id: source.project_id,
             source_id: source.source_id,

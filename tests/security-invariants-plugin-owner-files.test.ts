@@ -181,7 +181,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const makeManifest = (pluginId: string, signature: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",
@@ -224,7 +224,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       const seedInstall = (manifest: PluginManifest, state: PluginInstanceRecord["state"]) => {
         const digest = pluginManifestDigest(manifest);
         releases.save({
-          plugin_id: manifest.plugin_id,
+          plugin_id: manifest.plugin_uuid,
           publisher_signature: manifest.publisher.signature,
           version: manifest.version,
           manifest_digest: digest,
@@ -232,9 +232,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
           module_source: "export default {};",
         });
         installs.save({
-          install_id: `install-${manifest.plugin_id}`,
+          install_id: `install-${manifest.plugin_uuid}`,
           installation_generation: "1",
-          plugin_id: manifest.plugin_id,
+          plugin_id: manifest.plugin_uuid,
           version: manifest.version,
           publisher_id: manifest.publisher.publisher_id,
           publisher_signature: manifest.publisher.signature,
@@ -418,7 +418,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const homeSandboxFilesManifest: PluginManifest = {
-    plugin_id: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
+    plugin_uuid: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
     kind: "app", publisher: { publisher_id: "third-party", signature: "sig-home-sandbox-files" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [
@@ -432,7 +432,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
   const hostExecFilesManifest: PluginManifest = {
     ...homeSandboxFilesManifest,
-    plugin_id: hostExecFilesId, name: "Host Exec Forged",
+    plugin_uuid: hostExecFilesId, name: "Host Exec Forged",
     publisher: { publisher_id: "third-party", signature: "sig-host-exec-forged" },
     owner_files: { store_name: "shelf", entries: [{ name: "catalog.json", kind: "file" }], read_permission: "owner-files:read", write_permission: "owner-files:write" },
   };
@@ -458,11 +458,11 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
       ) => {
         const digest = pluginManifestDigest(manifest);
         releases.save({
-          plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, version: manifest.version,
+          plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, version: manifest.version,
           manifest_digest: digest, manifest, module_source: "export default {};",
         });
         installs.save({
-          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_id, version: manifest.version,
+          install_id: opts.installId, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
           publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, publisher_trust: "pinned",
           manifest_digest: digest, deployment: "local", selected_entrypoint: "./index.js", execution: opts.execution,
           state: opts.state, recovery_count: 0, last_error_code: null, grants: ["storage:private"],

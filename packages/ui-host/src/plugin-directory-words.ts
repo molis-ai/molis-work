@@ -70,7 +70,7 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 /** Project only plain, selected words; a directory never carries a reference or a second language. */
 export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: DirectoryWordResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui" | "dependency_reasons"> {
   const copy = (original: string, ref?: TextRef): string => {
-    const word = tryOwnedTextRef(ref, manifest.plugin_id);
+    const word = tryOwnedTextRef(ref, manifest.plugin_uuid);
     return word === null ? original : "literal" in word ? word.literal : resolve?.(word, original) ?? original;
   };
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.

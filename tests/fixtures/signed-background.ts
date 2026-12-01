@@ -95,7 +95,7 @@ export function signedBackgroundPackage(publisher = newPublisher(), options: { d
       op('job.work','command',object({job_id:text,mode:text,model_text:text},['job_id','mode']),{type:'boolean'}, {storage:['read'],database:['read','write'],ownerFiles:['write'],connections:['github'],materials:['read'],
         ...(options.dependency ? {capabilities:['fixture.bgwait']} : {})}, {input:{job_id:'example',mode:'fast'},output:true}),
     );
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, version: manifest.version, name: manifest.name, publisher: manifest.publisher, presentation: false,
       upgradesFrom:['1.0.0'], effects:effectsFromContract(contract),contract, partitionDatabase:{version:1,schema},ownerFiles:[{name:'data',kind:'directory'}],
       connections:{slots:[{slot_id:'github',service_id:'github',reason:'读取已绑定的测试账号'}]} }));
     files[SANDBOX_PACKAGE_FILES.contract]=JSON.stringify(contract); files[SANDBOX_PACKAGE_FILES.entrypoint]=BODY;

@@ -35,7 +35,7 @@ export function shippedPartByProjectKey(key: string): ShippedPart | undefined {
 
 /** The shipped part a Manifest id names: a catalog plugin or a hosted platform part. */
 export function shippedPartByManifestId(pluginId: string): ShippedPart | undefined {
-  return shippedParts().find(entry => entry.manifest.plugin_id === pluginId);
+  return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
 }
 
 /**
@@ -54,7 +54,7 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     }
   };
   once("the project key", catalog.map(entry => entry.project_plugin_id));
-  once("the Manifest id", catalog.map(entry => entry.manifest.plugin_id));
+  once("the Manifest id", catalog.map(entry => entry.manifest.plugin_uuid));
   once("the catalog position", catalog.flatMap(entry => "catalog_order" in entry ? [entry.catalog_order] : []));
   const listed = new Set(catalog.map(entry => entry.project_plugin_id));
   for (const entry of catalog) {
@@ -68,7 +68,7 @@ export function catalogProblems(catalog: readonly (PluginRegistration | HostSurf
     for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
     for (const dependency of entry.manifest.dependencies ?? []) {
-      if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_id === dependency.plugin_id)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_id} with it, which is not in the catalog`);
+      if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_id)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_id} with it, which is not in the catalog`);
     }
   }
   // Extra class prefixes a plugin declares for its own rules (PG-070): they decide which rules leave the shared sheet, so one
@@ -97,7 +97,7 @@ if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CAT
 
 const byManifestId = new Map<string, PluginRegistration>(), byProjectKey = new Map<ProjectPluginId, PluginRegistration>();
 for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
-  byManifestId.set(entry.manifest.plugin_id, entry);
+  byManifestId.set(entry.manifest.plugin_uuid, entry);
   byProjectKey.set(entry.project_plugin_id, entry);
 }
 
@@ -124,7 +124,7 @@ export function availableProjectPluginIds(
 ): ReadonlySet<string> {
   const builtin = catalog === PLATFORM_PLUGIN_REGISTRATIONS;
   const projectKeys = builtin ? byProjectKey : new Map(catalog.map(entry => [entry.project_plugin_id, entry]));
-  const manifestIds = builtin ? byManifestId : new Map(catalog.map(entry => [entry.manifest.plugin_id, entry]));
+  const manifestIds = builtin ? byManifestId : new Map(catalog.map(entry => [entry.manifest.plugin_uuid, entry]));
   const available = new Set<string>();
   const pending = [...shown];
   while (pending.length) {
@@ -209,7 +209,7 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
   const manifest = catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
     if (!dependency.enable_with || (only === "required" && dependency.optional)) return [];
-    const other = catalog.find(entry => entry.manifest.plugin_id === dependency.plugin_id);
+    const other = catalog.find(entry => entry.manifest.plugin_uuid === dependency.plugin_id);
     return other && other.project_plugin_id !== projectPluginId ? [other.project_plugin_id] : [];
   });
 }

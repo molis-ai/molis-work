@@ -16,7 +16,7 @@ export function rssSourcePresentation({ cursor }: SourcePresentationInput): Sour
 }
 
 export const rssIntegrationManifest = {
-  plugin_id: "io.molis.work.integration.rss",
+  plugin_uuid: "io.molis.work.integration.rss",
   version: "1.0.0",
   name: "RSS",
   name_text: { key: "rss.directory.name" },

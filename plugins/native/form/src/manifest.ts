@@ -19,7 +19,7 @@ export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 const FORM_BODY_BYTES = 1_000_000;
 
 export const formManifest: PluginManifest = {
-  plugin_id: FORM_PLUGIN_ID,
+  plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   version: "0.1.0",
   name: "Forms",

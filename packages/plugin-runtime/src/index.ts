@@ -206,7 +206,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const record: PluginInstanceRecord = {
       install_id: installId,
       installation_generation: randomUUID(),
-      plugin_id: manifest.plugin_id,
+      plugin_id: manifest.plugin_uuid,
       version: manifest.version,
       publisher_id: manifest.publisher.publisher_id,
       publisher_signature: manifest.publisher.signature,
@@ -257,7 +257,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (current.state === "uninstalled" || current.state === "quarantined") {
         throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不允许升级`);
       }
-      if (current.plugin_id !== target.plugin_id || current.publisher_signature !== target.publisher.signature) {
+      if (current.plugin_id !== target.plugin_uuid || current.publisher_signature !== target.publisher.signature) {
         throw pluginErrors.definition_conflict("升级目标必须属于同一插件和发布者签名");
       }
       assertStartIdentity(current, input.definition, this.repository.list(), this.options.hostIds, this.options.scope, this.options.inProcess, this.options.releaseIds);
@@ -760,7 +760,7 @@ export class PluginRuntime implements PluginRuntimeApi {
 function forgetUninstalledDefinitions(definitions: Map<string, PluginDefinition>, current: PluginInstanceRecord): void {
   // No implementation survives its installation. A later explicit reinstall may supply a new in-memory object.
   for (const [key, definition] of definitions) {
-    if (definition.manifest.plugin_id === current.plugin_id && definition.manifest.publisher.signature === current.publisher_signature) definitions.delete(key);
+    if (definition.manifest.plugin_uuid === current.plugin_id && definition.manifest.publisher.signature === current.publisher_signature) definitions.delete(key);
   }
 }
 

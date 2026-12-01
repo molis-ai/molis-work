@@ -54,7 +54,7 @@ export const CODING_PROJECT_PLUGIN_ID = "coding";
  * Their absence never blocks an ordinary task.
  */
 export const codingManifest: PluginManifest = {
-  plugin_id: CODING_PLUGIN_ID,
+  plugin_uuid: CODING_PLUGIN_ID,
   version: "0.1.0",
   name: "Coding",
   sync: codingSync,

@@ -16,7 +16,7 @@ test('private replication refuses a false absent-row CAS instead of acknowledgin
  const db=openPluginTestDatabase(':memory:');try{const repository=new SqlitePluginPrivateStorage(db);
   const definition=createGithubIntegrationPlugin({provider:{type:'fixture',async health(){return {ok:true,status:'connected',message:'ready'};},async sync(){return {ok:true,mode:'fixture',items:[],cursor:null};}}});
   const manifest={...definition.manifest,permissions:[...definition.manifest.permissions,{permission:'storage:private',reason:'fixture'}]};
-  const storage=repository.forPlugin({install_id:'replica-test:project',plugin_id:manifest.plugin_id,version:manifest.version,deployment:'local',grants:['storage:private'],project_id:'project',requireGrant(){}},manifest);
+  const storage=repository.forPlugin({install_id:'replica-test:project',plugin_id:manifest.plugin_uuid,version:manifest.version,deployment:'local',grants:['storage:private'],project_id:'project',requireGrant(){}},manifest);
   const owner:PrivateValueReplicationOwner={id:'private_test',assetKind:'private_test',namespacePrefix:'replica-test:',key:'state',journal:[{array:'items',id:'id'}],project(){return null;},validate(){},restore(){storage.set('state','{"items":[]}');return null;}};
   const port=privateValueReplicaOwner(db,owner,{spaceId:'space',projectId:'project',title:'project',authorize(){}});
   assert.throws(()=>port.apply('["project","private_test","item"]',null),{code:'plugin.sync_private_conflict'});assert.equal(storage.get('state'),'{"items":[]}');
@@ -186,18 +186,18 @@ test("failed candidate startup restores private data and leaves the previous ins
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "原始草稿");
 
-    const failedUpgrade = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const failedUpgrade = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(failedUpgrade.status, "failed");
     assert.equal(failedUpgrade.code, "plugin.executor_failed");
     assert.equal(runtime.get(installed.install_id).version, "1.0.0");
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(supervisor.state(oldManifest.plugin_id)?.status, "running", "failed update does not hide the restored old plugin");
-    assert.ok(supervisor.contribution(oldManifest.plugin_id), "Host routes can keep using the restored contribution");
+    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "running", "failed update does not hide the restored old plugin");
+    assert.ok(supervisor.contribution(oldManifest.plugin_uuid), "Host routes can keep using the restored contribution");
     assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true, "the same candidate stays available for retry");
     assert.equal(oldStorage.get("draft:one"), "原始草稿");
 
     failStart = false;
-    const retried = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const retried = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(retried.status, "running");
     assert.equal(runtime.get(installed.install_id).version, "2.0.0");
     assert.equal(targetStorage.get("draft:one"), "原始草稿");
@@ -255,22 +255,22 @@ test("incompatible upgrade preflight failure leaves the old plugin available and
     const runtime = new PluginRuntime(repository, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const supervisor = new PluginSupervisor(runtime);
     const started = await supervisor.start([{ definition: old }]);
-    assert.deepEqual(started.running, [oldManifest.plugin_id]);
+    assert.deepEqual(started.running, [oldManifest.plugin_uuid]);
     const installed = runtime.list()[0]!;
     oldStorage.set("draft:one", "旧版本可读取的数据");
 
-    const failed = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const failed = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(failed.status, "failed");
     assert.match(failed.message ?? "", /旧私有数据校验失败.*无法读取已保存的旧格式/);
     assert.equal(runtime.get(installed.install_id).version, "1.0.0");
     assert.equal(runtime.get(installed.install_id).state, "running");
-    assert.equal(supervisor.state(oldManifest.plugin_id)?.status, "running");
-    assert.ok(supervisor.contribution(oldManifest.plugin_id));
+    assert.equal(supervisor.state(oldManifest.plugin_uuid)?.status, "running");
+    assert.ok(supervisor.contribution(oldManifest.plugin_uuid));
     assert.equal(oldStorage.get("draft:one"), "旧版本可读取的数据");
     assert.equal(supervisor.upgradeCandidates()[0]?.can_upgrade, true);
 
     allowUpgrade = true;
-    const upgraded = await supervisor.upgrade(oldManifest.plugin_id, target);
+    const upgraded = await supervisor.upgrade(oldManifest.plugin_uuid, target);
     assert.equal(upgraded.status, "running");
     assert.equal(runtime.get(installed.install_id).install_id, installed.install_id);
     assert.equal(runtime.get(installed.install_id).version, "2.0.0");
@@ -317,9 +317,9 @@ test("atomic private storage rejects stale writers across connections without ov
   const file = join(directory, "private.db");
   const firstDb = openPluginTestDatabase(file), secondDb = openTestSqlite(file);
   let permitted = true;
-  const manifest = {plugin_id:"io.molis.work.storage-test",version:"1.0.0",
+  const manifest = {plugin_uuid:"io.molis.work.storage-test",version:"1.0.0",
     permissions:[{permission:"storage:private",reason:"test"}]} as PluginManifest;
-  const context = {plugin_id:manifest.plugin_id,version:manifest.version,install_id:"one",
+  const context = {plugin_id:manifest.plugin_uuid,version:manifest.version,install_id:"one",
     requireGrant(){if(!permitted)throw new Error("revoked");}} as unknown as PluginStartContext;
   try {
     const owner = new SqlitePluginPrivateStorage(firstDb);

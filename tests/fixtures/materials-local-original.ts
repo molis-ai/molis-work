@@ -40,7 +40,7 @@ export function localOriginalProbe(name = "localoriginal", options: { permission
   };
   const route = (route_id: string, method: "GET" | "POST") => ({ route_id, method, path: `/${route_id}`, permission: "storage:private" });
   const definition: PluginDefinition = { manifest: {
-    plugin_id: id, version: options.version ?? "1.0.0", name, kind: "app",
+    plugin_uuid: id, version: options.version ?? "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `local-original-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "本机页面与原始文件测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions,

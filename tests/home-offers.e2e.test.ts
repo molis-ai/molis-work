@@ -28,7 +28,7 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   let writes = 0;
   let releaseOffers!: () => void;
   const offersReady = new Promise<void>(resolve => { releaseOffers = resolve; });
-  const plugin = definePlugin({ manifest: { plugin_id: "com.example.browser-offers", version: "1.0.0", name: "材料标记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.browser-offers", version: "1.0.0", name: "材料标记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-browser-offers" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "处理自己的材料标记" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [offers, write] },
     async start() { return { kind: "app", actions: [{ ...offers, handle: async (_caller, value) => {
@@ -57,10 +57,10 @@ test("RAC-214: Home renders and executes unknown plugin offers and Inbox status 
   store.db.exec("CREATE TABLE fixture_home_tags (id TEXT PRIMARY KEY, tag TEXT NOT NULL, revision INTEGER NOT NULL)");
   store.db.prepare("INSERT INTO fixture_home_tags VALUES (?, '', 1)").run(item.item_id);
   material = { db: store.db, projectId, itemId: item.item_id, entryId: taggedEntry.entry_id };
-  const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_id);
+  const { platform, install: installed } = await grantPartitionFixture(localHost, { project_id: projectId, reference }, plugin.manifest.plugin_uuid);
   // Withdrawn in this project the way switching it off does (revoked, then stopped), so no call starts it again until it is enabled.
-  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_id); await platform.runtime.stop(installed.install_id); };
-  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_id)).status, "running");
+  const withdraw = async () => { platform.supervisor.revoke(plugin.manifest.plugin_uuid); await platform.runtime.stop(installed.install_id); };
+  const restore = async () => assert.equal((await platform.supervisor.enable(plugin.manifest.plugin_uuid)).status, "running");
   // The original Inbox offers and another provider's offer use the same Peek and the same execution gateway.
   const TAG = "[...document.querySelectorAll('[data-home-offer]')].find(button => button.textContent === '标记待核查')";
   const clickTag = async () => click(`[data-home-offer="${await evaluate<string>(`${TAG}.dataset.homeOffer`)}"]`);

@@ -95,12 +95,12 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
   // G2b: so is the Host's settlement port; a settled operation arrives as the host event `host.review.settled@1` (PG-044, S-54).
   let invalidated = 0, refusal: Error | null = null;
   const published: unknown[] = [];
-  const context: PluginStartContext = { install_id: "git-invalidate", installation_generation: "1", provider_id: "git-invalidate", plugin_id: gitManifest.plugin_id, version: gitManifest.version,
+  const context: PluginStartContext = { install_id: "git-invalidate", installation_generation: "1", provider_id: "git-invalidate", plugin_id: gitManifest.plugin_uuid, version: gitManifest.version,
     deployment: "local", grants: gitManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user",
     requireGrant: () => {}, services: {
       ui: { register: () => {}, unregister: () => {}, invalidate: () => { if (refusal) throw refusal; invalidated++; } },
       events: { publish: input => { published.push(input); return { accepted: true, ref: { event_id: `event-${published.length}`, project_id: "project", sequence: published.length,
-        event_type_id: input.event_type_id, type_version: input.type_version, source_plugin_id: gitManifest.plugin_id, source_install_id: "git-invalidate" } }; } },
+        event_type_id: input.event_type_id, type_version: input.type_version, source_plugin_id: gitManifest.plugin_uuid, source_install_id: "git-invalidate" } }; } },
     } };
   const plugin = createGitPlugin();
   assert.ok(gitManifest.events?.subscribes.some(item => item.event_type_id === HOST_REVIEW_SETTLED_EVENT && item.type_version === 1 && item.from_plugin_ids === undefined),
@@ -108,8 +108,8 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
   const contribution = await plugin.start(context);
   const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1,
     source_plugin_id: "io.molis.work.coding", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
-  const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_id,
-    install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_id}`, signal: new AbortController().signal, beforeEffect });
+  const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
+    install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_uuid}`, signal: new AbortController().signal, beforeEffect });
   const stale = new Error("the subscriber's installation is no longer current");
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(invalidated, 0, "starting and idling move nothing: Git keeps no timer that calls it (BL-411)");
@@ -151,7 +151,7 @@ test("BL-379 any person-approved workspace operation makes Git's pages read agai
   assert.ok(gitManifest.permissions.some(item => item.permission === "workspace:read"), "and declares the permission it is broadcast under");
   let invalidated = 0;
   const published: unknown[] = [];
-  const context: PluginStartContext = { install_id: "git-changed", provider_id: "git-changed", plugin_id: gitManifest.plugin_id, version: gitManifest.version,
+  const context: PluginStartContext = { install_id: "git-changed", provider_id: "git-changed", plugin_id: gitManifest.plugin_uuid, version: gitManifest.version,
     deployment: "local", grants: gitManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user",
     requireGrant: () => {}, services: {
       ui: { register: () => {}, unregister: () => {}, invalidate: () => { invalidated++; } },
@@ -161,8 +161,8 @@ test("BL-379 any person-approved workspace operation makes Git's pages read agai
   const payload: HostWorkspaceChangedPayload = { workspace_id: "ws-1", cause: "plugin-operation" };
   const record: PluginEventRecord = { event_id: "host-changed-1", project_id: "project", sequence: 0, event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1,
     source_plugin_id: HOST_EVENT_SOURCE, source_install_id: HOST_EVENT_SOURCE, payload, correlation_id: null, occurred_at: new Date(0).toISOString() };
-  const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_id,
-    install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_id}`, signal: new AbortController().signal, beforeEffect });
+  const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
+    install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_uuid}`, signal: new AbortController().signal, beforeEffect });
   await contribution.onEvent!(record, delivery(() => {}));
   assert.deepEqual([invalidated, published.length], [1, 0], "Git's pages read again; nothing of the operation is Git's to publish");
   const stale = new Error("the subscriber's installation is no longer current");

@@ -51,7 +51,7 @@ export async function proveAuthoringSync(t:TestContext,o:Options):Promise<void>{
  assert.notEqual(verified.directory,build.directory,'explicit continuation must fork the immutable received inputs');
  for(const directory of unit.files[o.itemId]!){const slot=directory.slot.replace(/-settled$/,''),base=slot==='current'?build.directory:slot.startsWith('release-')?restored.releases.find(r=>r.buildId===o.itemId&&r.version===Number(slot.slice(8)))?.directory:build.history[Number(slot.slice(8))]?.directory;assert.ok(base);for(const file of directory.files)assert.deepEqual(readFileSync(join(directory.slot.endsWith('-settled')?base+'.settled':base,file.path)),Buffer.from(file.bytes,'base64'),'local checks must not mutate retained immutable inputs');}
  // Exercise the actual Host's separately opened sync connection while a real preview remains in flight.
- const collection=o.manifest.sync!.collections[0]!,selection={plugin_id:o.manifest.plugin_id,publisher_id:o.manifest.publisher.publisher_id,publisher_signature:o.manifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
+ const collection=o.manifest.sync!.collections[0]!,selection={plugin_id:o.manifest.plugin_uuid,publisher_id:o.manifest.publisher.publisher_id,publisher_signature:o.manifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};
  const previous=process.env.MOLIS_WORK_SYNC_ORIGIN;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';t.after(()=>{if(previous===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previous;});
  const uploads:SyncBlobSource[]=[];
  const download=t.mock.method(globalThis,'fetch',fixedSyncDownload({spaceId:o.space.spaceId,revision:1,selections:[selection]},{key,value:encoded.value,attachments:encoded.blobs.map(({digest,size})=>({digest,size})),revision:100,base:0,operationId:'actual-preview-overwrite'},encoded.blobs,uploads));
@@ -60,8 +60,8 @@ export async function proveAuthoringSync(t:TestContext,o:Options):Promise<void>{
  try{
   let timer:ReturnType<typeof setTimeout>|undefined;try{await Promise.race([call.started,call.settled.then(()=>{throw new Error('real preview settled before the model barrier');}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('real preview model never started')),10000);})]);}finally{if(timer)clearTimeout(timer);}
   const namespace=JSON.stringify([selection.plugin_id,selection.publisher_id,selection.publisher_signature,selection.collection_id,selection.schema_version]);
-  for(let round=0;round<8&&!client.status().collections.find(c=>c.selection.plugin_id===o.manifest.plugin_id)?.conflicts.length;round++)await client.run();
-  assert.equal(client.status().collections.find(c=>c.selection.plugin_id===o.manifest.plugin_id)!.conflicts.length,1);
+  for(let round=0;round<8&&!client.status().collections.find(c=>c.selection.plugin_id===o.manifest.plugin_uuid)?.conflicts.length;round++)await client.run();
+  assert.equal(client.status().collections.find(c=>c.selection.plugin_id===o.manifest.plugin_uuid)!.conflicts.length,1);
   await assert.rejects(()=>client.resolve(namespace,key,'remote',100),{code:'host.sync_execution_busy'});
   assert.equal(o.storage.get(owner.key),raw,'the actual running preview protects the original authoring document');
   call.release();await call.settled;

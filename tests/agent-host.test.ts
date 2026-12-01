@@ -128,7 +128,7 @@ function startInput(roleId: string): AgentStartInput {
 }
 
 const authority = { manifest, authorizedDirectories: [DIRECTORY] };
-const pluginManifest: PluginManifest = { plugin_id: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
+const pluginManifest: PluginManifest = { plugin_uuid: PLUGIN, version: "1.0.0", name: "Fixture", kind: "app",
   publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, agent: manifest };
 

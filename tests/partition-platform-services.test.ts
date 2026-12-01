@@ -220,7 +220,7 @@ const todoDb: PluginDatabaseDeclaration = {
   read_permission: "todo:read",
   write_permission: "todo:write",
 };
-const todoManifest = { plugin_id: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
+const todoManifest = { plugin_uuid: TODO_PLUGIN, databases: { partition: todoDb }, overview_projection: { kinds: ["task"] } } satisfies PartitionDeclarationFields;
 const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", actor_kind: "user", permissions: [], project_id: null } as ActionCallContext;
 const personalAssistant = { ...localPerson, audience: "agent", actor_kind: "runtime", audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
@@ -610,7 +610,7 @@ function evidenceProbe() {
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
-  const manifest: PluginManifest = { plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };

@@ -15,7 +15,7 @@ const PINNED = { level: "pinned", publisher_key_id: FINGERPRINT } as const;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function manifest(pluginId = "com.example.inproc", signature = "inproc-label"): PluginManifest {
-  return { plugin_id: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
+  return { plugin_uuid: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
     publisher: { publisher_id: "inproc", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }

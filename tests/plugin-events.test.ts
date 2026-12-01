@@ -57,7 +57,7 @@ function eventPlugin(input: {
   const publishes = input.publishes ?? [];
   const subscribes = input.subscribes ?? [];
   const manifest: PluginManifest = {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",

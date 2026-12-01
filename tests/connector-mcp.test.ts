@@ -1226,7 +1226,7 @@ function declaredMcpPlugin(serviceId: string, method: PluginMcpMethodDeclaration
   pluginId?: string; publisherId?: string; signature?: string; version?: string;
 } = {}): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_id: identity.pluginId ?? "com.example." + serviceId,
+    plugin_uuid: identity.pluginId ?? "com.example." + serviceId,
     name: "Declared MCP fixture", version: identity.version ?? "1.0.0", kind: "integration",
     publisher: { publisher_id: identity.publisherId ?? "io.example.mcp", signature: identity.signature ?? "fixture-mcp-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }], permissions: [],
@@ -1464,7 +1464,7 @@ test("RAC2879 a new Host MCP declaration runs through directory, setup, authoriz
     const ports = createAgentConnectorPorts(local.home);
     assert.ok(await ports.resolveMcpConnection(connected.connection_id, remote.endpoint));
     assert.equal(remote.stats().callCount, 1);
-    await registry.disable(definition.manifest.plugin_id);
+    await registry.disable(definition.manifest.plugin_uuid);
     await registry.enable(definition);
     const restarted = registry.mcpOwner(serviceId)!;
     assert.equal(restarted.install_id, source.install_id);
@@ -1538,10 +1538,10 @@ test("RAC2882 an authorization cannot commit after source ABA, owner, endpoint, 
         const completion = host.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin });
         const refusal = assert.rejects(completion, { code: "connector.mcp.configuration" });
         await entered.promise;
-        await registry.disable(definition.manifest.plugin_id);
+        await registry.disable(definition.manifest.plugin_uuid);
         const changed: PluginMcpMethodDeclaration = { ...method, ...(change === "endpoint" ? { endpoint: remote.endpoint + "/changed" } : {}),
           ...(change === "auth" ? { auth: "either" as const } : {}), ...(change === "registration" ? { registration: "manual" as const } : {}) };
-        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "com.example.other-owner" : definition.manifest.plugin_id, version: change === "reenable" ? "1.0.0" : "1.1.0" }));
+        await registry.enable(declaredMcpPlugin("source-race", changed, { pluginId: change === "owner" ? "com.example.other-owner" : definition.manifest.plugin_uuid, version: change === "reenable" ? "1.0.0" : "1.1.0" }));
         if (change === "reenable") {
           assert.equal(registry.mcpOwner("source-race")!.install_id, original.install_id);
           assert.notEqual(registry.mcpOwner("source-race")!.installation_generation, original.installation_generation);
@@ -1582,7 +1582,7 @@ test("RAC2882 a refresh retains its original source generation and cannot overwr
     const operation = host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "never dispatched" });
     const refused = assert.rejects(operation, { code: "connector.mcp.configuration" });
     await entered.promise;
-    await registry.disable(definition.manifest.plugin_id); await registry.enable(definition);
+    await registry.disable(definition.manifest.plugin_uuid); await registry.enable(definition);
     release.resolve(); await refused;
     assert.deepEqual(withConnectorConnections(temp, store => store.require(connected.connectionId)), before);
     assert.deepEqual(withConnectorProtocols(temp, store => store.get(connected.connectionId)), config);
@@ -1623,7 +1623,7 @@ test("RAC2882 held MCP results recheck their source at release; an unchanged res
         assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
         for (const name of ["oauth", "access", "client"]) assert.equal(connectorProtocolSecrets(local.home, pending.sessionId).get(name), null);
         if (change !== "unchanged") {
-          await registry.disable(definition.manifest.plugin_id);
+          await registry.disable(definition.manifest.plugin_uuid);
           await registry.enable(declaredMcpPlugin("held-source", { ...method, ...(change === "auth" ? { auth: "either" as const } : {}) }, { version: change === "auth" ? "1.1.0" : "1.0.0" }));
         }
         const decision = { authorization_id: plan.authorization_id, intent_revision: "t068-latest", decision: "retain" };
@@ -1668,13 +1668,13 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
           const { source: _removed, ...withoutPin } = config;
           withConnectorProtocols(temp, store => store.save(withoutPin));
         } else {
-          await registry.disable(definition.manifest.plugin_id);
+          await registry.disable(definition.manifest.plugin_uuid);
           const changed: PluginMcpMethodDeclaration = { ...method,
             ...(change === "auth" ? { auth: "bearer" as const } : {}),
             ...(change === "registration" ? { registration: "manual" as const } : {}),
             ...(change === "pattern" ? { endpoint_pattern: { source: "^https://stable-source\\.example\\.test/mcp$", flags: "iu" as const } } : {}) };
           await registry.enable(declaredMcpPlugin("stable-source", changed, {
-            pluginId: change === "owner" ? "com.example.new-source" : definition.manifest.plugin_id,
+            pluginId: change === "owner" ? "com.example.new-source" : definition.manifest.plugin_uuid,
             publisherId: change === "publisher" ? "io.example.new-publisher" : definition.manifest.publisher.publisher_id,
             signature: change === "signature" ? "changed-source-signature" : definition.manifest.publisher.signature, version: "1.1.0",
           }));

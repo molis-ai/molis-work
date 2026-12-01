@@ -57,7 +57,7 @@ function notePlugin() {
       commands: { accept: { id: row.id, version: row.revision, text: row.body } } } satisfies TrustedReviewOffer;
     return mapOffer ? mapOffer(offer) : offer;
   });
-  const manifest: PluginManifest = { plugin_id: pluginId, version: "1.0.0",
+  const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0",
     name: "Approval notes", kind: "app", publisher: { publisher_id: "example", signature: "approval-notes-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [{ permission, reason: "Read and update the original note" }],
     capabilities: { provides: [], consumes: [] }, actions: [apply.definition, reader.definition], ui: { contributions: [] }, artifacts: { produces: [], consumes: [] },
@@ -294,7 +294,7 @@ function signedNotesReview() {
         row: { table: "fixture_review_notes", id_column: "id", version_column: "revision" } },
       input: command, output: flag, errors: [], effects: { projectDatabase: ["write"] }, examples: [{ input: offer.commands.accept, output: true }],
     });
-    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_id, publisher: manifest.publisher,
+    Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, publisher: manifest.publisher,
       name: manifest.name, version: manifest.version, presentation: false, contract,
       projectDatabase: { version: 1, schema: "CREATE TABLE fixture_review_notes (id TEXT PRIMARY KEY, body TEXT, revision INTEGER, accepted TEXT); CREATE TABLE fixture_review_audit (id TEXT);" } }));
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(contract);

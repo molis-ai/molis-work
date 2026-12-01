@@ -27,7 +27,7 @@ const LOCAL: SandboxEffects = { materials: ["fetch_local"] }, ORIGINAL: SandboxE
 const PART = 256 * 1024;
 const PERMISSIONS = ["storage:private", "materials:read", "materials:fetch_local", "materials:original"];
 const manifest: PluginManifest = {
-  plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox local and original probe", kind: "app",
+  plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Sandbox local and original probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxlocaloriginal" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: PERMISSIONS.map(permission => ({ permission, reason: "probe" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

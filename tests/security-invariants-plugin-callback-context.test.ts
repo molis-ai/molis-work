@@ -20,7 +20,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
   const seen: ActionCallContext[] = [], registrations: ActionProviderRegistration[] = [];
   const capture = (view: ActionCallContext): true => { seen.push(view); return true; };
   const definition: PluginDefinition = {
-    manifest: { plugin_id: pluginId, version: "1.0.0", name: "Callback context", kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Callback context", kind: "app",
       publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action], action_scenes: [scene] },

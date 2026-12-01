@@ -44,7 +44,7 @@ function readLocaleFile(manifest: PluginLocaleManifest, locale: string, read: Pl
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
     ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
-    ...(parsed.value.owner === manifest.plugin_id ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_id 是 ${manifest.plugin_id}`, `把 owner 改成 ${manifest.plugin_id}`)]),
+    ...(parsed.value.owner === manifest.plugin_uuid ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_id 是 ${manifest.plugin_uuid}`, `把 owner 改成 ${manifest.plugin_uuid}`)]),
     ...directoryPackProblems(manifest, parsed.value, file),
   ];
   return { pack: problems.length > 0 ? null : parsed.value, problems };
@@ -94,7 +94,7 @@ export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginL
   const loaded = new Map<string, UiLocalePack | null>();
   const found: LocaleSetProblem[] = [];
   return {
-    owner: manifest.plugin_id,
+    owner: manifest.plugin_uuid,
     default: declared.default,
     available: declared.available,
     pack(locale) {

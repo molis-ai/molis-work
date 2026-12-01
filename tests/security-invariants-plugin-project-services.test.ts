@@ -78,7 +78,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" },
       which: { type: "string" }, subject: { type: "string" }, target_owner: { type: "string" }, target_id: { type: "string" }, entry_id: { type: "string" },
       status: { enum: ["open", "in_progress", "done", "dismissed"] }, revision: { type: "integer" } } }, output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_id: id, version: "1.0.0", name: id, kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, ...grants].map(permission => ({ permission, reason: "写自己的数据" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
@@ -365,7 +365,7 @@ test("S-68 ATTN-OWNER-08 the real Feed/Inbox read chain and Goals reconcile stay
   const subjectDefinition = inboxManifest.actions!.find(definition => definition.capability_id === subjectAction.capability_id)!;
   assert.ok(subjectDefinition);
   const inbox = new ActionService(), stop = inbox.registerProvider({
-    provider: { provider_id: inboxManifest.plugin_id, plugin_id: inboxManifest.plugin_id, project_id: DEMO_PROJECT_ID, title: "Inbox", kind: "plugin" },
+    provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid, project_id: DEMO_PROJECT_ID, title: "Inbox", kind: "plugin" },
     definitions: [subjectDefinition], handlers: [subjectAction],
   });
   t.after(stop);

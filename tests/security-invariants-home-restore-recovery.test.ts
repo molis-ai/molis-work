@@ -227,7 +227,7 @@ test("S-12 AP-05 committed restore recovery rejects orphan partition libraries a
     return created;
   });
   const todoLib = openPartitionPluginLibrary(
-    partitionPluginScope(f.home, project.project_id, todoManifest.plugin_id, installIdentity(todoManifest)),
+    partitionPluginScope(f.home, project.project_id, todoManifest.plugin_uuid, installIdentity(todoManifest)),
     f.home,
     todoManifest.databases!.partition!,
   );

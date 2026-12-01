@@ -255,17 +255,17 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
         if (contribution?.kind !== "app") return real;
         return { ...contribution, views: contribution.views?.map(view => ({ ...view, render: (request: Parameters<typeof view.render>[0]) => {
           seen.push({ pluginId, surface: request.surface, page: Boolean(request.model.page) });
-          if (pluginId === codingManifest.plugin_id && request.surface === "workbench") {
+          if (pluginId === codingManifest.plugin_uuid && request.surface === "workbench") {
             request.model.page?.publish({ title: "Actual owner" });
             if (fail) throw new Error("main render failed after publication");
           }
           return view.render(request);
         } })) };
       });
-      const result = renderProjectRuntimeStages(wrapped, store, { shown: SHOWN, drawn: [], page_owner: codingManifest.plugin_id,
+      const result = renderProjectRuntimeStages(wrapped, store, { shown: SHOWN, drawn: [], page_owner: codingManifest.plugin_uuid,
         model: () => ({ ...model()(), page: { publish() { assert.fail("caller-supplied publisher escaped"); } } }) });
-      assert.ok(seen.some(entry => entry.pluginId !== codingManifest.plugin_id && entry.surface !== "workbench"), "real nested surfaces were drawn");
-      assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_id).every(entry => !entry.page), "neither foreign embedded nor foreign main surfaces receive the publisher");
+      assert.ok(seen.some(entry => entry.pluginId !== codingManifest.plugin_uuid && entry.surface !== "workbench"), "real nested surfaces were drawn");
+      assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "neither foreign embedded nor foreign main surfaces receive the publisher");
       if (fail) {
         assert.equal(result.page, undefined);
         assert.ok(result.unavailable.some(entry => entry.surface === "coding"));

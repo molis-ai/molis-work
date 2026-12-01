@@ -208,7 +208,7 @@ function sourceConnections(connections: CallConnectionsPort, manifest: PluginMan
   const integration = manifest.integrations![0]!, service = manifest.connection_services!.find(item => item.service_id === integration.service_id)!;
   return (binding, control) => binding.connection_id !== null && !context.grants.includes(PLUGIN_CONNECTIONS_PERMISSION)
     ? refuseConnections() : createCallConnectionsClient(connections,
-      { plugin_id: manifest.plugin_id, install_id: context.install_id, service_id: service.service_id, connection_id: binding.connection_id, ...(service.origins ? { origins: service.origins } : {}) },
+      { plugin_id: manifest.plugin_uuid, install_id: context.install_id, service_id: service.service_id, connection_id: binding.connection_id, ...(service.origins ? { origins: service.origins } : {}) },
       SANDBOX_INTEGRATION_SOURCE_SLOT, { signal: control.signal,
         current: () => { control.current(); live(); }, beforeEffect: async () => { await control.beforeEffect(); control.current(); live(); } });
 }

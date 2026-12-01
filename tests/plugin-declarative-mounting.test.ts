@@ -40,7 +40,7 @@ function manifestFor(input: {
   permissions?: string[];
 }): PluginManifest {
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.name,
     kind: "app",
@@ -69,7 +69,7 @@ function definitionFor(
     async start() {
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: (manifest.ui.views ?? []).map((item) => view(manifest.plugin_id, item.view_id)),
+        views: (manifest.ui.views ?? []).map((item) => view(manifest.plugin_uuid, item.view_id)),
         ...(manifest.routes
           ? {
             routes: manifest.routes.map((route) => ({

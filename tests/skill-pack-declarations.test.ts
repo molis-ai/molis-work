@@ -77,7 +77,7 @@ test("SKC-01: a plugin with only declarations parses, without entrypoints, and t
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"] }, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } }));
   const read = parseContentPackage(contentPackage());
   assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
-  assert.equal(read.manifest.plugin_id, "io.molis.work.meeting-skills");
+  assert.equal(read.manifest.plugin_uuid, "io.molis.work.meeting-skills");
 });
 
 test("FSS-53 SKC-03 content language files must match the signed package declarations exactly", () => {

@@ -192,7 +192,7 @@ export function activeSkillScenePlugins(
   for (const entry of shippedParts()) {
     const scene = entry.manifest.memory_scene;
     if (!isPluginSceneName(scene) || scenes.has(scene)) continue;
-    const live = installations.find(item => item.record.publisher_trust === "host" && item.record.plugin_id === entry.manifest.plugin_id
+    const live = installations.find(item => item.record.publisher_trust === "host" && item.record.plugin_id === entry.manifest.plugin_uuid
       && item.record.state === "running" && !item.recoveryCode && item.manifest);
     const manifest = live?.manifest ?? entry.manifest;
     const reader = live?.readLocalePacks?.() ?? registeredBuiltinText(entry.manifest);

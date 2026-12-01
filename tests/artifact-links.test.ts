@@ -18,7 +18,7 @@ import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/pa
 // BL-646 (T-113) they are listed under the Plugin that declares the link kind, named by that Plugin, never all as Goals.
 const projectId = "links-project";
 const person: ActionCallContext = { actor_id: "web-user", audience: "user", project_id: projectId, permissions: ["artifacts:read", "goals:read"] };
-const GOALS = goalsManifest.plugin_id;
+const GOALS = goalsManifest.plugin_uuid;
 const goalNames = async (pluginId: string, ids: readonly string[]) =>
   new Map(pluginId === GOALS ? ids.map(id => [id, { title: `Goal ${id}`, open: { surface: "goals", id } }] as const) : []);
 const goalRow = (id: string, role: "input" | "output", proposal: boolean) => ({ id, title: `Goal ${id}`, role, proposal, open: { surface: "goals", id } });

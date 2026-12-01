@@ -42,10 +42,10 @@ test("every bundled Manifest parses and its action declarations raise no problem
   const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => {
     const problems = inspectActionDeclarations(manifest.actions, manifest.action_scenes);
-    return problems.length ? [`${manifest.plugin_id}: ${problems.join(SEPARATOR)}`] : [];
+    return problems.length ? [`${manifest.plugin_uuid}: ${problems.join(SEPARATOR)}`] : [];
   });
   assert.deepEqual(failures, []);
-  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_id}: ${verdict}`] : []; }), []);
+  assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   // The sweep means something only while the bundled set exercises every kind of declaration the rules check.
   for (const field of ["actions", "action_scenes", "agent", "methods", "ports", "events"] as const) {
     assert.ok(manifests.some(manifest => manifest[field] !== undefined && (!Array.isArray(manifest[field]) || manifest[field].length > 0)), `no bundled Manifest declares ${field}`);
@@ -666,7 +666,7 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
       parsePluginManifest(entry.manifest);
       return [];
     } catch (error) {
-      return [`${entry.manifest.plugin_id}: ${(error as Error).message}`];
+      return [`${entry.manifest.plugin_uuid}: ${(error as Error).message}`];
     }
   });
   assert.deepEqual(failures, []);
@@ -677,6 +677,6 @@ test("every Manifest in the built-in catalog has the product version", () => {
   const product = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
   assert.ok(BUILTIN_PLUGIN_CATALOG.length > 0);
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
-    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_id);
+    assert.equal(entry.manifest.version, product.version, entry.manifest.plugin_uuid);
   }
 });

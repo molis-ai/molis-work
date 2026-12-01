@@ -157,7 +157,7 @@ type PreviewOwner = { project_id: string; actor_id: string };
 type InstallAuthority = Pick<ActionExecutionContext, 'beforeEffect' | 'signal' | 'assert_authority_current'> & { locale?: string };
 
 function incompatibleGeneration(rows: readonly InstalledPluginEntry[], manifest: PluginManifest): string | undefined {
-  const old = rows.find(({ record }) => record.plugin_id === manifest.plugin_id && record.publisher_signature === manifest.publisher.signature
+  const old = rows.find(({ record }) => record.plugin_id === manifest.plugin_uuid && record.publisher_signature === manifest.publisher.signature
     && record.state === 'uninstalled' && !isPendingUninstall(record))?.record;
   return old && keptDataRefusal(old, manifest, false, false) ? old.installation_generation : undefined;
 }
@@ -255,12 +255,12 @@ function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly 
 }
 
 function checkExistingInstall(entries: readonly InstalledPluginEntry[], manifest: KeptSandboxPackage['manifest'], keyId: string, inHome: boolean): InstalledPluginEntry | undefined {
-  const present = entries.find(item => item.record.plugin_id === manifest.plugin_id && (!inHome || item.record.publisher_trust === 'pinned'));
+  const present = entries.find(item => item.record.plugin_id === manifest.plugin_uuid && (!inHome || item.record.publisher_trust === 'pinned'));
   if (present && isPendingUninstall(present.record)) throw pluginErrors.uninstall_cleanup_pending('上次卸载还没有清理完：请先在设置里重试卸载，再安装');
   if (present && present.record.publisher_signature !== keyId) {
     throw pluginErrors.definition_conflict(`这个插件已经由另一个发布者装进了${inHome ? ' Home' : '这个项目'}，两边不能互相替换：先卸载，再装`);
   }
-  assertIdPathFree(manifest.plugin_id, keyId, entries);
+  assertIdPathFree(manifest.plugin_uuid, keyId, entries);
   // A Skill pack is never refused as an upgrade: what is not one replaces the installed pack (user decision 2026-11-28, `isSkillPackReplacement`).
   if (present && manifest.kind !== 'content') {
     assertUpgradeOf(manifest, present.record.version);
@@ -284,7 +284,7 @@ export class PluginInstallService {
     const view = (manifest: PluginManifest, key_id: string, localePacks: KeptPackage['localePacks']): BundledPluginView => {
       const pin = pins.find(item => item.key_id === key_id);
       const { name, summary } = projectDirectoryWords(manifest, localePacks && locale ? directoryWordResolver(localePacks, locale) : undefined);
-      return { plugin_id: manifest.plugin_id, version: manifest.version, name, summary: summary ?? null,
+      return { plugin_id: manifest.plugin_uuid, version: manifest.version, name, summary: summary ?? null,
         runtime_scope: scopeOf(manifest), publisher: { publisher_id: manifest.publisher.publisher_id, key_id, pinned_label: pin?.label ?? null, revoked: Boolean(pin?.revoked_at) } };
     };
     // A draft is this Home's to sign: it is listed only where this Host can sign one, under the identity it would be signed with.
@@ -303,7 +303,7 @@ export class PluginInstallService {
   private async bundledBundle(reference: { plugin_id: string; version: string }, caller?: InstallAuthority): Promise<unknown> {
     if (!this.ports.bundledDirectory) throw pluginErrors.definition_missing('这个安装包没有随包带上的插件');
     const { packages, drafts, refused } = await readBundledPackages(this.ports.bundledDirectory);
-    const found = packages.find(item => item.manifest.plugin_id === reference.plugin_id) ?? (this.ports.localSigner ? drafts.find(item => item.manifest.plugin_id === reference.plugin_id) : undefined);
+    const found = packages.find(item => item.manifest.plugin_uuid === reference.plugin_id) ?? (this.ports.localSigner ? drafts.find(item => item.manifest.plugin_uuid === reference.plugin_id) : undefined);
     if (!found) throw refused.find(item => item.file === `${reference.plugin_id}.json` || item.file === `${reference.plugin_id}.draft.json`)?.error ?? pluginErrors.definition_missing(`这个安装包没有随包带上 ${reference.plugin_id}`);
     const { version } = found.manifest;
     if (version !== reference.version) throw pluginErrors.definition_missing(`随包带上的 ${reference.plugin_id} 是 ${version}，不是 ${reference.version}：请重新打开列表`);
@@ -328,15 +328,15 @@ export class PluginInstallService {
     await this.assertIntegrationsFree(manifest);
     const releaseIds = this.ports.bundledDirectory && this.ports.bundledDirectory !== bundledPackagesDirectory()
       ? releasePackageIds(this.ports.bundledDirectory) : RELEASE_PACKAGE_IDS;
-    assertNotHostId(manifest.plugin_id, 'bundled' in input, releaseIds);
-    const rows = await this.ports.installed(who.project_id, manifest.plugin_id);
+    assertNotHostId(manifest.plugin_uuid, 'bundled' in input, releaseIds);
+    const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const kept = { home: undefined, project: incompatibleGeneration(rows, manifest) };
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));
-    const current = rows.find(({ record }) => record.plugin_id === manifest.plugin_id && record.publisher_signature === manifest.publisher.signature && record.state !== 'uninstalled');
+    const current = rows.find(({ record }) => record.plugin_id === manifest.plugin_uuid && record.publisher_signature === manifest.publisher.signature && record.state !== 'uninstalled');
     // Only an upgrade has bodies to compare: any other package is refused at the confirmation (S-84), even when the kept one is gone. A Skill
     // pack replaces the installed one, so its Skills are compared with the installed pack's whatever the versions (user decision 2026-11-28).
     const skillPack = manifest.kind === 'content';
-    const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_id, manifest.publisher.signature, current.record.version).packaged : undefined;
+    const installed = current && (skillPack || !upgradeRefusal(manifest, current.record.version)) ? this.ports.packages.load(manifest.plugin_uuid, manifest.publisher.signature, current.record.version).packaged : undefined;
     const skills = skillInstallPreviews(pkg, installed, !skillPack), agent_bodies = rolePreviews('agentBodies' in pkg ? pkg.agentBodies : [], installed && (installed.agentBodies ?? []));
     const locale = caller?.locale ?? activeLocale();
     const resolve = manifestWordResolver(pkg.localePacks, locale);
@@ -363,14 +363,14 @@ export class PluginInstallService {
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
     const pin = this.assertPublisherStanding(key_id);
-    const word = connectorWords(manifest.plugin_id, pkg.localePacks);
+    const word = connectorWords(manifest.plugin_uuid, pkg.localePacks);
     const preview_id = randomUUID();
-    const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_id) ?? [] : [];
+    const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_uuid) ?? [] : [];
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(agent_bodies.length ? { agent_bodies } : {}), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}),
       effects: pkg.permissions, publisher: { key_id, pinned_label: pin?.label ?? null, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       ...(refs.length ? { secrets: refs.map(name => ({ name, saved: saved.includes(name) })) } : {}),
-      preview: { plugin_id: manifest.plugin_id, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: pin !== undefined,
+      preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: pin !== undefined,
         permissions: permissionViews(
           manifest,
           sandboxProjectedPermissions(manifest, pkg.permissions, 'contract' in pkg ? pkg.contract.permission_reasons : undefined),
@@ -529,7 +529,7 @@ export class PluginInstallService {
         await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
       });
-      const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_id, version: held.pkg.manifest.version, publisher_key_id: key_id };
+      const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };
       if (preExposeErrors.length) {
         hostLog.warn("plugins", "retained_cleanup_incomplete", preExposeErrors.length === 1 ? preExposeErrors[0] : new AggregateError(preExposeErrors, "部分旧数据未能删除"));
         installed.retained_cleanup_incomplete = true;

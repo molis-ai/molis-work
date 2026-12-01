@@ -52,7 +52,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
  * Declarative placement for the built-in Goals plugin (`project_runtime` via Plugin Runtime).
  */
 export const goalsManifest: PluginManifest = {
-  plugin_id: GOALS_PLUGIN_ID,
+  plugin_uuid: GOALS_PLUGIN_ID,
   version: "0.1.0",
   name: "Goals",
   summary: "确定目标，推进工作，留下结果。", summary_text: { key: "goals.directory.summary" },

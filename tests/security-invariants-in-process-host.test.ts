@@ -31,7 +31,7 @@ test("RAC-996 S-75 the project's and the Home's Runtime run the Host's fixtures 
 
   for (const [where, platform, definition] of [["Home", homePlatform, otherHome.definition], ["project", projectPlatform, other.project]] as const) {
     assert.throws(() => platform.runtime.install({ definition, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), denied, `${where}: a definition the Host was not given`);
-    assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === definition.manifest.plugin_id), [], `${where}: nothing of it was installed`);
+    assert.deepEqual(platform.runtime.list().filter(record => record.plugin_id === definition.manifest.plugin_uuid), [], `${where}: nothing of it was installed`);
   }
   // Being the same plugin by name is not being the fixture: a copy of a fixture's definition is another object.
   assert.throws(() => projectPlatform.runtime.install({ definition: { ...given.project }, deployment: "local", grants: [], trust: UNSIGNED_TRUST }), denied);

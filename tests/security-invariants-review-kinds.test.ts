@@ -34,7 +34,7 @@ const pluginId = (name: string) => `com.example.${name}`;
 
 /** A Manifest declaring each kind its `review:` permissions name, unless `declare` is false. */
 function kindManifest(name: string, permissions: PluginManifest["permissions"], declare = true): PluginManifest {
-  return { plugin_id: pluginId(name), version: "1.0.0", name, kind: "app",
+  return { plugin_uuid: pluginId(name), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions, capabilities: { provides: [], consumes: [gitActions.writersPrepare.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...(declare ? declaredReviews(name, permissions) : {}) };

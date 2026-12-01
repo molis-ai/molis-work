@@ -61,7 +61,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
   const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
-  const definition: PluginDefinition = { manifest: { plugin_id: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: `com.example.${name}`, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },
@@ -73,7 +73,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
     assert.ok(found, `${name} has started${projectId ? ` in ${projectId}` : ""}`);
     return found;
   };
-  return { id: definition.manifest.plugin_id, definition, held, context, actions: (projectId?: string) => context(projectId).services!.actions! };
+  return { id: definition.manifest.plugin_uuid, definition, held, context, actions: (projectId?: string) => context(projectId).services!.actions! };
 }
 
 export type CallerPlugin = ReturnType<typeof callerPlugin>;

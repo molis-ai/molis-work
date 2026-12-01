@@ -310,7 +310,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
   return signedPackage(publisher, (files: PackageFiles, manifest: PluginManifest) => {
     const contract: SandboxPluginContract = {
       version: 1,
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       revision: "standing-v1",
       scenes: [{ id: "proofread", title: "Notebook proofreading", description: "Choose an editorial next step", trigger: "When the writer requests a review",
         instructions: "Choose revise if the note needs corrections", subject_kind: "sandbox_card", options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] }],
@@ -406,7 +406,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
       pages: [{ id: "home", title: "沙箱样例", regions: [{ id: "main", title: "主区", operationIds: ["artifact.save"] }] }],
     };
     Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_id, name: "Signed Sandbox Standing", version: manifest.version,
+      pluginId: manifest.plugin_uuid, name: "Signed Sandbox Standing", version: manifest.version,
       publisher: manifest.publisher, presentation: false, effects: effectsFromContract(contract), contract,
     }));
     const parts: PluginComponentPlan[] = [
@@ -422,7 +422,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     files[SANDBOX_PACKAGE_FILES.entrypoint] = SANDBOX_CODE;
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
     files["locales/en.json"] = JSON.stringify({
-      format_version: 1, owner: manifest.plugin_id, locale: "en",
+      format_version: 1, owner: manifest.plugin_uuid, locale: "en",
       messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
@@ -677,7 +677,7 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
     const tab = await browser.page(), api = prefix + "/api/platform/characters/roles";
     const readRoles = async () => await (await f.request(api)).json() as CharacterRoleCatalog;
     for (const [bundle, role] of [[ordinary, sampleRole], [distributed, studioRole]] as const) {
-      const pluginId = bundle.payload.manifest.plugin_id;
+      const pluginId = bundle.payload.manifest.plugin_uuid;
       assert.ok(!pluginId.startsWith("io.molis.work."), `${pluginId} is not under the Host's reserved prefix`);
       const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
       await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example publisher" });

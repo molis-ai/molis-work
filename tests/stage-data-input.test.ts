@@ -199,7 +199,7 @@ for (const name of ["actor_id", "project_id", "install_id", "idempotency_key", "
 
 test("RAC-2681 ordinary declared parameters reach the real stage model through the Host projection", () => {
   const { registration, manifest } = registrationNaming(["task_id", "tab"]);
-  assert.equal(parsePluginManifest(manifest).plugin_id, manifest.plugin_id);
+  assert.equal(parsePluginManifest(manifest).plugin_uuid, manifest.plugin_uuid);
   const match = matchDeclaredPageRoute([manifest], "/tasks/t1", new URLSearchParams("tab=files&actor_id=untrusted"));
   const stage_request = declaredStageRequests(["schedule"], match, [registration]);
   assert.deepEqual(stage_request, { schedule: { task_id: "t1", tab: "files" } });

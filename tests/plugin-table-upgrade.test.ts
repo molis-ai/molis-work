@@ -22,7 +22,7 @@ const plugin = (name: string, version: number, upgrades?: Parameters<typeof decl
 const GOOD = plugin("good", 1), BAD = plugin("bad", 1);
 const GOOD_V2 = plugin("good", 2, [{ from: 1, sql: "ALTER TABLE good_notes ADD COLUMN tag TEXT; UPDATE good_notes SET tag = upper(body);" }]);
 const BAD_V2 = plugin("bad", 2, [{ from: 1, sql: "ALTER TABLE bad_notes ADD COLUMN tag TEXT; UPDATE bad_notes SET tag = body; DELETE FROM project_root;" }]);
-const BAD_TABLES = ["bad_notes", ledgerRow(BAD.plugin_id)];
+const BAD_TABLES = ["bad_notes", ledgerRow(BAD.plugin_uuid)];
 
 /** A Home with one project whose library has both plugins' tables at v1, each with rows. */
 function home(t: TestContext) {
@@ -67,7 +67,7 @@ test("UPG1-10 the platform's step goes through, one plugin's fails: that plugin 
   const after = state(file);
   assert.deepEqual(mineOf(after, BAD_TABLES), mineOf(before, BAD_TABLES), "every table of the plugin that failed: its rows and its structure, word for word");
   assert.ok(after.schema.has("table:platform_extra"), "the platform's tables are the new version");
-  assert.deepEqual(opened(file, [GOOD_V2, BAD_V2]), { [GOOD.plugin_id]: "ok", [BAD.plugin_id]: "plugin.project_database.version_mismatch" }, "only the plugin that failed stops");
+  assert.deepEqual(opened(file, [GOOD_V2, BAD_V2]), { [GOOD.plugin_uuid]: "ok", [BAD.plugin_uuid]: "plugin.project_database.version_mismatch" }, "only the plugin that failed stops");
   assert.equal(report.stamped, false, "a failed unit leaves no stamp");
   const recorded = readFileSync(ledgerFile(root), "utf8");
   assert.ok(!recorded.includes("as it was"), "the record keeps the code and the reason, never a row");
@@ -89,7 +89,7 @@ test("UPG1-10 a plugin's tables newer than this build are left as they are, and 
   useDescriptors(t, platform());
   round(root, lock, file);
   const db = openSqliteConnection(file);
-  try { db.exec(`UPDATE plugin_project_databases SET version = 3 WHERE plugin_id = '${GOOD.plugin_id}'`); }
+  try { db.exec(`UPDATE plugin_project_databases SET version = 3 WHERE plugin_id = '${GOOD.plugin_uuid}'`); }
   finally { db.close(); }
   const before = state(file);
   useDescriptors(t, pluginTablesDescriptor(newer, library));

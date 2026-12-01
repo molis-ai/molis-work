@@ -22,7 +22,7 @@ export const tracking = (table: string, schemaVersion = 1): NonNullable<PluginMa
 /** A plugin of the Host's own build, as far as its tables go: the Manifest's database, and nothing it would run. */
 export function probeManifest(project: PluginDatabaseDeclaration, options: { readonly id?: string; readonly sync?: PluginManifest["sync"]; readonly home?: PluginDatabaseDeclaration } = {}): PluginManifest {
   const id = options.id ?? PROBE_ID;
-  return { plugin_id: id, version: `1.0.${project.version}`, name: id, kind: "app",
+  return { plugin_uuid: id, version: `1.0.${project.version}`, name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { project, ...(options.home ? { home: options.home } : {}) }, ...(options.sync ? { sync: options.sync } : {}) };
@@ -60,7 +60,7 @@ export function upgradeCode(db: SqliteDatabase, manifest: PluginManifest): strin
 
 /** How the plugin's own tables stand when the library opens: `ok`, or the refusal that stops only it. */
 export function openCode(db: SqliteDatabase, file: string, manifest: PluginManifest): string {
-  const outcome = openProjectPluginDatabases(db, file, [manifest]).get(manifest.plugin_id);
+  const outcome = openProjectPluginDatabases(db, file, [manifest]).get(manifest.plugin_uuid);
   return outcome && "error" in outcome ? String((outcome.error as { code?: unknown }).code) : "ok";
 }
 

@@ -60,7 +60,7 @@ function portPlugin(input: {
   const inputs = input.inputs ?? [];
   const outputs = input.outputs ?? [];
   const manifest: PluginManifest = {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",

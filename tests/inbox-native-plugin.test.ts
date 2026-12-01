@@ -401,7 +401,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   let failure: Error | undefined, allMissing = false;
   let reached: ReadonlySet<string> | undefined;
   const service = new ActionService();
-  const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_id, plugin_id: inboxManifest.plugin_id, kind: "plugin", title: "Inbox", project_id: "owner-stage" }, definitions: INBOX_ACTIONS,
+  const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid, kind: "plugin", title: "Inbox", project_id: "owner-stage" }, definitions: INBOX_ACTIONS,
     handlers: createInboxActionHandlers({ listEntries: () => records, setStatus: () => { throw new Error("No write belongs to a stage read"); },
       stageSubjects: async entries => { if (failure) throw failure; return entries.map(entry => ({ entry_id: entry.entry_id, title: !allMissing && entry.entry_id === "present" ? "Readable owner item" : null, source_label: "Feed" })); },
       readJudgment: () => ({ function_key: null, functions: [], summary: { name: null, enabled: false, available: false, reason: "尚未绑定规则" } }),

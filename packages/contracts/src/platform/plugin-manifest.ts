@@ -186,7 +186,7 @@ export interface PluginManifest {
   demo_seed?: { capability_id: string; version: number };
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
-  plugin_id: string;
+  plugin_uuid: string;
   version: string;
   name: string;
   /** The displayed Manifest name. Each view's own title is independent. Without usable words, show `name`. */

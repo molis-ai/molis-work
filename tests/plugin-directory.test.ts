@@ -160,10 +160,10 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), home: null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const builtin = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "pages")!;
-  const pluginId = builtin.manifest.plugin_id;
+  const pluginId = builtin.manifest.plugin_uuid;
   const station = startingStation("publisher-notes", "Other note", { title: "Start other publisher", hint: "Keep this publisher's surface" });
   const definition: PluginDefinition = {
-    manifest: { plugin_id: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Other publisher", kind: "app",
       publisher: { publisher_id: "directory-fixture", signature: "different-publisher-signature" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: "Other publisher", icon: "note", group: "make" }] } },
@@ -282,7 +282,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
   const pluginId = "com.example.directory-fixture";
   const station = startingStation("directory-notes", "笔记", { title: "写一条笔记", hint: "先写下来。" });
   const definition = (name: string): PluginDefinition => admit({
-    manifest: { plugin_id: pluginId, version: "1.0.0", name, kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
       publisher: { publisher_id: "example", signature: "plugin-directory" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", group: "make", accepts_objects: true }] } },
@@ -330,7 +330,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
   const blockedId = "com.example.directory-blocked", siblingId = "com.example.directory-sibling", starts: string[] = [];
   const stations = new Map([blockedId, siblingId].map(id => [id, startingStation(id.split(".").pop()!, "Note", { title: `Start ${id}`, hint: "An actual Runtime entry" })]));
   const definition = (pluginId: string, missing = false): PluginDefinition => ({
-    manifest: { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
       publisher: { publisher_id: "directory-fixture", signature: pluginId }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: missing ? ["directory.missing.v1"] : [] }, artifacts: { produces: [], consumes: [] },
       ...(missing ? { requires: [{ capability_id: "directory.missing.v1", version: 1, reason: "Directory regression" }] } : {}),

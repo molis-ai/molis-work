@@ -202,7 +202,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
     : {};
   return {
     manifest: {
-      plugin_id: ID, version, name: ID, kind: "app",
+      plugin_uuid: ID, version, name: ID, kind: "app",
       publisher: { publisher_id: "molis", signature: "lifecycle-probe-binding" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
@@ -582,7 +582,7 @@ test("a reinstall of a generated plugin may use an older release; a Host that sh
       ...base,
       manifest: {
         ...base.manifest,
-        plugin_id: signedIdName,
+        plugin_uuid: signedIdName,
         publisher: { publisher_id: "ext", signature: fp },
         ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
       },
@@ -619,13 +619,13 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
   };
-  assert.deepEqual((await boot(v1)).report.running, [v1.manifest.plugin_id]);
+  assert.deepEqual((await boot(v1)).report.running, [v1.manifest.plugin_uuid]);
   const second = await boot(v2);
-  assert.deepEqual(second.report.running, [v2.manifest.plugin_id], "the Host moves the install up with itself");
+  assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the Host moves the install up with itself");
   assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the Host build holds every declared permission");
   const third = await boot(v2);
   assert.deepEqual(third.report.failed, [], "the next start of the same Host version is not a silent grant change");
-  assert.deepEqual(third.report.running, [v2.manifest.plugin_id]);
+  assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
 });
 
 test("a failed upgrade from a crashed install leaves the old code with its own event contract", async () => {

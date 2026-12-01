@@ -69,14 +69,14 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
   const records = [ledger, stage, unknown];
   runWithLocale("en", () => {
     const directory = pluginDirectoryFor(runningPluginDirectory({
-      enabledPluginIds: () => records.map(item => item.plugin_id), state: () => ({ status: "running" }),
-      manifest: id => records.find(item => item.plugin_id === id),
+      enabledPluginIds: () => records.map(item => item.plugin_uuid), state: () => ({ status: "running" }),
+      manifest: id => records.find(item => item.plugin_uuid === id),
     }));
     assert.equal(directory.find(entry => entry.id === LEDGER)?.name, "Publisher’s ledger name");
     assert.equal(railEntries([], directory).find(entry => entry.id === LEDGER)?.label, "导航原名");
     assert.equal(islandEntries([], directory).find(entry => entry.id === LEDGER)?.label, "Original island brand");
     assert.equal(railEntries([], directory).find(entry => entry.id === STAGE)?.label, "Stage publisher title");
-    assert.equal(railEntries([], directory).find(entry => entry.id === unknown.plugin_id)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
+    assert.equal(railEntries([], directory).find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
     assert.ok(!JSON.stringify(directory).includes("title_text"));
   });
   const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ id: "raw", plugin_id: "io.example.raw", name: "  A\u0007B  ", chosen: false, ui: { views: [

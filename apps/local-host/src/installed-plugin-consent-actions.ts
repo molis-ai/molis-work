@@ -77,9 +77,9 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       const subject = consentSubject.defaultWiring(input.port, source, system.signature);
       await caller.beforeEffect();
       assertPluginConsentSettingsEntry(caller);
-      ledger.record({ plugin_id: manifest.plugin_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
+      ledger.record({ plugin_id: manifest.plugin_uuid, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
-      const consent = ledger.consents(manifest.plugin_id).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
+      const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
         && row.publisher_signature === manifest.publisher.signature);
       if (!consent) throw pluginErrors.consent_unknown("同意没有记下");
       consentsChanged();

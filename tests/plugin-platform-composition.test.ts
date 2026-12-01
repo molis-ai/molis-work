@@ -51,7 +51,7 @@ function manifestFor(input: {
   const hasOutputs = (input.outputs ?? []).length > 0;
   const hasInputs = (input.inputs ?? []).length > 0;
   return {
-    plugin_id: input.id,
+    plugin_uuid: input.id,
     version: "1.0.0",
     name: input.id,
     kind: "app",
@@ -118,7 +118,7 @@ function definitionFor(
       onStart?.(context.services);
       const contribution: PluginAppContribution = {
         kind: "app",
-        views: [view(manifest.plugin_id)],
+        views: [view(manifest.plugin_uuid)],
         ...((manifest.events?.subscribes ?? []).length > 0
           ? { onEvent: (event) => { recorder.received.push(event.payload); } }
           : {}),
@@ -132,7 +132,7 @@ function definitionFor(
           ? {
             routes: [{
               route_id: "demo.read",
-              handle: () => ({ status: 200, body: { plugin: manifest.plugin_id } }),
+              handle: () => ({ status: 200, body: { plugin: manifest.plugin_uuid } }),
             }],
           }
           : {}),

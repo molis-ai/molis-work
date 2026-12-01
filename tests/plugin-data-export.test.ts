@@ -50,7 +50,7 @@ function exportablePackage(): PluginPackageBundle {
   return signedPackage(newPublisher(), (files: PackageFiles, manifest: PluginManifest) => {
     const contract: SandboxPluginContract = {
       version: 1,
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       revision: "export-v1",
       entities: [],
       acceptance: [],
@@ -72,7 +72,7 @@ function exportablePackage(): PluginPackageBundle {
       pages: [{ id: "home", title: "导出样例", regions: [{ id: "main", title: "条目", operationIds: ["items.list", "items.add"] }] }],
     };
     Object.assign(manifest, sandboxPluginManifest({
-      pluginId: manifest.plugin_id,
+      pluginId: manifest.plugin_uuid,
       name: "Exportable Notes",
       version: manifest.version,
       publisher: manifest.publisher,
@@ -218,7 +218,7 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
     } finally { db.close(); }
   }
   for (const partition of ["personal", project.project_id]) {
-    const snapshot = await client.invoke(caller, ref(pluginDataActions.export), { plugin_id: imagesManifest.plugin_id, project_id: partition }) as PluginDataExportResult;
+    const snapshot = await client.invoke(caller, ref(pluginDataActions.export), { plugin_id: imagesManifest.plugin_uuid, project_id: partition }) as PluginDataExportResult;
     assert.deepEqual(snapshot.sections.flatMap(section => section.files ?? []).map(file => [file.path, Buffer.from(file.content_base64!, "base64").toString()]),
       [["assets/same-name.png", partition]]);
     const jobs = snapshot.sections.flatMap(section => section.items).find(item =>
@@ -232,5 +232,5 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await rename(libraries, libraries + ".saved");
   await symlink(other, libraries, "dir");
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
-    { plugin_id: imagesManifest.plugin_id, project_id: project.project_id }), { code: "actions.forbidden" });
+    { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
 });

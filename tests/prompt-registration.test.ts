@@ -49,7 +49,7 @@ const DEFINITIONS = BUILTIN_DEFINITIONS;
 const registeredPrompts = () => new Map([
   ...builtinRegistrations().flatMap(owner => owner.prompts.map(prompt => [`${owner.owner_id}/${prompt.prompt_id}`, prompt] as const)),
   ...DEFINITIONS.flatMap(definition => [...definition.instructions ?? [], ...definition.agent_prompts ?? []]
-    .map(prompt => [`${definition.manifest.plugin_id}/${prompt.prompt_id}`, prompt] as const)),
+    .map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),
 ]);
 const registered = () => new Set(registeredPrompts().keys());
 
@@ -180,7 +180,7 @@ test("RAC-194 a Plugin's instructions reach the register through its own definit
   assert.deepEqual(keys.filter((row, index) => keys.indexOf(row) !== index), [], "an instruction is registered once");
   const declared = new Set<string>();
   for (const definition of DEFINITIONS) for (const prompt of definition.instructions ?? []) {
-    assert.equal(prompt.owner_id, definition.manifest.plugin_id, `${key(prompt)} is carried by the definition of another plugin`);
+    assert.equal(prompt.owner_id, definition.manifest.plugin_uuid, `${key(prompt)} is carried by the definition of another plugin`);
     declared.add(key(prompt));
   }
   // The Host lists its own modules' and Plugin Builder's (the platform's, PG-051 Q2).

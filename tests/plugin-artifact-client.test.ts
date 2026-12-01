@@ -20,13 +20,13 @@ import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
-  ({ plugin_id: manifest.plugin_id, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
+  ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
 
 function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = `com.example.${name}`;
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    plugin_id: pluginId, version: "1.0.0", name, kind: "app",
+    plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "fixture", signature: "artifact-author" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [

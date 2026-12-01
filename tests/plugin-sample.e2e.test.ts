@@ -148,8 +148,8 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(typedAuthor.status, 0, typedAuthor.stdout + typedAuthor.stderr);
     rmSync(authorTypes);
     const definition = (await import(pathToFileURL(join(project, "index.mjs")).href)).default as PluginDefinition;
-    assert.equal(definition.manifest.plugin_id, validated.plugin_id);
-    const action = (suffix: string) => definition.manifest.actions!.find(value => value.capability_id === definition.manifest.plugin_id + "." + suffix)!;
+    assert.equal(definition.manifest.plugin_uuid, validated.plugin_id);
+    const action = (suffix: string) => definition.manifest.actions!.find(value => value.capability_id === definition.manifest.plugin_uuid + "." + suffix)!;
     const publicHealth = action("health"), readResult = action("results.read"), publishResult = action("results.publish");
     assert.ok(publicHealth && readResult && publishResult);
 
@@ -424,7 +424,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "developer",
       artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest),
       localePacks: given => {
-        const ownerRoot = given.manifest.plugin_id === secondDefinition.manifest.plugin_id ? secondProject : project;
+        const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
       } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
     const installed = runtime.install({ trust: { level: "unsigned" }, definition, deployment: "local" });

@@ -41,7 +41,7 @@ function view(pluginId: string): UiContribution {
 
 function baseManifest(pluginId: string): PluginManifest {
   return {
-    plugin_id: pluginId,
+    plugin_uuid: pluginId,
     version: "1.0.0",
     name: pluginId,
     kind: "app",

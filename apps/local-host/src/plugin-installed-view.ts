@@ -25,7 +25,7 @@ function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView
 export const permissionViews = (manifest: PluginManifest, projected: readonly PluginPermissionDeclaration[] = [], resolve?: ManifestTextResolver): PluginPermissionView[] =>
   [...manifest.permissions, ...projected].map(item => ({
     permission: item.permission,
-    reason: resolveManifestText(manifest.plugin_id, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
+    reason: resolveManifestText(manifest.plugin_uuid, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
   }));
 
 /** The background jobs a Manifest declares. */
@@ -55,7 +55,7 @@ export function installedPluginViews(entries: readonly InstalledPluginEntry[], l
     const consents = ledger.consents(record.plugin_id);
     const resolve = resolveFor?.(entry);
     return {
-      install_id: record.install_id, plugin_id: record.plugin_id, name: manifest ? resolveManifestText(manifest.plugin_id, manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
+      install_id: record.install_id, plugin_id: record.plugin_id, name: manifest ? resolveManifestText(manifest.plugin_uuid, manifest.name, manifest.name_text, resolve) : record.plugin_id, version: record.version, state: record.state,
       trust: record.publisher_trust, publisher_signature: record.publisher_signature, publisher_label: pins.get(record.publisher_signature)?.label ?? null,
       manifest_available: manifest !== undefined, permissions: manifest ? permissionViews(manifest, projectedPermissionsOf(record), resolve) : [], jobs: manifest ? jobViews(manifest) : [],
       consents, pending_defaults: pendingDefaultSources(record, manifest, consents), recovery_error: recoveryCode ? (recoveryCode === "plugin.package_invalid" && record.last_error_code && ACTION_ERROR_CODE.test(record.last_error_code) ? record.last_error_code : recoveryCode) : null,

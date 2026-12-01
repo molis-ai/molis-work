@@ -204,7 +204,7 @@ test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write
     lingguangManifest,
   ]) {
     parsePluginManifest(manifest);
-    assert.ok(manifest.permissions.some((item) => item.permission === "storage:private"), manifest.plugin_id);
+    assert.ok(manifest.permissions.some((item) => item.permission === "storage:private"), manifest.plugin_uuid);
   }
   assert.ok(pagesManifest.permissions.some((item) => item.permission === "artifact:write"));
 });
@@ -452,8 +452,8 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
       for (const entry of shipped) {
         if (packed.has(entry.project_plugin_id)) continue;
         assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
-        assert.equal(platform.supervisor.state(entry.manifest.plugin_id)?.status, "running", entry.project_plugin_id);
-        const contribution = platform.supervisor.contribution(entry.manifest.plugin_id);
+        assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
+        const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
         assert.equal(contribution?.kind, "app");
         if (contribution?.kind !== "app") throw new Error(`${entry.project_plugin_id} 未返回 app 贡献`);
         for (const view of entry.manifest.ui.views ?? []) {

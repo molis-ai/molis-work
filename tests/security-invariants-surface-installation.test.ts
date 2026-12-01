@@ -121,7 +121,7 @@ test("S-surface-composition SCS-16 following the same host edition to repair req
   const definition: PluginDefinition = { manifest, start: async () => ({ kind: "app" }) };
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set([definition.manifest.plugin_id]), assertPresentation: manifest => {
+  const runtime = new PluginRuntime(repository, undefined, { scope: "home", hostIds: new Set([definition.manifest.plugin_uuid]), assertPresentation: manifest => {
     const catalog = presentationCatalog([...(manifest.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(manifest, catalog);
     if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));

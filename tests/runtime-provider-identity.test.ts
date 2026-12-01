@@ -43,7 +43,7 @@ const DEPENDENCY: ActionDefinition<Record<string, never>, string> = {
 };
 
 function manifestOf(pluginId: string, signature: string): PluginManifest {
-  return { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: WRITE, reason: "保存记录" }], capabilities: { provides: [], consumes: [DEPENDENCY.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [SAVE, READ] };

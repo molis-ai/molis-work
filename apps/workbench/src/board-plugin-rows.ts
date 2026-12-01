@@ -21,7 +21,7 @@ export function renderBoardPluginRows(readText: Say, sample: PluginBoardSpecimen
   // The page's own primitives, scoped to the exact registered owner while it draws;
   // a date as Coding's Host writes it on the first paint (its day), the one plugin that shows one here.
   const portsOf = (_pluginId: string): PluginBoardSpecimenPorts => ({ escape: escapeHtml, text: readText, icon: (name) => icon(name as Parameters<typeof icon>[0]), formatDate: (value) => value.slice(0, 10), sample });
-  const figures = catalog.flatMap((entry) => drawCatalogText(entry.manifest, () => entry.workbench.specimens?.(portsOf(entry.manifest.plugin_id)) ?? []).map((one) => `<figure class="mw-cond-plugin" data-board-plugin="${escapeHtml(entry.project_plugin_id)}" data-board-specimen="${escapeHtml(one.id)}" data-place="${one.place}">
+  const figures = catalog.flatMap((entry) => drawCatalogText(entry.manifest, () => entry.workbench.specimens?.(portsOf(entry.manifest.plugin_uuid)) ?? []).map((one) => `<figure class="mw-cond-plugin" data-board-plugin="${escapeHtml(entry.project_plugin_id)}" data-board-specimen="${escapeHtml(one.id)}" data-place="${one.place}">
       <figcaption><strong>${escapeHtml(entry.manifest.name)}</strong><span>${escapeHtml(one.title)}</span><span class="mw-cond-tag">${escapeHtml(uiText.text("workbench.board-plugin-rows.sample-data-simulated"))}</span></figcaption>
       <div class="mw-cond-plugin__body">${one.html}</div>
     </figure>`));

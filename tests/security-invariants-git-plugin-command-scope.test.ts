@@ -123,7 +123,7 @@ const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], direc
 
 test("S-git-plugin-command-scope ① a sandboxed package, a package without host trust and a call without vcs:run are refused, and nothing starts", async () => {
   const f = await fixture();
-  const manifest: PluginManifest = { plugin_id: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
@@ -132,7 +132,7 @@ test("S-git-plugin-command-scope ① a sandboxed package, a package without host
   // A signed package, whoever signed it: refused at the install preview, before anything of the install is written.
   assert.throws(() => readKeptPackage({ manifest: manifest as never, files: [] }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid" && /vcs/u.test((error as Error).message));
   // An installation the Host runs but whose trust is not its own build, or a sandboxed one, is refused to start.
-  const context = { install_id: "i", plugin_id: manifest.plugin_id, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
+  const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process };
   assert.throws(() => pluginVcsFor({ ...host, trust: "pinned", sandboxed: false }), /declaration_invalid|版本控制/u);
   assert.throws(() => pluginVcsFor({ ...host, trust: "unsigned", sandboxed: false }), (error: unknown) => (error as { code?: string }).code === "plugin.declaration_invalid");

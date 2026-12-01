@@ -63,7 +63,7 @@ async function harness(hooks: { installed?(): Promise<void>; committing?(): Prom
       check?.();
       const records = recordsFor(project);
       const manifest = release.packaged!.manifest;
-      records.splice(0, records.length, { install_id: `install-${manifest.plugin_id}`, installation_generation: "1", plugin_id: manifest.plugin_id, version: manifest.version,
+      records.splice(0, records.length, { install_id: `install-${manifest.plugin_uuid}`, installation_generation: "1", plugin_id: manifest.plugin_uuid, version: manifest.version,
         publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: "digest", deployment: "local", selected_entrypoint: "",
         grants: [], execution: "sandbox", publisher_trust: "pinned", state: "running", recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT,
         uninstalled_at: null, retain_private_data: false });

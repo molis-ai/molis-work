@@ -246,7 +246,7 @@ test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the 
 });
 
 test("W5-06 every surface a Workbench contribution declares names a slot the Workbench host offers, or one a plugin that embeds it opens", () => {
-  const embeddedBy = new Map(BUILTIN_PLUGIN_CATALOG.map((entry) => [entry.manifest.plugin_id, entry.manifest.ui.embedded_plugins ?? []]));
+  const embeddedBy = new Map(BUILTIN_PLUGIN_CATALOG.map((entry) => [entry.manifest.plugin_uuid, entry.manifest.ui.embedded_plugins ?? []]));
   const descriptors = createWorkbenchUiHost().list();
   assert.deepEqual(surfaceSlotProblems(descriptors, embeddedBy), []);
   // The Coding page's slots are filled by the browsers it embeds, so the check above is not vacuous for them.

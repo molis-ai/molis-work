@@ -20,9 +20,9 @@ export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_id">
 
 export function partitionDeclarationProblems(manifest: PartitionDeclarationFields): string[] {
   return [
-    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, manifest.plugin_id, Boolean(manifest.ui?.locales)),
+    ...overviewProblems(manifest.overview_projection, manifest.databases?.partition?.schema, manifest.databases?.project !== undefined, manifest.plugin_uuid, Boolean(manifest.ui?.locales)),
     ...marketProblems(manifest.market),
-    ...dependencyProblems(manifest.dependencies, manifest.plugin_id),
+    ...dependencyProblems(manifest.dependencies, manifest.plugin_uuid),
     ...personSettingProblems(manifest.person_settings),
     ...pushProblems(manifest.push, manifest.actions),
   ];

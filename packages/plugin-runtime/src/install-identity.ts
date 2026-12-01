@@ -47,7 +47,7 @@ export function assertInstallIdentity(
   releaseIds: ReleasePackages = NO_RELEASE_PACKAGES,
 ): PluginTrust {
   const trust = assertPluginTrust(input.trust);
-  const { plugin_id: id, publisher } = input.definition.manifest;
+  const { plugin_uuid: id, publisher } = input.definition.manifest;
   assertTrustFitsDefinition(input.definition, trust, inProcess);
   assertScopeFitsRuntime(input.definition.manifest, trust, runtimeScope);
   assertConsentsDeclared(input.definition.manifest, input.consents ?? []);

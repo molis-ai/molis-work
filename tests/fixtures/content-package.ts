@@ -51,7 +51,7 @@ export function contentPackageParts(publisher: string, options: ContentPackageOp
       description: `用户要做${skill.name ?? skill.id}时使用。`, applies_to: skill.applies_to ?? "both", body, ...(resources.length ? { resources } : {}),
       ...(skill.connector_categories ? { connector_categories: skill.connector_categories } : {}) };
   });
-  const manifest = { plugin_id: options.pluginId ?? CONTENT_PLUGIN_ID, version: options.version ?? "1.0.0", name: "会议技能", kind: "content",
+  const manifest = { plugin_uuid: options.pluginId ?? CONTENT_PLUGIN_ID, version: options.version ?? "1.0.0", name: "会议技能", kind: "content",
     publisher: { publisher_id: "example", signature: publisher }, entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, methods,
     ...(options.scope === "home" ? { runtime: { scope: "home" } } : {}),

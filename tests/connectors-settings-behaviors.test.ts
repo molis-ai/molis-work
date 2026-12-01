@@ -607,7 +607,7 @@ test("deleting a Feed GitHub source keeps its connection's credential", async ()
 
 test("catalog Slack whoami hits auth.test and appears in Functions only while bound", async () => {
   const parsed = parsePluginManifest(catalogIntegrationManifest("slack"));
-  assert.equal(parsed.plugin_id, "io.molis.work.integration.slack");
+  assert.equal(parsed.plugin_uuid, "io.molis.work.integration.slack");
   const urls: string[] = [];
   const result = await catalogWhoami({
     connectorId: "slack",

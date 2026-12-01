@@ -124,7 +124,7 @@ export function partitionMembersMoved(home: string, projectId: string, before: r
     if (previous.has(key) === enabled) continue;
     const entry = builtinPluginByProjectKey(key) ?? builtinPluginByManifestId(key);
     if (entry) builtins = true; else packages = true;
-    const pluginId = entry?.manifest.plugin_id ?? key;
+    const pluginId = entry?.manifest.plugin_uuid ?? key;
     if (!enabled) disposeWorkTerminalsForHomePluginInProject(home, pluginId, projectId);
     partitionPluginMembershipChanged(home, pluginId, projectId, enabled);
   }

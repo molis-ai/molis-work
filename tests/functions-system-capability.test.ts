@@ -345,7 +345,7 @@ test("Feed and Inbox declare scenes without naming the Functions plugin implemen
     assert.ok(feedManifest.actions?.some((row) => row.capability_id === capability));
   }
   assert.equal(inboxManifest.action_scenes?.[0]?.scene_id, "inbox.next");
-  assert.equal(inboxManifest.plugin_id.includes("functions"), false);
+  assert.equal(inboxManifest.plugin_uuid.includes("functions"), false);
 });
 
 test("Feed, Inbox and home do not import the Functions plugin implementation", async () => {
@@ -502,7 +502,7 @@ test("Functions' declared failures surface from the Module with their code and k
 test("all builtin action declarations feed the Agent palette without maintaining a second tool list", async () => {
   const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
   const directory = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
-    provider: { provider_id: entry.manifest.plugin_id, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
+    provider: { provider_id: entry.manifest.plugin_uuid, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
   })));
   const actual = liveHostJudgmentRuleAuthoringCatalog(directory);
   const expected = directory.filter(row => row.action.audiences.some(audience => audience === "agent" || audience === "mcp"));

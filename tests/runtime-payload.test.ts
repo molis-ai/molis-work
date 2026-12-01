@@ -93,7 +93,7 @@ test("real workspace payload installs offline from an unrelated directory and pr
     const installedPack = await readFile(join(installed.release_directory,
       "node_modules", "@molis-ai", "molis-work-app-local-host", "dist", "bundled-plugins", bundledPlugin + ".json"), "utf8");
     const { bundle, key_id } = verifyPluginPackageSignature(JSON.parse(installedPack));
-    assert.equal(bundle.payload.manifest.plugin_id, bundledPlugin);
+    assert.equal(bundle.payload.manifest.plugin_uuid, bundledPlugin);
     assert.equal(key_id, publisher.identity);
     // The actual installed launcher must no longer need its source payload.
     await rm(payload, { recursive: true, force: true });

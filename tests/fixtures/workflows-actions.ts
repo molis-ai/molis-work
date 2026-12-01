@@ -31,7 +31,7 @@ export function workflowsTestPorts(store: WorkflowsStore, service: ActionClient,
 /** A fresh action service with the Workflows actions registered over `store`, for a project. */
 export function workflowsTestService(store: WorkflowsStore, projectId: string, options: WorkflowsPortOptions = {}) {
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_id, title: workflowsManifest.name, kind: "plugin", project_id: projectId },
+  service.registerProvider({ provider: { provider_id: workflowsManifest.plugin_uuid, title: workflowsManifest.name, kind: "plugin", project_id: projectId },
     definitions: workflowsManifest.actions!, handlers: createWorkflowsActionHandlers(projectId, workflowsTestPorts(store, service, options)) });
   return service;
 }

@@ -113,11 +113,11 @@ test("RAC-173 the resolver is given each rule's scene, subject kinds and option 
  * there for this test and removed in `finally`; no test-only entry point is added.
  */
 test("RAC-176 an offer id that two declarations answer to is left unmapped, not guessed", async () => {
-  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_id === "io.molis.work.inbox");
+  const inbox = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "io.molis.work.inbox");
   assert.ok(inbox, "the Inbox plugin is in the built-in catalog");
   const offers = inbox.manifest.actions?.find(definition => definition.capability_id === "inbox.actions.prepare");
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
-  const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_id: "io.molis.work.inbox.second" } };
+  const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "io.molis.work.inbox.second" } };
   const declarations = PLATFORM_PLUGIN_REGISTRATIONS as PluginRegistration[];
   declarations.push(second);
   try {

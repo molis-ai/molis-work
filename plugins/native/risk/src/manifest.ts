@@ -20,7 +20,7 @@ const ACTION_PERMISSIONS = [...new Set(RISK_ACTIONS.flatMap(definition => defini
  * plugin runs under Plugin Runtime, one instance per project (`createRiskPlugin`).
  */
 export const riskManifest: PluginManifest = {
-  plugin_id: RISK_PLUGIN_ID,
+  plugin_uuid: RISK_PLUGIN_ID,
   version: "0.1.0",
   name: "风险", name_text: { key: "risk.directory.name" },
   summary: "记下项目的风险，按状态看全局，到点复查。", summary_text: { key: "risk.directory.summary" },

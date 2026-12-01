@@ -187,7 +187,7 @@ test("FSS-36 an open missed follow-up notice keeps its original label and time t
   assert.ok(notice);
   // B2R-05 / UPP-32. The shell reads the producing installation's name even while its Images page is closed.
   const subject = "夜景 🌃";
-  const source = { plugin_id: imagesManifest.plugin_id, install_id: installIdentity(imagesManifest) };
+  const source = { plugin_id: imagesManifest.plugin_uuid, install_id: installIdentity(imagesManifest) };
   const image = notices.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "reminder", work_id: "", work_title: imagesManifest.name, reminder_source: source,
     text: { owner: "workbench", key: "workbench.assistant-notice.reminder-interrupted", args: [
       { name: "source", kind: "text", text: imagesManifest.name }, text.args[1], { name: "title", kind: "text", text: subject },

@@ -18,7 +18,7 @@ export { PPT_PLUGIN_ID, PPT_PROJECT_PLUGIN_ID };
 const PPT_BODY_BYTES = 1_000_000;
 
 export const pptManifest: PluginManifest = {
-  plugin_id: PPT_PLUGIN_ID,
+  plugin_uuid: PPT_PLUGIN_ID,
   sync: pptSync,
   version: "0.1.0",
   name: "PPT",

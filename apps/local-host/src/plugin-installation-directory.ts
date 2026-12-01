@@ -84,7 +84,7 @@ export function pluginInstallationsFor(manifest: PluginManifest, context: Plugin
     projects: () => {
       check();
       if (projectId !== null || homeDirectory === undefined) throw new ActionError("actions.forbidden", "只有 Home 一半能查询本插件装在哪些项目");
-      return pluginInstalledProjects(homeDirectory, manifest.plugin_id);
+      return pluginInstalledProjects(homeDirectory, manifest.plugin_uuid);
     },
   });
 }

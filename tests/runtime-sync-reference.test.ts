@@ -18,17 +18,17 @@ test('passive owner reference checks see current facts and lose access with the 
  let account=true;const ids=new Set(['original']),project='project';
  const unused=()=>{throw new Error('CONTENT_NOT_REQUESTED');};
  const replica:SyncReplicaAdapter={next:unused,receive:unused,acknowledge:unused,cursor:unused,counts:unused,conflicts:unused,resolve:unused};
- const definition:PluginDefinition={manifest:{plugin_id:'com.example.references',name:'References',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'signed-owner'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
+ const definition:PluginDefinition={manifest:{plugin_uuid:'com.example.references',name:'References',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'signed-owner'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'items',replica,hasReference(projectId,id,version){return projectId===project&&version===undefined&&ids.has(id);}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_id]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_uuid]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,trust:HOST_BUILD_TRUST,grants:['storage:private']}]);
  t.after(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
- const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_id,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>runtime.get(id)});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
+ const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>runtime.get(id)});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
  assert.equal(binding.hasReference(project,'original'),true);assert.equal(binding.hasReference('foreign','original'),false);
  assert.equal(binding.hasReference(project,'new'),false);ids.add('new');assert.equal(binding.hasReference(project,'new'),true,'same-round restored facts are visible without a stale snapshot');
  assert.throws(()=>binding.hasReference!(project,'original',-1));
  account=false;assert.throws(()=>binding.hasReference!(project,'original'),/ACCOUNT_CHANGED/);account=true;
- supervisor.revoke(definition.manifest.plugin_id);assert.throws(()=>binding.hasReference!(project,'original'),{code:'actions.forbidden'});
+ supervisor.revoke(definition.manifest.plugin_uuid);assert.throws(()=>binding.hasReference!(project,'original'),{code:'actions.forbidden'});
 });
 
 test('a fresh Pages replica receives documents with Goals references on its first round', { timeout: 90_000 }, async t => {
@@ -62,8 +62,8 @@ test('B2R-07 a sleeping partition can synchronize a legal collection without opt
   const { target } = await syncOwnerPair(t, ['todo']);
   const project = target.project(), host = existingPartitionPluginHost(target.home)!;
   await target.host.closeProject(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path }));
-  await host.assembly.stopPlugin(todoManifest.plugin_id, project.project_id);
-  const owner = host.syncOwner(todoManifest.plugin_id)!;
+  await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
+  const owner = host.syncOwner(todoManifest.plugin_uuid)!;
   let passiveReads = 0;
   host.declare([{ trust: HOST_BUILD_TRUST, definition: { ...owner.definition, partitionSync(context) {
     return owner.bindings(context).map(binding => {
@@ -74,11 +74,11 @@ test('B2R-07 a sleeping partition can synchronize a legal collection without opt
       return { ...binding, replica };
     });
   } } }]);
-  const registration = await target.bind(todoManifest.plugin_id);
+  const registration = await target.bind(todoManifest.plugin_uuid);
   registration.withReplica(replica => {
     replica.retryWaiting?.();
     assert.deepEqual(replica.recoveries?.(), []);
   });
   assert.ok(passiveReads > 0);
-  assert.equal(host.platform(todoManifest.plugin_id, project.project_id), undefined);
+  assert.equal(host.platform(todoManifest.plugin_uuid, project.project_id), undefined);
 });

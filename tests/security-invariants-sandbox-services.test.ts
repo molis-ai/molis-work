@@ -20,7 +20,7 @@ const PLUGIN_ID = "com.example.sbxservices";
 const NOT_GIVEN = { code: "sandbox.service_not_given" } as const;
 
 const manifest = (extra: Partial<PluginManifest> = {}, permissions: PluginManifest["permissions"] = []): PluginManifest => ({
-  plugin_id: PLUGIN_ID, version: "1.0.0", name: "Sandbox services probe", kind: "app",
+  plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Sandbox services probe", kind: "app",
   publisher: { publisher_id: "example", signature: "probe-sbxservices" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "keeps its own data" }, ...permissions],
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
@@ -134,7 +134,7 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   t.after(async () => { await local.close(); store.close(); await rm(home, { recursive: true, force: true }); });
   const started: string[] = [];
   const definition = (id: string, execution: PluginDefinition["execution"]): PluginDefinition => ({
-    manifest: { ...manifest({}, [permission("directory:read")]), plugin_id: id }, ...(execution ? { execution } : {}),
+    manifest: { ...manifest({}, [permission("directory:read")]), plugin_uuid: id }, ...(execution ? { execution } : {}),
     async start(context: PluginStartContext) { started.push(context.plugin_id); return { kind: "app" }; },
   });
   const grants = ["storage:private", "directory:read"];
@@ -146,7 +146,7 @@ test("S-60 RAC-238 the Host stops a sandboxed installation that asks for a servi
   assert.deepEqual(started, [], "the sandboxed plugin's start never ran");
   // A project's platform has no process to run a sandboxed package's Home statements in: a package that declares a library there is stopped before its code starts (BL-490).
   const homeLibrary = { store_name: "sbxhomelib", version: 1, read_permission: "sbxhomelib:read", write_permission: "sbxhomelib:write", schema: "CREATE TABLE sbxhomelib_rows (id INTEGER PRIMARY KEY);" };
-  const withHome = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition(`${PLUGIN_ID}.withhome`, "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission), permission(homeLibrary.write_permission)]), plugin_id: `${PLUGIN_ID}.withhome` } },
+  const withHome = runtime.install({ trust: { level: "unsigned" }, definition: { ...definition(`${PLUGIN_ID}.withhome`, "sandbox"), manifest: { ...manifest({ databases: { home: homeLibrary } }, [permission(homeLibrary.read_permission), permission(homeLibrary.write_permission)]), plugin_uuid: `${PLUGIN_ID}.withhome` } },
     deployment: "local", grants: ["storage:private", homeLibrary.read_permission, homeLibrary.write_permission] }).install;
   await assert.rejects(runtime.start(withHome.install_id), { code: "plugin.executor_failed" });
   assert.equal(runtime.get(withHome.install_id).state, "crashed");

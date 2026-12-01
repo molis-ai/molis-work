@@ -120,7 +120,7 @@ test("SKC-10 cancellation after Runtime committed but before Supervisor returned
     const preview = await h.client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
     PluginRuntime.prototype.upgrade = async function(input) {
       const result = await original.call(this, input);
-      if (input.definition.manifest.plugin_id === CONTENT_PLUGIN_ID) { switched = true; controller.abort(new ActionError("actions.cancelled", "cancel after Runtime commit")); }
+      if (input.definition.manifest.plugin_uuid === CONTENT_PLUGIN_ID) { switched = true; controller.abort(new ActionError("actions.cancelled", "cancel after Runtime commit")); }
       return result;
     };
     await assert.rejects(h.client.invoke({ ...person, signal: controller.signal }, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true }), { code: "actions.cancelled" });
@@ -425,7 +425,7 @@ test("decision-67 a partition lists and reads no Skill of a built-in plugin it h
   // Todo is enabled in one project and not the other; its installation, and so its declared methods, belong to the Home (batch 107).
   const enabled = await f.project("Todo here", ["todo"]), other = await f.project("No todo");
   const list = async (space: typeof enabled) => ((await f.host.actionClient(space.reference).invoke(personIn(SKILLS_PERMISSIONS, space.project_id),
-    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_id);
+    skillCatalogActions.list, {})) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
   const offered = await list(enabled);
   assert.deepEqual(offered.map(skill => skill.ref.skill_id).sort(), ["todo-advance", "todo-organize"], "the partition that enabled Todo lists its methods");
   assert.deepEqual(await list(other), [], "a partition that has not enabled Todo lists none of its methods");

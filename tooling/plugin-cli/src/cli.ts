@@ -68,7 +68,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     try {
       if (!args[1] || !args[2]) throw new Error('pack-sandbox 需要输入目录与输出文件');
       const bundle = await packSandboxProject(args[1], args[2], sandboxPackOptions(args.slice(3)));
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_id, output: args[2], signed: false })}\n`);
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], signed: false })}\n`);
       return 0;
     } catch (error) { output.stderr((error instanceof Error ? error.message : String(error)) + '\n'); return 1; }
   }
@@ -76,7 +76,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     try {
       if (!args[1] || !args[2]) throw new Error('pack-content 需要技能目录与输出文件');
       const bundle = await packContentProject(args[1], args[2], contentPackOptions(args.slice(3)));
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_id, skills: bundle.payload.manifest.methods?.length ?? 0, output: args[2], signed: false })}\n`);
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, skills: bundle.payload.manifest.methods?.length ?? 0, output: args[2], signed: false })}\n`);
       return 0;
     } catch (error) {
       const problems = error && typeof error === "object" && "details" in error ? (error.details as { problems?: unknown } | undefined)?.problems : undefined;
@@ -95,7 +95,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       }
       if (!args[1] || !args[2] || (args.length !== 3 && (args.length !== 5 || args[3] !== "--publisher-key"))) throw new Error("pack-bundled 需要包目录、输出目录和 --publisher-key <私钥>");
       const { bundle, file } = await packBundledContent(args[1], args[2], args[4] ? await keyFileSigner(args[4]) : undefined);
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_id, version: bundle.payload.manifest.version, publisher_key_id: bundle.payload.manifest.publisher.signature, output: file, signed: true })}\n`);
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, version: bundle.payload.manifest.version, publisher_key_id: bundle.payload.manifest.publisher.signature, output: file, signed: true })}\n`);
       return 0;
     } catch (error) {
       output.stderr(`${JSON.stringify({ packed: false, code: error && typeof error === "object" && "code" in error ? error.code : "plugin.package_invalid",
@@ -124,7 +124,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     }
     if (args[0] === "pack") {
       const bundle = await packPluginProject(args[1]!, args[2]!);
-      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_id, output: args[2], signed: false })}\n`);
+      output.stdout(`${JSON.stringify({ packed: true, plugin_id: bundle.payload.manifest.plugin_uuid, output: args[2], signed: false })}\n`);
       return 0;
     }
     if (args[0] === "sign") {
@@ -134,7 +134,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     }
     if (args[0] === "verify") {
       const bundle = await verifyPluginPackageFile(args[1]!, args[2]!);
-      output.stdout(`${JSON.stringify({ verified: true, plugin_id: bundle.payload.manifest.plugin_id, version: bundle.payload.manifest.version })}\n`);
+      output.stdout(`${JSON.stringify({ verified: true, plugin_id: bundle.payload.manifest.plugin_uuid, version: bundle.payload.manifest.version })}\n`);
       return 0;
     }
     if (args[0] === "create") {
@@ -148,7 +148,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
     const sites = browserSiteDeclarations(manifest);
     // A language short of a word does not stop anything, and shows the default's word until someone adds it.
     const localeNotes = await validatePluginLocaleFiles(args[1]!, manifest);
-    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_id, version: manifest.version, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}),
+    output.stdout(`${JSON.stringify({ valid: true, plugin_id: manifest.plugin_uuid, version: manifest.version, ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}),
       ...(manifest.state_machines?.length ? { state_machines: manifest.state_machines }
         : { state_machine_notes: ['此 Manifest 未声明状态机；有状态的插件可填写 state_machines。'] }) })}\n`);
     return 0;

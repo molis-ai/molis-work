@@ -13,7 +13,7 @@ export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoami
 export { readResearchLibrary, type ResearchLibraryEntry } from "./research-library.js";
 
 export const githubIntegrationManifest = {
-  plugin_id: "io.molis.work.integration.github",
+  plugin_uuid: "io.molis.work.integration.github",
   // 1.2.0: the account check moved to the connector action `connectors.account.read`.
   // 1.3.0: declares its connection service and its Feed source (`connection_services`, `integrations`).
   // 1.4.0: declares its OAuth flow as data (W5-11).

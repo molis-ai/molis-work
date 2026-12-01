@@ -95,7 +95,7 @@ test("RAC-2650 every built-in catalog entry is started by a supervisor or is the
 test("a plugin listed as Runtime-assembled really is started by the supervisor", async () => {
   // RAC-2530 (BL-616) made Files a declared project instance like the others; batch 06 retired it (its snapshots, selections and
   // reading position are the platform's materials service now), so no registration of any kind names it any more.
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "files" || entry.manifest.plugin_id === "io.molis.work.files"), false,
+  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "files" || entry.manifest.plugin_uuid === "io.molis.work.files"), false,
     "the retired Files plugin is not registered");
   // A declared project instance is the factory its package ships, under the registration's own Manifest.
   for (const entry of PROJECT_RUNTIME_ENTRIES) {
@@ -281,8 +281,8 @@ test("Home Runtime declarations resolve shipped factories and start once without
       const module = await import(declaration.package_name);
       assert.equal(module[declaration.factory_export], declaration.create);
       assert.deepEqual(declaration.create().manifest, entry.manifest);
-      assert.equal(platform.supervisor.state(entry.manifest.plugin_id)?.status, "running");
-      assert.equal(host.homePlugins!.installations().filter(row => row.plugin_id === entry.manifest.plugin_id).length, 1);
+      assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running");
+      assert.equal(host.homePlugins!.installations().filter(row => row.plugin_id === entry.manifest.plugin_uuid).length, 1);
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -301,7 +301,7 @@ test("RAC-571 a project's Runtime installs every registration's project_runtime,
     const installs = openHomePluginStore(home);
     const homeRecords = (() => { try { return new SqlitePluginRuntimeRepository(installs.db).list(); } finally { installs.db.close(); } })();
     for (const [id, packageName] of RUNTIME_ASSEMBLED) {
-      const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === id)!.manifest, pluginId = manifest.plugin_id;
+      const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === id)!.manifest, pluginId = manifest.plugin_uuid;
       const installed = (manifest.databases?.partition ? homeRecords : records).filter(record => record.plugin_id === pluginId && record.state !== "uninstalled");
       assert.equal(installed.length, 1, `${id} (${packageName}) is installed once in the project`);
       assert.equal(installed[0]!.publisher_trust, "host", `${id} ships with the Host`);

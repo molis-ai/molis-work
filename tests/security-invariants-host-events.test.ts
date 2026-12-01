@@ -35,7 +35,7 @@ const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_I
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {
-  return { plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "app",
+  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${pluginId.split(".").at(-1)}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
@@ -104,12 +104,12 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   });
   const asker = probe(A, [SETTLED]), bystander = probe(B, [SETTLED]), deaf = probe(C, []), all = [asker, bystander, deaf, ...extra];
   const report = await running.start(all.map(item => ({ definition: item.definition, trust: { level: "host" } })));
-  assert.deepEqual(report.running.toSorted(), all.map(item => item.definition.manifest.plugin_id).toSorted(), JSON.stringify(report));
+  assert.deepEqual(report.running.toSorted(), all.map(item => item.definition.manifest.plugin_uuid).toSorted(), JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   let counter = 0;
   /** A plugin operation `who` asks for now, still waiting for a person. */
   const request = (who: ReturnType<typeof probe>, projectId = DEMO_PROJECT_ID, expiresAt: string | null = null, writes = true) => {
-    const reviewId = `review-${++counter}`, pluginId = who.definition.manifest.plugin_id, asked = who.state.activation;
+    const reviewId = `review-${++counter}`, pluginId = who.definition.manifest.plugin_uuid, asked = who.state.activation;
     queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: projectId, plugin_id: pluginId, install_id: installOf(pluginId).install_id }, id: reviewId, version: "proposal-1" }, review_id: reviewId, run: null, project_id: projectId, plugin_id: pluginId, kind: "operation",
       operation: { kind: "git-operation", operation_id: `operation-${counter}`, workspace_id: "w", writes_workspace: writes, directory: "/repo", plugin_text: { literal: "Probe" } },
       document: { kind: "operation", title_text: { literal: "Commit" }, action_text: { literal: "提交暂存区" }, fields: [] }, requested_at: "2026-10-22T00:00:00Z", expires_at: expiresAt },
@@ -292,7 +292,7 @@ test("X6-06 S-54 an Agent's own change sends no settlement to anyone, and a revi
   await placed();
   await settled();
   // The restored ones ran in an earlier process, before anything running now started: no workspace change to announce either.
-  for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_id);
+  for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_uuid);
   assert.deepEqual(watching.heard().map(record => record.payload), [{ workspace_id: "w", cause: "agent-change" }], "only the Agent's own change, as a workspace change (BL-366)");
 });
 
@@ -349,7 +349,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   await placed(); await settled();
   assert.equal(heard().length, 4, JSON.stringify(heard()));
   // The payload names the workspace and the cause only; nobody is addressed a settlement for an Agent's write.
-  for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_id);
+  for (const item of [asker, bystander, deaf]) assert.deepEqual(item.heard(), [], item.definition.manifest.plugin_uuid);
 });
 
 test("RAC-331 BL-366 S-54 an Agent's write still being placed when the Host stops forwarding is not announced", async t => {

@@ -1,3 +1,6 @@
+// Despite its name, this file is the command line's management entry, not Goals': its PEQ-15 / C-05 tests are the behavior refusals that
+// replaced the source-shape scans of the CLI management port (batch 113, the scan-to-test table on PR #2427). When Goals is flattened,
+// move or rename this file; do not delete it whole.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

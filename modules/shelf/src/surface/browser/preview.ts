@@ -128,7 +128,12 @@ function syncButtons(page: ShelfPage): void {
   const useBtn = on("[data-shelf-use-material]");
   if (useBtn) useBtn.hidden = !(selected?.group === "result" && hasFile(selected)) || Boolean(selClip);
   const materialBtn = on("[data-shelf-project-material]");
-  if (materialBtn) materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected) || !isEditable(selected) || busy;
+  // Shown for every file on the shelf (batch 113, BM-59..67): one that is not text yet says so when opened, rather than the entry
+  // disappearing; while a job runs on it the entry waits, it does not vanish.
+  if (materialBtn) {
+    materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
+    (materialBtn as HTMLButtonElement).disabled = busy;
+  }
   const useInProject = on("[data-shelf-use-in-project]");
   if (useInProject) useInProject.hidden = !projectPrefix || document.body.dataset.projectId === "personal" || !selected || Boolean(selClip);
   const original = on("[data-shelf-original-artifact]"), gone = on("[data-shelf-origin-gone]");

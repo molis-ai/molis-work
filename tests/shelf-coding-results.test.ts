@@ -14,7 +14,7 @@ import {
 
 /**
  * What Shelf makes of a Coding result once the host composes nothing: the version is read as Shelf, its text is Coding's own answer to a
- * consumed action, and Shelf adds its heading, source and fingerprint (specs/coding-plugin 验收 W5-01-CODING-07..12).
+ * consumed action, taken as it is, and Shelf adds the source and fingerprint beside it (specs/coding-plugin 验收 W5-01-CODING-07..12).
  */
 
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -23,7 +23,6 @@ const CONSUMED = new Set(
   [...codingManifest.artifacts.produces, ...(codingManifest.process_items?.produces ?? [])].filter(type => type.copy_out === true).map(({ artifact_type_id }) => artifact_type_id),
 );
 const owner = callerFor({ audience: "user" });
-const heading = (title: string, id: string) => `# ${title}\n\n这是固定成果的 Shelf 副本，不代表当前工作区状态或目标验收。编辑副本不改变原成果。\n来源：${id} v1\n保存时间：2026-10-20T08:30:00.000Z\n\n`;
 const source = (reference: typeof REPORT_REFERENCE, content_hash: string) => ({ project_id: PROJECT_ID, project_path: PROJECT_PATH, reference, producer_plugin_id: "io.molis.work.coding", content_hash });
 
 async function preview(platform: ReturnType<typeof fakePlatform>, reference: typeof REPORT_REFERENCE) {
@@ -33,15 +32,16 @@ async function preview(platform: ReturnType<typeof fakePlatform>, reference: typ
 
 // The expectations below are fixed values: they were taken from the host's own composition (`codingShelfMaterial`) on these same fixtures
 // before it was deleted, and the new path matched it byte for byte, key order included (the fingerprint hashes the source object's text).
-// The heading no longer names Coding (44B review P-07): only that line changed, so only the fingerprints were taken again.
-test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: heading, source and fingerprint", async () => {
+// Batch 113 (BM-59..67): Shelf no longer writes a heading or disclaimer of its own into the copy; the text is Coding's answer alone, so only
+// the text and the fingerprints were taken again.
+test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: source and fingerprint, the text as Coding gave it", async () => {
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const copy = await preview(platform, REPORT_REFERENCE);
   assert.deepEqual(copy, {
     title: "已固定的原报告",
-    text: heading("已固定的原报告", "coding-report:session-a:run-1") + REPORT_BODY,
+    text: REPORT_BODY,
     source: source(REPORT_REFERENCE, "2903e1e56689b2bf03ed6d8543af273f95834aab8604a2eddf1ad9033af7d617"),
-    fingerprint: "5275ff180fd4b404ce699a3caab360b990c6f892bfe4d83ca682f8cd94c3e45c",
+    fingerprint: "1af51b578e53ed4ce53dd89be17226c255d52482047fb1fa150b6fb4d64cd788",
   });
   assert.deepEqual(Object.keys((copy as { source: object }).source), ["project_id", "project_path", "reference", "producer_plugin_id", "content_hash"]);
 });
@@ -50,9 +50,9 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
   const platform = fakePlatform({ processItems: [changeSetRecord()] }, CONSUMED);
   assert.deepEqual(await preview(platform, CHANGESET_REFERENCE), {
     title: "这一轮的固定变更",
-    text: heading("这一轮的固定变更", "coding-changeset:session-a:run-1") + CHANGE_SET_MARKDOWN,
+    text: CHANGE_SET_MARKDOWN,
     source: source(CHANGESET_REFERENCE, "9d6065d0946a3b148e32150f7b5d890d73b69f987debcc627292d0017cfd2f7e"),
-    fingerprint: "41c9311c9e1ee84709b9f664a4e97707f96177349e3183de5c8dcad203446cde",
+    fingerprint: "b369c0f63d70d6065473a719e2587acfe91627126f92c4716e19869d751c3cb5",
   });
 });
 

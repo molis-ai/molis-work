@@ -266,8 +266,7 @@ test("S-37 a connector setup one round prepared is continued only by that sessio
   await w.start("s", refs);
   const preparing = w.last();
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.
-  const prepared = await preparing.invoke(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", expected_revision: null,
-    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { authorization_id: string };
+  const prepared = await preparing.invoke(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { authorization_id: string };
   await w.start("t", refs);
   await assert.rejects(w.last().invoke(execute, { authorization_id: prepared.authorization_id }), { code: "connector.setup.foreign_request" });
   assert.deepEqual(withConnectorConnections(w.home, store => store.list()), [], "the refused continuation connected and saved nothing");
@@ -313,8 +312,7 @@ test("S-37 a setup a click prepared is continued only by a click in the same ses
   await w.start("s", refs);
   const prepare = await w.suggest("offer-prepare", connectorSetupAction.capability_id);
   const execute = await w.suggest("offer-execute", connectorSetupExecuteAction.capability_id);
-  const prepared = (await w.click(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", expected_revision: null,
-    endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { output: { authorization_id: string } }).output;
+  const prepared = (await w.click(prepare, { service_id: "mcp-bearer", method: "mcp", display_name: "Prepared MCP", endpoint: "http://127.0.0.1:9/mcp", authentication: "none", transport: "http" }) as { output: { authorization_id: string } }).output;
   await w.start("t", refs);
   const elsewhere = await w.suggest("offer-execute-t", connectorSetupExecuteAction.capability_id);
   // Nothing listens here: a continuation that got past the initiator check would fail on connecting, not with foreign_request.

@@ -105,7 +105,7 @@ test("S-104 RAC-2523: a connection made through a prepared setup page is pinned 
   const home = await openTestHome(t), a = pack("com.example.feedprobe", "Feed probe");
   await attach(home, a);
   const prepared = await home.host.homeActionClient().invoke(caller, connectorSetupAction,
-    { service_id: SERVICE, method: "token", display_name: "Probe account", expected_revision: null }) as { authorization_id: string };
+    { service_id: SERVICE, method: "token", display_name: "Probe account" }) as { authorization_id: string };
   const id = await paste(home, SERVICE, "Probe account", { setup_id: prepared.authorization_id });
   assert.deepEqual(pinOf(home, id), { plugin_id: a.manifest.plugin_id, install_id: a.install_id, plugin_title: "Feed probe" });
 });

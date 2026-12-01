@@ -14,7 +14,7 @@ const errors = defineErrorCodes("connector.project_mcp", { unknown: "not_found",
 /** The Home's inventory contains provenance, never argv, environment, working-directory content or credentials. */
 const view = (owner: AgentSkillOwner, server: AgentMcpServerView) => ({
   connection_id: server.id, service_id: "mcp-bearer", display_name: server.label, source: "project_mcp" as const,
-  project_id: owner.project_id, source_plugin_id: owner.plugin_id, revision: String(server.version), enabled: server.enabled,
+  project_id: owner.project_id, source_plugin_id: owner.plugin_id, enabled: server.enabled,
   transport: server.transport, state: server.health, credential: server.credential, ...(server.endpoint ? { endpoint: server.endpoint } : {}),
   tools: server.tools.map(tool => ({ tool: tool.tool, version: tool.version })),
 });
@@ -44,13 +44,12 @@ export async function listProjectMcpConnections(home: string, port: ProjectMcpMa
   return (await managedCatalog(await port.library(), caller)).map(({ owner, server }) => ({ ...view(owner, server), status: describeProjectMcpStatus(home, owner, server, actions, caller) }));
 }
 export async function manageProjectMcp(home: string, port: ProjectMcpManagementPort, caller: Parameters<ActionHandlerBinding["handle"]>[0],
-  input: { connection_id: string; action: "check" | "enable" | "disable" | "remove"; expected_revision?: string }) {
+  input: { connection_id: string; action: "check" | "enable" | "disable" | "remove" }) {
   const library = await port.library();
   // Another project's connection is refused as if it did not exist: the caller's list never showed it.
   const entry = (await managedCatalog(library, caller)).find(entry => entry.server.id === input.connection_id);
   if (!library || !entry) throw errors.unknown("没有这条项目 MCP 连接");
   const { owner, server } = entry;
-  if (input.expected_revision !== undefined && input.expected_revision !== String(server.version)) throw errors.changed("连接已变化，请重新读取后操作");
   await caller.beforeEffect();
   if (input.action === "remove") await library.control(owner, server.id, "remove", { expected_version: server.version, signal: caller.signal, beforeDispatch: caller.beforeEffect });
   else if (input.action === "check") {

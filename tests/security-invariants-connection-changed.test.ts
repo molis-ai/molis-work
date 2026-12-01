@@ -159,10 +159,10 @@ test("RAC-493a S-54 the Host's own connection changes announce themselves: disab
   const account = withConnectorConnections(s.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
   const revision = async () => ((await client.invoke(caller, connectorManagementActions.list, {})) as { connections: { connection_id: string; revision: string }[] })
     .connections.find(row => row.connection_id === account.connection_id)!.revision;
-  await client.invoke(caller, connectorManagementActions.control, { connection_id: account.connection_id, expected_revision: await revision(), action: "disable" });
+  await client.invoke(caller, connectorManagementActions.control, { connection_id: account.connection_id, action: "disable" });
   assert.deepEqual(s.broadcasts.map(item => item.payload), [{ connection_id: account.connection_id }]);
   t.mock.method(PluginHostEvents.prototype, "broadcast", () => { throw new Error("delivery failed"); });
-  const removed = await client.invoke(caller, connectorManagementActions.remove, { connection_id: account.connection_id, expected_revision: await revision() }) as { removed: boolean };
+  const removed = await client.invoke(caller, connectorManagementActions.remove, { connection_id: account.connection_id }) as { removed: boolean };
   assert.equal(removed.removed, true, "the change is committed whether or not anyone could be told");
 });
 

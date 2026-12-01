@@ -69,7 +69,7 @@ test("RAC-2467 a connection can be made to a package's service by pasting a cred
 test("RAC-2468 the connection-management catalog and the setup action know a package's service while it is attached", async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const catalog = async () => (await actions.invoke(caller, connectorManagementActions.catalog, { service_id: SERVICE }) as { services: Array<{ connector_id: string }> }).services;
-  const prepare = () => actions.invoke(caller, connectorSetupAction, { service_id: SERVICE, method: "token", display_name: "Probe account", expected_revision: null }) as Promise<{ authorization_id: string }>;
+  const prepare = () => actions.invoke(caller, connectorSetupAction, { service_id: SERVICE, method: "token", display_name: "Probe account" }) as Promise<{ authorization_id: string }>;
   assert.deepEqual(await catalog(), [], "not attached: nothing");
   await assert.rejects(prepare(), { code: "connector.setup.unsupported" });
   await attach(home);
@@ -139,7 +139,7 @@ test("RAC-2473 a connection whose package was removed can still be removed from 
   const listed = async () => (await actions.invoke(caller, connectorManagementActions.list, { service_id: SERVICE }) as { connections: Array<{ connection_id: string; revision: string }> }).connections;
   const [row] = await listed();
   assert.equal(row?.connection_id, connectionId);
-  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: connectionId, expected_revision: row!.revision });
+  await actions.invoke(caller, connectorManagementActions.remove, { connection_id: connectionId });
   assert.deepEqual(await listed(), [], "the connection is gone");
 });
 

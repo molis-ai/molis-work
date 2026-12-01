@@ -241,7 +241,7 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **新 `platform/work-items`**：事项来源的三步 `create`（`{ name, request_id }` → `{ subject }`，同一 `request_id` 返回同一个对象）、`related`、`next`（一次批量，`next.start` 只许是来源自己的动作），定义器 `defineItemCreateAction`／`defineItemRelatedAction`／`defineItemNextAction` 与 `isItemPartAction`（SDK 校验与主线服务共用）。
   - **呈现声明加 `item`**：`PresentationObject.item?: { create?, related?, next? }`，三个引用都是 `capability_id@version`，必须是本 Manifest 自己的、形状对得上的动作，`validatePresentationDeclaration` 拒绝别的。Goals 的 `goal` 声明 `create`、`next`（新动作 `goals.items.create@1`、`goals.items.next@1`），Coding 的 `coding_session` 声明 `item: {}`。
   - **placement 加 `definePlacementRelationAction(relation, role, …)`**：按角色（`list`／`bind`／`release`／`candidates`／`create`）的通用关联定义器，字段 `subject`／`target`／`targets`／`name`；SDK 转出。Goals 的 `goal` 关联不变。
-  - **`services/mainline` 加十六个系统动作**（`system.mainline`）：`mainline.read`、`mainline.subject.read`、`mainline.items.create`／`convert`／`rename`／`move`／`complete`／`remove`／`contents`、`mainline.groups.edit`、`mainline.switch`、`mainline.holds.list`／`bind`／`release`／`candidates`／`create`；新权限 `mainline:arrange`（本人默认有）。排列的写带 `expected_revision`，旧的报 `mainline.conflict` 并带回当前主线。新错误码 `mainline.conflict`、`limit`、`item_missing`、`subject_unreadable`、`source_unavailable`。
+  - **`services/mainline` 加十六个系统动作**（`system.mainline`）：`mainline.read`、`mainline.subject.read`、`mainline.items.create`／`convert`／`rename`／`move`／`complete`／`remove`／`contents`、`mainline.groups.edit`、`mainline.switch`、`mainline.holds.list`／`bind`／`release`／`candidates`／`create`；新权限 `mainline:arrange`（本人默认有）。排列的写原带 `expected_revision`、旧的报 `mainline.conflict`（第 113 批已删，见下方第 113 批 A2-g 条）。新错误码 `mainline.conflict`、`limit`、`item_missing`、`subject_unreadable`、`source_unavailable`。
   - **`resolveActionSubject` 可带已发现的目录**：`platform/action-subjects` 的 `resolveActionSubject(client, caller, subject, directory?)` 多一个可选参数，同一请求里已经发现过目录的调用方传进来，不再发现第二遍；不传时行为不变。
   - **既有两个动作的输入扩展**：`mainline.line.read@1` 加可选 `item`（按事项读线，事件多可选 `suggestion`）；`mainline.place@1` 的 `to` 改为可选并加 `item: { kind: "item" | "none", item_id? }`（两者至少给一个），结果多可选 `items`。带 `item` 还需 `mainline:arrange`，改事项归属前再核权限；主线在一笔事务里替换装进关系。仅带 `to` 的任务关联沿用 `mainline:place`。
   - **新 Home 库 `mainline/mainline.db` 第 1 版**（`horizontal/mainline`）：只存轻量事项的名字、对象引用与排列；删除项目时清这个项目的行。
@@ -454,3 +454,8 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **留下的封闭合同：** 能力包上报（`platform/kit-report.ts`）。上报者的答复多一个字段就整份作废，这样正文、凭据、端点或路径到不了能力包页面（`S-kit-catalog`，`C-02`）。它在自己文件里写封闭，并且一直封到底：从别的合同借来的 schema（Skill 目录条目、动作引用、场景选择）在这里也按封闭核对，因为那些现在是开放的，留一个开着就能夹带正文或凭据。别处不跟。
   - **工作记录清理与释放留存仍然拒绝多出的字段**（`observation.cleanup.preview` / `observation.cleanup.apply` 的范围、`observation.holds.release` 的输入，`C-08`）：缩小范围的字段都可选、缺省就是「全部」，写错的字段若被丢掉，就会删掉或放掉比想要的更多的记录。它们在自己的合同里写封闭。
   - **快照：** API 快照随本窗口重生成。
+- **第 113 批 A2-g / A2-h：主线编排与自动化建议偏好去掉单机版本比对**（#2438；总规范「单机版本比对的其余落点」，决定 70）：只放宽。
+  - **`services/mainline`：** `mainline.items.convert`／`rename`／`move`／`complete`／`remove` 与 `mainline.groups.edit` 的输入去掉 `expected_revision`，不再因修订不符拒绝，后到的写落在当时的排列上。`Mainline.revision` 仍在读结果里、每次改排列照样变。`mainline.conflict` 只剩一处：`convert` 遇到「这个对象已经是另一件事项」。
+  - **`services/automation-recommender`：** `automation.recommendations.preferences.set` 的输入去掉 `expected_revision`；跨进程同时写同一份偏好文件仍由比较后写入兜住（`C-12`）。
+  - **对调用方：** 原来多发的 `expected_revision` 在 W1-b 之后于处理器前被丢掉，不会被拒；工作台已不再发。
+  - **快照：** `contracts/services/mainline.txt`、`contracts/services/automation-recommender.txt` 重生成。

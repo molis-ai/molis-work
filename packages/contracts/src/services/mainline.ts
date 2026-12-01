@@ -159,7 +159,7 @@ export const mainlineErrors = defineErrorCodes("mainline", {
   event_unreadable: "not_found",
   /** The owner's answer is not what the relation's parts return, or does not say what was asked of it. */
   owner_answer_invalid: "upstream",
-  /** The mainline was arranged elsewhere since it was read: the current one comes with the refusal. */
+  /** A conversion's object is already another work item (「这个对象已经是另一件事项」); the current mainline comes with the refusal. */
   conflict: "conflict",
   /** More than a mainline may hold (names, groups, open items, what one item holds). */
   limit: "too_large",

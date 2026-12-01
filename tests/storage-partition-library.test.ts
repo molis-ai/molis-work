@@ -186,7 +186,7 @@ test("SLIM-05 113-4① acquiring again before the idle timer fires keeps the con
   assert.equal(opened[0]!.closed, true);
 });
 
-test("SLIM-05 113-4① closeAll and close(key) close now, and a later acquire reopens", t => {
+test("SLIM-05 113-4① closeAll and close(key) close now, and a later acquire reopens", () => {
   const { pool, opened } = trackedPool(10_000);
   const held = pool.acquire("one");
   pool.acquire("two").release();

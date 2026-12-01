@@ -2,7 +2,7 @@ import { isImportedDocumentVersion, type ArtifactVersionRecord } from "@molis-ai
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CHARACTER_ARTIFACT_PRODUCER } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ARTIFACT_PRODUCER, ARTIFACTS_HOST_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
-import { t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -28,7 +28,7 @@ export function importedDocumentWarnings(version: ArtifactVersionRecord): OwnedT
   const payload = version.payload;
   if (!hostImportedVersion(version) || !payload || typeof payload !== "object" || Array.isArray(payload) || !Array.isArray(payload.warnings)) return [];
   return payload.warnings.flatMap(warning => {
-    const ref = tryOwnedTextRef(warning, "workbench");
+    const ref = tryOwnedTextRef(warning, WORKBENCH_TEXT_OWNER);
     return ref && "key" in ref ? [ref] : [];
   });
 }
@@ -48,10 +48,10 @@ function pluginWords(source: Source | null, version: Identity): Words | undefine
   const { manifest, reader } = source;
   const type = manifest.artifacts.produces.find(row => row.artifact_type_id === version.artifact_type_id && row.schema_version === version.schema_version);
   if (!type?.title) return undefined;
-  const ref = tryOwnedTextRef(type.title_text, manifest.plugin_uuid);
+  const ref = tryOwnedTextRef(type.title_text, pluginTextOwner(manifest));
   const resolve = reader ? directoryWordResolver(reader) : undefined;
   return { title: ref && "key" in ref ? resolve?.(ref, type.title) ?? type.title : type.title,
-    pluginTitle: projectDirectoryWords({ ...manifest, ui: {} }, resolve).name };
+    pluginTitle: projectDirectoryWords({ ...manifest, ui: manifest.ui.locales ? { locales: manifest.ui.locales } : {} }, resolve).name };
 }
 
 /** A request's type words are independent of the global type map used for actions. */

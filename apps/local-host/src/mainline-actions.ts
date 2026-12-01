@@ -4,6 +4,7 @@ import { heldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { scopeInstallations } from "./scope-installations.js";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MainlineStore, completeItem, convertItem, createItem, decideBackgroundTask, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease, moveItem, MAINLINE_BASELINE, MAINLINE_HOME_STORE,
   openObject, placeTask, readBackgroundTasks, readContents, readItemTasks, readItemSubject, readMainline, readWaiting, readWorkLine, workLineContains, removeItem, renameItem, runBackgroundTaskCommand, switchItem,
   type ItemDeclaration, type MainlineItemPorts, type TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
@@ -24,8 +25,8 @@ export function mainlineHost(homeDirectory: string, plugins: ProjectPluginHost):
   return { homeDirectory, declarations: async caller => {
     const { installations } = await scopeInstallations(plugins, caller);
     return installations.filter(({ record }) => !["disabled", "quarantined", "uninstalled"].includes(record.state))
-      .flatMap(({ record, manifest }) => (manifest?.presentation?.objects ?? []).map(object => ({ ...object, owner: record.plugin_id,
-        provider_id: resolveActionProviderId(record) })));
+      .flatMap(({ record, manifest }) => !manifest?.presentation ? [] : manifest.presentation.objects.map(object => ({ ...object, owner: record.plugin_id,
+        owner_prefix: pluginTextOwner(manifest).prefix, provider_id: resolveActionProviderId(record) })));
   } };
 }
 

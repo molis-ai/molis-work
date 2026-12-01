@@ -1,5 +1,4 @@
 import { sandboxPackageBuildId } from '@molis-ai/molis-work-plugin-sdk';
-import { declareTextPrefix } from '@molis-ai/molis-work-plugin-sdk/ui';
 /**
  * Where the Host keeps the signed packages it installed (the Home's `plugin-packages/`): the package exactly as it was verified and a
  * sandbox plugin's code beside it, written once and read-only. A package is read back with the same checks it was installed with, so
@@ -267,8 +266,6 @@ export class SandboxPackageStore {
 
   load(pluginId: string, keyId: string, version: string): InstalledRelease {
     const { pkg, directory } = this.read(pluginId, keyId, version);
-    // An installed package passed its identity checks when it was installed: its words are keyed by its prefix (reading a package records nothing).
-    declareTextPrefix(pkg.manifest.plugin_uuid, pkg.manifest.ui?.locales?.text_prefix);
     return packagedRelease(pkg, directory, statSync(join(directory, BUNDLE_FILE)).mtime.toISOString());
   }
 

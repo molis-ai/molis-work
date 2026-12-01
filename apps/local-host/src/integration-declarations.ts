@@ -6,6 +6,7 @@ import type {
   PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { connectorWords, platformConnectorWords, type ConnectorGuide, type ConnectorTextSource, type ConnectorWordReader } from "./connector-words.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Who holds a service or an integration when the platform itself declared it. */
 export const PLATFORM_OWNER = "platform";
@@ -79,7 +80,7 @@ export class IntegrationDeclarations {
     const presentations = manifest.source_presentations ?? [];
     const held = { services: services.map(item => item.service_id), integrations: integrations.map(item => item.integration_id), presentations };
     const current = () => this.declared.get(manifest.plugin_uuid) === held && source?.current?.() !== false;
-    const word = connectorWords(manifest.plugin_uuid, source?.reader ?? null, current);
+    const word = connectorWords(pluginTextOwner(manifest), source?.reader ?? null, current);
     this.names.set(manifest.plugin_uuid, () => manifest.name_text === undefined || !current() ? manifest.name : word(manifest.name_text));
     for (const declaration of services) {
       const guides = source?.guides?.[declaration.service_id] ?? [];

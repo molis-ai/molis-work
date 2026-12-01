@@ -41,6 +41,7 @@ import { bundledPackagesDirectory, readBundledPackages, releasePackageIds } from
 import type { InstallScope } from './plugin-holders.js';
 import { withDiscardCleanup } from './plugin-installation-cleanup.js';
 import type { PackageControlOutcome } from './uninstall-retained.js';
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** A preview waits this long for its confirmation, and at most this many wait at once. */
 const PREVIEW_TTL_MS = 15 * 60_000;
@@ -358,7 +359,7 @@ export class PluginInstallService {
     if (caller) await caller.beforeEffect();
     assertInstallAuthority(caller);
     const pin = this.assertPublisherStanding(key_id);
-    const word = connectorWords(manifest.plugin_uuid, pkg.localePacks);
+    const word = connectorWords(pluginTextOwner(manifest), pkg.localePacks);
     const preview_id = randomUUID();
     const refs = pkg.permissions.secretRefs ?? [], saved = refs.length && current ? await this.ports.savedSecrets?.(who.project_id, manifest.plugin_uuid) ?? [] : [];
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(agent_bodies.length ? { agent_bodies } : {}), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),

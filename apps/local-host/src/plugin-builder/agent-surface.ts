@@ -89,7 +89,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 function sendStudioProblem(response: ServerResponse, status: number, error: unknown, code?: string): void {
   const problem = studioProblemWord(error), reader = problem && registeredBuiltinText(builderManifest);
   const original = message(error), coded = code ? { code } : {};
-  const ref = reader && problem && tryOwnedTextRef(problem.text, reader.owner);
+  const ref = reader && problem && tryOwnedTextRef(problem.text, reader.textOwner);
   if (!problem || !reader || !ref || !("key" in ref) || reader.pack(reader.default)?.messages[ref.key] === undefined) {
     sendLocalWebJson(response, status, { error: original, ...coded }); return;
   }

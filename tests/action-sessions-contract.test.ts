@@ -108,11 +108,14 @@ test("SRB-06: no input carries a trusted identity, a native id or a path", () =>
   const inputs: Array<[ActionDefinition, Record<string, unknown>]> = [[sessionsActions.list, { view: "project" }], [sessionsActions.historyRead, { session_key: KEY }], [sessionsActions.scopeRead, {}],
     [sessionsActions.scopeSet, { sources: [], expected_revision: 0 }], [sessionsActions.projectAiReadSet, { allowed: true, expected_revision: 0 }], [sessionsActions.discoveryRun, {}],
     [sessionsActions.attributionSet, { session_key: KEY, decision: { kind: "clear" }, expected_revision: 0 }], [sessionsActions.attributionSuggest, { session_keys: [KEY] }]];
+  // W1-b: none of them is refused any more; each is dropped before the handler, so what the handler gets is exactly the valid input.
   for (const [definition, valid] of inputs) {
-    assertActionInput(definition.action.input_schema, valid);
-    for (const [name, value] of Object.entries(smuggled)) assert.throws(() => assertActionInput(definition.action.input_schema, { ...valid, [name]: value }), Error, `${reference(definition)} took ${name}`);
+    assert.deepEqual(assertActionInput(definition.action.input_schema, valid), valid);
+    for (const [name, value] of Object.entries(smuggled)) assert.deepEqual(assertActionInput(definition.action.input_schema, { ...valid, [name]: value }), valid, `${reference(definition)} took ${name}`);
   }
-  assert.throws(() => assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" }, location_key: "local:default" }], expected_revision: 0 }));
+  const source = { entry_id: "codex", allowed: true, directories: { mode: "all" } };
+  assert.deepEqual(assertActionInput(sessionsActions.scopeSet.action.input_schema, { sources: [{ ...source, location_key: "local:default" }], expected_revision: 0 }),
+    { sources: [source], expected_revision: 0 }, "a source carries no location of its own");
 });
 
 test("SRB-13: a session key is the fixed form and a read takes nothing else", () => {
@@ -260,9 +263,11 @@ test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revi
       assert.throws(() => assertActionInput(input, { ...base, decision: { ...decision, suggestion_accepted: accepted } }), Error, `accepted a suggestion with ${decision.kind}`);
     }
   }
-  assert.throws(() => assertActionInput(input, { ...base, suggestion_accepted: true, decision: { kind: "project", project_id: "p1" } }), Error, "the mark beside the decision");
+  // W1-b: the mark beside the decision is not the decision's, so it is dropped: what is kept is the decision without it.
+  assert.deepEqual(assertActionInput(input, { ...base, suggestion_accepted: true, decision: { kind: "project", project_id: "p1" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "the mark beside the decision");
   assert.throws(() => assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: "yes" } }), Error, "a mark that is not a boolean");
-  for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "project", project_id: "p1", actor_id: "a" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), Error, JSON.stringify(decision));
+  for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), Error, JSON.stringify(decision));
+  assert.deepEqual(assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", actor_id: "a" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "who decides is never the input's");
   assert.throws(() => assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), Error, "a decision without a revision");
   const decided = row({ state: "confirmed", project: PROJECT, basis: "suggestion_accepted", decided_at: "2026-11-07T00:00:00Z" });
   assert.ok(accepts(output(sessionsActions.attributionSet), { ...decided, attribution_revision: 3 }));
@@ -313,7 +318,7 @@ test("SRB-02, SRB-06: a tool's own search names a source, not a path, and only t
   for (const query of ["登录页", "a-b", "  词"]) assertActionInput(input, { ...base, query });
   for (const query of ["-rf", "--dangerously-skip", "  -x", "   ", "词".repeat(201)]) assert.throws(() => assertActionInput(input, { ...base, query }), Error, query);
   assert.throws(() => assertActionInput(input, { ...base, location_key: "/Users/me/.codex", query: "词" }));
-  assert.throws(() => assertActionInput(input, { ...base, native_id: "0190-abc", query: "词" }));
+  assert.deepEqual(assertActionInput(input, { ...base, native_id: "0190-abc", query: "词" }), { ...base, query: "词" }, "a native id is dropped (W1-b)");
   const schema = output(sessionsActions.toolSearch), found = row({ state: "unfiled", reason: "no_relation", candidates: [], suggestion: null });
   assert.ok(accepts(schema, { sessions: [found], skipped_count: 3, trust: "untrusted" }));
   assert.ok(accepts(schema, { sessions: [], skipped_count: 3, trust: "untrusted" }), "everything out of scope is a count");

@@ -36,7 +36,7 @@ function stopProbe(name: string) {
   const on: { touch?: (services: PluginHostServices, activation: number) => string | Promise<string> } = {};
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
     action: { title: "改动", description: "处理器跑过就记下是哪一次启动", kind: "operation", scope: "project", audiences: ["user", "plugin"], permissions: [write],
-      subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
+      subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const contexts: PluginStartContext[] = [], ran: number[] = [], atStop: unknown[] = [];
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",

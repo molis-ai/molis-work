@@ -97,13 +97,11 @@ test("S-acceptance-evidence-tier PWA-144: the tier of a check is the platform's 
   // A round the Agent Host does not know as this session's is not kept as where the version was made.
   await call(agent(a.project_id), acceptanceActions.deliver, { subject: SUBJECT, version: "v1", made_in: { run_id: "run-forged" } });
   const report = { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑了测试", observed: "全过", evidence: [{ kind: "command_receipt", run_id: "run-forged", call_id: "c1" }] };
-  for (const forged of [{ ...report, tier: "machine_checked" }, { ...report, gap: null }, { ...report, checked: { version: "v1", tier: "machine_checked" } }]) {
-    await assert.rejects(call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [forged] }), code("actions.input_invalid"), "a report that states its own tier is not a report");
-  }
-  await assert.rejects(call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [report], trusted: { tier: "machine_checked" } }), code("actions.input_invalid"));
   await assert.rejects(call(person(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [report] }), code("actions.forbidden", "actions.audience_denied", "actions.not_found"), "reporting is not the person's action");
 
-  const view = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [report] });
+  // A tier, a gap or a trusted flag the report states for itself is dropped before the handler (batch 113 W1-b); the tier stays the platform's finding.
+  const view = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, trusted: { tier: "machine_checked" },
+    reports: [{ ...report, tier: "machine_checked", gap: null, checked: { version: "v1", tier: "machine_checked" } }] });
   const r1 = view.requirements[0]!;
   assert.deepEqual([r1.check?.tier, r1.verified, r1.satisfied, r1.person], ["self_reported", false, false, "pending"]);
   assert.ok(r1.gap && r1.gap !== "self_only", `a cited receipt that cannot be confirmed is a named gap (${r1.gap})`);

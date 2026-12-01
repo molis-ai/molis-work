@@ -15,8 +15,8 @@ export const pluginPackageExport: ActionDefinition<PluginPackageExportRequest, P
   capability_id: "plugins.package.export", version: 1, operation: "query",
   action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
     title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时验过签、留存的那份包文本，不重新签名。随宿主构建的内置插件、带运行代码的应用包和读不到或验签不过的包导不出。只给本人。",
-    input_schema: { type: "object", properties: { install_id: text }, required: ["install_id"], additionalProperties: false },
-    output_schema: { type: "object", additionalProperties: false, required: ["plugin_id", "version", "publisher_key_id", "filename", "media_type", "content"], properties: {
+    input_schema: { type: "object", properties: { install_id: text }, required: ["install_id"] },
+    output_schema: { type: "object", required: ["plugin_id", "version", "publisher_key_id", "filename", "media_type", "content"], properties: {
       plugin_id: text, version: text, publisher_key_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
 };
 

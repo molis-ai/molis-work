@@ -152,7 +152,7 @@ test("S-91 RAC-245 a write past its time is killed with its transaction: none of
 
 /** One operation of the sandboxed stand-in: it takes its call as JSON text and answers with what it got back, or the code it was refused with. */
 const sandboxed = (id: string, kind: "query" | "command", effects: SandboxEffects): SandboxOperationContract => ({ id, kind, effects, errors: [], input: { type: "string" },
-  output: { type: "object", additionalProperties: false, properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
+  output: { type: "object", properties: { value: { type: "string" }, refused: { type: "string" } }, required: [] },
   examples: [{ input: "[]", outputIncludes: {} }] });
 
 test("S-91 RAC-246 a real sandbox reaches its own library (sdk.database) through the broker only when its operation declared it and the person approved it", { skip: process.platform !== "darwin", timeout: 30_000 }, async t => {

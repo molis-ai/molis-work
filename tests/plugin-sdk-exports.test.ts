@@ -104,7 +104,9 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   assert.deepEqual(action, { capability_id: "notes.read", version: 1, operation: "query", action: { ...meta, kind: "query", scope: "project" } });
   assertActionInput(input, { title: "a" });
   assertActionInput(input, { title: "a", tags: ["x", null] });
-  for (const value of [{}, { title: "a", extra: true }, { title: "a", tags: [333] }]) {
+  // An undeclared field is dropped, not refused (W1-b).
+  assert.deepEqual(assertActionInput(input, { title: "a", extra: true }), { title: "a" });
+  for (const value of [{}, { title: "a", tags: [333] }]) {
     assert.throws(() => assertActionInput(input, value), { code: "actions.input_invalid" });
   }
   assert.throws(() => assertActionInput(objectSchema(properties), { title: "a" }), { code: "actions.input_invalid" });

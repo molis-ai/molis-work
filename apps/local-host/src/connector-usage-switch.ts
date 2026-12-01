@@ -44,13 +44,13 @@ export const connectorUsagesSwitchAction: ActionDefinition<{ from_connection_id:
   capability_id: "connectors.usages.switch", version: 1, operation: "command", action: {
     title: "换用同一服务的另一个账号", description: "把用到一个账号的模型、插件连接槽等，换成同一服务的另一个已连通账号；逐个使用方办理，换过去的与没换的分开列出。两个账号本身都不动。",
     kind: "operation", effect: "write", scope: "home", scheduling: "concurrent", audiences: ["user"], permissions: ["connectors:management:write"], subject_kinds: ["connector"],
-    input_schema: { type: "object", properties: { from_connection_id: connectionId, to_connection_id: connectionId }, required: ["from_connection_id", "to_connection_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { from_connection_id: connectionId, to_connection_id: connectionId }, required: ["from_connection_id", "to_connection_id"] },
     output_schema: { type: "object", properties: {
       results: { type: "array", items: { type: "object", properties: { ...source, reporter: code, switched: { type: "array", items: code },
-        refused: { type: "array", items: { type: "object", properties: { usage_id: code, code }, required: ["usage_id", "code"], additionalProperties: false } } },
-      required: ["capability_id", "version", "provider_id", "reporter", "switched", "refused"], additionalProperties: false } },
-      failed: { type: "array", items: { type: "object", properties: { ...source, code }, required: ["capability_id", "version", "provider_id", "code"], additionalProperties: false } } },
-    required: ["results", "failed"], additionalProperties: false },
+        refused: { type: "array", items: { type: "object", properties: { usage_id: code, code }, required: ["usage_id", "code"] } } },
+      required: ["capability_id", "version", "provider_id", "reporter", "switched", "refused"] } },
+      failed: { type: "array", items: { type: "object", properties: { ...source, code }, required: ["capability_id", "version", "provider_id", "code"] } } },
+    required: ["results", "failed"] },
   } };
 
 /**
@@ -76,7 +76,9 @@ export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: 
       if (!consumer.availability.available) { report.failed.push({ ...at, code: connectionSwitchErrors.consumer_unavailable("").code }); continue; }
       try {
         const result = await client.invoke(nested, at, input) as ConnectorUsagesSwitchResult;
-        report.results.push({ ...at, reporter: consumer.provider.title, switched: result.switched, refused: result.refused });
+        // Copied by name, not passed on: a consumer's free text or a credential it adds never reaches the page (C-02).
+        report.results.push({ ...at, reporter: consumer.provider.title, switched: result.switched.map(String),
+          refused: result.refused.map(({ usage_id, code }) => ({ usage_id, code })) });
       } catch (error) {
         caller.signal?.throwIfAborted();
         report.failed.push({ ...at, code: refusalCode(error, connectionSwitchErrors.consumer_failed) });

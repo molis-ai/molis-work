@@ -210,18 +210,18 @@ export const overviewReadAction = {
     title: "读取跨项目总览",
     description: "读取各项目与个人空间的总览摘要：待办、日程、通知、简报、后台任务与定时运行。本人可读全部；个人助理只读本人授予的项目与字段。只给摘要，不给原文与附件。",
     input_schema: {
-      type: "object", additionalProperties: false,
+      type: "object",
       properties: {
         kinds: { type: "array", maxItems: OVERVIEW_KINDS.length, uniqueItems: true, items: { type: "string", enum: [...OVERVIEW_KINDS] } },
         limit: { type: "integer", minimum: 1, maximum: OVERVIEW_READ_LIMIT },
       },
     },
     output_schema: {
-      type: "object", additionalProperties: false, required: ["rows"],
+      type: "object", required: ["rows"],
       properties: {
         updating: { type: "boolean" }, incomplete: { type: "boolean" },
         rows: { type: "array", maxItems: OVERVIEW_READ_LIMIT, items: {
-          type: "object", additionalProperties: false, required: ["partition_id", "install_id", "plugin_id", "kind", "row_id", "fields"],
+          type: "object", required: ["partition_id", "install_id", "plugin_id", "kind", "row_id", "fields"],
           properties: {
             partition_id: { type: "string" }, install_id: { type: "string" }, plugin_id: { type: "string" },
             kind: { type: "string", enum: [...OVERVIEW_KINDS] }, row_id: { type: "string" }, fields: { type: "object" },

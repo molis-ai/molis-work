@@ -233,8 +233,8 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       audiences: ["user"],
       permissions: ["connector.write"],
       subject_kinds: [],
-      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"], additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
   const localSaveDef: ActionDefinition<{ readonly text: string }, { readonly ok: boolean }> = {
@@ -250,8 +250,8 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
 

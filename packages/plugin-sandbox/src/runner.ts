@@ -233,12 +233,12 @@ export async function createSandboxRunner(options: SandboxRunnerOptions): Promis
       try {
         const operation = contract.operations.find(o => o.id === operationId);
         if (!operation) throw new SandboxError('sandbox.unknown_operation', 'Operation is outside this contract');
-        validators.get(operation.id)!('input', input, () => assertInputMessageSize(input, limits.messageBytes));
+        const kept = validators.get(operation.id)!('input', input, () => assertInputMessageSize(input, limits.messageBytes));
         const { operationTimeoutMs, serviceTimeoutMs } = modelDeadlines(operation.effects, limits, control?.limits);
         for (const value of [operationTimeoutMs, serviceTimeoutMs]) {
           if (!Number.isSafeInteger(value) || value <= 0 || value > 2_147_483_647) throw new SandboxError('sandbox.invalid_limit', 'Call deadlines must be positive timer-safe integers');
         }
-        calls.consume(); const snapshot = structuredClone(input), reenter = AsyncResource.bind(<T>(run: () => T): T => run());
+        calls.consume(); const snapshot = structuredClone(kept), reenter = AsyncResource.bind(<T>(run: () => T): T => run());
         const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, shutdownControl.signal]) : shutdownControl.signal });
         const queued = queue.submit(async () => {
           lifetime.assertActive();

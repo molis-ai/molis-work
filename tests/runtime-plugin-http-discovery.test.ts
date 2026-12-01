@@ -164,10 +164,10 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
       title: "Save doubled value", description: "Persist the result", kind: "operation", scope: "project",
       audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"], additionalProperties: false },
+      input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
       output_schema: { type: "object", properties: { doubled: { type: "integer" }, report: { type: "object",
         properties: { title: { type: "string" }, body_markdown: { type: "string" }, run_id: { type: "string" } },
-        required: ["title", "body_markdown", "run_id"], additionalProperties: false } }, required: ["doubled", "report"], additionalProperties: false },
+        required: ["title", "body_markdown", "run_id"] } }, required: ["doubled", "report"] },
     },
   };
   const result = (value: number) => ({ doubled: value * 2, report: { title: "Opaque data", body_markdown: "**unchanged**", run_id: "unrelated" } });
@@ -249,10 +249,11 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
       title: "Save", description: "Save a project note", kind: "operation", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
-      output_schema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false },
+      input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+      output_schema: { type: "object", properties: { count: { type: "integer" } }, required: ["count"] },
     },
   };
+  const handled: string[][] = [];
   const platform = await host.withProject(reference, async runtime => {
     runtime.store.db.exec("CREATE TABLE web_plugin_notes (text TEXT NOT NULL)");
     const installedByHand = new Set<PluginDefinition>(); // BL-588: an unsigned in-process definition the test starts by hand
@@ -268,6 +269,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
         capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
       async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
+        handled.push(Object.keys(input as object));
         runtime.store.db.prepare("INSERT INTO web_plugin_notes VALUES (?)").run((input as { text: string }).text);
         return { count: (runtime.store.db.prepare("SELECT count(*) AS count FROM web_plugin_notes").get() as { count: number }).count };
       } }], routes: [bindPluginActionRoute(context, action, request => request.body as { text: string })] }; },
@@ -292,7 +294,11 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.equal(response.status, 200, await response.clone().text());
     assert.deepEqual(await response.json(), { count: 1 });
     assert.equal((await request(other.project_id, "notes", { text: "wrong project" })).status, 404);
-    assert.equal((await request(project.project_id, "notes", { text: "forged", actor_id: "someone" })).status, 400);
+    // W1-b: an actor in the body is dropped before the handler, which gets only the declared text.
+    response = await request(project.project_id, "notes", { text: "named", actor_id: "someone" });
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.deepEqual(await response.json(), { count: 2 });
+    assert.deepEqual(handled.at(-1), ["text"]);
     // W3-02-C: a bundled plugin the project has not enabled answers with the platform's own code and status, the one the action layer uses.
     const notEnabled = await fetch(`${origin}/projects/${project.project_id}/api/plugins/io.molis.work.coding/state`);
     assert.equal(notEnabled.status, 403, "generic registration must not bypass bundled project enablement");
@@ -305,9 +311,9 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     await platform.supervisor.enable(pluginId);
     response = await request(project.project_id, "notes", { text: "re-enabled" });
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { count: 2 });
+    assert.deepEqual(await response.json(), { count: 3 });
     const rows = await host.withProject(reference, runtime => runtime.store.db.prepare("SELECT text FROM web_plugin_notes").all());
-    assert.deepEqual(rows, [{ text: "through real Web routing" }, { text: "re-enabled" }]);
+    assert.deepEqual(rows, [{ text: "through real Web routing" }, { text: "named" }, { text: "re-enabled" }]);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     await host.close(); rmSync(home, { recursive: true, force: true });

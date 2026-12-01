@@ -49,10 +49,10 @@ test("overview and filtered HTTP pages share the real bounded Action and never f
   assert.ok(fullLists > 0, "only the explicit pair query retains its existing full-read behavior");
 });
 
-test("page Action denies non-person or owner injection before the Service and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
+test("page Action denies a non-person before the Service, drops an injected owner and rejects invalid cursor changes", { timeout: 20_000 }, async t => {
   const env = await serveHomeRuntime(t); let calls = 0; const page = MemoryService.prototype.page;
   t.mock.method(MemoryService.prototype, "page", function(this: MemoryService, ...args: Parameters<MemoryService["page"]>) { calls++; return page.apply(this, args); });
-  for (const input of [{ owner: "someone-else" }, { scope: "app" }, { limit: 101 }, { filter: { kinds: ["unknown"] } }]) {
+  for (const input of [{ scope: "app" }, { limit: 101 }, { filter: { kinds: ["unknown"] } }]) {
     const response = await env.request(`/api/memory/page?input=${encodeURIComponent(JSON.stringify(input))}`);
     assert.notEqual(response.status, 200);
   }
@@ -62,6 +62,9 @@ test("page Action denies non-person or owner injection before the Service and re
   const response = await env.request("/api/memory/page?input=%7B"); assert.notEqual(response.status, 200); assert.equal(calls, 0);
   const valid = await env.request("/api/memory/page?input=%7B%7D"), body = await valid.json() as MemoryPageResponse;
   assert.equal(valid.status, 200, JSON.stringify(body)); assert.deepEqual(body.total, { kind: "exact", value: 0 });
+  // An owner the input names is dropped before the Service (W1-b): the page is the person's own, the same as without it.
+  const owned = await env.request(`/api/memory/page?input=${encodeURIComponent(JSON.stringify({ owner: "someone-else" }))}`);
+  assert.equal(owned.status, 200); assert.deepEqual(await owned.json(), body);
 });
 
 // MEM-22/23/28: complete public output validation, including a duplicate with a different formal kind.
@@ -87,14 +90,14 @@ test("HTTP duplicate saves return the six-kind formal item and all superseded Ac
   assert.equal((await (await env.request("/api/memory/overview?scope=personal")).json() as MemoryPageResponse).items.length, 2);
 });
 
-test("B4 selected batch and discovery use the actual protected HTTP Actions and reject foreign owner input", { timeout: 30_000 }, async t => {
+test("B4 selected batch and discovery use the actual protected HTTP Actions and drop foreign owner input", { timeout: 30_000 }, async t => {
   const env = await serveHomeRuntime(t), client = bindActionClient(env.host.homeActionClient(), () => person(MEMORY_PERMISSIONS));
   const saved = (await client.invoke(memoryActions.write, { scope: "personal", text: "HTTP选中批量真实正文", kind: "preference" })).memory!;
   const input = { scope: "personal", action: "disable", items: [{ memory_id: saved.memory_id, expected_version: saved.version }] };
-  const refused = await env.request("/api/memory/batch/preview", { method: "POST", body: { ...input, owner: "someone-else" } });
-  assert.notEqual(refused.status, 200);
-  const response = await env.request("/api/memory/batch/preview", { method: "POST", body: input });
+  // An owner the body names is dropped before the Service (W1-b): the preview is the person's own batch and keeps no "someone-else".
+  const response = await env.request("/api/memory/batch/preview", { method: "POST", body: { ...input, owner: "someone-else" } });
   const preview = await response.json() as { preview_id: string }; assert.equal(response.status, 200, JSON.stringify(preview));
+  assert.doesNotMatch(JSON.stringify(preview), /someone-else/u);
   const applied = await env.request("/api/memory/batch/apply", { method: "POST", body: { preview_id: preview.preview_id } });
   const done = await applied.json() as { complete: boolean }; assert.equal(applied.status, 200, JSON.stringify(done)); assert.equal(done.complete, true);
   assert.notEqual((await env.request("/api/memory/operations?scope=app")).status, 200);

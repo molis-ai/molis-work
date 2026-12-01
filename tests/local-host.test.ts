@@ -116,7 +116,7 @@ test("no action can be declared as a wait", async () => {
   const host = new LocalHost<{ value: number }>({ instanceId: "transport-wait-host", runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
   const declared = Object.assign({ capability_id: "test.transport.declared", version: 1, operation: "query",
     action: { title: "跟随", description: "等下一轮", kind: "operation", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
+      input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
   assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
   const caller: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "mcp", permissions: [] };
   await assert.rejects(host.actionClient({ project_id: "p", storage_key: "memory:p" }).invoke(caller, declared, {}), { code: "actions.missing" }, "nothing was registered");

@@ -52,7 +52,7 @@ export interface StateMachineGetResult {
 }
 
 const MACHINE_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["machine_id", "version", "states", "initial", "terminal"],
+  type: "object", required: ["machine_id", "version", "states", "initial", "terminal"],
   properties: {
     machine_id: { type: "string", minLength: 1, maxLength: STATE_MACHINE_DECLARATION_LIMITS.id },
     version: { type: "integer", minimum: 1 },
@@ -63,7 +63,7 @@ const MACHINE_SCHEMA = {
 } as const;
 
 const ENTRY_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["owner", "owner_id", "version", "scope", "source", "install_id", "installation_state", "machines"],
+  type: "object", required: ["owner", "owner_id", "version", "scope", "source", "install_id", "installation_state", "machines"],
   properties: {
     owner: { type: "string", enum: ["platform", "plugin"] },
     owner_id: { type: "string", minLength: 1, maxLength: 200 },
@@ -85,11 +85,11 @@ export const stateMachineActions = {
       title: "列出已申报的状态机",
       description: "列出平台和当前范围内各插件申报的状态机：每台机器的状态、所属状态家族、起始与终止状态。只含元数据，停用或没启动的插件也能读到。",
       input_schema: {
-        type: "object", additionalProperties: false,
+        type: "object",
         properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 } },
       },
       output_schema: {
-        type: "object", additionalProperties: false, required: ["entries"],
+        type: "object", required: ["entries"],
         properties: { entries: { type: "array", items: ENTRY_SCHEMA }, empty_reason: { type: "string", enum: ["no_home", "no_plugins_in_scope"] } },
       },
     },
@@ -101,14 +101,14 @@ export const stateMachineActions = {
       title: "读取一台状态机的申报",
       description: "按 machine_id 读取一台已申报状态机的状态、状态家族、起始与终止状态，以及申报它的插件或平台服务。只含元数据。",
       input_schema: {
-        type: "object", additionalProperties: false, required: ["machine_id"],
+        type: "object", required: ["machine_id"],
         properties: {
           machine_id: { type: "string", minLength: 1, maxLength: STATE_MACHINE_DECLARATION_LIMITS.id },
           install_id: { type: "string", minLength: 1, maxLength: 200 },
         },
       },
       output_schema: {
-        type: "object", additionalProperties: false, required: ["entry"],
+        type: "object", required: ["entry"],
         properties: { entry: { anyOf: [ENTRY_SCHEMA, { type: "null" }] } },
       },
     },

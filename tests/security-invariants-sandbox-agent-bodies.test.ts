@@ -391,7 +391,7 @@ test("RAC-2641/2642 S-105 on-demand signed JSON is data and cannot authorize a p
   const provider_id = "signed-agent-private-owner";
   const definitions: ActionDefinition[] = ["read", "write"].map(operation => ({ capability_id: `fixture.private.${operation}`, version: 1, operation: operation === "read" ? "query" : "command",
     action: { title: operation, description: "Private owner fixture", kind: operation === "read" ? "query" : "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [], subject_kinds: [],
-      ...(operation === "write" ? { effect: "write" as const } : {}), input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "string" } } }));
+      ...(operation === "write" ? { effect: "write" as const } : {}), input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } } }));
   const dispose = h.host.actionRegistry(h.reference).registerProvider({ provider: { provider_id, kind: "system", title: "Private owner", project_id: h.reference.project_id }, definitions,
     handlers: definitions.map(definition => ({ capability_id: definition.capability_id, version: 1, handle: async context => {
       await context.beforeEffect();

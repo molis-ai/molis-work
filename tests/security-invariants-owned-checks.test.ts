@@ -22,7 +22,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
   const model = await scriptedModelServer(t, (_body, turn) => turn === 1 ? { name: "board-wait", input: {
     on: [{ kind: "external", checker: "molis.owned-fixture@1", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
   } } : "已经登记，等待请求完成。");
-  const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"], additionalProperties: false },
+  const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
     checkParams: () => undefined,
     authorize: async scope => {
       assert.deepEqual(scope, { ...owner, session_id: sessionId });

@@ -84,7 +84,7 @@ const number = { type: "integer", minimum: 1 } as const;
 const mode = { type: "string", enum: ["read-only", "confirm", "automatic"] } as const;
 const date = { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }] } as const;
 const digest = { type: "string", pattern: "^[a-f0-9]{64}$" } as const;
-const object = (properties: Record<string, ActionSchema>): ActionSchema => ({ type: "object", additionalProperties: false, properties, required: Object.keys(properties) });
+const object = (properties: Record<string, ActionSchema>): ActionSchema => ({ type: "object", properties, required: Object.keys(properties) });
 const action = object({ capability_id: id, version: number, provider_id: id });
 const target = object({ key: id, ids: { type: "array", minItems: 1, maxItems: 50, uniqueItems: true, items: { type: "string", maxLength: 300 } } });
 const targets = { type: "array", minItems: 1, maxItems: 16, items: target };
@@ -97,14 +97,14 @@ const proposal = { ...at, choices };
 const grant = { ...proposal, expected_version: { type: "integer", minimum: 0 }, candidate_digest: digest, mode, expires_at: date };
 const token = { expected_version: number, id, revision: number };
 const label = { anyOf: [{ type: "string" }, TEXT_REF_SCHEMA] } as const;
-const candidateTarget = { type: "object", additionalProperties: false, required: ["key", "title", "values"], properties: {
+const candidateTarget = { type: "object", required: ["key", "title", "values"], properties: {
   key: id, title: { type: "string" }, title_text: TEXT_REF_SCHEMA, values: { type: "array", items: object({ id: { type: "string", maxLength: 300 }, label }) },
 } } as const;
-const candidateOperation = { type: "object", additionalProperties: false, required: ["key", "title", "targets"], properties: {
+const candidateOperation = { type: "object", required: ["key", "title", "targets"], properties: {
   key: id, title: { type: "string" }, title_text: TEXT_REF_SCHEMA, targets: { type: "array", items: candidateTarget },
 } } as const;
 const index = { type: "integer", minimum: 0, maximum: 23 };
-const keep = { type: "array", maxItems: 24, items: { type: "object", additionalProperties: false, required: ["scope_index"], properties: {
+const keep = { type: "array", maxItems: 24, items: { type: "object", required: ["scope_index"], properties: {
   scope_index: index, operations: { type: "array", minItems: 1, maxItems: 24, items: object({ row_index: index, targets }) },
 } } };
 const projection = {
@@ -114,7 +114,7 @@ const projection = {
 };
 const selectionOutput = object(projection);
 const prepareOutput = object({ ...projection, candidate_digest: digest, candidates: { type: "array", maxItems: 24,
-  items: { type: "object", additionalProperties: false, required: ["action", "title", "provider_title", "state"], properties: {
+  items: { type: "object", required: ["action", "title", "provider_title", "state"], properties: {
     action, title: { type: "string" }, provider_title: { type: "string" }, state: { type: "string", enum: ["ready", "unavailable"] },
     reason: { type: "string" }, exact_parameters: { type: "string", maxLength: 12000 }, operations: { type: "array", items: candidateOperation },
   } },

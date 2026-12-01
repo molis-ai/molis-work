@@ -8,7 +8,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const publicAction: ActionDefinition<Record<string, never>, number> = { capability_id: "fixture.config.public", version: 1, operation: "command", action: {
   title: "Public system operation", description: "A permission-free system default with an observable effect", kind: "operation", scope: "home", scheduling: "concurrent",
-  audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" },
+  audiences: ["mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" },
 } };
 const peer: ActionDefinition<Record<string, never>, number> = { ...publicAction, capability_id: "fixture.config.peer", action: {
   ...publicAction.action, title: "An independent exact grant", permissions: ["fixture:write"],

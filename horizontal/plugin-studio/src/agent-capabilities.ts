@@ -41,10 +41,10 @@ export const STUDIO_CAPABILITIES: readonly StudioCapability[] = [
       + 'body 要写清楚模型只输出什么、什么格式，例如「只输出一个启发式问题，不要编号、不要解释、不要给答案」；不写清楚时模型常会给出多条、带编号和说明的长文。'
       + '需要结构化结果时在 body 里写清格式，并在代码里容错解析（解析失败时保留原文）。每次调用的变化部分都放进 input。'
       + '检查、示例和界面验收里由固定替身代答：text = "' + MODEL_STAND_IN_PREFIX + '" + input 的前 40 个字；用户试用和安装后才是真实模型。',
-    input: { type: 'object', additionalProperties: false, required: ['prompt', 'input'], properties: {
+    input: { type: 'object', required: ['prompt', 'input'], properties: {
       prompt: { type: 'string', minLength: 1, maxLength: 40, description: '已声明的要求的 id（小写字母、数字、连字符）' },
       input: { type: 'string', maxLength: 40000, description: '要处理的内容' } } },
-    output: { type: 'object', additionalProperties: false, required: ['text'], properties: { text: { type: 'string' } } },
+    output: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } },
     standIn: input => ({ text: MODEL_STAND_IN_PREFIX + String(field(input, 'input') ?? '').slice(0, 40) }),
     execution: { timeout_ms: 120_000, cost: 'metered', max_calls_per_minute: 20 },
   },

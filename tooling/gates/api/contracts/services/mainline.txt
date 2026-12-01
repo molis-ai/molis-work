@@ -46,7 +46,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "plugin_id", "install_id"];
-                                        readonly additionalProperties: false;
                                     }, {
                                         readonly type: "object";
                                         readonly properties: {
@@ -82,7 +81,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                                        readonly additionalProperties: false;
                                     }, {
                                         readonly type: "object";
                                         readonly properties: {
@@ -106,7 +104,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                                        readonly additionalProperties: false;
                                     }];
                                 };
                                 readonly id: {
@@ -123,7 +120,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["owner", "id", "version"];
-                            readonly additionalProperties: false;
                         };
                         ask: {
                             maxLength: number;
@@ -152,7 +148,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                     };
                                 };
                                 required: string[];
-                                additionalProperties: boolean;
                             };
                         };
                         answers: {
@@ -181,7 +176,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["capability_id", "version"];
-                                        readonly additionalProperties: false;
                                     };
                                     input: {
                                         type: string;
@@ -192,12 +186,10 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                     };
                                 };
                                 required: string[];
-                                additionalProperties: boolean;
                             };
                         };
                     };
                     required: string[];
-                    additionalProperties: boolean;
                 } | {
                     properties: {
                         reference: {
@@ -230,7 +222,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "plugin_id", "install_id"];
-                                        readonly additionalProperties: false;
                                     }, {
                                         readonly type: "object";
                                         readonly properties: {
@@ -266,7 +257,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                                        readonly additionalProperties: false;
                                     }, {
                                         readonly type: "object";
                                         readonly properties: {
@@ -290,7 +280,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                             };
                                         };
                                         readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                                        readonly additionalProperties: false;
                                     }];
                                 };
                                 readonly id: {
@@ -307,7 +296,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["owner", "id", "version"];
-                            readonly additionalProperties: false;
                         };
                         review_html: {
                             type: string;
@@ -325,7 +313,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                     };
                                 };
                                 required: string[];
-                                additionalProperties: boolean;
                             };
                         };
                         id: {
@@ -360,13 +347,11 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                                     };
                                 };
                                 required: string[];
-                                additionalProperties: boolean;
                             };
                         };
                     };
                     required: string[];
                     type: string;
-                    additionalProperties: boolean;
                 })[];
             };
         };
@@ -392,7 +377,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     readonly minLength: 1;
                 };
             };
-            readonly additionalProperties: false;
         };
         origin: {
             type: string;
@@ -413,7 +397,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         subject: {
             readonly type: "object";
@@ -428,7 +411,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         title: {
             maxLength: number;
@@ -447,7 +429,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         details: {
             type: string;
@@ -462,7 +443,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         waiting: {
@@ -493,7 +473,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         serves: {
             type: string;
@@ -511,7 +490,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         scope: {
@@ -543,7 +521,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["capability_id", "version"];
-                        readonly additionalProperties: false;
                     };
                     input: {
                         type: string;
@@ -554,7 +531,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         open: {
@@ -583,7 +559,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                readonly additionalProperties: false;
                 readonly anyOf: readonly [{
                     readonly properties: {
                         readonly kind: {
@@ -614,7 +589,6 @@ export declare const BACKGROUND_TASK_ROW_SCHEMA: {
     };
     required: string[];
     type: string;
-    additionalProperties: boolean;
 };
 
 export interface BackgroundTaskCommandRequest {
@@ -734,7 +708,6 @@ export declare const MAINLINE_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     readonly created_at: {
                         readonly type: "string";
@@ -743,7 +716,6 @@ export declare const MAINLINE_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["item_id", "created_at"];
-                readonly additionalProperties: false;
             };
         };
         readonly groups: {
@@ -781,12 +753,10 @@ export declare const MAINLINE_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["item_id", "pinned"];
-                            readonly additionalProperties: false;
                         };
                     };
                 };
                 readonly required: readonly ["group_id", "items"];
-                readonly additionalProperties: false;
             };
         };
         readonly completed: {
@@ -822,7 +792,6 @@ export declare const MAINLINE_SCHEMA: {
         };
     };
     readonly required: readonly ["revision", "items", "groups", "completed", "completed_total", "current", "recent"];
-    readonly additionalProperties: false;
 };
 
 export interface Mainline {
@@ -1028,7 +997,6 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                     readonly minLength: 1;
                 };
             };
-            readonly additionalProperties: false;
         };
         origin: {
             type: string;
@@ -1049,7 +1017,6 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         wing: {
             enum: string[];
@@ -1097,18 +1064,15 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                                     readonly minLength: 1;
                                 };
                             };
-                            readonly additionalProperties: false;
                         };
                         readonly input: {
                             readonly type: "object";
                         };
                     };
                     readonly required: readonly ["action", "input"];
-                    readonly additionalProperties: false;
                 };
             };
             readonly required: readonly ["text"];
-            readonly additionalProperties: false;
         };
         tasks: {
             type: string;
@@ -1136,12 +1100,10 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         event_id: {
             readonly minLength: 1;
@@ -1160,7 +1122,6 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         occurred_at: {
             readonly format: "date-time";
@@ -1231,7 +1192,6 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                readonly additionalProperties: false;
                 readonly anyOf: readonly [{
                     readonly properties: {
                         readonly kind: {
@@ -1259,7 +1219,6 @@ export declare const WORK_LINE_EVENT_SCHEMA: {
     };
     required: string[];
     type: string;
-    additionalProperties: boolean;
 };
 
 export interface WaitingItem {

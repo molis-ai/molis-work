@@ -81,7 +81,7 @@ test("RAC-1110 W5-13-12 a listener that throws does not stop the others or what 
 
 const command: ActionDefinition = { capability_id: "fixture.relation.change", version: 1, operation: "command", action: {
   title: "改一处", description: "A command the assistant may run", kind: "operation", scope: "project", audiences: ["agent"], permissions: [],
-  subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" } } };
+  subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
 
 test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's relation, a Send's materials, a prompt's use) fails: the step still succeeds, and the failure is written without the person's text", async t => {
   const local = newLocalHost();

@@ -4,7 +4,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user", permissions: ["query:read", "query:extra"] };
 const query: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Query", description: "Registered query", kind: "query", scope: "project",
-  permissions: ["query:read"], audiences: ["user"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } };
+  permissions: ["query:read"], audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
 const command: ActionDefinition = { ...query, capability_id: "query.command", operation: "command", action: { ...query.action, kind: "operation" } };
 
 test("AQD-03 actual dispatch and fresh bound callers retain query_only, including synchronous dispatch", async () => {

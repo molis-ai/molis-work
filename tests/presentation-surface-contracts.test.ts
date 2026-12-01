@@ -5,7 +5,7 @@ import { definePresentationOverviewAction, definePresentationValuesAction, bindP
   parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_LIMITS, type OwnedPresentationObject, type PresentationObject,
@@ -63,7 +63,9 @@ test("SSC-13 (contract half): a value the owner cannot read now comes back stale
   const many = Array.from({ length: PRESENTATION_LIMITS.values_subjects + 1 }, (_, index) => ({ kind: "note", id: `n${index}` }));
   await assert.rejects(ask({ subjects: many, fields: ["title"] }), code("actions.input_invalid"), "at most 50 objects a call");
   await assert.rejects(ask({ subjects: [], fields: ["title"] }), code("actions.input_invalid"), "at least one object");
-  await assert.rejects(ask({ subjects: [note], fields: ["title"], project_id: "other" }), code("actions.input_invalid"), "no project in the input");
+  // No project in the input: one named there is dropped before the handler, and the answer is the plain one.
+  answer = { items: [{ subject: note, revision: "r1", state: "ok", values: { title: "周报" } }] };
+  assert.deepEqual(await ask({ subjects: [note], fields: ["title"], project_id: "other" }), await ask({ subjects: [note], fields: ["title"] }), "no project in the input");
 });
 
 test("the values handler gives only the fields asked for, and nothing but the state for an object the caller cannot see or that is gone", async () => {
@@ -80,7 +82,7 @@ test("the values handler gives only the fields asked for, and nothing but the st
   ] });
 });
 
-test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary naming its own owner, or too many objects or starts, is refused", async () => {
+test("SSC-18 (schema half): the overview action carries the platform's two schemas; a summary is bound to its own owner, and too many objects or starts are refused", async () => {
   assert.deepEqual([overview.action.input_schema, overview.action.output_schema], [PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA]);
   let answer: unknown;
   const service = serving("notes", [overview], [answering(overview, () => answer)]);
@@ -97,8 +99,13 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
   assert.deepEqual(await ask(), answer);
   answer = { summary: { literal: "x" }, subjects: [], start: [], lede: { label: { key: "notes.overview.title" }, sentences: [], invite: { text: { key: "notes.overview.invite" }, action: { key: "notes.overview.write" } } } };
   await ask();
+  // The answer is not closed (W1-b), so a summary naming an owner passes the action; the Home's binding, which gives every text the owner
+  // from its own catalog, refuses it, and the overview is left out rather than shown as another owner's words.
+  answer = { summary: { owner: "workbench", key: "notes.overview.summary" }, subjects: [], start: [] };
+  const named = await ask() as { summary: unknown };
+  assert.equal(tryOwnedTextRef(named.summary, "notes"), null);
+  assert.deepEqual(tryOwnedTextRef({ key: "notes.overview.summary" }, "notes"), { key: "notes.overview.summary", owner: "notes" });
   const refused: ReadonlyArray<readonly [string, unknown]> = [
-    ["an owner in the summary", { summary: { owner: "notes", key: "notes.overview.summary" }, subjects: [], start: [] }],
     ["six objects", { summary: { literal: "x" }, subjects: Array.from({ length: 6 }, (_, index) => ({ kind: "note", id: `n${index}` })), start: [] }],
     ["four starts", { summary: { literal: "x" }, subjects: [], start: Array.from({ length: 4 }, () => start[0]) }],
     ["no start list", { summary: { literal: "x" }, subjects: [] }],
@@ -108,13 +115,14 @@ test("SSC-18 (schema half): the overview action carries the platform's two schem
     ["an outline without its title", { summary: { literal: "x" }, subjects: [], start: [], outline: { nodes: outline.nodes } }],
     ["nine sentences", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } }],
     ["an unknown sentence mark", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } }],
-    ["a label naming its own owner", { summary: { literal: "x" }, subjects: [], start: [], lede: { ...lede, label: { owner: "notes", key: "notes.overview.version" } } }],
   ];
   for (const [what, value] of refused) {
     answer = value;
     await assert.rejects(ask(), code("actions.output_invalid"), what);
   }
-  await assert.rejects(service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" }), code("actions.input_invalid"));
+  // The input names no project: one named there is dropped before the handler.
+  answer = { summary: { literal: "三篇草稿" }, subjects: [], start: [] };
+  assert.deepEqual(await service.invoke({ ...context("user"), permissions: ["notes:read"] }, reference(overview), { project_id: "other" } as never), answer);
 });
 
 const search = defineSearchEntriesAction("notes.search.entries", 1, [{ kind: "note", title: "笔记", surface: "notes" }], "笔记", []);
@@ -348,6 +356,8 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
   await ask({ ...composeRequest({ kind: "conversation" }), delivery_subjects: [note], expanded: true });
   await ask({ ...composeRequest({ kind: "discussion" }), expanded: true });
   await ask({ slot: { kind: "attention" }, task: "reviewing" });
+  // A caller named in the input is dropped before the service: the answer is the one for the caller the Host passed.
+  assert.deepEqual(await ask({ slot: { kind: "home" }, actor_id: "someone-else" }), await ask({ slot: { kind: "home" } }));
   for (const [what, input] of [
     ["a plugin-slot without its slot", composeRequest({ kind: "plugin-slot", plugin_id: "goals" })],
     ["the old name of the place", composeRequest({ kind: "plugin-mount", plugin_id: "goals", slot_id: "goals.detail.evidence" })],
@@ -355,7 +365,6 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
     ["a conversation naming a plugin", composeRequest({ kind: "conversation", plugin_id: "goals" })],
     ["an unknown place", composeRequest({ kind: "page" })],
     ["an unknown task", { slot: { kind: "home" }, task: "playing" }],
-    ["a caller named in the input", { slot: { kind: "home" }, actor_id: "someone-else" }],
     ["deliveries in a discussion", { ...composeRequest({ kind: "discussion" }), delivery_subjects: [note] }],
     ["deliveries without a requested list", { slot: { kind: "conversation" }, delivery_subjects: [note] }],
     ["a repeated delivery", { ...composeRequest({ kind: "conversation" }), delivery_subjects: [note, { id: note.id, kind: note.kind }] }],
@@ -365,7 +374,7 @@ test("surfaces.compose@1: a plugin-slot names the plugin and its slot and no oth
   for (const audience of ["agent", "mcp", "workflow"] as const) await assert.rejects(ask({ slot: { kind: "home" } }, audience), code("actions.forbidden"), audience);
 });
 
-test("SSC-07 (contract half): a composed description holds references and forms, never a field's value; a merge names only a platform relation type", async () => {
+test("SSC-07 (contract half): a composed description holds references and forms (the service writes no field value); a merge names only a platform relation type", async () => {
   const { compose } = surfaceCompositionActions;
   let answer: unknown;
   const service = serving(SURFACES_PROVIDER_ID, [compose], [answering(compose, () => answer)]);
@@ -378,7 +387,6 @@ test("SSC-07 (contract half): a composed description holds references and forms,
   answer = { ...description([]), reason: { literal: "按你上次的调整排" } };
   await ask();
   const refused: ReadonlyArray<readonly [string, unknown]> = [
-    ["a field's value in an item", description([{ kind: "attention", state: "ok", items: [{ ...item, values: { title: "周报" } }] }])],
     ["a prepared value instead of a field reference", description([{ kind: "attention", state: "ok", items: [{ ...item, actions: [{ ref: "notes.publish@1", provider_id: "notes", primary: true, prepared_input: { note_id: 7 } }] }] }])],
     ["a directory action without its provider", description([{ ...notesGroup, items: [{ ...item, actions: [{ ref: "notes.publish@1", primary: true }] }] }])],
     ["a generic operation with a provider", description([{ ...notesGroup, items: [{ ...item, actions: [{ ref: "open", provider_id: "notes", primary: true }] }] }])],
@@ -392,6 +400,9 @@ test("SSC-07 (contract half): a composed description holds references and forms,
     answer = value;
     await assert.rejects(ask(), code("actions.output_invalid"), what);
   }
+  // The description is the service's own answer and not closed (W1-b): a value it never writes beside a field reference is only data.
+  answer = description([{ kind: "attention", state: "ok", items: [{ ...item, values: { title: "周报" } }] }]);
+  assert.deepEqual(await ask(), answer);
 });
 
 test("a group leaves out only disabled plugins: the person's description may say how many and whose, a plugin's only that some were left out", async () => {
@@ -404,10 +415,12 @@ test("a group leaves out only disabled plugins: the person's description may say
   assert.deepEqual(await ask("user"), answer);
   answer = description([{ kind: "attention", state: "ok", items: [], excluded: [{ reason: "disabled" }] }]);
   assert.deepEqual(await ask("plugin"), answer);
+  // The service writes nothing else about a left-out plugin; its answer is not closed (W1-b), so a field it never writes is only data.
+  answer = description([{ kind: "attention", state: "ok", items: [], excluded: [{ reason: "disabled", title: "Inbox" }] }]);
+  assert.deepEqual(await ask("user"), answer);
   for (const [what, excluded] of [
     ["forbidden, which would tell what the caller cannot see", { reason: "forbidden", count: 1 }],
     ["a count of none", { reason: "disabled", count: 0 }],
-    ["anything else about the plugin", { reason: "disabled", title: "Inbox" }],
   ] as const) {
     answer = description([{ kind: "attention", state: "ok", items: [], excluded: [excluded] }]);
     await assert.rejects(ask("user"), code("actions.output_invalid"), what);

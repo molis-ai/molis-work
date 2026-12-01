@@ -100,15 +100,14 @@ test("SPC-C08 the declared actions validate caller and input, then read and writ
   for (const audience of ["plugin", "agent", "workflow", "mcp"] as const) {
     await assert.rejects(service.invoke({ ...person, audience }, set, change), { code: "actions.forbidden" });
   }
-  for (const extra of [{ actor_id: "forged" }, { project_id: otherProjectId }]) {
-    await assert.rejects(service.invoke(person, get, extra), { code: "actions.input_invalid" });
-    await assert.rejects(service.invoke(person, set, { ...change, ...extra }), { code: "actions.input_invalid" });
-  }
+  // An identity or another project named in the input is dropped before the owner: the read is the caller's own.
+  for (const extra of [{ actor_id: "forged" }, { project_id: otherProjectId }]) assert.deepEqual(await service.invoke(person, get, extra), before);
   await assert.rejects(service.invoke(person, set, { plugin_id: "pages", enabled: true }), { code: "actions.input_invalid" });
   assert.deepEqual(f.events(), []);
   assert.deepEqual(f.get(), before);
 
-  const saved = await service.invoke(person, set, change) as VersionedProjectPluginMembership;
+  // The same holds for the change: it is the caller's own, on this project (the events name the caller; the other project is untouched).
+  const saved = await service.invoke(person, set, { ...change, actor_id: "forged", project_id: otherProjectId }) as VersionedProjectPluginMembership;
   assert.deepEqual(saved.plugins, ["pages"]);
   assert.notEqual(saved.revision, before.revision);
   assert.deepEqual(await service.invoke(person, get, {}), saved);

@@ -15,6 +15,7 @@ export interface SqliteBaselineDatabase {
   prepare(sql: string): { get(...params: unknown[]): unknown; all(...params: unknown[]): unknown[]; run(...params: unknown[]): unknown };
 }
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
+import { closeHomeLibraryPools } from "./partition-library.js";
 
 /**
  * One step of a store's upgrade chain: from version `from` to `from + 1` (`from + 1` is not written, so a gap is a mechanical failure).
@@ -717,8 +718,9 @@ export function onHeldHomeSqliteReleased(listener: (covers: ReleasedHomes) => vo
   return () => { releaseListeners.delete(listener); };
 }
 
-/** Closes every read-only and read-write connection this process holds for the Home's stores. A later borrower opens again. */
+/** Closes every read-only and read-write connection this process holds for the Home's stores, pooled partition libraries included. A later borrower opens again. */
 export function releaseHeldHomeSqlite(home: string): void {
+  closeHomeLibraryPools(home);
   const roots = new Set([resolve(home), canonicalPath(home)]);
   const prefixes = [...roots].map(root => root + sep);
   const inside = (path: string) => roots.has(path) || prefixes.some(prefix => path.startsWith(prefix));

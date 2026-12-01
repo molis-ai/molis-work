@@ -1028,10 +1028,14 @@ test("RAC-2665 BL-917 SCAF-06 a Runtime Feed adds a declared, pullable account s
   const notion = await add({ service: "notion", name: "Docs" });
   assert.deepEqual([notion.registered, notion.source.sync_kind, (notion.source as { kind?: string }).kind, notion.source.config, notion.source.status], [true, "connector", "notion", {}, "active"]);
   await assert.rejects(add({ service: "figma", name: "No source reader" }), { code: "feed.source_invalid_configuration" });
-  // Only the services Feed declares an account slot for, a name, and nothing that names an account.
-  for (const input of [{ service: "brave-search", name: "Search" }, { service: "not-a-service", name: "X" }, { service: "github", name: "" }, { service: "github", name: "Work", connection_id: "c-1" }, { service: "github", name: "Work", install_id: "i-1" }]) {
+  // Only the services Feed declares an account slot for, and a name.
+  for (const input of [{ service: "brave-search", name: "Search" }, { service: "not-a-service", name: "X" }, { service: "github", name: "" }]) {
     await assert.rejects(add(input), { code: "actions.input_invalid" }, JSON.stringify(input));
   }
+  // Fields that name an account or an installation are dropped before the handler (W1-b): the same source, still with no account bound.
+  const named = await add({ service: "github", name: "Work GitHub", connection_id: "c-1", install_id: "i-1" });
+  assert.deepEqual([named.registered, named.source.source_id, named.source.config], [false, added.source.source_id, {}]);
+  assert.doesNotMatch(JSON.stringify(named), /c-1|i-1/u);
   const sync = (key: string) => f.client.invoke(caller(SYNC).context, feedSourceActions.sync, { source_id: added.source.source_id, idempotency_key: key }) as Promise<{ created: number; run: { outcome: string } }>;
   // The person has a working GitHub account, but has not chosen it for this source: the platform pulls with no account of its own choosing.
   const account = f.connect();
@@ -1061,9 +1065,9 @@ test("RAC-2664 feed.sources.update@1 changes a source's own fields only: an acco
   f.bind(account.connection_id);
   const who = caller([...WRITE, "sources:pull_public_feed"]), update = (input: unknown) => f.client.invoke(who.context, feedSourceActions.update, input);
   assert.equal(feedSourceActions.update.version, 1);
-  await assert.rejects(update({ source_id: f.sourceId, connection_id: account.connection_id }), { code: "actions.input_invalid" });
   await assert.rejects(f.client.invoke(who.context, { ...feedSourceActions.update, version: 2 }, { source_id: f.sourceId, name: "Renamed" }), ActionError);
-  await update({ source_id: f.sourceId, name: "Renamed", description: "Work notifications" });
+  // An account named in the input is dropped before the handler (W1-b): the rename changes the source's own fields and binds nothing.
+  await update({ source_id: f.sourceId, name: "Renamed", description: "Work notifications", connection_id: account.connection_id });
   const row = f.row();
   assert.deepEqual([row.name, JSON.parse(String(row.config_json)), row.credential_ref], ["Renamed", {}, null]);
   assert.equal(JSON.stringify(row).includes(account.connection_id), false);
@@ -1302,7 +1306,7 @@ async function judging(t: TestContext, options: { goals?: readonly string[] } = 
     action: { title: id, description: id, kind, scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: kind === "judgment" ? ["feed_item"] : [],
       input_schema: input, output_schema: output, ...extra } as ActionDefinition["action"] });
   const judge = define(JUDGE.capability_id, "judgment", feedCaptureScene.input_schema, feedCaptureScene.result_schema, { output_type: feedCaptureScene.result_type });
-  const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key], additionalProperties: false });
+  const idsInput = (key: string, items: object) => ({ type: "object", properties: { [key]: { type: "array", items } }, required: [key] });
   const inboxEvaluate = define("inbox.judgment.evaluate", "operation", idsInput("entry_ids", { type: "string" }), { type: "object" }, { scheduling: "concurrent" });
   const homeEvaluate = define("home.judgment.evaluate", "operation", idsInput("subjects", { type: "object" }), { type: "object" }, { scheduling: "concurrent" });
   f.registry.registerProvider({ provider: { provider_id: JUDGE_PROVIDER, title: "判断", kind: "system" }, definitions: [judge, inboxEvaluate, homeEvaluate], handlers: [

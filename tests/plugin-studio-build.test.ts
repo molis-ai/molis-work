@@ -56,6 +56,24 @@ test("C-10: a dependency's own lifecycle scripts never run during a build", asyn
   } finally { d.done(); }
 });
 
+test("Node builtins, with or without the node: prefix, and the platform packages are not escapes", async () => {
+  const d = draft({ ...MINIMAL, "src/index.ts": "import fs from 'fs';\nimport { join } from 'node:path';\nimport { createActionDefinition } from '@molis-ai/molis-work-plugin-sdk';\nexport const v = [typeof fs, join('a', 'b'), typeof createActionDefinition];\n" });
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.ok, true);
+  } finally { d.done(); }
+});
+
+test("C-03: a link inside the draft that stays inside it is allowed", async () => {
+  const d = draft({ ...MINIMAL, "src/shared.ts": "export const s = 1;\n", "src/index.ts": "import { s } from './linked.js';\nexport const v = s;\n" });
+  symlinkSync(join(d.root, "src/shared.ts"), join(d.root, "src/linked.ts"));
+  try {
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+  } finally { d.done(); }
+});
+
 test("C-03: an import that climbs out of the draft with ../ is refused", async () => {
   const d = draft({ ...MINIMAL, "src/index.ts": "import secret from '../../outside.js';\nexport const s = secret;\n" });
   writeFileSync(join(d.base, "outside.js"), "export default 'secret';\n");
@@ -100,6 +118,7 @@ test("C-03: the build output may not sit inside the draft", async () => {
   const d = draft(MINIMAL);
   try {
     await assert.rejects(buildDraft({ root: d.root, out: join(d.root, "dist") }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+    assert.equal(existsSync(join(d.root, "dist")), false);
   } finally { d.done(); }
 });
 

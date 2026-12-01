@@ -28,7 +28,7 @@ function define<Input, Output>(id: string, operation: ActionDefinition["operatio
 export const pluginStudioActions = {
   create: define<{ title: string }, { draft: StudioDraft }>("plugin_builder.drafts.create", "command", "新建插件草稿",
     "为本人新建一份插件草稿，草稿属于个人、不属于项目；插件的唯一 ID 在新建时确定。",
-    { type: "object", properties: { title: { type: "string", minLength: 1, maxLength: 200 } }, required: ["title"] },
+    { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
     { type: "object", properties: { draft }, required: ["draft"] }),
   list: define<Record<string, never>, { drafts: StudioDraft[] }>("plugin_builder.drafts.list", "query", "列出插件草稿",
     "列出本人的插件草稿，最近改动的在前。",

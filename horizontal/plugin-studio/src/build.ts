@@ -1,5 +1,5 @@
 import { lstat, mkdir, readdir, readFile, realpath, writeFile, copyFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
@@ -66,7 +66,25 @@ async function packageNotes(root: string): Promise<StudioBuildMessage[]> {
   return [{ file: "package.json", text: "scripts 不会被执行，安装包里也不带 package.json" + (keys.length ? "：" + keys.join("、") : "") }];
 }
 
-/** Second C-03 line: whatever esbuild resolves must be the draft's own file or a platform package. */
+/** The real directories of the platform packages, found from the Studio's own installation: their files may import each other. */
+let platformRoots: Promise<string[]> | undefined;
+function platformPackageRoots(): Promise<string[]> {
+  return platformRoots ??= Promise.all(PLATFORM_PACKAGES.map(async name => {
+    let directory = dirname(fileURLToPath(import.meta.resolve(name, `file://${studioDirectory}/`)));
+    for (;;) {
+      const found = await readFile(join(directory, "package.json"), "utf8").then(text => (JSON.parse(text) as { name?: string }).name === name, () => false);
+      if (found) return realpath(directory);
+      const parent = dirname(directory);
+      if (parent === directory) throw new Error(`找不到平台包 ${name} 的目录`);
+      directory = parent;
+    }
+  }));
+}
+
+/**
+ * Second C-03 line: whatever esbuild resolves must be the draft's own file or a platform package. A draft's file may import the draft and
+ * the platform packages; a platform package's file may import the platform packages (its own files included). Nothing else is read.
+ */
 function containment(root: string): Plugin {
   return { name: "studio-containment", setup(builder) {
     builder.onResolve({ filter: /.*/ }, async args => {
@@ -76,8 +94,14 @@ function containment(root: string): Plugin {
       if (args.path.startsWith("node:")) return { path: args.path, external: true };
       const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
       if (resolved.errors.length) return undefined;
+      // A builtin without the `node:` prefix (`fs`): esbuild marks it external on the node entry; it is not a file anywhere.
+      if (resolved.external) return resolved;
       const real = await realpath(resolved.path).catch(() => resolved.path);
-      if (!inside(root, real)) return { errors: [{ text: `import 指向草稿目录之外：${args.path}` }] };
+      const platforms = await platformPackageRoots();
+      const fromPlatform = platforms.some(directory => inside(directory, args.importer));
+      if (fromPlatform ? !platforms.some(directory => inside(directory, real)) : !inside(root, real)) {
+        return { errors: [{ text: `import 指向草稿目录之外：${args.path}` }] };
+      }
       return resolved;
     });
   } };
@@ -87,6 +111,7 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
   const root = await realpath(input.root);
   const notes = await packageNotes(root);
   await assertContained(root);
+  if (inside(root, resolve(input.out))) throw studioErrors.build_path_escape("构建输出目录不能和草稿目录互相包含");
   await mkdir(input.out, { recursive: true });
   const out = await realpath(input.out);
   if (inside(root, out) || inside(out, root)) throw studioErrors.build_path_escape("构建输出目录不能和草稿目录互相包含");

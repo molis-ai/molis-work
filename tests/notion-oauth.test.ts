@@ -469,35 +469,48 @@ test("RAC-2538 FI-C-02 a call arriving after both callers left joins the sent re
   } finally { endpoint.releaseAll(); }
 });
 
-test("RAC-2538 FI-C-02 a shared refresh a caller still awaits writes nothing when the refresh token or the connection changes meanwhile", async t => {
-  for (const change of ["refresh", "revision"] as const) await t.test(change, async tt => {
-    const f = await connectedNotion(tt), endpoint = heldTokenEndpoint(), saved = f.protocol();
-    try {
-      const leaving = new AbortController();
-      const sent = endpoint.next();
-      const calls = [resolveApiOAuthToken(f.home, f.id, connectorControl({ signal: leaving.signal }), true, endpoint.fetch)];
-      await sent;
-      calls.push(resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch));
-      await settle();
-      assert.equal(endpoint.requests.length, 1, "the second call joined the refresh in flight");
-      const results = Promise.allSettled(calls);
-      leaving.abort(cancelled());
-      assert.equal(endpoint.requests[0]!.signal.aborted, false, "the caller still waiting keeps the shared request");
-      if (change === "refresh") f.secrets.put("oauth", "replaced-refresh");
-      else withConnectorConnections(f.home, store => { store.setEnabled(f.id, false); store.setEnabled(f.id, true); });
-      const changed = f.revision();
-      endpoint.requests[0]!.release();
-      const [left, stayed] = await results;
-      assert.equal(left!.status, "rejected");
-      if (left!.status === "rejected") assert.equal(left!.reason, leaving.signal.reason);
-      assert.equal(stayed!.status, "rejected");
-      if (stayed!.status === "rejected") assert.match((stayed!.reason as Error).message, /连接在刷新期间已变化/u);
-      assert.equal(f.secrets.get("access"), "expired-access");
-      assert.equal(f.secrets.get("oauth"), change === "refresh" ? "replaced-refresh" : "original-refresh");
-      assert.equal(f.revision(), changed, "the refused refresh does not touch the connection");
-      assert.equal(f.protocol(), saved, "nor its protocol configuration: the workspace the answer names is not kept");
-      assert.equal(f.workspace(), "Work");
-      assert.equal(endpoint.requests.length, 1);
-    } finally { endpoint.releaseAll(); }
-  });
+test("RAC-2538 FI-C-02 S-95 a shared refresh a caller still awaits writes nothing when the refresh token changes meanwhile", async t => {
+  const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();
+  try {
+    const leaving = new AbortController();
+    const sent = endpoint.next();
+    const calls = [resolveApiOAuthToken(f.home, f.id, connectorControl({ signal: leaving.signal }), true, endpoint.fetch)];
+    await sent;
+    calls.push(resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch));
+    await settle();
+    assert.equal(endpoint.requests.length, 1, "the second call joined the refresh in flight");
+    const results = Promise.allSettled(calls);
+    leaving.abort(cancelled());
+    assert.equal(endpoint.requests[0]!.signal.aborted, false, "the caller still waiting keeps the shared request");
+    f.secrets.put("oauth", "replaced-refresh");
+    const changed = f.revision();
+    endpoint.requests[0]!.release();
+    const [left, stayed] = await results;
+    assert.equal(left!.status, "rejected");
+    if (left!.status === "rejected") assert.equal(left!.reason, leaving.signal.reason);
+    assert.equal(stayed!.status, "rejected");
+    if (stayed!.status === "rejected") assert.match((stayed!.reason as Error).message, /重新授权/u);
+    assert.equal(f.secrets.get("access"), "expired-access");
+    assert.equal(f.secrets.get("oauth"), "replaced-refresh");
+    assert.equal(f.revision(), changed, "the refused refresh does not touch the connection");
+    assert.equal(f.protocol(), saved, "nor its protocol configuration: the workspace the answer names is not kept");
+    assert.equal(f.workspace(), "Work");
+    assert.equal(endpoint.requests.length, 1);
+  } finally { endpoint.releaseAll(); }
+});
+
+// C-09: a connection still disabled when the answer comes back takes nothing of it.
+test("BM-1117 C-09 a connection left disabled while its refresh is out writes nothing of the answer", async t => {
+  const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();
+  try {
+    const sent = endpoint.next();
+    const call = resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch);
+    await sent;
+    withConnectorConnections(f.home, store => store.setEnabled(f.id, false));
+    endpoint.requests[0]!.release();
+    await assert.rejects(call);
+    assert.equal(f.secrets.get("access"), "expired-access");
+    assert.equal(f.secrets.get("oauth"), "original-refresh");
+    assert.equal(f.protocol(), saved);
+  } finally { endpoint.releaseAll(); }
 });

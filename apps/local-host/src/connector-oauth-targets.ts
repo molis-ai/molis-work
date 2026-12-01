@@ -1,14 +1,17 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 
-/** A token refresh belongs to the connection revision that sent it, even if it was disabled and enabled meanwhile. */
+/**
+ * An account-level read stays current while its connection is there, enabled and connected. Another change to the connection meanwhile
+ * (a rename, a disable and enable) is not the person stopping the read, and must not cost a refresh it started (BM-1117).
+ */
 export function oauthRefreshGuard(home: string, connectionId: string): () => void {
-  const connection = withConnectorConnections(home, store => store.require(connectionId), "required");
-  if (!connection.enabled || connection.disconnected_at) throw new Error("连接已停用或断开，请重新连接");
-  return () => {
-    const current = withConnectorConnections(home, store => store.require(connectionId), "required");
-    if (current.updated_at !== connection.updated_at) throw new Error("连接在刷新期间已变化，请重试");
+  const usable = () => {
+    const connection = withConnectorConnections(home, store => store.require(connectionId), "required");
+    if (!connection.enabled || connection.disconnected_at) throw new Error("连接已停用或断开，请重新连接");
   };
+  usable();
+  return usable;
 }
 
 /** An account-level reader's current revision, combined with its existing caller control when it has one. */

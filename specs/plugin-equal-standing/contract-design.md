@@ -289,7 +289,7 @@ start?: {
 
 按 `CONTRACT-CHANGES.md`「第 44 批存量搬迁」A（用户 2026-11-17 定）落地，下面是实现时定的细节。
 
-**合同。** 新文件 `@molis-ai/molis-work-contracts/modules/project-guidance`，主人 `modules/projects`。类型从 Goals 合同原样搬来（`ProjectGuidanceKind`、条目、修订、视图，限额 4,000／32,000 字），输入去掉 `project_id`、`actor_id`（项目与操作者从调用上下文来）。三个动作，提供方 `system.project-guidance`：
+**合同。** 新文件 `@molis-ai/molis-work-contracts/modules/project-guidance`，主人 `modules/projects`。类型从 Goals 合同原样搬来（`ProjectGuidanceKind`、条目、修订、视图；原 4,000／32,000 字限额已在第 113 批 SUP-01 删去），输入去掉 `project_id`、`actor_id`（项目与操作者从调用上下文来）。三个动作，提供方 `system.project-guidance`：
 
 | 动作 | 原来 | 观众 | 权限 |
 | --- | --- | --- | --- |

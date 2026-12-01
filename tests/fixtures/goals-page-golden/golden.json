@@ -176,20 +176,20 @@
   "length": 13273
  },
  "settings-guidance-embedded.en": {
-  "sha256": "b57f9924c85c12ecb944581903c458a4b0d706fdf1bc7bc0d038db7909819f60",
-  "length": 7719
+  "sha256": "2e539b3a17e81995495eece19be56168bd5bace77869d9dd5d7338953ebb351a",
+  "length": 7693
  },
  "settings-guidance-embedded.zh": {
-  "sha256": "815db97f99c53014ecaefab2c1955dbd5bf7abf3ffb43c49bf230fddef21cedd",
-  "length": 6892
+  "sha256": "d831e1d93d79361cc8a7cf81d6cdd0ac8a5710b64e6d843a5242a9d4582618e2",
+  "length": 6866
  },
  "settings-guidance.en": {
-  "sha256": "012590e45f46b67260996e90aeb59d516296910e51198a8602446d808ddcc254",
-  "length": 11652
+  "sha256": "b46bc078a5aac04b965732c0085327efa3f0c7c551b874eaca09c0c0ffd22719",
+  "length": 11626
  },
  "settings-guidance.zh": {
-  "sha256": "9d51f99f9d366110c199769f0bdb8c33756d525b05bbf0c7d1abd2e8ec83caf4",
-  "length": 10603
+  "sha256": "d01ce1284df7001fafefa07b357a1d0f91c3909738c926373e89bcebe7471932",
+  "length": 10577
  },
  "settings-rules-embedded.en": {
   "sha256": "dcf2311c11e63b235b3bf52842168b37f7f8bea62b502888843fea31e13627dd",

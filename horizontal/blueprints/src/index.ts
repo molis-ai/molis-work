@@ -13,7 +13,6 @@ export type { AdoptionProgress } from "./adopt.js";
 export interface BlueprintHostPorts {
   readonly home: string;
   readonly locale: () => string;
-  readonly now: () => Date;
   readonly access: (caller: ActionExecutionContext, projectId: string | null, preview?: BlueprintAdoptionTarget) => Promise<SettingsAccess>;
   readonly projectExists: (projectId: string) => Promise<boolean>;
   readonly ensureProject: (caller: ActionExecutionContext, id: string, displayName: string) => Promise<void>;
@@ -75,10 +74,10 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "请在项目中查看");
       const draft = store.draft(caller, input.source.draft_id);
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);
-      return previewSettings(store, access, caller, input, draft, host.now().getTime(), 15 * 60_000);
+      return previewSettings(store, access, caller, input, draft);
     }),
     bindActionHandler(a.apply, (input, caller) => serialized("preview_id", input.preview_id, caller, () =>
-      service.apply(caller, input, host.now().getTime(), project => host.access(caller, project), (id, name) => host.ensureProject(caller, id, name)))),
+      service.apply(caller, input, project => host.access(caller, project), (id, name) => host.ensureProject(caller, id, name)))),
     bindActionHandler(a.read, (input, caller) => { assertAdopter(caller); return service.read(caller, input.adoption_id, project => host.access(caller, project)); }),
     bindActionHandler(a.revert, (input, caller) => undo("revert", caller, input)),
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),

@@ -24,20 +24,19 @@ export interface AutomationScanPorts {
 }
 type SavedReport = {
   readonly subject: Project;
-  readonly deadline: number;
   readonly input: { readonly title: string; readonly markdown: string; readonly request_id: string };
   readonly offered: ReadonlyMap<string, string>;
   assertSource(): void;
 };
 
+/** Reports held in memory for their save token; past this many the oldest goes (a restart forgets them all). There is no time limit. */
 const MAX_REPORTS = 64;
-const REPORT_TTL = 15 * 60_000;
-const expired = () => new ActionError("actions.conflict", "这份建议已过期，请在原项目重新查看");
+const notHeld = () => new ActionError("actions.conflict", "这份建议已不在，请在原项目重新查看");
 const subjectKey = ({ actor, project, incarnation }: Project) => JSON.stringify([actor, project, incarnation]);
 
 export class AutomationRecommender {
   readonly #reports = new Map<string, SavedReport>();
-  constructor(private readonly home: string, private readonly now = Date.now) {}
+  constructor(private readonly home: string) {}
 
   async scan(subject: Project, ports: AutomationScanPorts, control: Control): Promise<AutomationReport> {
     const assertCurrent = () => { requireSynchronous(control.assertCurrent()); requireSynchronous(ports.assertCurrent()); };
@@ -51,12 +50,11 @@ export class AutomationRecommender {
     const complete = matchProjectAutomation(files.evidence, directory.rows, gaps, files.existing);
     const filtered = new Set(preferences?.choices.map(item => item.id));
     const groups = complete.map(group => ({ ...group, suggestions: group.suggestions.filter(item => !filtered.has(item.id)) }));
-    const save_token = randomUUID(), now = this.now();
+    const save_token = randomUUID();
     const offered = new Map([...complete.flatMap(group => group.suggestions), ...preferences?.choices ?? []].map(item => [item.id, item.title]));
     assertCurrent(); directory.assertCurrent();
-    for (const [id, saved] of this.#reports) if (saved.deadline <= now) this.#reports.delete(id);
     if (this.#reports.size >= MAX_REPORTS) this.#reports.delete(this.#reports.keys().next().value!);
-    this.#reports.set(save_token, { subject: { ...subject }, deadline: now + REPORT_TTL, offered,
+    this.#reports.set(save_token, { subject: { ...subject }, offered,
       input: { ...reportDocument(groups, gaps, ports.locale), request_id: "automation-report:" + save_token },
       assertSource: ports.assertCurrent });
     return { groups, evidence: files.evidence, gaps, preferences, save_token };
@@ -83,7 +81,7 @@ export class AutomationRecommender {
 
   #held(subject: Project, token: string): SavedReport {
     const held = this.#reports.get(token);
-    if (!held || held.deadline <= this.now() || subjectKey(held.subject) !== subjectKey(subject)) throw expired();
+    if (!held || subjectKey(held.subject) !== subjectKey(subject)) throw notHeld();
     return held;
   }
 }

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.linkedin",
+  "owner": "c7cb76ba-8dfe-4598-aeab-3669224d4b77",
   "locale": "en",
   "messages": {
     "linkedin.connection.auth-help": "Use a LinkedIn OpenID member token with openid and profile. Listing posts requires Community Management access and returns 403 for most developer apps. The connection is considered healthy when userinfo succeeds.",

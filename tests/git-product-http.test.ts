@@ -11,6 +11,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { changeProjectDirectories, directoriesWebOf, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 const exec = promisify(execFile);
 
 test("Git formal routes select the current grant, publish exact staged/worktree diffs and retain fixed history across restart", async () => {
@@ -44,7 +45,7 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await chmod(path.join(directory, "note"), 0o644);
     await start(); const projects: string[] = [];
     for (const display_name of ["Git A", "Git B"]) { const created = await request("/api/settings/projects", "POST", { display_name, user_confirmed: true }); assert.equal(created.status, 201); projects.push(created.body.project.project_id); await request(`/api/settings/projects/${projects.at(-1)}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projects.at(-1)!) }); }
-    const api = (plugin: string, suffix: string, project = projects[0]) => `/projects/${project}/api/plugins/io.molis.work.${plugin}${suffix}`;
+    const api = (plugin: string, suffix: string, project = projects[0]) => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
     // Git shows and stages in the project's output, set in its settings as the person does (SSC-15, SSC-17).
     const web = directoriesWebOf(request);
     const ws = (await setProjectOutputFolder(web, projects[0], directory)).workspace_id;

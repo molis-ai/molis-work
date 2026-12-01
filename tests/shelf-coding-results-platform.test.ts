@@ -9,6 +9,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /**
  * What the real platform lets Shelf have of Coding's text: the project's own action directory, the Manifest's `consumes` and the plugin's
@@ -26,7 +27,7 @@ async function seed(home: TestHome, project: TestProject) {
   await home.host.withProject(project.reference, owner => {
     owner.artifacts.commands.registerVersion({ ...pinnedArtifact("已固定的原报告"), project_id: project.project_id, actor_id: OWNER, ...REPORT,
       artifact_type_id: "coding.report.v1", schema_version: 1,
-      producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
+      producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
       content: { kind: "inline", payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } });
   });
 }
@@ -39,7 +40,7 @@ async function consumer(t: Parameters<typeof openTestHome>[0], home: TestHome, p
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: OWNER, artifacts: owner.artifacts, processItems: owner.processItems,
     ui: new UiHost(), privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions }));
-  const definition: PluginDefinition = { manifest: { plugin_uuid: `com.example.fixture.${declared.name}`, version: "1.0.0", name: declared.name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.fixture.${declared.name}`), version: "1.0.0", name: declared.name, kind: "app",
     publisher: { publisher_id: "fixture", signature: declared.name }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...declared.permissions], capabilities: { provides: [], consumes: [...declared.consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
     async start(context) { client = context.services?.actions; return { kind: "app" }; } };

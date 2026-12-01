@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.onedrive",
+  "owner": "a949ff7a-c3fa-41f7-8ffa-064194742dc1",
   "locale": "ja",
   "messages": {
     "onedrive.connection.auth-help": "Files.Read 権限を持つ Microsoft Graph トークンを入力してください。",

@@ -13,6 +13,7 @@ import { cachedMolisWorkWebView, declaredStageData } from "@molis-ai/molis-work-
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 test("Feed reads and warm Web projections use each owner's current authority, retain exact content, and recover without altering original records", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "plugin-query-consumers-"));
@@ -62,15 +63,15 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const reader = await actions.invoke(feedQueryActions.reader, { object_id: item.item_id });
     assert.equal(reader.item.body, "正文只在获得读取权限后提供");
     assert.equal(reader.inbox_active, true); assert.equal(reader.promote_available, true);
-    disabled.add("io.molis.work.goals");
+    disabled.add("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
     assert.equal((await actions.invoke(feedQueryActions.reader, { object_id: item.item_id })).promote_available, false);
-    disabled.delete("io.molis.work.goals");
+    disabled.delete("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
     assert.equal("attention_entries" in await actions.invoke(feedQueryActions.snapshot, {}), false, "Feed cannot grant Inbox access");
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, permissions: [] }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.forbidden" });
     await assert.rejects(host.actionClient(reference).invoke({ ...caller, project_id: "foreign" }, feedQueryActions.item, { item_id: item.item_id }), { code: "actions.scope_mismatch" });
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}`;
-    assert.equal((await fetch(`${base}/api/plugins/io.molis.work.feed/snapshot`)).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     assert.match(await (await fetch(`${base}/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`)).text(), /正文只在获得读取权限后提供/);
     // FBR-06: only the current owner's declared data parameters reach the common stage action.
     assert.equal((await fetch(`${base}/api/stage/feed?offset=0&filter=${encodeURIComponent(JSON.stringify({ search: "独立" }))}`)).status, 200);
@@ -78,17 +79,17 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal((await fetch(`${base}/api/stage/feed?${query}`)).status, 400, query);
     }
 
-    disabled.add("io.molis.work.feed"); disabled.add("io.molis.work.schedule");
+    disabled.add("04e96c4f-993a-405f-8b01-d65d1b47ef51"); disabled.add("4bf2ba62-9fbf-4992-afb8-a439d8224336");
     const revoked = await view();
     assert.deepEqual(revoked.stage_data.goals, first.stage_data.goals, "Goals retains its own authority");
     assert.equal(revoked.stage_data.feed, undefined);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal(await scheduleTasks(), 0);
     assert.equal(revoked.stage_data.inbox.entries.length, 1, "Inbox retains its own authority");
-    for (const route of ["/api/plugins/io.molis.work.feed/snapshot", `/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
+    for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/feed/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
-    disabled.add("io.molis.work.inbox"); assert.equal((await view()).stage_data.inbox, undefined);
+    disabled.add("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); assert.equal((await view()).stage_data.inbox, undefined);
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data.goals, first.stage_data.goals);
@@ -98,12 +99,12 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     assert.deepEqual(restored.stage_data.goals, first.stage_data.goals);
     assert.equal(restored.stage_data.feed.snapshot.feed_items.length, 2); assert.equal(restored.stage_data.inbox.entries.length, 1);
     assert.equal(await scheduleTasks(), 1);
-    assert.equal((await fetch(`${base}/api/plugins/io.molis.work.feed/snapshot`)).status, 200);
+    assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id, expected_revision: item.revision });
     const context = await actions.invoke(feedQueryActions.linkedContext, { goal_id: promoted.goal_id, item_id: item.item_id });
     assert.match(context!.source_context, /正文只在获得读取权限后提供/);
     assert.equal(await actions.invoke(feedQueryActions.linkedContext, { goal_id: promoted.goal_id, item_id: "not-linked" }), null);
-    disabled.add("io.molis.work.goals");
+    disabled.add("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891");
     await assert.rejects(actions.invoke(feedQueryActions.linkedContext, { goal_id: promoted.goal_id }), { code: "actions.plugin_disabled" });
     disabled.clear();
   } finally {
@@ -160,7 +161,7 @@ import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 
 // Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
 for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
-  const id = `com.example.stage-${selected}`, contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
+  const id = testPluginUuid(`com.example.stage-${selected}`), contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
   const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, version: 1, operation: "query", action: {
     title: suffix, description: "Owned read", kind: "query", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: object ? { object_id: { type: "string", minLength: 1 } } : {}, required: object ? ["object_id"] : [] }, output_schema: {} } });
@@ -264,7 +265,7 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
     subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
-    plugin_uuid: "com.example.inbox-metadata", version: "1.0.0", name: "判断元数据",
+    plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", version: "1.0.0", name: "判断元数据",
     kind: "app", publisher: { publisher_id: "example", signature: "inbox-metadata" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "metadata-fixture:judge", reason: "执行独立判断" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rule],

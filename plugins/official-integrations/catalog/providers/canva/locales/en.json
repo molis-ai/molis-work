@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.canva",
+  "owner": "6dc9acaf-114d-4844-8a69-62340855497a",
   "locale": "en",
   "messages": {
     "canva.connection.auth-help": "Canva doesn’t issue PATs. Use your own Connect App to authorize with OAuth above, or paste an existing access token and replace it when it expires.",

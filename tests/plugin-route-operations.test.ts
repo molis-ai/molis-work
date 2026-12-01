@@ -22,7 +22,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  * as the plugin, before and after the code moved out of the Coding surface into the project's entry (`project-plugin-http.ts`).
  */
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 /** A project with Coding enabled whose install failed to start, behind the product's web server. */
 async function withCrashedCoding(run: (api: {
@@ -100,7 +100,7 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
     // Only what a running plugin declared is dispatched; everything else falls through to the next handler.
     assert.equal((await request(route("view-revision"), "POST", {})).status, 404);
     assert.equal((await request(route("not-declared"))).status, 404);
-    assert.equal((await request(`${base}/api/plugins/io.molis.work.not-installed/restart`, "POST", {})).status, 404);
+    assert.equal((await request(`${base}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, "POST", {})).status, 404);
   });
 });
 

@@ -14,7 +14,7 @@ import { newPublisher } from "./fixtures/sandbox-package.js";
 // The AI kit (specs/capability-pack/contract-design.md §4, §7): `kit.catalog.list@1` over a real Host, real owners and a real content
 // package; packs are gathered on every call from the owners' reports, nothing is stored.
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const packOf = (kit: KitCatalog, pluginId: string) => kit.packs.find(pack => pack.source?.plugin_id === pluginId)!;
 const entry = (kit: KitCatalog, key: string) => kit.entries.find(row => row.key === key)!;
@@ -71,7 +71,7 @@ test("CPK-02: the store reports each kept release of this publisher's plugin and
   assert.deepEqual(retained.map(entry => entry.version).sort(), ["1.0.0", "1.1.0"], "every kept release of this plugin and publisher");
   assert.ok(retained.every(entry => /^\d{4}-\d{2}-\d{2}T/u.test(entry.saved_at)), "each says when it was kept");
   assert.deepEqual(store.retainedVersions(CONTENT_PLUGIN_ID, newPublisher().identity), [], "another publisher's releases are not this plugin's");
-  assert.deepEqual(store.retainedVersions("io.example.not-installed", publisher.identity), [], "an uninstalled plugin keeps nothing");
+  assert.deepEqual(store.retainedVersions("82769f95-2838-4355-b026-709991ea6622", publisher.identity), [], "an uninstalled plugin keeps nothing");
 });
 
 test("CPK-02: a pack says which retained version it upgraded from; a first install says nothing", { timeout: 120_000 }, async t => {
@@ -118,9 +118,9 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 });
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
-  const instruction = { owner_id: "io.example.brief", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
-  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_id: "io.example.brief" }, instructions: [instruction] } as never,
-    { kind: "plugin", plugin_id: "io.example.brief", plugin_version: "1.0.0", title: "Brief" } as never),
+  const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
+  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
+    { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", plugin_version: "1.0.0", title: "Brief" } as never),
   (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");
 });
 
@@ -137,7 +137,7 @@ test("CPK-14: a Skill whose requirement is not met puts its pack in attention po
 });
 
 test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates caller AbortError, and counts 65+ unavailable roles in pack state", async () => {
-  const PLUGIN_ID = "io.example.kit-guard";
+  const PLUGIN_ID = "462aa182-3b62-4e01-95f1-db606a3e6083";
   const PLUGIN_SOURCE = { kind: "plugin", plugin_id: PLUGIN_ID, title: "Guard", version: "1.0.0", install_id: "i-guard", publisher_label: "Guard", trust: "pinned" } as const;
   const SYSTEM_WORDS = {
     "system:builtin": { name: "Molis Work 自带", description: "内置能力" },
@@ -171,7 +171,7 @@ test("F-horiz-runtime-35 gatherKit strips traversal manage.href, propagates call
       makePrompt("ok-root", `/plugins/${PLUGIN_ID}`),
       makePrompt("ok-sub", `/plugins/${PLUGIN_ID}/tabs/prompts?v=1#top`),
       makePrompt("escape-settings", `/plugins/${PLUGIN_ID}/../../settings/security`),
-      makePrompt("escape-other", `/plugins/${PLUGIN_ID}/../io.molis.work.coding`),
+      makePrompt("escape-other", `/plugins/${PLUGIN_ID}/../4195638c-0ef3-4d89-9f95-e97baad5e8c8`),
       makePrompt("escape-pct", `/plugins/${PLUGIN_ID}/%2e%2e/other`),
       makePrompt("escape-pct-upper", `/plugins/${PLUGIN_ID}/%2E%2E/settings`),
       makePrompt("escape-backslash", `/plugins/${PLUGIN_ID}\\..\\other`),

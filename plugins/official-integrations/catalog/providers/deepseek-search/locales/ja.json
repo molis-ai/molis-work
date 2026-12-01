@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.deepseek-search",
+  "owner": "3367eca3-492e-40a1-960b-4a4282116ad9",
   "locale": "ja",
   "messages": {
     "deepseek-search.connection.auth-help": "DeepSeek プラットフォームの API Key（モデル用と共通）を入力してください。成功した検索リクエストごとに残高から課金され、残高不足時は検索できません。接続時はキー確認のため残高照会のみ行い、課金されません。",

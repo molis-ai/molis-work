@@ -5,7 +5,7 @@ import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/charac
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
 
-const packageOptions = { source: "package", owner: "io.molis.work.notes" } as const;
+const packageOptions = { source: "package", owner: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" } as const;
 const draftOptions = { source: "draft" } as const;
 
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {
@@ -13,7 +13,7 @@ function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOption
   const capability: Extract<BlueprintProposal, { kind: "capability" }> = { kind: "capability", requires: {
     capability_id: "future-plugin.publish", version: 7, optional: true, reason: "Publish a copy",
   } };
-  const skill = { kind: "skill", skill: { pack: "io.molis.work.future-skills", skill_id: "find-input" }, state: "manual" } satisfies BlueprintProposal;
+  const skill = { kind: "skill", skill: { pack: "74de4257-5505-4bb9-ab36-716512d925ac", skill_id: "find-input" }, state: "manual" } satisfies BlueprintProposal;
   const editor: RoleTemplate = {
     title: text("role.editor"), instructions: "Prepare a draft.", materials: text("role.materials"),
     outputs: text("role.outputs"), works_with: ["reviewer"], host_tools: null,

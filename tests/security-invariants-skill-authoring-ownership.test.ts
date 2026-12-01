@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { actionReachesAudience, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_IDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAuthoringActions, skillCatalogActions, skillDraftActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MolisWorkLocalHost, SkillAuthoringService, SkillCatalog, SkillImportService, homeAgentDefinitions, molisWorkHostProjectReference, type CatalogSkill, type SkillAuthoringPorts, type SkillImportPorts } from "@molis-ai/molis-work-app-local-host";
 
 // S-skill-authoring: adopting a draft and the other authoring actions are the person's alone and are not MCP/Agent/plugin/workflow
@@ -29,7 +29,7 @@ test("S-skill-authoring adopting and the authored actions are user-only and reac
 });
 
 const packaged = (publisher: string, version: string, skillId: string) => ({
-  manifest: { plugin_id: SKILL_AUTHORED_PLUGIN_IDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
+  manifest: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
     description: `用户要${skillId}时使用。`, applies_to: "assistant", body: `skills/${skillId}/SKILL.md` }] },
   trust: publisher, agentBodies: [{ kind: "method", entry_id: skillId, body: `# ${skillId}` }],
 });
@@ -148,12 +148,12 @@ test("UPP-31 R22 personal space refuses scope: project drafts/settings and unifi
     const definitions = homeAgentDefinitions(home);
     const sampleSkill: CatalogSkill = {
       ref: {
-        source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_IDS.home, plugin_version: "1.0.0", publisher_signature: "local-key" },
+        source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, plugin_version: "1.0.0", publisher_signature: "local-key" },
         skill_id: "weekly", version: 1, install_id: "install-own-home", installation_generation: "gen-1",
       },
       declaration: { skill_id: "weekly", version: 1, name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
       body: "# 周报\n先梳理重点。",
-      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_IDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", trust: "home_local", scope: "home" },
+      pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", version: "1.0.0", publisher_label: "这台电脑", trust: "home_local", scope: "home" },
       availability: { available: true },
       assertCurrent: () => {},
       assertPublisher: () => {},

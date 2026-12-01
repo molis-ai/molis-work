@@ -19,7 +19,7 @@ async function pageSession(origin: string, path: string) {
   return { cookie, [header]: proof };
 }
 
-const owner = "com.example.text-page";
+const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
 const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } } as PluginManifest;
 
 function connectText(home: string, projectId: string, title: string) {
@@ -142,7 +142,7 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
   assert.ok(platform && entry);
   const coding = captureRuntimeStageOwner(platform, "project", entry);
-  const git = platform.supervisor.state("io.molis.work.git");
+  const git = platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69");
   assert.ok(coding, JSON.stringify(platform.supervisor.state(entry.manifest.plugin_uuid)));
   assert.ok(git?.status === "running" && git.install_id, JSON.stringify(git));
   const { contribution_id, surfaces } = coding.view.descriptor;
@@ -170,13 +170,13 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const first = await read(old, another);
   assert.equal(first.status, 200, await first.clone().text());
   assert.equal(membershipReads, 1, "both real page grants share one project membership read");
-  const projection = (await first.json()).owners.find((item: { owner: string }) => item.owner === "io.molis.work.git");
+  const projection = (await first.json()).owners.find((item: { owner: string }) => item.owner === "920e5488-c8d1-41dc-a336-5bcfd3581a69");
   assert.deepEqual(projection.embedded, [old, another]);
   assert.deepEqual(projection.pages, []);
   assert.equal(projection.packs[0].messages["git.commit.plain"], "Commit");
   await platform.runtime.stop(git.install_id);
-  await platform.supervisor.restart("io.molis.work.git");
-  assert.equal(platform.supervisor.state("io.molis.work.git")?.status, "running");
+  await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
+  assert.equal(platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69")?.status, "running");
   const late = await read(old);
   assert.equal(late.status, 403, await late.clone().text());
   assert.doesNotMatch(await late.text(), /git\.commit\.submit/u);
@@ -188,7 +188,7 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   try {
     await selected.promise;
     await platform.runtime.stop(git.install_id);
-    await platform.supervisor.restart("io.molis.work.git");
+    await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
     resume.resolve();
     const changed = await opening;
     assert.equal(changed.status, 409, await changed.clone().text());

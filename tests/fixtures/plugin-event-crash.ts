@@ -6,7 +6,7 @@ import { PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepo
 import { installRecordsOf } from "./plugin-installations.js";
 import type { PluginDefinition, PluginEventDeliveryContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 
-export const EVENT_BOARD = 'crash-board', EVENT_SOURCE = 'io.molis.work.event-source', EVENT_SUBSCRIBER = 'io.molis.work.event-subscriber', EVENT_TYPE = EVENT_SOURCE + '.changed';
+export const EVENT_BOARD = 'crash-board', EVENT_SOURCE = 'a4d93b3c-7700-4146-a1bf-cdab4ffd0ae6', EVENT_SUBSCRIBER = 'c24c1f1f-b2a7-4286-a6dc-c8c288ac7adb', EVENT_TYPE = EVENT_SOURCE + '.changed';
 export function eventCrashDefinition(id: string, handler?: (context: PluginEventDeliveryContext) => void | Promise<void>): PluginDefinition {
   const publishes = id === EVENT_SOURCE ? [{ event_type_id: EVENT_TYPE, type_version: 1 }] : [];
   return { manifest: { plugin_uuid: id, version: '1.0.0', name: id, kind: 'app',

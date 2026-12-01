@@ -19,7 +19,7 @@ import { serveTestHost, type TestProject } from './test-home.js';
 import { partitionInstallation } from './home-runtime.js';
 import { setInstallGrant } from './runtime-grants.js';
 
-export const BACKGROUND_ID = 'com.example.background398';
+export const BACKGROUND_ID = '4dbb4476-dd90-443e-b89d-a4263be9ddf3';
 export const BACKGROUND_PERMISSIONS = ['storage:private', 'owner-files:read', 'owner-files:write', 'connections:use', 'materials:read', 'fixture:write'];
 const state: SandboxSchema = { type: 'string', enum: ['pending', 'accepted', 'running', 'done', 'failed', '待核对', 'missing'] };
 const object = (properties: Record<string, SandboxSchema>, required = Object.keys(properties)): SandboxSchema => ({ type: 'object', properties, required });

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.teams",
+  "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
   "locale": "ja",
   "messages": {
     "teams.connection.auth-help": "Chat.Read 権限を持つ Microsoft Graph トークンを入力してください。",

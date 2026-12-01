@@ -16,7 +16,7 @@ const CASES: Case[] = [
   { plugin: "todo", ready: "!!document.querySelector('[data-todo-quick-input]') && document.querySelector('[data-todo-loading]').hidden",
     pick: (id) => `document.querySelector('[data-todo-id="${id}"]').click()`, shown: "document.querySelector('[data-todo-field=title]').value",
     back: "document.querySelector('[data-todo-close], [data-todo-back], .plugin-stage-back')?.click()", closed: "document.querySelector('[data-todo=workbench]').getAttribute('data-expanded') === 'false'",
-    path: (id) => `*io.molis.work.todo/items/${id}`,
+    path: (id) => `*e09bb1cc-e709-492a-a1f8-b27ed89514c8/items/${id}`,
     items: async ({ evaluate, waitFor }) => {
       for (const title of ["今天写甲报告", "今天写乙报告"]) {
         await evaluate(`(() => { const input = document.querySelector('[data-todo-quick-input]'); input.value = ${JSON.stringify(title)}; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('[data-todo-quick]').requestSubmit(); })()`);
@@ -26,7 +26,7 @@ const CASES: Case[] = [
     } },
   { plugin: "cognia", ready: "document.querySelectorAll('[data-cognia-id]').length >= 2", pick: (id) => `document.querySelector('[data-cognia-id="${id}"]').click()`,
     shown: "document.querySelector('[data-cognia-heading]').textContent", back: "document.querySelector('[data-cognia-action=back]').click()",
-    closed: "document.querySelector('[data-cognia-workspace]').hidden", path: (id) => `*io.molis.work.cognia/library/materials/${id}`,
+    closed: "document.querySelector('[data-cognia-workspace]').hidden", path: (id) => `*1057ecf4-58a6-4c70-9d49-8f55c16483f6/library/materials/${id}`,
     items: async ({ homeDirectory, projectId }) => { const store = openCogniaStore(homeDirectory, projectId); try { return ["甲资料", "乙资料"].map((title) => ({ id: store.createMaterial({ title, body: title + "的正文" }).id, title })); } finally { store.close(); } } },
 ];
 

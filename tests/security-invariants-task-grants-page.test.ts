@@ -10,7 +10,7 @@ import { actionEffect, defineSearchEntriesAction, LOCAL_PERSON_ACTOR_ID, searchE
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const TITLED = "com.example.grantstitled", UNTITLED = "com.example.grantsuntitled";
+const TITLED = "d49dc5d4-7d76-432c-a272-a24a7cfd01f1", UNTITLED = "7fdb9adb-5ba1-4fc1-9d72-46eb611858e2";
 const empty = { type: "object", properties: {} } as const;
 const entry = (kind: string, id: string, title: string): SearchEntry => ({ subject: { kind, id }, revision: "r1", title, summary: "", updated_at: null, content: "summary", open: null });
 
@@ -165,7 +165,7 @@ test("R-06 F-hc2-43 task-grants titles skips an empty filtered first page instea
     ...Array.from({ length: 500 }, (_, index) => entry("grants_note", `n${index}`, `不是任务 ${index}`)),
     entry("grants_task", "second-page-task", "第二页里的任务"),
   ];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "com.example.skipfilter", version: "1.0.0", name: "skipfilter", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "db0eb21c-67a8-459a-aa2c-891ec34d060b", version: "1.0.0", name: "skipfilter", kind: "app",
     publisher: { publisher_id: "example", signature: "skipfilter" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes, search],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }],

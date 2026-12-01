@@ -80,7 +80,7 @@ test('Product journeys: discover tools, create from empty states, save and recov
   await input('[data-lingguang-body]', '这一笔需要真实保存');
   await views.lingguang.waitFor("document.querySelector('[data-lingguang-save-status]').textContent === '已保存'");
   // An actual failed HTTP save must leave the draft available and offer recovery.
-  await evaluate(`(() => { const original = window.fetch; window.restorePolishFetch = () => window.fetch = original; window.fetch = (url, init) => init?.method === 'POST' && String(url).includes('/api/plugins/io.molis.work.lingguang/sparks/') ? Promise.resolve(new Response(JSON.stringify({ error: '保存暂时失败' }), { status: 503, headers: { 'content-type': 'application/json' } })) : original(url, init); })()`);
+  await evaluate(`(() => { const original = window.fetch; window.restorePolishFetch = () => window.fetch = original; window.fetch = (url, init) => init?.method === 'POST' && String(url).includes('/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks/') ? Promise.resolve(new Response(JSON.stringify({ error: '保存暂时失败' }), { status: 503, headers: { 'content-type': 'application/json' } })) : original(url, init); })()`);
   await input('[data-lingguang-body]', '失败后这一笔也要保留');
   await views.lingguang.waitFor("document.querySelector('[data-lingguang-save-status]').textContent === '保存失败'");
   assert.equal(await views.lingguang.evaluate("document.querySelector('[data-lingguang-body]').value"), '失败后这一笔也要保留');
@@ -140,11 +140,11 @@ test('Artifact tabs restore the exact item after switching, reload and split', {
   try {
   const { origin, projectId, command, sessionId, navigate, evaluate, click, waitFor, reloadPage } = b;
   const app = openProjectVersionStores(b.store);
-  installProducers(b.store.db, { plugin_id: 'io.example.writer', artifact_types: ['io.molis.work.document'] });
+  installProducers(b.store.db, { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', artifact_types: ['io.molis.work.document'] });
   for (const id of ['polish/a', 'polish-b']) app.artifacts.commands.registerVersion({ ...pinnedArtifact(`验证 ${id}`),
     project_id: projectId!, actor_id: 'polish-test', artifact_id: id, version: 1,
     artifact_type_id: 'io.molis.work.document', schema_version: 1,
-    producer: { plugin_id: 'io.example.writer', plugin_version: '1.0.0', binding_signature: 'polish-fixture' },
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', plugin_version: '1.0.0', binding_signature: 'polish-fixture' },
     content: { kind: 'inline', payload: { title: `验证 ${id}`, content: `内容 ${id}` } }, metadata: {},
   });
   const prefix = `/projects/${projectId}`;

@@ -107,7 +107,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await writeFile(join(workspace, "note.txt"), "staged\n中文🙂\n");
   git("add", "note.txt");
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
-  await command("Network.setBlockedURLs", { urls: [prefix + "/api/plugins/io.molis.work.git/state"] }, sessionId);
+  await command("Network.setBlockedURLs", { urls: [prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"] }, sessionId);
   await open("git");
   await waitFor("/连不上/.test(document.querySelector('[data-companion=git] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-companion=git] [data-git-status]').textContent)");
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
@@ -212,11 +212,11 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`${CODING_COMPOSER} [data-composer-send]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__status')?.textContent.includes('请先选择可用的模型')`);
   assert.equal(await b.evaluate(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value`), 'second session draft', "no model cannot execute a run");
-  const sessionsResponse = await fetch(`${prefix}/api/plugins/io.molis.work.coding/state`);
+  const sessionsResponse = await fetch(`${prefix}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
   const sessionState = await sessionsResponse.json();
   assert.equal(sessionState.sessions.length, 3, "two drafted sessions plus one reused untouched session: opening and restoring never creates extra sessions");
   for (const row of sessionState.sessions) {
-    const detail = await (await fetch(`${prefix}/api/plugins/io.molis.work.coding/sessions/${row.session_id}`)).json();
+    const detail = await (await fetch(`${prefix}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/${row.session_id}`)).json();
     assert.equal(detail.runs.length, 0, "opening and typing do not launch a model");
   }
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 1, mobile: false }, sessionId);

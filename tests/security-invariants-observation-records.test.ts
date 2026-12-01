@@ -49,7 +49,7 @@ test("S-observation-records 2: a person's report without the shell route's crede
   const { service, host, records } = home(t);
   const text = { source: "web", conversation_ref: "web:observation:ui", message_ref: "web:forged" } as const;
   for (const [label, extra] of [["no credential", {}], ["hand-written", { user_action: text }], ["frozen copy", { user_action: Object.freeze({ ...text }) }],
-    ["on someone's behalf", { delegated_by: "io.molis.work.example", user_action: text }]] as const) {
+    ["on someone's behalf", { delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20", user_action: text }]] as const) {
     await assert.rejects(service.invoke(person(extra), observationActions.report, facts("ui.stage")), refused("actions.forbidden"), label);
   }
   const request = { headers: { "x-molis-work-idempotency-key": "request-1" } };
@@ -120,13 +120,13 @@ test("S-observation-records 7: the draft rule is refused to every caller but the
     { capability_id: "test.save_draft", version: 1, handle: (_caller, input) => ({ saved: (input as { draft: string }).draft }) },
   ] });
   await service.invoke(person({ actor_id: "agent:round-1", actor_kind: "runtime", audience: "agent" }), draft, { draft: "the-agent-wrote-this" });
-  await service.invoke(plugin("io.example.notes"), draft, { draft: "the-plugin-wrote-this" });
+  await service.invoke(plugin("36c0caec-8f06-4e7a-b6a8-e3842d06334e"), draft, { draft: "the-plugin-wrote-this" });
   await service.invoke(person(), draft, { draft: "the-person-unsent" });
   const calls = records().filter(record => record.fact === "action.call");
   assert.equal(calls.length, 3);
   // Content is kept as encrypted snapshots, so each call is told apart by who made it.
   const by = (actor: string) => calls.find(record => record.actor.actor_id === actor)!.evidence.map(item => [item.role, item.ref.kind, item.ref.kind === "missing" ? item.ref.reason : null]);
-  for (const actor of ["agent:round-1", "plugin:io.example.notes"]) assert.deepEqual(by(actor), [["input", "snapshot", null], ["result", "snapshot", null]], `${actor}: its write keeps its content`);
+  for (const actor of ["agent:round-1", "plugin:36c0caec-8f06-4e7a-b6a8-e3842d06334e"]) assert.deepEqual(by(actor), [["input", "snapshot", null], ["result", "snapshot", null]], `${actor}: its write keeps its content`);
   assert.deepEqual(by(LOCAL_PERSON_ACTOR_ID), [["input", "missing", "by_rule"], ["result", "missing", "by_rule"]], "the person's own unsent draft still keeps no words");
 });
 
@@ -201,7 +201,7 @@ test("S-observation-records 8: cross-project and Home-context reads are refused 
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", all_projects: true }), refused("observation.forbidden"), "agent coverage all_projects");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "agent coverage cross project_id");
 
-  const delegated = person({ project_id: "proj-a", delegated_by: "io.molis.work.example" });
+  const delegated = person({ project_id: "proj-a", delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   await assert.rejects(service.invoke(delegated, observationActions.recordsQuery, { use: "assistant", all_projects: true }), refused("observation.forbidden"), "delegated user all_projects");
   await assert.rejects(service.invoke(delegated, observationActions.recordsQuery, { use: "assistant", project_id: "proj-b" }), refused("observation.forbidden"), "delegated user cross project_id");
 
@@ -302,7 +302,7 @@ test("S-observation-records 10: management actions and /api/observation routes r
       await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
     }
   }
-  const delegated = person({ delegated_by: "io.molis.work.example" });
+  const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   for (const [action, input] of management) {
     await assert.rejects(service.invoke(delegated, action as never, input as never), refused("observation.forbidden"), `delegated user refused ${action.capability_id}`);
   }
@@ -322,8 +322,8 @@ test("S-observation-records 10: management actions and /api/observation routes r
     }
   }
   for (const [label, badUser] of [
-    ["delegated", person({ delegated_by: "io.molis.work.example" })],
-    ["calling_plugin_uuid", person({ calling_plugin_uuid: "io.molis.work.example" })],
+    ["delegated", person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" })],
+    ["calling_plugin_uuid", person({ calling_plugin_uuid: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" })],
   ] as const) {
     for (const [action, input] of prefCalls) {
       await assert.rejects(service.invoke(badUser, action as never, input as never), refused("observation.forbidden"), `${label} refused ${action.capability_id}`);
@@ -389,7 +389,7 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
       await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
     }
   }
-  const delegated = person({ delegated_by: "io.molis.work.example" });
+  const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
   for (const [action, input] of holdCalls) {
     await assert.rejects(service.invoke(delegated, action as never, input as never), refused("observation.forbidden"), `delegated user refused ${action.capability_id}`);
   }

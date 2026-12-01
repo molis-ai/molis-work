@@ -16,7 +16,7 @@ import { startProjectPlugins } from "./plugin-callers.js";
  * stands for a third-party plugin that answers badly: its output schema accepts any object, and the Host checks the rest.
  */
 
-export const BACKGROUND_PLUGIN_ID = "com.example.homebg";
+export const BACKGROUND_PLUGIN_ID = "d6a9630e-b15b-440e-8f2c-80cfec391ccf";
 const READ = "homebg:read";
 
 /**

@@ -62,7 +62,7 @@ test("memory ledger v1 validates exact provider-attributed session-clear plans w
     const db = new DatabaseSync(file);
     try {
       const insert = db.prepare("INSERT INTO memory_markers (actor_id, key, at, body) VALUES (?, ?, ?, ?)");
-      insert.run("local-person", "memory-session-clear:coding-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("coding-current", "coding", { kind: "coding", id: "cs-1", project_id: "proj-1", plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" })));
+      insert.run("local-person", "memory-session-clear:coding-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("coding-current", "coding", { kind: "coding", id: "cs-1", project_id: "proj-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" })));
       insert.run("local-person", "memory-session-clear:assistant-current", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("assistant-current", "assistant", { kind: "assistant", id: "w-1", project_id: "proj-1" })));
       insert.run("local-person", "memory-session-clear:unattributed-scene", "2026-11-20T00:00:00.000Z", JSON.stringify(planOf("unattributed-scene", "coding", { kind: "coding", id: "cs-2", project_id: "proj-1" })));
     } finally { db.close(); }

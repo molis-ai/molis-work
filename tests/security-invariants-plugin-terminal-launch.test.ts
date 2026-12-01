@@ -20,6 +20,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-103 (specs/archive/repository-anti-corruption/slices/platform-terminal-launch.md, 用户 2026-10-30 裁定): the platform's `services.terminal.open`
 // starts a local interactive terminal for a plugin the Host runs itself, in each partition it runs in (batch 109-3). Only the Manifest's
@@ -41,7 +42,7 @@ type Project = Awaited<ReturnType<Fixture["project"]>>;
  * what the next call does (`use`), and the action answers with what came back or the code and message it was refused with.
  */
 function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: boolean } = {}) {
-  const id = `com.example.${name}`, halves: readonly Where[] = ["project"];
+  const id = testPluginUuid(`com.example.${name}`), halves: readonly Where[] = ["project"];
   const files = { read: `${name}:files-read`, write: `${name}:files-write` };
   // An action that starts a terminal in the owner files also makes the folder it starts in.
   const declared = [...(options.terminal === false ? [] : [TERMINAL]), ...(options.ownerFiles ? [files.read, files.write] : [])];
@@ -500,7 +501,7 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const sandboxed = (id: string): PluginDefinition => ({ manifest: manifest(id), execution: "sandbox",
     async start(context) { started.push(context.plugin_id); return { kind: "app" }; } });
   // Install means grant: a package that declares terminal:run holds it from install, and is still stopped before its code starts.
-  const asks = [["com.example.sbxtermdeclared", ["storage:private", TERMINAL]]] as const;
+  const asks = [["162a796d-11b8-4ce9-a09c-be2b5a74cf2c", ["storage:private", TERMINAL]]] as const;
 
   const project = { project_id: "board", storage_key: join(home, "project.sqlite") };
   const store = new LocalProjectDatabase(project.storage_key);

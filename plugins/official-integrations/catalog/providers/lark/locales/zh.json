@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.lark",
+  "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "zh",
   "messages": {
     "lark.connection.auth-help": "Lark 国际版自建应用，格式 app_id:app_secret，与飞书凭据分开保存。导入正文需文档只读权限及文档共享，知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",

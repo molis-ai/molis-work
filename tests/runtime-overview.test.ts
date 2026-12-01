@@ -316,7 +316,7 @@ test("UPP-30 the runtime panel applies project readability to cached scheduled r
     return rows;
   });
   const query = defineRunsOverviewAction("fixture.pending.runs", 1, "Pending source", [], "home");
-  home.host.actionRegistry().registerProvider({ provider: { provider_id: "fixture.pending", title: "Pending", kind: "system" }, definitions: [query],
+  home.host.actionRegistry().registerProvider({ provider: { provider_id: "881393d0-dec8-45ef-83e8-30e9148339e1", title: "Pending", kind: "system" }, definitions: [query],
     handlers: [{ ...query, async handle() { entered.resolve(); await release.promise; return { source: { title: "Pending", surface: "pending" }, upcoming: [], missed: [], expired: 0 }; } }] });
   const inFlight = titles();
   try {

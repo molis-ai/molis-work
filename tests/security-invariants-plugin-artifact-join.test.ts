@@ -16,6 +16,7 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-100 (provisional number; RAC-510, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §13): a plugin pins a 成果 version
 // in its own project transaction through `services.artifacts.join`, as it writes an Inbox entry through `services.attention.join` (S-68). The
@@ -32,7 +33,7 @@ interface ProbeInput { readonly name: string; readonly step: string }
 /** A plugin that exists only for the test: a table of its own in the project's library, one 成果 type of its own, and three actions that pin. */
 function probe(short: string, grants: readonly string[], peer?: () => PluginHostServices) {
   // A 成果 type has one producer, so each probe declares its own.
-  const id = `com.example.${short}`, read = `${short}:read`, write = `${short}:write`, type = `${short}.capture`, preview = artifactPreview(id, type);
+  const id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`, type = `${short}.capture`, preview = artifactPreview(id, type);
   const gate = { entered: deferred(), release: deferred(), hook: () => {}, inner: undefined as unknown, value: undefined as unknown };
   let services: PluginHostServices | undefined;
   const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
@@ -73,7 +74,7 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
       case "throw": await database.transaction(async () => {}, tx => { pinned(tx); throw new Error("the plugin's own write failed after the pin"); }); break;
       case "undeclared": await database.transaction(async () => {}, tx => pinned(tx, pin(input.name, `${short}.other`))); break;
       // What the plugin names of the producer, the author, the project and the scope is not the plugin's to name.
-      case "forged": await database.transaction(async () => {}, tx => pinned(tx, { ...pin(input.name), producer: { plugin_id: "io.molis.work.feed", plugin_version: "9.9.9",
+      case "forged": await database.transaction(async () => {}, tx => pinned(tx, { ...pin(input.name), producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "9.9.9",
         binding_signature: "official-feed-binding" }, actor_id: "someone-else", project_id: "another-project", scope: "team_project" } as PluginArtifactPublishInput)); break;
       case "head": await database.transaction(async () => {}, tx => {
         insert(tx, input.name);

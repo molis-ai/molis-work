@@ -8,7 +8,7 @@ import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platf
 // Static zh test-fixture exports kept intact for tests/fixtures/plugin-composition.ts (imported outside workbench locale context).
 // `/__ui/catalog` renders exclusively via `buildReading*(say)` in `renderPluginPresentationExample(say)`.
 export const readingContract: SandboxPluginContract = {
-  version: 1, pluginId: 'test.reading', revision: "reading-v1", entities: [], acceptance: [],
+  version: 1, pluginId: '0e10e85c-b704-43fa-aaad-4882570c5798', revision: "reading-v1", entities: [], acceptance: [],
   pages: [{ id: 'home', title: '阅读摘记', regions: [{ id: 'main', title: '摘记', operationIds: ['notes.list', 'notes.add', 'notes.remove'] }] }],
   operations: [
     { id: 'notes.list', kind: 'query', input: { type: 'object', properties: { query: { type: 'string', description: '摘记' } } }, output: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, source: { type: 'string' } } } }, effects: {}, examples: [], errors: [] },

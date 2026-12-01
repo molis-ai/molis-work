@@ -7,6 +7,7 @@ import { definePresentationOverviewAction, definePresentationValuesAction, type 
 import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const project = "project-a";
 const person = { actor_id: "local-person", project_id: project, audience: "user" } as const;
@@ -18,7 +19,7 @@ const at = "2026-11-08T08:00:00Z";
 const subject = (kind: string, id: string): ActionSubject => ({ kind, id });
 const target = ({ capability_id, version }: ActionDefinition) => ({ capability_id, version });
 const exact = (view: ActionView) => ({ ...target(view), provider_id: view.provider.provider_id });
-const ownerId = (name: string) => "io.molis.work." + name;
+const ownerId = (name: string) => testPluginUuid("io.molis.work." + name);
 const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups.find(group => group.owner_plugin_id === owner.plugin_id)!;
 
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {

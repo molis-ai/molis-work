@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.x",
+  "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
   "locale": "zh",
   "messages": {
     "x.connection.auth-help": "不要贴开发者后台的 App-Only Bearer（/users/me 会 403）。需要 OAuth 2.0 User Access Token（PKCE）或用户上下文令牌，权限 tweet.read、users.read。开放接口按套餐计费，需要开发者账号具备相应 API 访问资格。",

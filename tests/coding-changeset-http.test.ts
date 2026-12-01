@@ -17,7 +17,7 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
   for (const id of ["app", "foreign"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, id === "app" ? "sdk" : "other-sdk", new Date().toISOString()); }
   const ref = { session_id: "sdk", run_id: "r" };
   let readable = true, reads = 0;
-  const rows = [false, true].map((applied, n) => ({ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", install_id: "install" }, id: `review-${n}`, version: "proposal-1" }, review_id: `review-${n}`, project_id: DEMO_PROJECT_ID, plugin_id: "io.molis.work.coding", run: ref, kind: "text-edit",
+  const rows = [false, true].map((applied, n) => ({ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: `review-${n}`, version: "proposal-1" }, review_id: `review-${n}`, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: ref, kind: "text-edit",
     document: { kind: "text-edit", target_path: "cart.mjs", exists: true, before_text: n ? "new\r\n" : "old\r\n", after_text: n ? "latest <script>\n" : "new\r\n" } },
     receipt: { review_id: `review-${n}`, status: "approved", effect_settled: applied, effect_error: null } }));
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user", escapeHtml: String, translate: (s: string) => s,
@@ -33,7 +33,7 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
   const server = createServer((req, res) => { void handleProjectPluginHttp(req, res, new URL(req.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { res.writeHead(500); res.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const prefix = '/api/plugins/io.molis.work.coding/sessions/app/runs/r/changeset';
+  const prefix = '/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/r/changeset';
   const request = async (url = prefix, method = "GET", body?: unknown) => { const result = await fetch(`http://127.0.0.1:${address.port}${url}`, { method, ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }); return { status: result.status, body: await result.json() }; };
   try {
     const preview = await request(); assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.equal(preview.body.reference, null);
@@ -70,7 +70,7 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     assert.equal((await request(prefix+'/feedback', 'POST', { comments: [{ ...comments[0], line: 3 }] })).status, 400);
     assert.equal((await request(prefix+'/feedback', 'POST', { comments: [{ ...comments[0], change_index: 200 }] })).status, 400);
     assert.equal((await request(prefix+'/output', 'POST', { expected_reference: null })).status, 200);
-    const catalogPath = '/api/plugins/io.molis.work.coding/artifacts';
+    const catalogPath = '/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/artifacts';
     const catalog = await request(catalogPath);
     assert.equal(catalog.status, 200); assert.equal(catalog.body.artifacts.length, 1);
     const entry = catalog.body.artifacts[0];
@@ -86,12 +86,12 @@ test("AC-09: Coding freezes original multi-edit reviews, binds feedback to exact
     assert.deepEqual((await request(catalogPath)).body, catalog.body);
     assert.equal((await request(prefix+'/feedback', 'POST', { comments })).status, 200);
     assert.equal(reads, priorReads);
-    const diff = await request(`/api/plugins/io.molis.work.diff/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
+    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.rows.at(-1).text, 'latest <script>');
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
-const CODING = "io.molis.work.coding";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const ref = { session_id: "sdk", run_id: "r" };
 const owner = { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: CODING, install_id: "install" };
 const settled = (id: string): AgentReviewReceipt => ({ review_id: id, status: "approved", decided_by: "web-user", decided_at: null, note: null, effect_settled: true, effect_error: null });
@@ -183,7 +183,7 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     assert.match(gone.body.html, /data-kind="delete"/); assert.doesNotMatch(gone.body.html, /data-kind="insert"/);
     // DEL-08: a file the subtask added reads as created from nothing.
     assert.match((await request(prefix + "?fixed=1&change_index=3")).body.patch, /^--- \/dev\/null\n\+\+\+ b\/src\/new\.ts\n/);
-    const diff = await request(`/api/plugins/io.molis.work.diff/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
+    const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?artifact_id=${encodeURIComponent(saved.body.reference.artifact_id)}&version=1&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.files[1].kind, "deleted"); assert.equal(diff.body.view.removed, true);
     assert.match(diff.body.html, /这个文件被删除了/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
     { const output = await fetch(`http://127.0.0.1:${address.port}${prefix}/output`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expected_reference: null }) }); assert.equal(output.status, 200, await output.text()); }

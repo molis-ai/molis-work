@@ -81,7 +81,7 @@ test("RAC-433 Coding's stage is its running instance's page through the generic 
     assert.match(coding, /data-coding-workbench/);
     assert.match(coding, /data-coding-directory/);
     // Git fills the directory and the result slot of the page; the files face is Coding's own, read through the platform (WMD-05).
-    assert.deepEqual(codingManifest.ui.embedded_plugins, ["io.molis.work.git", "io.molis.work.diff"]);
+    assert.deepEqual(codingManifest.ui.embedded_plugins, ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"]);
     const at = (text: string) => coding.indexOf(text);
     for (const marker of ["data-coding-files-face", "data-git-browser", "data-git-results"]) assert.ok(at(marker) > 0, `${marker} is in Coding's page`);
     assert.doesNotMatch(coding, /data-files-browser|data-files-results/, "Files no longer fills a place in Coding's page");
@@ -115,7 +115,7 @@ test("RAC-434 each companion's own stage keeps the markup the Coding client fill
 
 test("RAC-435 an embedded plugin that is not running leaves its place in Coding's page empty; the page and the other embedded plugins still draw", async () => {
   await withProject(async (store, state) => {
-    const stopped = withContribution(state, (pluginId, real) => pluginId === "io.molis.work.git" ? undefined : real);
+    const stopped = withContribution(state, (pluginId, real) => pluginId === "920e5488-c8d1-41dc-a336-5bcfd3581a69" ? undefined : real);
     const { html } = renderProjectRuntimeStages(stopped, store, { shown: SHOWN, drawn: [], model: model() });
     const coding = stageOf(html, "coding");
     assert.match(coding, /data-coding-workbench/);
@@ -128,7 +128,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
   await withProject(async (store, state) => {
     const failing = withContribution(state, (pluginId, real) => {
       const contribution = real as { kind?: string; views?: Array<{ descriptor: unknown }> } | undefined;
-      if (pluginId !== "io.molis.work.git" || contribution?.kind !== "app") return real;
+      if (pluginId !== "920e5488-c8d1-41dc-a336-5bcfd3581a69" || contribution?.kind !== "app") return real;
       return { ...contribution, views: (contribution.views ?? []).map(view => ({ descriptor: view.descriptor, render: () => { throw new Error("the surface failed"); } })) };
     });
     const { html, unavailable } = renderProjectRuntimeStages(failing, store, { shown: SHOWN, drawn: [], model: model() });
@@ -143,7 +143,7 @@ test("RAC-436 an embedded surface that fails leaves its place empty and the page
 
 test("RAC-437 a companion whose page is not there gets the unavailable shell with the reason, not a stage the Host made up", async () => {
   await withProject(async (store, state) => {
-    const missing = withContribution(state, (pluginId, real) => pluginId === "io.molis.work.diff" ? undefined : real);
+    const missing = withContribution(state, (pluginId, real) => pluginId === "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb" ? undefined : real);
     const { html, unavailable, surfaces } = renderProjectRuntimeStages(missing, store, { shown: SHOWN, drawn: [], model: model() });
     assert.equal(stageOf(html, "diff"), "");
     assert.deepEqual(unavailable.map(stage => stage.surface), ["diff"]);
@@ -226,7 +226,7 @@ test("RAC-439 BL-521 the Host has no route hook that reads Files for a consumer 
 test("RAC-449 every surface an embedded plugin puts into Coding's page targets a slot Coding declares and in a format the slot accepts", async () => {
   await withProject(async (_store, state) => {
     const supervisor = state.platform!.supervisor;
-    const coding = supervisor.contribution("io.molis.work.coding");
+    const coding = supervisor.contribution("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
     if (coding?.kind !== "app") throw new Error("Coding is not running as an app");
     const slots = new Map((coding.views ?? []).flatMap(view => view.descriptor.slots).map(slot => [slot.slot_id, slot.accepts as readonly string[]] as const));
     assert.deepEqual([...slots.keys()].sort(), [CODING_COMPANION_DIRECTORY_SLOT, CODING_COMPANION_RESULT_SLOT].sort());
@@ -241,7 +241,7 @@ test("RAC-449 every surface an embedded plugin puts into Coding's page targets a
         targets.push(`${embeddedId}:${surface.surface_id}`);
       }
     }
-    assert.deepEqual(targets.sort(), ["io.molis.work.git:browser-directory", "io.molis.work.git:browser-result"]);
+    assert.deepEqual(targets.sort(), ["920e5488-c8d1-41dc-a336-5bcfd3581a69:browser-directory", "920e5488-c8d1-41dc-a336-5bcfd3581a69:browser-result"]);
   });
 });
 

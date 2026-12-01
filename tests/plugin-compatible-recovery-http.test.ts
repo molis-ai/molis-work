@@ -52,9 +52,9 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), /已隔离/);
     const base = `/projects/${projectId}`;
     // The project's running instance keeps the plugin's lifecycle (batch 109); the Home's install row keeps its durable fields.
-    const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("io.molis.work.coding", projectId)?.installRecords.get(installId);
-    const ordinaryRetry = `${base}/api/plugins/io.molis.work.coding/restart`;
-    const retry = quarantined ? `${base}/api/plugins/io.molis.work.coding/release-quarantine` : ordinaryRetry;
+    const lifecycle = (installId: string) => existingPartitionPluginHost(root)?.platform("4195638c-0ef3-4d89-9f95-e97baad5e8c8", projectId)?.installRecords.get(installId);
+    const ordinaryRetry = `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/restart`;
+    const retry = quarantined ? `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine` : ordinaryRetry;
     assert.match(await (await request(base)).text(), /Plugin 当前状态 (crashed|quarantined) 不能直接启动/);
     assert.equal((await request(retry, "POST", {}, false)).status, 403);
     assert.equal((await request(retry)).status, 405);
@@ -73,10 +73,10 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.equal(record.version, current.manifest.version);
     assert.equal(record.manifest_digest, pluginManifestDigest(current.manifest));
     assert.deepEqual(record.grants, installed.grants);
-    assert.equal((await request(`${base}/api/plugins/io.molis.work.coding/release-quarantine`, "POST", {})).status, 409);
+    assert.equal((await request(`${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine`, "POST", {})).status, 409);
     assert.equal(lifecycle(installed.install_id)?.state, "running");
     assert.match(await (await request(base)).text(), /data-coding/, "recovered: the project page draws Coding again");
-    const diffResponse = await request(`${base}/api/plugins/io.molis.work.diff/state`);
+    const diffResponse = await request(`${base}/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.
     assert.equal(repository.get(diffInstall.install_id)!.version, currentDiff.manifest.version);

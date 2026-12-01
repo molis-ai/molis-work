@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.notion",
+  "owner": "75e55aa9-bc35-4d63-bdbd-cf188edf985b",
   "locale": "zh",
   "messages": {
     "notion.connection.auth-help": "Notion 内部集成令牌。集成必须被分享到要读取的页面。",

@@ -14,7 +14,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const check=()=>{if(!active)throw new Error('REVOKED');};
  const readHistory=async()=>{check();reads++;await Promise.resolve();if(revokeOnRead)active=false;check();return '{}';};
  const idle:SyncReplicaAdapter={next:()=>null,receive(){throw new Error('unexpected incoming');},acknowledge(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('unexpected resolve');}};
- const definition:PluginDefinition={manifest:{plugin_uuid:'com.example.syncfixture',name:'Fixture',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'fixture'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
+ const definition:PluginDefinition={manifest:{plugin_uuid:'b38361b7-2ef5-4856-804b-6b9129adfea0',name:'Fixture',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'fixture'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'content',replica:idle,async prepareUploads(){preparations++;await readHistory();completed++;return [];}},{collection_id:'journal',replica:{...idle,next(){throw new Error('Unselected owner must not be read');}}}]};}};
  const runtime=new PluginRuntime(undefined,undefined,{hostIds:new Set([definition.manifest.plugin_uuid]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,trust:HOST_BUILD_TRUST,grants:['storage:private']}]);
@@ -50,7 +50,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  };
  const definition: PluginDefinition = {
   manifest: {
-   plugin_uuid: 'com.example.syncdirty', name: 'SyncDirty', version: '1.0.0', kind: 'app',
+   plugin_uuid: '0db337d2-33d0-43ff-b393-c11ec6615f26', name: 'SyncDirty', version: '1.0.0', kind: 'app',
    publisher: { publisher_id: 'example', signature: 'syncdirty' },
    entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
    permissions: [{ permission: 'storage:private', reason: 'Owner records' }],
@@ -72,7 +72,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
  const index = openOverviewIndex({ homeDirectory: f.homes[0] });
  try {
   index.replace({ partition_id: 'proj-1', install_id: installId, plugin_id: definition.manifest.plugin_uuid, path: '/unused', kinds: ['task'] }, [], []);
-  index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'com.example.other', path: '/unused-other', kinds: ['task'] }, [], []);
+  index.replace({ partition_id: 'proj-1', install_id: otherInstallId, plugin_id: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', path: '/unused-other', kinds: ['task'] }, [], []);
   // Read-only polls must NOT dirty either installation.
   registration.withReplica(r => { r.counts(); r.next(); r.conflicts(); r.cursor(); });
   assert.deepEqual(index.state('proj-1', installId), { dirty: false }, 'read-only polls leave own overview library clean');

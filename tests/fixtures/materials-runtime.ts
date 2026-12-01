@@ -3,9 +3,10 @@ import type { PluginDefinition, PluginStartContext, PluginUpgradeContext } from 
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export function materialsProbe(name = "materialsprobe", options: { permissions?: string[]; readPermissions?: string[]; version?: string; execution?: "sandbox" } = {}) {
-  const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
+  const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:read", "materials:fetch"])];
   const contexts: PluginStartContext[] = [], preflight: PluginUpgradeContext[] = [];
   const action = (suffix: string, needed: string[], concurrent = true): ActionDefinition<Record<string, never>, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {

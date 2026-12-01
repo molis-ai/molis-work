@@ -46,7 +46,7 @@ const primitives: ScheduleUiModel["primitives"] = {
 function job(overrides: Partial<ScheduleJobRecord> = {}): ScheduleJobRecord {
   return {
     job_id: "job-1",
-    plugin_id: "io.molis.work.test.owner",
+    plugin_id: "0b4c2a17-dfa5-41b2-931c-80029130d658",
     capability_id: "test.wakeup",
     object_ref: "source:alpha",
     title: "拉一次",
@@ -189,7 +189,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   }));
   const listed = await routes.handle({
     method: "GET",
-    pathname: "/api/plugins/io.molis.work.schedule/list",
+    pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list",
     query: new URLSearchParams(),
     body: {},
   });
@@ -197,7 +197,7 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   assert.deepEqual((listed?.body as { jobs: ScheduleJobRecord[] }).jobs[0]?.job_id, "job-1");
   const paused = await routes.handle({
     method: "POST",
-    pathname: "/api/plugins/io.molis.work.schedule/jobs/job-1/enabled",
+    pathname: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/job-1/enabled",
     query: new URLSearchParams(),
     body: { enabled: false },
   });

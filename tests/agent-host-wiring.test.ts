@@ -31,7 +31,7 @@ const AGENT: AgentManifest = {
   prompts: [{ prompt_id: "read", version: 1 }],
 };
 
-const ownerInvocation = () => ({ consumer: "plugin", plugin: { project_id: "project-a", plugin_id: "io.molis.work.coding", install_id: "install-1", actor_id: "user", assertActive() {}, declaration: {} },
+const ownerInvocation = () => ({ consumer: "plugin", plugin: { project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: "user", assertActive() {}, declaration: {} },
   beforeEffect: async () => {}, assertAuthorityCurrent() {} });
 
 test("Run review reads refresh original receipts and isolate project, session, run and producer without granting approval", async () => {
@@ -44,7 +44,7 @@ test("Run review reads refresh original receipts and isolate project, session, r
     { agentHost: () => host, projectId: (context: { project_id: string }) => context.project_id, authority: () => ({ manifest: AGENT, authorizedDirectories: [] }) });
   const handler = handlers.get(agentHostCapabilities.readRunReviews.capability_id)!, invocation = ownerInvocation();
   const read = (source: object, input: unknown[]) => handler(source, input, invocation), context = { project_id: "project-a" };
-  const base = { reference: { owner: { kind: "agent-review" as const, project_id: "project-a", plugin_id: "io.molis.work.coding", install_id: "install-1" }, id: "owned", version: "proposal-1" }, review_id: "owned", project_id: "project-a", plugin_id: "io.molis.work.coding", run,
+  const base = { reference: { owner: { kind: "agent-review" as const, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1" }, id: "owned", version: "proposal-1" }, review_id: "owned", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run,
     kind: "text-edit" as const, document: { kind: "text-edit" as const, target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-09-22T00:00:00Z", expires_at: null };
   for (const request of [base, { ...base, review_id: "other-session", run: { ...run, session_id: "elsewhere" } },
     { ...base, review_id: "other-run", run: { ...run, run_id: "elsewhere" } }, { ...base, review_id: "other-plugin", plugin_id: "foreign" }, { ...base, review_id: "other-board", project_id: "foreign" }]) host.reviews.request({ ...request, reference: { ...base.reference, id: request.review_id, owner: { ...base.reference.owner, project_id: request.project_id, plugin_id: request.plugin_id } } });
@@ -73,9 +73,9 @@ test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugi
   registerAgentHostCapabilities({ register: (definition, handler) => { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: (context: { project_id: string }) => context.project_id, authority: () => ({ manifest: AGENT, authorizedDirectories: [] }) });
   const read = (invocation = ownerInvocation()) => handlers.get(agentHostCapabilities.readRunReviews.capability_id)!({ project_id: "project-a" }, [session, run], invocation);
-  const owner = { kind: "agent-review" as const, project_id: "project-a", plugin_id: "io.molis.work.coding", install_id: "install-1" };
+  const owner = { kind: "agent-review" as const, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1" };
   /** A plugin's reviewed integration of a child of `source`, as the platform records one Git asked for (`services.reviews`). */
-  const integration = (id: string, source: { session_id: string; run_id: string }, plugin_id = "io.molis.work.git", install_id = "git-install") => ({
+  const integration = (id: string, source: { session_id: string; run_id: string }, plugin_id = "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id = "git-install") => ({
     reference: { owner: { ...owner, plugin_id, install_id }, id, version: "proposal-1" }, review_id: id, project_id: "project-a", plugin_id, run: null,
     operation: { operation_id: `op-${id}`, workspace_id: "work", kind: "git-integration", writes_workspace: true, directory: "/work",
       plugin_text: { owner: plugin_id, key: "git.name" }, source_run: { ...source, subagent_id: "child" } },
@@ -83,10 +83,10 @@ test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugi
     document: { kind: "file-changes" as const, title_text: { owner: plugin_id, key: "git.review.integrate.title" }, action_text: { owner: plugin_id, key: "git.review.integrate.action" },
       files: [{ path: "gone.ts", before_text: "was\n", after_text: null, before_mode: "100644" as const, after_mode: null }] },
     requested_at: "2026-11-21T00:00:00Z", expires_at: null });
-  host.reviews.request({ reference: { owner, id: "edit", version: "proposal-1" }, review_id: "edit", project_id: "project-a", plugin_id: "io.molis.work.coding", run,
+  host.reviews.request({ reference: { owner, id: "edit", version: "proposal-1" }, review_id: "edit", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run,
     kind: "text-edit", document: { kind: "text-edit", target_path: "a.txt", exists: true, before_text: "before", after_text: "after" }, requested_at: "2026-11-21T00:00:00Z", expires_at: null });
   // Git's integration of this very round, another round's, and one recorded for the round's own plugin and installation: none is the round's.
-  for (const request of [integration("ours", run), integration("other-run", { ...run, run_id: "earlier" }), integration("as-coding", run, "io.molis.work.coding", "install-1")])
+  for (const request of [integration("ours", run), integration("other-run", { ...run, run_id: "earlier" }), integration("as-coding", run, "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "install-1")])
     host.reviews.request(request, { plugin_id: request.plugin_id, install_id: request.reference.owner.install_id, kind: "git-integration", holds: () => true });
   const rows = await read();
   assert.deepEqual(rows.map((row: { request: { review_id: string } }) => row.request.review_id), ["edit"]);
@@ -104,7 +104,7 @@ function readOnlyAdapter(runtimeId: string): AgentRuntimeAdapter {
     descriptor: { runtime_id: runtimeId, display_name: runtimeId, provider_version: "1.0.0", capabilities },
     async health() { return { ok: true, status: "ready", message: "就绪" }; },
     async createSession() { return { session_id: "session-1", runtime_id: runtimeId }; },
-    async readSession(session) { return {session, owner:{project_id:"project-a",plugin_id:"io.molis.work.coding",install_id:"install-1",actor_id:"user"},title:"任务",runs:[],latest_run:null}; },
+    async readSession(session) { return {session, owner:{project_id:"project-a",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"install-1",actor_id:"user"},title:"任务",runs:[],latest_run:null}; },
     async start() { throw new Error("未使用"); },
     async read() { throw new Error("未使用"); },
     observe() { return () => {}; },
@@ -185,7 +185,7 @@ test('checkpoint capability enforces current project, authorized roots and decla
   registerAgentHostCapabilities({register:(definition,handler)=>{handlers.set(definition.capability_id,handler);return ()=>{};}},{agentHost:()=>agentHost,projectId:(ctx:{project_id:string})=>ctx.project_id,authority:()=>({manifest:{...AGENT,roles:[...AGENT.roles,{role_id:'writer',version:1,execution:'text-edit',prompts:[],host_tools:[]}]},authorizedDirectories:allowed})});
   const session={runtime_id:'checkpoints',session_id:'session-1'},context={project_id:'project-a'};
   // Called as the session's own plugin, as every Agent Host action is (R8): authority is the caller's, never a plugin the session names.
-  const asOwner={consumer:'plugin',plugin:{project_id:'project-a',plugin_id:'io.molis.work.coding',install_id:'install-1',actor_id:'user',assertActive(){},declaration:{}},beforeEffect:async()=>{},assertAuthorityCurrent:()=>{}};
+  const asOwner={consumer:'plugin',plugin:{project_id:'project-a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'install-1',actor_id:'user',assertActive(){},declaration:{}},beforeEffect:async()=>{},assertAuthorityCurrent:()=>{}};
   const listed=handlers.get(agentHostCapabilities.listCheckpoints.capability_id)!,prepared_=handlers.get(agentHostCapabilities.prepareRewind.capability_id)!;
   const list=(ctx:object,input:unknown[])=>listed(ctx,input,asOwner),prepare=(ctx:object,input:unknown[])=>prepared_(ctx,input,asOwner);
   assert.deepEqual(await list(context,[session]),[cp]);

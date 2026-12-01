@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, projectDirectoriesPath, readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const exec = promisify(execFile);
 
@@ -28,7 +29,7 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
     return { status: response.status, body: await response.json() };
   }
   const directories = directoriesWebOf(request);
-  const api = (project: string, plugin: string, suffix = "/state") => `/projects/${project}/api/plugins/io.molis.work.${plugin}${suffix}`;
+  const api = (project: string, plugin: string, suffix = "/state") => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
   const projects = new Map<string, { id: string; directory: string; workspace: string }>();
   const surfaces = ["coding", "workspace", "git", "diff"];
   const cases: Array<[string, string[]]> = [

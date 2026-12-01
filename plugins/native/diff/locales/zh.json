@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.diff",
+  "owner": "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb",
   "locale": "zh",
   "messages": {
     "diff.board.files": "一轮的文件行 · 增删行数与长路径",

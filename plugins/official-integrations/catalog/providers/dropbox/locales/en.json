@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.dropbox",
+  "owner": "2f165fab-7877-43f1-8028-2516e71e3bff",
   "locale": "en",
   "messages": {
     "dropbox.connection.auth-help": "Use an access token from a Dropbox app. The integration lists the root folder without modifying it.",

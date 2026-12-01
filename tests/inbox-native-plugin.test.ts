@@ -313,7 +313,7 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
     changed() { changed += 1; },
   });
   const judgment = (method: "GET" | "POST", payload: Record<string, unknown> = {}) => handlers[method === "GET" ? "inbox.judgment.read" : "inbox.judgment.write"]!({
-    params: {}, request: { method, pathname: "/api/plugins/io.molis.work.inbox/judgment", query: new URLSearchParams(), body: payload },
+    params: {}, request: { method, pathname: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment", query: new URLSearchParams(), body: payload },
   });
   const listed = await judgment("GET");
   assert.equal(listed.status, 200);
@@ -384,11 +384,11 @@ test("Inbox declares its page routes in the Manifest, the Runtime matches them, 
   assert.deepEqual(routes.filter(route => !handlers[route.route_id]).map(route => route.route_id), []);
   assert.deepEqual(Object.keys(handlers).filter(id => !routes.some(route => route.route_id === id)), [], "a handler without a declared route is unreachable");
   const match = pluginRouteMatcher(inboxManifest);
-  const status = match("POST", "/api/plugins/io.molis.work.inbox/entries/entry%2Fone/status");
+  const status = match("POST", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/entry%2Fone/status");
   assert.equal(status?.route_id, "inbox.entry.status");
   assert.deepEqual(status?.params, { entry_id: "entry/one" });
-  assert.equal(match("GET", "/api/plugins/io.molis.work.inbox/entries/entry-1/status"), null, "the status route answers POST only");
-  assert.equal(match("GET", "/api/plugins/io.molis.work.inbox/workbench"), null, "the stage fragment is the shell's, not a route of the plugin");
+  assert.equal(match("GET", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/entry-1/status"), null, "the status route answers POST only");
+  assert.equal(match("GET", "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/workbench"), null, "the stage fragment is the shell's, not a route of the plugin");
   assert.equal(match("GET", "/api/inbox"), null);
 });
 

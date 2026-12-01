@@ -87,7 +87,7 @@ test("FSS-69 a nested runWithLocale and a runBackgroundWork end their language t
 });
 
 test("FSS-60 t checks the in-process prefix, while say reads only the exact bound owner", () => {
-  const a = "io.molis.work.a.notes", b = "io.molis.work.b.notes";
+  const a = "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.notes", b = "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes";
   const scope = (id: string) => ({ install_id: id, installation_generation: "copied" });
   const sourceA = scope(a), sourceB = scope(b);
   const words = (id: string, title: string) => reader(id, [pack(id, "en", { "notes.main.title": title })]);
@@ -112,7 +112,7 @@ test("FSS-60 t checks the in-process prefix, while say reads only the exact boun
 
 /** A project plugin with one stage view whose page says its own words, and the files its Manifest declares, counting what is read. */
 function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord = "") {
-  const id = "com.example.views-probe", contribution_id = `${id}.main`;
+  const id = "3b03460a-e541-4adc-a9ba-c00530d8bc50", contribution_id = `${id}.main`;
   const files: Record<string, string> = {
     "locales/en.json": JSON.stringify(pack(id, "en", { "views-probe.main.title": title, ...(oldWord ? { "views-probe.main.old": oldWord } : {}) })),
     "locales/zh.json": JSON.stringify(pack(id, "zh", { "views-probe.main.title": zhTitle })),

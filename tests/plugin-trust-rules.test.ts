@@ -12,7 +12,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_uuid: "com.example.trust", version: "1.0.0", name: "Trust fixture", kind: "app",
+    plugin_uuid: "926d014c-f0b6-4b0a-94dd-69424f8ff463", version: "1.0.0", name: "Trust fixture", kind: "app",
     publisher: { publisher_id: "someone", signature: "trust-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...extra,
@@ -62,15 +62,15 @@ test("RAC-385 the Host agrees for its own build and a person for every other ins
 
 test("RAC-384 the declarations that ask for consent are written one way, and a changed declaration is another subject", () => {
   const value = manifest({
-    ports: { inputs: [{ port: "docs", artifact_type_id: "doc", schema_version: 1, default_source: { plugin_id: "io.molis.work.pages", port: "doc" } }],
+    ports: { inputs: [{ port: "docs", artifact_type_id: "doc", schema_version: 1, default_source: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" } }],
       input_groups: [{ group_id: "ask", title: "问一问", ports: ["docs"], default: true }, { group_id: "other", title: "别的", ports: ["docs"] }], outputs: [] },
   } as Partial<PluginManifest>);
-  const signatureOf = (pluginId: string) => pluginId === "io.molis.work.pages" ? "pages-signature" : undefined;
+  const signatureOf = (pluginId: string) => pluginId === "94020ba8-1177-4976-a21a-f2ee58b702e2" ? "pages-signature" : undefined;
   assert.deepEqual(declarationsNeedingConsent(value, signatureOf).map(({ kind, subject }) => [kind, subject]), [
     ["default_wiring", "docs<-io.molis.work.pages:doc@pages-signature"],
     ["default_group", "ask"],
   ]);
-  assert.equal(consentSubject.defaultWiring("docs", { plugin_id: "io.molis.work.pages", port: "doc" }, "pages-signature"), "docs<-io.molis.work.pages:doc@pages-signature");
+  assert.equal(consentSubject.defaultWiring("docs", { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" }, "pages-signature"), "docs<-io.molis.work.pages:doc@pages-signature");
   assert.deepEqual(declarationsNeedingConsent(value, () => undefined).map(item => item.kind), ["default_group"], "a wiring whose source cannot be named cannot be agreed to");
   assert.deepEqual(declarationsNeedingConsent(manifest(), signatureOf), []);
   assert.deepEqual(hostBuildConsents(value, signatureOf).map(item => item.subject), ["docs<-io.molis.work.pages:doc@pages-signature", "ask"]);

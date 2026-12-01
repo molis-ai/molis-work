@@ -112,9 +112,9 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     requested.push(path);
     const gate = held.get(path);
     if (gate) await gate.promise;
-    if (path === "/api/plugins/io.molis.work.pages/pages") return json({ documents: [DOC], folders: [] });
-    if (path === "/api/plugins/io.molis.work.pages/pages/" + DOC.id) return json({ document: DOC });
-    if (path === "/api/contextual/surfaces") return json({ surfaces: { pages: { kind: "pages_document", plugin_id: "io.molis.work.pages" } } });
+    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") return json({ documents: [DOC], folders: [] });
+    if (path === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id) return json({ document: DOC });
+    if (path === "/api/contextual/surfaces") return json({ surfaces: { pages: { kind: "pages_document", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } } });
     if (path === "/api/board") return json({ goals: [] });
     if (path in routes) return json(routes[path]);
     return json({});
@@ -193,7 +193,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
 }
 
 const ownNaming = { kind: "pages_document", id: DOC.id, version: DOC.version, title: DOC.title };
-const unsavedMetadata = { plugin_id: "io.molis.work.pages", surface_title: "Pages", object: ownNaming, unsaved: true };
+const unsavedMetadata = { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: ownNaming, unsaved: true };
 
 test("PAGESCTX-01: the production client keeps fitting short and ordinary long context output unchanged", async t => {
   const page = await workbench(t);page.selectItem(DOC.id);await flush();
@@ -221,7 +221,7 @@ test("PAGESCTX-03: exact serialized threshold, intact emoji, empty/saved context
   const page = await workbench(t);
   assert.equal(page.context(), null);
   page.selectItem(DOC.id);await flush();
-  assert.deepEqual(page.context(), { plugin_id: "io.molis.work.pages", surface_title: "Pages", object: ownNaming });
+  assert.deepEqual(page.context(), { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: ownNaming });
   const room = 31999 - JSON.stringify({ ...unsavedMetadata, draft_text: "" }).length;
   const edge = '"'.repeat(Math.floor(room / 2)) + (room % 2 ? "x" : "");
   page.edit(edge);assert.equal(page.serializedContext()!.length, 31999);assert.equal(page.context()!.draft_text, edge);
@@ -246,7 +246,7 @@ test("PAGESCTX-03: exact serialized threshold, intact emoji, empty/saved context
 test("reloaded into an open document: Pages names it itself, even when it finishes while the workbench reads the surfaces", async (t) => {
   const page = await workbench(t);
   // A reload: the document and the surfaces directory both answer slowly; the workbench's 250 ms check finds nothing yet.
-  const documentRead = page.hold("/api/plugins/io.molis.work.pages/pages/" + DOC.id);
+  const documentRead = page.hold("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id);
   const surfacesRead = page.hold("/api/contextual/surfaces");
   page.selectItem(DOC.id);
   await page.advance(250);
@@ -264,7 +264,7 @@ test("reloaded into an open document: Pages names it itself, even when it finish
 
 test("the workbench names the document first when Pages is slower, and Pages' own naming replaces it", async (t) => {
   const page = await workbench(t);
-  const documentRead = page.hold("/api/plugins/io.molis.work.pages/pages/" + DOC.id);
+  const documentRead = page.hold("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + DOC.id);
   page.selectItem(DOC.id);
   await page.advance(250);
   assert.equal(page.context()?.named_by, "workbench");
@@ -305,7 +305,7 @@ test("W2-00: the bus takes the focus, asks the Host and has the toolbar show the
     candidates: [{ key: "k1", title: "解释", hint: "h", provider_title: "Pages", available: true, source: { provider_id: "pages" }, action: { capability_id: "pages.ai" } }] };
   const answer = { plan, judgment: null, receipt: { context_id: "ctx-1", state_digest: null, candidate_count: 1, screened: [] } };
   const page = await workbench(t, { "/api/contextual/candidates": answer, "/api/contextual/judge": answer, "/api/contextual/cancel": {} });
-  const focus = { context_id: "ctx-1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+  const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
     object: { kind: "pages_document", id: DOC.id, title: DOC.title }, targets: [{ kind: "text_range", role: "paragraph", text: "一段文字" }] };
   assert.equal(page.toolbar().hidden, true, "nothing in hand, nothing shown");
   try {

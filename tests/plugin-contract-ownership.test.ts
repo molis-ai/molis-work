@@ -22,14 +22,14 @@ import * as todo from "@molis-ai/molis-work-plugin-todo/contract";
 
 test("RAC-620: Images exposes its own public contract", () => {
   assert.deepEqual({ ...images }, {
-    IMAGES_PLUGIN_ID: "io.molis.work.images",
+    IMAGES_PLUGIN_ID: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
     IMAGES_PROJECT_PLUGIN_ID: "images",
   });
 });
 
 test("RAC-621: Jelly exposes its own public contract", () => {
   assert.deepEqual({ ...jelly }, {
-    JELLY_PLUGIN_ID: "io.molis.work.jelly",
+    JELLY_PLUGIN_ID: "180d8725-84a4-4575-b313-1b2bc156db5b",
     JELLY_PROJECT_PLUGIN_ID: "jelly",
   });
 });
@@ -44,25 +44,25 @@ test("RAC-622: the platform no longer exports Images or Jelly contracts", async 
 
 test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public contract (PG-111)", () => {
   assert.deepEqual({ ...form }, {
-    FORM_PLUGIN_ID: "io.molis.work.form",
+    FORM_PLUGIN_ID: "320281a5-951e-4d88-8059-982a0578e75e",
     FORM_PROJECT_PLUGIN_ID: "form",
     FORM_ARTIFACT_TYPE_ID: "io.molis.work.form.questionnaire",
     FORM_ARTIFACT_SCHEMA_VERSION: 1,
   });
   assert.deepEqual({ ...lingguang }, {
-    LINGGUANG_PLUGIN_ID: "io.molis.work.lingguang",
+    LINGGUANG_PLUGIN_ID: "1664eed4-14e6-4a1d-816d-0583cff24bab",
     LINGGUANG_PROJECT_PLUGIN_ID: "lingguang",
     LINGGUANG_BODY_LIMIT: 200_000,
   });
   assert.deepEqual({ ...ppt }, {
-    PPT_PLUGIN_ID: "io.molis.work.ppt",
+    PPT_PLUGIN_ID: "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
     PPT_PROJECT_PLUGIN_ID: "ppt",
     PPT_SUBJECT_KIND: "presentation",
     PPT_ARTIFACT_TYPE_ID: "io.molis.work.ppt.deck",
     PPT_ARTIFACT_SCHEMA_VERSION: 1,
   });
   assert.deepEqual({ ...dataset }, {
-    DATASET_PLUGIN_ID: "io.molis.work.dataset",
+    DATASET_PLUGIN_ID: "2c190cf4-acdf-4090-b805-ddfbc6327da3",
     DATASET_PROJECT_PLUGIN_ID: "dataset",
     DATASET_ARTIFACT_TYPE_ID: "io.molis.work.dataset.table",
     DATASET_ARTIFACT_SCHEMA_VERSION: 1,
@@ -79,7 +79,7 @@ test("RAC-821: the platform no longer exports the Form, Lingguang, PPT or Datase
 
 test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", () => {
   assert.deepEqual({ ...todo }, {
-    TODO_PLUGIN_ID: "io.molis.work.todo",
+    TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
     TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
@@ -87,7 +87,7 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
     TODO_REMINDER_STALE_HOURS: 48,
   });
   assert.deepEqual({ ...pages }, {
-    PAGES_PLUGIN_ID: "io.molis.work.pages",
+    PAGES_PLUGIN_ID: "94020ba8-1177-4976-a21a-f2ee58b702e2",
     PAGES_PROJECT_PLUGIN_ID: "pages",
     PAGES_ARTIFACT_TYPE_ID: "io.molis.work.pages.document",
     PAGES_ARTIFACT_SCHEMA_VERSION: 1,
@@ -210,12 +210,12 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
-  const manifest = { plugin_uuid: "io.molis.work.integration.fixture", version: "1.0.0" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
+  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
   const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
     payload: { kind: "mail", title: "t" } } as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);
-  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "io.molis.work.integration.fixture", version: "1.0.0" });
+  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" });
 });
 
 test("RAC-1753: what the RSS integration refuses, YouTube channels included (folded in by 44B), is refused in its own names, 400, through the real normalizers", async () => {

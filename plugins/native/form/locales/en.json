@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.form",
+  "owner": "320281a5-951e-4d88-8059-982a0578e75e",
   "locale": "en",
   "messages": {
     "form.action.delete": "Delete",

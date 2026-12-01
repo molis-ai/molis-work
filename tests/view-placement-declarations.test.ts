@@ -260,7 +260,7 @@ test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view 
     }
   }
   // The declarations keep the groups the shell used to list by name. Within a group the views go by their `order`, then by plugin
-  // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`io.molis.work.images`
+  // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`9be7b865-e8f0-45b5-9a69-56d79237ad94`
   // sorts before `system.artifacts`, 44B), since the old table's ids only chose the members.
   const members = (sections: typeof bare, heading: string) => sections.find(section => section.heading === heading)!.tiles.filter(id => !BACKBONE.has(id));
   assert.deepEqual(members(bare, "推进"), ["workflows", "schedule"]);

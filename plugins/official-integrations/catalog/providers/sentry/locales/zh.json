@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.sentry",
+  "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "zh",
   "messages": {
     "sentry.connection.auth-help": "Sentry User/Org Auth Token，需要 event:read、org:read。",

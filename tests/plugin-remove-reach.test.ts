@@ -12,7 +12,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const PAGES = "io.molis.work.pages";
+const PAGES = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 const clientId = "runtime:removed-pages";
 const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const pagesListTool = `molis_work_v1_action_${pagesActions.list.capability_id}__v1`;

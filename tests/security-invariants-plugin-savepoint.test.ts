@@ -11,6 +11,7 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-92 and RAC-793 (PG-094 S10/S11): a plugin undoes part of its own write transaction through `transaction.savepoint`, a primitive every plugin
 // has alike. The platform makes and names the point, so nothing the plugin passes reaches SQL; the body is synchronous; a nested
@@ -25,7 +26,7 @@ interface ProbeInput { readonly name: string; readonly step: Step }
 
 /** A plugin that exists only for the test, with a table of its own in the project's library and the journal permission. */
 function probe() {
-  const short = "savepointprobe", id = `com.example.${short}`, read = `${short}:read`, write = `${short}:write`;
+  const short = "savepointprobe", id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const gate = { hook: () => {}, value: undefined as unknown, kept: undefined as PluginProjectDatabaseTransaction | undefined };
   const table: PluginDatabaseDeclaration = { store_name: short, version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };

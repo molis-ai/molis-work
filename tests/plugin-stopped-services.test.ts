@@ -12,6 +12,7 @@ import { inertAfterStop, PluginRuntime, StoppedServiceCalls, type StoppedService
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /*
  * BL-411 (specs/BACKLOG.md): code a plugin leaves running after its activation stopped (a timer, a watcher) calls the services it
@@ -32,7 +33,7 @@ const instanceOf = (context: PluginStartContext) => ({ install_id: context.insta
  * handler notes which start it belongs to, then answers with `on.touch` when a test set one.
  */
 function stopProbe(name: string) {
-  const id = `com.example.${name}`, write = `${name}:write`;
+  const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`;
   const on: { touch?: (services: PluginHostServices, activation: number) => string | Promise<string> } = {};
   const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
     action: { title: "改动", description: "处理器跑过就记下是哪一次启动", kind: "operation", scope: "project", audiences: ["user", "plugin"], permissions: [write],

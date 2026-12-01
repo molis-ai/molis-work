@@ -6,7 +6,7 @@ import { dateArg, numberArg, ownedTextRef, parseLocalePack, textArgs, textRefPro
 
 // The code half of FSS-42, FSS-43 and FSS-45 (specs/font-and-skin-system/spec.md §11). The schema half is tests/ui-text-ref-contract.test.ts.
 
-const OWNER = "com.example.notes";
+const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const BAD_REFS: Readonly<Record<string, unknown>> = {
   "an empty reference": {},
   "a key and a literal": { key: "notes.a", literal: "x" },
@@ -76,12 +76,12 @@ test("FSS-43: a key has one rule, the prefix decides whose it is, and common goe
   assert.deepEqual(ownedTextRef({ key: "common.save" }, OWNER), { key: "common.save", owner: "workbench" });
   assert.deepEqual(ownedTextRef({ key: "workbench.a" }, "workbench"), { key: "workbench.a", owner: "workbench" });
   // Two plugins of one last segment are two owners: the full id is bound, not the name.
-  assert.deepEqual(ownedTextRef({ key: "notes.a" }, "io.molis.work.b.notes"), { key: "notes.a", owner: "io.molis.work.b.notes" });
+  assert.deepEqual(ownedTextRef({ key: "notes.a" }, "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes"), { key: "notes.a", owner: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes" });
 });
 
 test("FSS-43: a plugin whose last segment is common is refused, whichever key it writes", () => {
-  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, "io.molis.work.common"), { code: "ui.text_ref_invalid" });
-  assert.deepEqual(ownedTextRef({ literal: "甲" }, "io.molis.work.common"), { literal: "甲" });
+  for (const key of ["common.a", "other.a"]) assert.throws(() => ownedTextRef({ key }, "b10187d7-cc1e-4152-a79b-79281e09f5e9"), { code: "ui.text_ref_invalid" });
+  assert.deepEqual(ownedTextRef({ literal: "甲" }, "b10187d7-cc1e-4152-a79b-79281e09f5e9"), { literal: "甲" });
 });
 
 test("FSS-43: each limit is refused, and one last segment too long to leave room for a key says so", () => {

@@ -131,7 +131,7 @@ test('FSS-38 FSS-74 Studio downloads the complete original signing payload and r
   Object.assign(en.messages, { [label.key]: 'Different signed words' });
   assert.throws(() => owner.validate(wrong, 'author', h.build.id), /签名分发物与发布记录不符/);
   const forged = structuredClone(portable);
-  Object.assign(forged.releases[0]!.design.localePacks![0]!, { owner: 'io.molis.work.other' });
+  Object.assign(forged.releases[0]!.design.localePacks![0]!, { owner: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb' });
   assert.throws(() => owner.validate(forged, 'author', h.build.id), { code: 'plugin_builder.sync_invalid' });
   assert.deepEqual(await readStudioDistribution(h.root, release), bundle, 'rejected projections did not alter the signed archive');
 });

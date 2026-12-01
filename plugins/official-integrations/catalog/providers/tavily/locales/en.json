@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.tavily",
+  "owner": "f6cd2458-347f-4775-9232-5d21bd60ab63",
   "locale": "en",
   "messages": {
     "tavily.connection.auth-help": "Copy the API key (starting with tvly-) from the Tavily dashboard. Connecting only reads usage to check the key and doesn’t count as a query.",

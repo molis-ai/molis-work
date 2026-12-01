@@ -107,7 +107,7 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
     "Git subscribes to the Host's settlement by type and version only");
   const contribution = await plugin.start(context);
   const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1,
-    source_plugin_id: "io.molis.work.coding", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
+    source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
   const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
     install_id: context.install_id, installation_generation: "1", actor_id: `plugin:${gitManifest.plugin_uuid}`, signal: new AbortController().signal, beforeEffect });
   const stale = new Error("the subscriber's installation is no longer current");
@@ -128,7 +128,7 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
     event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1, source_plugin_id: HOST_EVENT_SOURCE, source_install_id: HOST_EVENT_SOURCE, payload,
     correlation_id: payload.review_id, occurred_at: new Date(0).toISOString() });
   await contribution.onEvent!(settled({ review_id: "review-1", kind: "git-operation", workspace_id: "ws-1", operation_id: "op-1", outcome: "unknown" }), delivery(() => {}));
-  assert.deepEqual(published, [{ event_type_id: "io.molis.work.git.operation-updated", type_version: 1, payload: { workspace_id: "ws-1", operation_id: "op-1", outcome: "unknown" } }],
+  assert.deepEqual(published, [{ event_type_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69.operation-updated", type_version: 1, payload: { workspace_id: "ws-1", operation_id: "op-1", outcome: "unknown" } }],
     "a settled operation is published in Git's own shape, outcome as the Host recorded it, and nothing else of the review");
   assert.equal(invalidated, 4, "then Git's pages read again");
   await assert.rejects(async () => contribution.onEvent!(settled({ review_id: "review-2", kind: "git-index", workspace_id: "ws-1", operation_id: "op-2", outcome: "succeeded" }),

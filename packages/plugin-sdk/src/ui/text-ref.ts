@@ -8,7 +8,7 @@ import { isTextTimeZone } from "./message-format.js";
 // `textRefProblems` is what refuses a bad reference, and `ownedTextRef` is the one place an owner is written into one.
 
 /**
- * The first segment of every key an owner writes: the last segment of a plugin_id (`io.molis.work.notes` -> `notes`), or a platform owner's own
+ * The first segment of every key an owner writes: the last segment of a plugin_id (`3fa81c26-b3c3-4aa7-acca-772ed57b1d6c` -> `notes`), or a platform owner's own
  * name. One rule for the SDK, the Host's text context and the author's tools; nothing beside it takes a plugin_id apart.
  */
 export const textKeyPrefix = (owner: string): string => messageOwnerOf(owner);

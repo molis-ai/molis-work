@@ -33,7 +33,7 @@ test("scene result labels belong to a finite recommendation contract", () => {
   ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("推荐名称")));
 });
 
-const PLUGIN_ID = "io.molis.work.coding";
+const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 function currentManifest(): Record<string, unknown> {
   return {
@@ -73,7 +73,7 @@ function currentManifest(): Record<string, unknown> {
     events: {
       publishes: [{ event_type_id: `${PLUGIN_ID}.file-changed`, type_version: 1 }],
       subscribes: [
-        { event_type_id: "io.molis.work.files.refreshed", type_version: 1, from_plugin_ids: ["io.molis.work.files"] },
+        { event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] },
       ],
     },
     routes: [
@@ -139,7 +139,7 @@ test("port declarations reject duplicates and groups that name an undeclared por
 test("events stay inside the Plugin namespace and subscriptions must name their sources", () => {
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
-    events.publishes[0]!.event_type_id = "io.molis.work.files.refreshed";
+    events.publishes[0]!.event_type_id = "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed";
   }, "命名空间");
   rejects((manifest) => {
     const events = manifest.events as { publishes: Array<{ event_type_id: string }> };
@@ -247,9 +247,9 @@ test("ports must agree with the Artifact permissions and declarations they rely 
 test("embedded plugin dependencies are explicit IDs, not implicit grants or self links", () => {
   const input = currentManifest();
   const ui = input.ui as Record<string, unknown>;
-  ui.embedded_plugins = ["com.example.reader"];
-  assert.deepEqual(parsePluginManifest(input).ui.embedded_plugins, ["com.example.reader"]);
-  for (const invalid of [[PLUGIN_ID], ["com.example.reader", "com.example.reader"], [" padded"], "com.example.reader", [null]]) {
+  ui.embedded_plugins = ["f61be499-3519-4039-87ad-6dd8d939272b"];
+  assert.deepEqual(parsePluginManifest(input).ui.embedded_plugins, ["f61be499-3519-4039-87ad-6dd8d939272b"]);
+  for (const invalid of [[PLUGIN_ID], ["f61be499-3519-4039-87ad-6dd8d939272b", "f61be499-3519-4039-87ad-6dd8d939272b"], [" padded"], "f61be499-3519-4039-87ad-6dd8d939272b", [null]]) {
     ui.embedded_plugins = invalid;
     assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
   }
@@ -307,5 +307,5 @@ test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capita
     () => parsePluginManifest(manifest),
     (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
   );
-  for (const plugin_id of ["com.example.notes", "io.goalboard.example.notes", "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_uuid, plugin_id);
+  for (const plugin_id of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "io.goalboard.example.notes", "294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_uuid, plugin_id);
 });

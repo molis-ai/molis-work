@@ -1,5 +1,5 @@
 {
-  "plugin_id": "io.molis.work.integration.catalog",
+  "plugin_uuid": "bbf17499-9103-410e-a91d-7f34b49bffb7",
   "version": "1.0.0",
   "name": "服务连接目录",
   "name_text": { "key": "catalog.directory.name" },

@@ -45,9 +45,9 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
     const refused = assert.rejects(pending);
     try {
       await entered.promise;
-      const platform = await f.host.withProject(f.project.reference, runtime => runningPluginPlatform(runtime.store, f.project.project_id, "io.molis.work.lingguang"));
+      const platform = await f.host.withProject(f.project.reference, runtime => runningPluginPlatform(runtime.store, f.project.project_id, "1664eed4-14e6-4a1d-816d-0583cff24bab"));
       assert.ok(platform);
-      const plugin = "io.molis.work.lingguang", installId = platform.supervisor.state(plugin)!.install_id!;
+      const plugin = "1664eed4-14e6-4a1d-816d-0583cff24bab", installId = platform.supervisor.state(plugin)!.install_id!;
       if (mode === "stop") await platform.runtime.stop(installId);
       else if (mode === "revoke") platform.supervisor.revoke(plugin);
       else if (mode === "restart") assert.equal((await platform.supervisor.restart(plugin)).status, "running");
@@ -159,7 +159,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: shared, installedByHand,
     escapeHtml: String, translate: (value: string) => value,
     capabilities: { availability: () => ({ available: true as const }), invoke: async () => { dependencyCalls++; return null as never; } } };
-  const pluginId = `com.example.${randomUUID()}`;
+  const pluginId = randomUUID();
   const action: ActionDefinition<{ value: number }, { doubled: number; report: { title: string; body_markdown: string; run_id: string } }> = {
     capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
       title: "Save doubled value", description: "Persist the result", kind: "operation", scope: "project",
@@ -198,7 +198,7 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    assert.ok(platform.router().match("GET", "/api/plugins/io.molis.work.coding/state"), "adding a plugin must preserve previously registered routes");
+    assert.ok(platform.router().match("GET", "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
@@ -217,8 +217,8 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
     assert.equal(response.status, 400);
     assert.deepEqual(store.db.prepare("SELECT value FROM unfamiliar_results").all().map(row => (row as { value: number }).value), [14]);
     assert.equal((await request("undeclared", {})).status, 404);
-    assert.equal((await fetch(`${origin}/api/plugins/io.molis.work.not-installed/restart`, { method: "POST" })).status, 404);
-    assert.equal((await fetch(`${origin}/api/plugins/io.molis.work.pages/list`)).status, 404, "native routes must fall through");
+    assert.equal((await fetch(`${origin}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${origin}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/list`)).status, 404, "native routes must fall through");
     assert.equal((await request("restart")).status, 405);
     assert.equal((await request("restart", {})).status, 200);
     assert.equal(starts, 2);
@@ -244,7 +244,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   const other = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Other", actor_id: "user" }));
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  const pluginId = `com.example.${randomUUID()}`;
+  const pluginId = randomUUID();
   const action: ActionDefinition<{ text: string }, { count: number }> = {
     capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
       title: "Save", description: "Save a project note", kind: "operation", scope: "project",
@@ -300,7 +300,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     assert.deepEqual(await response.json(), { count: 2 });
     assert.deepEqual(handled.at(-1), ["text"]);
     // W3-02-C: a bundled plugin the project has not enabled answers with the platform's own code and status, the one the action layer uses.
-    const notEnabled = await fetch(`${origin}/projects/${project.project_id}/api/plugins/io.molis.work.coding/state`);
+    const notEnabled = await fetch(`${origin}/projects/${project.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
     assert.equal(notEnabled.status, 403, "generic registration must not bypass bundled project enablement");
     assert.deepEqual(await notEnabled.json(), { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
     assert.equal((await request(project.project_id, "restart", {}, false)).status, 403);
@@ -554,7 +554,7 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.equal(platform.runtime.get(installId).state, "crashed", "the refused restart did not restore the instance");
 
   // Transport probe on the same Host-rendered control: reserved characters stay inside one encoded plugin-id segment.
-  const encodedId = "io.molis.work.example/a b?x=1&y=%", barrier = await sendBarrier(browser, [{ urlPattern: "*/api/plugins/*/restart", requestStage: "Request" }]);
+  const encodedId = "7dbf91a7-59c1-407d-97e9-67ad0b76db20/a b?x=1&y=%", barrier = await sendBarrier(browser, [{ urlPattern: "*/api/plugins/*/restart", requestStage: "Request" }]);
   try {
     await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.restartPlugin = ${JSON.stringify(encodedId)}`);
     await click(button);

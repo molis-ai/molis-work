@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.dataset",
+  "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
   "locale": "ja",
   "messages": {
     "dataset.action.delete": "削除",

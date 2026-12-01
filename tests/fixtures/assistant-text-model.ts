@@ -55,5 +55,5 @@ export async function assistantTextModel(t: TestContext, home: string, text: str
     catalog.models.upsert({ credential_ref: connection.credential_ref!, provider_id: "local-only", display_name: "本机 HTTP 模型", base_url: base, api_format: "anthropic-messages", models: [{ model_id: "fixture-model", enabled: true }] });
   }));
   return { finish: () => finish.resolve(), change,
-    review: (title: string) => change({ capability_id: "todo.items.create", version: 1, provider_id: "io.molis.work.todo" }, { title }) };
+    review: (title: string) => change({ capability_id: "todo.items.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, { title }) };
 }

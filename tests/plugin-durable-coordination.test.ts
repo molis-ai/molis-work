@@ -22,8 +22,8 @@ import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, Sqli
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 const BOARD = "board-durable";
-const PROJECTS = "io.molis.work.projects";
-const CODING = "io.molis.work.coding";
+const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const CHANGED = `${CODING}.file-changed`;
 

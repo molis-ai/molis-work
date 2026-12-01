@@ -25,6 +25,8 @@ import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins 
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 /** The parts of the routes' JSON answers this test reads; a key a route does not send fails the assertion that reads it. */
 interface Reply {
@@ -49,7 +51,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
   // Another plugin's action, offered to plugins too (an agent action reaches the plugin audience): listing it under consumes reaches it.
   const other: ActionDefinition = { capability_id: "other.read", version: 1, operation: "query", action: { title: "Other", description: "Another plugin's read", kind: "query", scope: "project",
     audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
-  service.registerProvider({ provider: { provider_id: "io.molis.work.other", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
+  service.registerProvider({ provider: { provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", title: "Other", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: [other],
     handlers: [{ ...other, handle: () => { reads.other++; return {}; } }] });
   const actions = { registry: service, client: service, project_id: DEMO_PROJECT_ID };
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) });
@@ -61,7 +63,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     const own: ActionDefinition = { capability_id: `${name}.list`, version: 1, operation: "query", action: { title: name, description: "Lists through the workspace read", kind: "query", scope: "project",
       audiences: ["user"], permissions: ["workspace:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
       required_actions: [{ capability_id: readFile.capability_id, version: readFile.version }] } };
-    return { manifest: { plugin_uuid: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+    return { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
         publisher: { publisher_id: "example", signature: `example-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [{ permission: "workspace:read", reason: "Reads the linked folder" }], capabilities: { provides: [], consumes },
         artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: ownAction ? [own] : [], routes: [] },
@@ -84,7 +86,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     assert.equal(reads.host, 1);
     const call = seen[0]!;
     assert.equal(call.audience, "plugin");
-    assert.equal(call.host_plugin?.plugin_id, "com.example.reader");
+    assert.equal(call.host_plugin?.plugin_id, "f61be499-3519-4039-87ad-6dd8d939272b");
     assert.equal(call.plugin_install_id, reader.install_id);
     assert.deepEqual(call.permissions, ["workspace:read"]);
     assert.deepEqual(call.allowed_capability_ids, [readFile.capability_id, other.capability_id], "the dependency check is limited to exactly the Manifest consumption list");
@@ -127,7 +129,7 @@ test("a Runtime plugin reaches an action only when its Manifest consumes it: as 
     const viewer = contexts.get("viewer")!.services!.actions!;
     assert.deepEqual(await viewer.invoke(readFile, query), { outcome: "directory", entries: [], truncated: false });
     assert.equal(reads.host, 3);
-    assert.equal(seen.at(-1)!.host_plugin?.plugin_id, "com.example.viewer");
+    assert.equal(seen.at(-1)!.host_plugin?.plugin_id, "30175d99-65d9-43ac-8973-697da7b338fb");
     assert.deepEqual(await viewer.discover(), []);
     await assert.rejects(viewer.invoke(other, {}), { code: "actions.forbidden" }, "another plugin's action is not consumed here");
     await assert.rejects(viewer.invoke(readGit, { workspace_id: "w", kind: "status" }), { code: "actions.forbidden" }, "the other read is not listed either");
@@ -267,7 +269,7 @@ test("Git and Coding read the linked folder through the one action in a real Hos
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: directory });
     // The folder is the project's output, set in its settings as the person does: the side panel and Git show the output (SSC-17).
     const workspace = (await setProjectOutputFolder(directoriesWebOf(request), id, directory)).workspace_id;
-    const plugin = (name: string, suffix: string) => `/projects/${id}/api/plugins/io.molis.work.${name}${suffix}`;
+    const plugin = (name: string, suffix: string) => `/projects/${id}/api/plugins/${builtinPluginUuid(name)}${suffix}`;
 
     // The side panel lists the project's folders and previews a picture whole: the platform's materials service, not a plugin, reads it.
     const sources = (await request(`/projects/${id}/api/side/files/sources`)).body.sources as Array<{ id: string; plugin_id: string; kinds: Array<{ kind: string }> }>;

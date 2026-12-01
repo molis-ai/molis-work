@@ -5,7 +5,7 @@
  * service is built and never from an input, so one plugin cannot write, claim or read a name that belongs to another (S-68).
  *
  * The separator is a colon because a plugin UUID has none, so no plugin's namespace can be a prefix of another's; a dot would let
- * `io.molis.work.a` cover the names of `io.molis.work.a.b` (BL-506).
+ * `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98` cover the names of `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.b` (BL-506).
  */
 export function pluginNamespace(owner: string): { named(name: string): string; bare(name: string): string; owns(name: string): boolean } {
   if (owner.includes(":")) throw new Error(`插件号 ${owner} 含冒号，不能做命名空间`);

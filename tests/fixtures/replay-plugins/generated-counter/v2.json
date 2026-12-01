@@ -4,7 +4,7 @@
     "manifest": {
       "schema_version": 1,
       "host_api_version": 1,
-      "plugin_id": "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e",
+      "plugin_id": "294ae82b-b3fe-4dd6-8e65-28613de2a18e",
       "version": "1.0.1",
       "name": "文本计数器",
       "kind": "app",

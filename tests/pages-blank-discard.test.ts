@@ -64,7 +64,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
     const context = JSON.parse(attributes.get("data-assistant-context") || "{}"); delete context.object; delete context.unsaved;
     workbench.setAttribute("data-assistant-context", JSON.stringify(context));
     workbench.querySelector("[data-pages-stage-workspace]")!.hidden = true;
-    void fetch("/api/plugins/io.molis.work.pages/pages/"+input.id+"/discard", {method:"POST",body:JSON.stringify({expected_version:input.expected_version}),keepalive:true});
+    void fetch("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/"+input.id+"/discard", {method:"POST",body:JSON.stringify({expected_version:input.expected_version}),keepalive:true});
   } });
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window };
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -107,7 +107,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
     calls.push({ method, path: parsed.pathname, body, keepalive: init?.keepalive });
     if (parsed.pathname === "/api/board") return json({ goals: [] });
-    if (parsed.pathname === "/api/plugins/io.molis.work.pages/pages") {
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages") {
       if (method === "GET") return json({ documents: [...store.values()], folders: [] });
       created += 1;
       const doc: Doc = { id: `N${created}`, title: String(body.title ?? (body.template_id ? "周报模板" : "未命名文档")), body: body.body ?? (body.template_id ? text("模板正文") : EMPTY), version: 1, goal_id: "", artifact_version: 0,
@@ -115,7 +115,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
       store.set(doc.id, doc);
       return json({ document: doc });
     }
-    if (parsed.pathname === "/api/plugins/io.molis.work.pages/pages/import") {
+    if (parsed.pathname === "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import") {
       created += 1;
       const doc: Doc = { id: `I${created}`, title: "导入的笔记", body: text("导入的正文"), version: 1, goal_id: "", artifact_version: 0 };
       store.set(doc.id, doc);
@@ -246,7 +246,7 @@ test("a new document left blank is discarded when the person goes back to the li
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"], "created at once, as before");
     await page.fire(click("[data-pages-back]"));
     assert.equal(page.discards().length, 1);
-    assert.equal(page.discards()[0]!.path, "/api/plugins/io.molis.work.pages/pages/N1/discard");
+    assert.equal(page.discards()[0]!.path, "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard");
     assert.equal(page.discards()[0]!.body.expected_version, page.discards()[0]!.stored_version, "asked at the version the Host holds, so a change made elsewhere would refuse it");
     assert.deepEqual([...page.store.keys()], ["A"], "nothing is left behind");
     assert.equal(page.note.textContent, "", "no message: nothing was lost");
@@ -321,11 +321,11 @@ test("opening another document or making another new one also leaves the blank o
   try {
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("button[data-page-id]", { pageId: "A" }));
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N1/discard"]);
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard"]);
     assert.deepEqual(page.editor(), text("本周"), "the other document is the one open now");
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("[data-pages-new]"));
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N1/discard", "/api/plugins/io.molis.work.pages/pages/N2/discard"]);
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard", "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N2/discard"]);
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N3"], "only the one now open remains");
   } finally { page.restore(); }
 });
@@ -381,7 +381,7 @@ test("a document made from a template or an AI result is not tracked as new, wha
     await page.fire(click("[data-pages-new]"));
     await page.aiResult({ title: "", text: "" });
     await page.fire(click("[data-pages-back]"));
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N2/discard"], "only the plain new document N2 was taken back when the AI result replaced it");
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N2/discard"], "only the plain new document N2 was taken back when the AI result replaced it");
     assert.deepEqual([...page.store.keys()].sort(), ["N1", "N3"], "the template result and the AI result stay");
   } finally { page.restore(); }
 });
@@ -402,7 +402,7 @@ test("when the workbench hides the page for another plugin, the blank document i
     await page.fire(click("[data-pages-new]"));
     assert.equal(page.editorOpen(), true);
     page.lifetime.hideSurface(); await page.elapse(0);
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N1/discard"]);
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard"]);
     assert.equal(page.discards()[0]!.body.expected_version, page.discards()[0]!.stored_version);
     assert.equal(page.discards()[0]!.keepalive, undefined, "an ordinary call: the page is still here to see how it went");
     assert.equal(page.editorOpen(), false, "what comes back is the list, not an editor on a document that is gone");
@@ -536,7 +536,7 @@ test("once the editor is closed the surface stops naming the document as the cur
     await page.fire(click("[data-pages-back]"));
     assert.equal(page.store.has("N1"), false);
     assert.equal(page.context()?.object, undefined, "back to the list: the discarded document is not the object in hand");
-    assert.equal(page.context()?.plugin_id, "io.molis.work.pages", "the surface still says whose it is");
+    assert.equal(page.context()?.plugin_id, "94020ba8-1177-4976-a21a-f2ee58b702e2", "the surface still says whose it is");
     await page.fire(click("[data-pages-new]"));
     assert.equal(page.context()?.object?.id, "N2");
     page.lifetime.hideSurface(); await page.elapse(0);
@@ -567,7 +567,7 @@ test("the workbench's own ways back to the list (its Back button, the plugin's n
     await page.fire(click("[data-pages-new]"));
     assert.equal(page.context()?.object?.id, "N1");
     await page.workbenchSelectsNothing(true);
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N1/discard"]);
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard"]);
     assert.equal(page.discards()[0]!.body.expected_version, page.discards()[0]!.stored_version, "at the version the Host holds");
     assert.deepEqual([...page.store.keys()], ["A"], "nothing is left behind, and not in the list either");
     assert.equal(page.editorOpen(), false);
@@ -637,7 +637,7 @@ test("opening an imported document from the import dialog leaves the blank new d
     await page.fire(click("[data-pages-new]"));
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"]);
     await page.importAndOpen();
-    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/io.molis.work.pages/pages/N1/discard"]);
+    assert.deepEqual(page.discards().map(call => call.path), ["/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/N1/discard"]);
     assert.equal(page.discards()[0]!.body.expected_version, page.discards()[0]!.stored_version);
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I2"], "the imported document and the existing one remain");
     assert.deepEqual(page.editor(), text("导入的正文"), "the imported document is the one open");

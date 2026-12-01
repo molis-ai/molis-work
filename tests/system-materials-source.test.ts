@@ -12,7 +12,7 @@ import { MemoryPluginConsentLedger, MemoryPluginWiringRepository, PluginInputGra
 // wrote under its current signature; and the Host agrees for its own build to read it by default only on a target's first install here.
 
 const PROJECT = "project-materials";
-const DIFF = "com.example.diff-reader";
+const DIFF = "c89263ad-d611-448e-8308-21121ba1a216";
 
 function consumerManifest(port = "before"): PluginManifest {
   return {
@@ -60,7 +60,7 @@ test("BSH-05 a binding reads system.materials; a version on its output that anot
 
   // BSH-07: after adoption the retired Files producer id/signature is not the platform's current registration; the same subject
   // (fixed version or snapshot) cannot be handed on or read back under the old identity.
-  for (const [id, producer, signature] of [["forged", "io.molis.work.files", SYSTEM_MATERIALS_SOURCE.signature], ["stale", MATERIALS_PROVIDER_ID, "an-old-signature"]] as const) {
+  for (const [id, producer, signature] of [["forged", "4d58cf59-d69d-4fb8-8bfe-246a66520f93", SYSTEM_MATERIALS_SOURCE.signature], ["stale", MATERIALS_PROVIDER_ID, "an-old-signature"]] as const) {
     versions.set(`${id}@1`, snapshot(id, producer, signature));
     graph.publish({ plugin_id: MATERIALS_PROVIDER_ID, port: "before", reference: { artifact_id: id, version: 1 } });
     assert.equal(graph.reference(DIFF, "before"), null, `${id}: not the platform's current registration`);
@@ -89,7 +89,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   const { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } = await import("@molis-ai/molis-work-app-local-host");
   const { ActionError, LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await openTestHome(t);
-  const DIFF_ID = "io.molis.work.diff";
+  const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
   const grant = (input: unknown) => f.web.post<{ consent: { subject: string; granted_by: string; revoked_at: string | null } }>("/api/settings/plugin-consents/grant-default-source", input);
   const subject = consentSubject.defaultWiring("before", { plugin_id: MATERIALS_PROVIDER_ID, port: "before" }, SYSTEM_MATERIALS_SOURCE.signature);
   const { consent } = await grant({ plugin_id: DIFF_ID, port: "before" });
@@ -100,7 +100,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
   assert.equal(new HomeConsentLedger(f.home).consents(DIFF_ID).filter(row => row.subject === subject && row.revoked_at === null).length, 1);
   // A port whose default is another plugin's, a port it does not have, and a plugin the Host does not ship are refused, and nothing is written.
   const rows = new HomeConsentLedger(f.home).consents(DIFF_ID).length;
-  for (const input of [{ plugin_id: DIFF_ID, port: "changeset" }, { plugin_id: DIFF_ID, port: "nothing" }, { plugin_id: "com.example.someone", port: "before" }]) {
+  for (const input of [{ plugin_id: DIFF_ID, port: "changeset" }, { plugin_id: DIFF_ID, port: "nothing" }, { plugin_id: "4bf7faa7-ba22-41cd-a4ff-972244eaa4b2", port: "before" }]) {
     await assert.rejects(grant(input), (error: unknown) => (error as { code?: string }).code === "actions.target_invalid", JSON.stringify(input));
   }
   assert.equal(new HomeConsentLedger(f.home).consents(DIFF_ID).length, rows);
@@ -116,7 +116,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
   const { openTestHome } = await import("./fixtures/test-home.js");
   const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host");
   const f = await openTestHome(t);
-  const DIFF_ID = "io.molis.work.diff";
+  const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
   const project = await f.createProject("Pending defaults", ["diff"]);
   type View = { plugin_id: string; pending_defaults: { port: string; source_plugin_id: string; source_name: string; source_port: string }[] };
   const pending = async () => (await f.web.get<{ plugins: View[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`)).plugins.find(row => row.plugin_id === DIFF_ID)!.pending_defaults;

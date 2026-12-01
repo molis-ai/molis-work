@@ -183,7 +183,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
   let pages: { registry: ActionService; remove: () => void; original: ActionProviderRegistration } | undefined;
   t.mock.method(ActionService.prototype, "registerProvider", function (this: ActionService, registration: ActionProviderRegistration) {
     const remove = register.call(this, registration);
-    if ((receive !== "pages.content.receive" || registration.provider.plugin_id === "io.molis.work.pages")
+    if ((receive !== "pages.content.receive" || registration.provider.plugin_id === "94020ba8-1177-4976-a21a-f2ee58b702e2")
       && registration.definitions.some(action => action.capability_id === receive)) pages = { registry: this, remove, original: registration };
     return remove;
   });
@@ -211,7 +211,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   const prefix = "/projects/" + project.project_id;
   const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
   await addProjectPlugin(web, project.project_id, "pages");
-  const original = await read<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/io.molis.work.goals/goals", {
+  const original = await read<{ goal: { goal_id: string } }>(await f.request(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", {
     method: "POST", body: { title: "Original goal for the card", outcome: "A source document", idempotency_key: randomUUID() },
   }), 201);
   const subject = { kind: "goal", id: original.goal.goal_id }, workbench = await proof(f, prefix), owner = await imSession(f, "Card owner");

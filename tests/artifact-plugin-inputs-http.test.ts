@@ -30,7 +30,7 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, project.project_id); store.close(); rmSync(home, { recursive: true, force: true }); });
   const reference = { artifact_id: "coding-report:session:run", version: 1 };
   app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", ...reference,
-    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } } });
   // Shelf lists the report among the project's results it can take in.
   const results = await fetch(origin + prefix + "/api/platform/shelf/project-results");
@@ -59,7 +59,7 @@ test("a plugin with a declared library input is offered a report's version, read
     for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id, { preserve_enabled: true });
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
-  const report = { artifact_type_id: "coding.report.v1", schema_version: 1 }, PROBE = "com.example.report-input-probe";
+  const report = { artifact_type_id: "coding.report.v1", schema_version: 1 }, PROBE = "23eb7bdc-d09a-4483-8776-0ebd78b99cb1";
   const manifest: PluginManifest = { plugin_uuid: PROBE, version: "1.0.0", name: "报告输入", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-report-input" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "artifact:read", reason: "读取固定的执行报告" }], capabilities: { provides: [], consumes: [] },
@@ -68,7 +68,7 @@ test("a plugin with a declared library input is offered a report's version, read
   const started = await platform.start([{ definition: { manifest, async start() { return { kind: "app", views: [], onUpstreamReady: () => {} }; } }, grants: ["artifact:read"] }]);
   assert.deepEqual(started.failed, []); assert.deepEqual(started.blocked, []);
   const register = (version: number) => artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: DEMO_PROJECT_ID, actor_id: "web-user",
-    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: `## 报告 ${version}` } } }).artifact;
   const first = register(1), second = register(2);
   const probeRows = (rows: ReturnType<typeof artifactPluginInputs>) => rows.filter(row => row.plugin_id === PROBE).map(row => [row.port, row.source]);

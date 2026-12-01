@@ -18,7 +18,7 @@ import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-
  * across a Host restart), an uninstalled one can be installed again at the version the person picks, a failed upgrade
  * leaves the old code with its own event contract, and a bundled upgrade can be started again by the next boot.
  */
-const ID = "io.molis.work.lifecycle-probe";
+const ID = "4c4d7e85-c2fe-455e-93dc-cbdbf763982e";
 
 test("RAC-196-U2 RAC-357-U1 uninstall cleanup retries stay revoked, serialized and replayable across a Runtime restart", async t => {
   for (const restart of [false, true]) await t.test(restart ? "new Runtime" : "same Runtime", async () => {
@@ -575,7 +575,7 @@ test("a reinstall of a generated plugin may use an older release; a Host that sh
   // Signed pinned sandbox downgrade over kept data surfaces kept_data_incompatible unless discard_kept_data is explicit.
   const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const fp = `ed25519:sha256:${"a".repeat(64)}`;
-  const signedIdName = "com.example.signed-downgrade";
+  const signedIdName = "363d6c2c-77cf-407d-8915-40ef2de981c9";
   const signedDef = (ver: string): PluginDefinition => {
     const base = probe(ver, { sandbox: true });
     return {

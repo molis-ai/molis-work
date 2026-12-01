@@ -20,6 +20,7 @@ import {
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withLibrary } from "./fixtures/home-library.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // W3-06 D: a plugin the Host runs in a project's platform can have a library in the Home, through the one service main has for
 // it, `services.database`, when its Manifest declares one (`databases.home`) and the Host's start list holds that definition
@@ -36,7 +37,7 @@ const WRITE = { permission: "dataprobe:write", reason: "写自己的库" } as co
 const LIBRARY = "probe-notes";
 const DECLARATION: PluginDatabaseDeclaration = { store_name: LIBRARY, version: 1, read_permission: READ.permission, write_permission: WRITE.permission,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
-const idOf = (name: string) => `com.example.${name}`;
+const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 
 /** The Home's top-level entries that are not a library, registered or not (docs/system/HOME-DATA.md sections 5 and 6). */
 const HOME_DIRECTORIES = ["feed", "config", "agent-runtime", "browser", "shelf", "logs", "releases", "bin", "cache", "backups", "plugin-builder",

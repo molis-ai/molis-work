@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.loom",
+  "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "ja",
   "messages": {
     "loom.connection.auth-help": "Loom には公開 REST API がありません。公式の Rovo MCP を使って接続してください。",

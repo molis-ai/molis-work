@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.loom",
+  "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "zh",
   "messages": {
     "loom.connection.auth-help": "Loom 没有公开 REST API；请使用官方 Rovo MCP。",

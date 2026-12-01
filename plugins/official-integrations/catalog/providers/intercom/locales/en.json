@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.intercom",
+  "owner": "63b23dc4-5a96-4ac4-9100-862786194a07",
   "locale": "en",
   "messages": {
     "intercom.connection.auth-help": "Use an Intercom access token. The integration only reads me and conversations.",

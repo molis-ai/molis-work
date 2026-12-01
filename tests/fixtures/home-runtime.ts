@@ -13,6 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { addProjectPlugin, createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export const deferred = () => { let resolve!: () => void; return { promise: new Promise<void>(done => { resolve = done; }), resolve }; };
 export const person = (permissions: readonly string[], projectId: string | null = null): ActionCallContext =>
@@ -99,7 +100,7 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
  * fixture that runs in each partition (batch 109-3: fixtures are partition plugins); "home" keeps the Home actions some suites still read.
  */
 export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" | "project" = "home") {
-  const id = `com.example.${name}`, read = `${name}:read`, write = `${name}:write`, configure = `${name}:configure`;
+  const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, write = `${name}:write`, configure = `${name}:configure`;
   const permissions = ["storage:private", read, write, configure, "model:invoke"];
   const contexts: PluginStartContext[] = [], stopped: unknown[] = [];
   const routed: Array<string | null> = [];

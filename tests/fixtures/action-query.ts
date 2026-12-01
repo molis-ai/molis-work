@@ -2,10 +2,11 @@ import type { ActionDefinition, ActionExecutionContext, ActionReference } from "
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export const queryInput = { type: "object", properties: { item_id: { type: "string" }, text: { type: "string" } } };
 export function queryProbe(name = "queryprobe", scope: "home" | "project" = "home", pages = true, consumed = true) {
-  const id = `com.example.${name}`, contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
+  const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [], seen: ActionExecutionContext[] = [];
   const action: ActionDefinition<{ item_id?: string; text?: string }, unknown> = { capability_id: `${name}.read`, version: 1, operation: "command", action: {
     title: "Read selected material", description: "Query a declared owner under the original caller", kind: "operation", scope, scheduling: "concurrent",
     audiences: ["user", "agent", "mcp"], permissions: ["storage:private"], subject_kinds: [], input_schema: queryInput,

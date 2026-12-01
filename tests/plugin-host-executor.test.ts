@@ -49,7 +49,7 @@ test("W3-07-6-02: an unknown Runtime plugin cannot revive the removed developer 
   }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   const base = githubFixture();
   const definition: PluginDefinition = { ...base,
-    manifest: { ...base.manifest, plugin_uuid: "com.example.protected-adapter",
+    manifest: { ...base.manifest, plugin_uuid: "cafb89b9-7b5f-42e8-81ee-15821225cec7",
       capabilities: { ...base.manifest.capabilities, consumes: [protectedEntry.capability_id] } },
     async start(context) {
       const sdk = context.services!.actions!;
@@ -88,7 +88,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let failStop = false;
   const contexts: PluginStartContext[] = [];
   const base = githubFixture();
-  const id = "com.example.hosted";
+  const id = "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22";
   // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
   const preview = artifactPreview(id);
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: id,
@@ -272,7 +272,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
-  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "com.example.memory-owner", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
+  const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
     actions: [ownerAction], capabilities: { provides: [], consumes: [child.capability_id] } }, async start(context) {
     const { bindOwnerPluginAction } = await import("@molis-ai/molis-work-plugin-sdk");
     return { kind: "app", actions: [bindOwnerPluginAction(context, ownerAction, async (_input, beforeWrite) => {

@@ -23,7 +23,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 
-const ID = "com.example.resources";
+const ID = "a2aa1b9f-b332-47fc-8eb9-68522bd71d77";
 const SCHEMA = "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE);";
 const FILES = ["owner-files:read", "owner-files:write"];
 const ALL = ["storage:private", ...FILES, "connections:use", "materials:read", "materials:fetch", "materials:fetch_local", "materials:original"];
@@ -296,7 +296,7 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   await r.install(partitionBundle(publisher, { id: dependency }), 1);
   assert.equal(membersOf(r.h.home, first).includes(dependency), false);
-  const inbox = "io.molis.work.inbox";
+  const inbox = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1";
   const withDependencies = signedPackage(publisher, (files, manifest) => {
     partitionResources(files, manifest);
     Object.assign(manifest, sandboxPluginManifest({ pluginId: manifest.plugin_uuid, name: manifest.name, version: manifest.version, publisher: manifest.publisher, presentation: false,

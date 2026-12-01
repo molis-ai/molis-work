@@ -136,7 +136,7 @@ test("FSS-52 a plugin_id longer than a text reference's owner is refused by its 
 test("FSS-35 FSS-38 a produced Artifact type may name one short word from its own declared locales", () => {
   const reference = { key: "declaration-rules.artifacts.type-title" };
   const action = defineArtifactPreviewAction("declaration-rules.artifacts.preview", 1, "Preview", []);
-  const type = { artifact_type_id: "io.example.note", schema_version: 1, title: "Original label",
+  const type = { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original label",
     preview: { capability_id: action.capability_id, version: action.version } };
   const withTitle = (title_text: unknown, title: unknown = type.title) =>
     ({ actions: [action], artifacts: { produces: [{ ...type, title, title_text }], consumes: [] } });
@@ -145,10 +145,10 @@ test("FSS-35 FSS-38 a produced Artifact type may name one short word from its ow
   assert.deepEqual(parsePluginManifest(declarationManifest({ actions: [action], artifacts: { produces: [type], consumes: [] } })).artifacts.produces, [type]);
   const refusal = /artifacts\.produces\[0\]\.title_text 只能写本插件在 ui\.locales 声明的无参 \{ key \}/u;
   assert.match(manifestProblems(declarationManifest(withTitle(reference))), refusal);
-  assert.equal(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "成果类型 io.example.note@1 缺少显示名（title）");
+  assert.equal(manifestProblems(withLocales(LOCALES, {}, withTitle(reference, " "))), "成果类型 035522cd-33c9-4d5f-ae3e-8fc03e5baf87@1 缺少显示名（title）");
   for (const invalid of [
     { key: "notes.artifacts.type-title" }, { key: "common.control.retry" }, { literal: "Original" },
-    { ...reference, owner: "com.example.declaration-rules" }, { ...reference, args: [] }, { ...reference, fallback: "Original" }, null,
+    { ...reference, owner: "b442d637-76e3-4d7f-b123-87f99b193c4b" }, { ...reference, args: [] }, { ...reference, fallback: "Original" }, null,
   ]) assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(invalid))), refusal, JSON.stringify(invalid));
   const inheritedKey = Object.assign(Object.create(reference), { args: undefined });
   assert.match(manifestProblems(withLocales(LOCALES, {}, withTitle(inheritedKey))), refusal);
@@ -224,7 +224,7 @@ test("localized declaration TextRefs on permissions, read_groups and actions par
 });
 
 test("sandbox contracts project localized permission_reasons, operation title_text/description_text and read_groups with validation", () => {
-  const base = packageContract("com.example.notes");
+  const base = packageContract("a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
   const localized = {
     ...base,
     ui: { locales: { default: "en", available: ["en", "zh", "ja"] } },

@@ -46,7 +46,7 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
   const registration = deferredSurfaceClients().find(row => row.id === "todo");
-  assert.equal(registration?.plugin_id, "io.molis.work.todo");
+  assert.equal(registration?.plugin_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(registration.bundle, "todo");
   const client = pluginWorkbenchClientAsset("todo");
   assert.ok(client, "Todo's client is served on its own");
@@ -164,7 +164,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   const home = mkdtempSync(join(tmpdir(), "todo-agent-definitions-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   registerPluginAgentDefinitions({ directory: home, completeText: () => undefined, stores: homeStores() }, createTodoPlugin(), "todo-install");
-  const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "io.molis.work.todo");
+  const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
   assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.workspace, role.execution]), [["待办整理师", "business", "operate"]]);
   assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.organize.basic", "todo.organize.organizer"]);

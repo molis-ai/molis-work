@@ -246,7 +246,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   };
   const definition: PluginDefinition = {
     manifest: {
-      plugin_uuid: "com.example.materialsqueryprobe",
+      plugin_uuid: "9e0fa057-a300-4365-8807-cdc33c0be60e",
       version: "1.0.0",
       name: "materialsqueryprobe",
       kind: "app",

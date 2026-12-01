@@ -20,7 +20,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // A plugin's language files: one reading function for every source (specs/font-and-skin-system/a-section-contract.md §6.2). `T7` in §10.
 
-const PLUGIN_ID = "com.example.notes";
+const PLUGIN_ID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const LOCALES = { default: "en", available: ["en", "zh"] };
 
 const manifestOf = (parts: Record<string, unknown> = {}, locales: unknown = LOCALES) =>
@@ -38,7 +38,7 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
   const key = "notes.artifacts.type-title";
   const action = defineArtifactPreviewAction("notes.artifacts.preview", 1, "Preview", []);
   const manifest = parsePluginManifest(manifestOf({ actions: [action], artifacts: { produces: [
-    { artifact_type_id: "io.example.note", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id, version: action.version } },
+    { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id, version: action.version } },
   ], consumes: [] } }));
   assert.throws(() => validateAuthorLocales(manifest, reader(GOOD)), {
     code: "plugin.package_invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*默认语言不能缺词/u,
@@ -74,7 +74,7 @@ test("FSS-53 a declared language without its file is refused, and says which", (
 });
 
 test("FSS-53 pack.owner and pack.locale have to match the declaration: a file says nothing of its own", () => {
-  assert.deepEqual(codes(manifestOf(), { ...GOOD, "locales/zh.json": packText("zh", { "todo.main.saved": "x" }, { owner: "io.molis.work.todo" }) }), ["ui.locale_owner"]);
+  assert.deepEqual(codes(manifestOf(), { ...GOOD, "locales/zh.json": packText("zh", { "todo.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) }), ["ui.locale_owner"]);
   assert.deepEqual(codes(manifestOf(), { ...GOOD, "locales/zh.json": packText("en", { "notes.main.saved": "x {count}" }) }), ["ui.locale_file_mismatch"]);
 });
 
@@ -167,7 +167,7 @@ test("FSS-53 pack refuses a missing file, a wrong owner and a wrong language, an
   const output = path.join(directory, "out.json");
   writeProject(directory, manifestOf(), { "locales/en.json": GOOD["locales/en.json"]! });
   await assert.rejects(packPluginProject(directory, output), { code: "plugin.package_invalid", message: /locales\/zh\.json/u });
-  writeProject(directory, manifestOf(), { ...GOOD, "locales/zh.json": packText("zh", { "todo.a": "x" }, { owner: "io.molis.work.todo" }) });
+  writeProject(directory, manifestOf(), { ...GOOD, "locales/zh.json": packText("zh", { "todo.a": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) });
   await assert.rejects(packPluginProject(directory, output), { message: /owner 是 io\.molis\.work\.todo/u });
   writeProject(directory, manifestOf(), { ...GOOD, "locales/zh.json": packText("en", { "notes.main.saved": "x {count}" }) });
   await assert.rejects(packPluginProject(directory, output), { message: /文件里写的 locale 是 en/u });
@@ -260,7 +260,7 @@ test("FSS-53 FSS-70 pack-sandbox signs the declared words and the Host refuses m
   tampered.payload.files.find(item => item.path === "locales/zh.json")!.content_base64 = Buffer.from("changed").toString("base64");
   assert.throws(() => verifyPluginPackageSignature(tampered), { code: "plugin.signature_invalid" });
   assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/zh.json": undefined })), /locales\/zh\.json/u);
-  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/zh.json": packText("zh", { "todo.main.saved": "x" }, { owner: "io.molis.work.todo" }) })), /owner/u);
+  assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/zh.json": packText("zh", { "todo.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) })), /owner/u);
   assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "R&D" }) })), /不许有/u);
   assert.throws(() => readSandboxPackage(payloadOf(manifest, { ...files, "../zh.json": "{}" })), {
     code: "plugin.declaration_invalid", message: '"../zh.json"：沙箱包的格式里没有这个文件',
@@ -268,7 +268,7 @@ test("FSS-53 FSS-70 pack-sandbox signs the declared words and the Host refuses m
   assert.throws(() => readSandboxPackage(payloadOf({ ...manifest, ui: { ...manifest.ui, locales: { ...LOCALES, default: "zh" } } }, files)), /清单不是沙箱插件/u);
   const artifactPreview = defineArtifactPreviewAction("notes.artifacts.preview", 1, "Preview", []);
   const altered = { ...manifest, actions: [...manifest.actions ?? [], artifactPreview], artifacts: { consumes: [], produces: [{
-    artifact_type_id: "io.example.note", schema_version: 1, title: "Original note", title_text: { key: "notes.main.title" },
+    artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key: "notes.main.title" },
     preview: { capability_id: artifactPreview.capability_id, version: artifactPreview.version },
   }] } };
   const issued = signPluginPackage({ ...bundle, payload: payloadOf(altered, files) }, publisher.signer);
@@ -286,7 +286,7 @@ test("FSS-53 FSS-60 a real signed installation binds words to its authorized pag
         'notes.list': async (_input, sdk) => {
           const title = sdk.t.text('notes.main.saved', { count: 2 });
           const common = sdk.t.text('common.text.unavailable');
-          const foreign = sdk.say.text({ owner: 'com.example.other', key: 'other.stage.title', fallback: 'Other owner unavailable' });
+          const foreign = sdk.say.text({ owner: 'ec816a07-64a6-4a90-a5d1-0df59fc85458', key: 'other.stage.title', fallback: 'Other owner unavailable' });
           if (!old) {
             const wait = new Promise(resolve => { finish = resolve; });
             old = wait.then(() => sdk.t.text('notes.main.saved', { count: 3 }));
@@ -540,13 +540,13 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
     "apps/workbench/resources/locales/catalog/zh.json": pack("workbench", "zh", { "workbench.catalog-board.title": "标题 {n}" }),
     "apps/workbench/resources/locales/catalog/en.json": pack("workbench", "en", { "workbench.catalog-board.title": "Title {n}" }),
     "apps/workbench/resources/locales/catalog/ja.json": pack("workbench", "ja", { "workbench.catalog-board.title": "タイトル {n}" }),
-    "plugins/native/tri/src/manifest.ts": 'export const manifest = { plugin_id: "io.example.tri", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en", "ja"] } } };',
-    "plugins/native/tri/locales/zh.json": pack("io.example.tri", "zh", { "tri.main.hello": "你好 {name}", "tri.main.done": "完成" }),
-    "plugins/native/tri/locales/en.json": pack("io.example.tri", "en", { "tri.main.hello": "Hello {name}", "tri.main.done": "Done" }),
-    "plugins/native/tri/locales/ja.json": pack("io.example.tri", "ja", { "tri.main.hello": "こんにちは {name}", "tri.main.done": "完了" }),
-    "plugins/native/bi/src/manifest.ts": 'export const manifest = { plugin_id: "io.example.bi", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } };',
-    "plugins/native/bi/locales/zh.json": pack("io.example.bi", "zh", { "bi.main.ok": "好" }),
-    "plugins/native/bi/locales/en.json": pack("io.example.bi", "en", { "bi.main.ok": "OK" }),
+    "plugins/native/tri/src/manifest.ts": 'export const manifest = { plugin_id: "97d453dc-ec76-4b37-b48b-16c638666355", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en", "ja"] } } };',
+    "plugins/native/tri/locales/zh.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "zh", { "tri.main.hello": "你好 {name}", "tri.main.done": "完成" }),
+    "plugins/native/tri/locales/en.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "en", { "tri.main.hello": "Hello {name}", "tri.main.done": "Done" }),
+    "plugins/native/tri/locales/ja.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "ja", { "tri.main.hello": "こんにちは {name}", "tri.main.done": "完了" }),
+    "plugins/native/bi/src/manifest.ts": 'export const manifest = { plugin_id: "8fc3f349-9acb-4608-88b2-f4d152ba8cad", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } };',
+    "plugins/native/bi/locales/zh.json": pack("8fc3f349-9acb-4608-88b2-f4d152ba8cad", "zh", { "bi.main.ok": "好" }),
+    "plugins/native/bi/locales/en.json": pack("8fc3f349-9acb-4608-88b2-f4d152ba8cad", "en", { "bi.main.ok": "OK" }),
   };
   const scan = (files: Record<string, string>) => scanTree({ files: Object.keys(files), read: file => files[file] ?? null });
 
@@ -556,14 +556,14 @@ test("FSS-53 translations.mjs enforces 0 missing keys and arg parity across all 
   // Missing key in plugin ja.json fails.
   const missingJaKey = scan({
     ...baseFiles,
-    "plugins/native/tri/locales/ja.json": pack("io.example.tri", "ja", { "tri.main.hello": "こんにちは {name}" }),
+    "plugins/native/tri/locales/ja.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "ja", { "tri.main.hello": "こんにちは {name}" }),
   });
   assert.ok(missingJaKey.problems.some(item => item.includes("plugins/native/tri/locales/ja.json") && item.includes("ui.locale_missing_key tri.main.done")));
 
   // Arg mismatch in plugin ja.json fails.
   const badJaArgs = scan({
     ...baseFiles,
-    "plugins/native/tri/locales/ja.json": pack("io.example.tri", "ja", { "tri.main.hello": "こんにちは {user}", "tri.main.done": "完了" }),
+    "plugins/native/tri/locales/ja.json": pack("97d453dc-ec76-4b37-b48b-16c638666355", "ja", { "tri.main.hello": "こんにちは {user}", "tri.main.done": "完了" }),
   });
   assert.ok(badJaArgs.problems.some(item => item.includes("plugins/native/tri/locales/ja.json") && item.includes("ui.locale_args tri.main.hello")));
 

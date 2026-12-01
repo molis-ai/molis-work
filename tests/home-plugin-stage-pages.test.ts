@@ -18,7 +18,7 @@ import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 
 test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only enabled Home packages appear with their declared icon", () => {
-  const pluginId = "studio.00000000-0000-4000-8000-000000000000";
+  const pluginId = "00000000-0000-4000-8000-000000000000";
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
   // The stage's words come from the Host's text context, as a page the Host serves has it.
   installHostUiText();
@@ -32,7 +32,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ id, plugin_id: id, name, chosen: false, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
-  const notes = "com.example.notes", books = "com.example.books", local = "com.example.local";
+  const notes = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", books = "d3c8bfff-843c-434d-8b8c-41a5526c7346", local = "d91497f8-e430-4ba8-8966-840b283bcb0d";
   const directory = pluginDirectoryFor([pkg(notes, "Notes <1>", { home: true }), pkg(books, "Books", { home: true }, "book"), pkg(local, "Local", {})]);
   const available = railEntries([], directory).map(item => item.id);
   assert.ok(available.includes(local) && !available.includes(notes) && !available.includes(books));
@@ -47,7 +47,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
 });
 
 test("BL-912 an installed stage tells the tab strip the icon its package picked, and says nothing when it picked none", () => {
-  const base = { pluginId: "com.example.books", surface: "com.example.books", label: "Books", prefix: "", installation: { scope: "home" as const, install_id: "books", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } };
+  const base = { pluginId: "d3c8bfff-843c-434d-8b8c-41a5526c7346", surface: "d3c8bfff-843c-434d-8b8c-41a5526c7346", label: "Books", prefix: "", installation: { scope: "home" as const, install_id: "books", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } };
   assert.match(installedStageSection({ ...base, icon: "book" }), /data-installed-plugin="com\.example\.books"[^>]*data-installed-plugin-icon="book" data-deferred-surface hidden>/u);
   assert.ok(!installedStageSection(base).includes("data-installed-plugin-icon"), "no icon picked, no attribute");
   assert.match(installedStageSection({ ...base, icon: 'a"b' }), /data-installed-plugin-icon="a&quot;b"/u, "the value is escaped like the others");
@@ -71,7 +71,7 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
   const host = new MolisWorkLocalHost({ homeDirectory: first.home, completeText: null });
   const served = await serveTestHost(null, { home: first.home, host });
   try {
-    for (const key of ["com.example.absent", "studio.00000000-0000-4000-8000-000000000000"]) {
+    for (const key of ["20945565-8c94-4e97-adeb-d56c306b0d91", "00000000-0000-4000-8000-000000000000"]) {
       for (const query of ["", "?frame=workbench"]) {
         // The first of these is the first request this Host has served: it asks the Home to start and still answers 404.
         const response = await fetch(`${served.origin}/plugins/${key}${query}`);

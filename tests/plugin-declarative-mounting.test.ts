@@ -16,9 +16,10 @@ import {
   type PluginHostLifecycle,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const GOALS = "io.molis.work.goals";
-const CODING = "io.molis.work.coding";
+const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 function view(pluginId: string, viewId: string): UiContribution {
   return {
@@ -354,7 +355,7 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
   const { CLIENT_SCRIPT, builtinPluginDirectory, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
-  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ id, plugin_id: `io.example.${id}`, name: id, chosen: false,
+  const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage"; opens_items?: boolean }>) => ({ id, plugin_id: testPluginUuid(`io.example.${id}`), name: id, chosen: false,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),

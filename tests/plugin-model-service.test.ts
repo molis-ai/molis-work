@@ -20,6 +20,7 @@ import {
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // W3-06 E: a plugin the Host runs itself can call the Host's text model through `services.model`, and only from inside one of its
 // own actions that declares model:invoke and is scheduled "concurrent". The Host decides which action is running (the plugin
@@ -28,7 +29,7 @@ import { backgroundProbe } from "./fixtures/plugin-background.js";
 
 const MODEL_INVOKE = "model:invoke";
 const MODEL_READ = "model:read";
-const idOf = (name: string) => `com.example.${name}`;
+const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 /** The error codes a refused call raises, with the sort of failure each is (docs/system/CONTRACT-CHANGES.md; the action error model). */
 const CODES = {
   action_required: ["plugin.model_action_required", "forbidden"], permission_undeclared: ["plugin.model_permission_undeclared", "forbidden"],
@@ -524,7 +525,7 @@ test("instructions a definition carries are registered while it runs and only th
     // What the supervisor shows of a start that failed is a generic line, so the check is that the plugin never started and nothing ran.
     const wrong = platformIn(directory), strange = probe({ name: "strange", instructions: () => [defineInstructionPrompt({ owner_id: idOf("someone-else"), prompt_id: "x",
       version: 1, title: "x", purpose: "x", used_by: [], body: "x" })] });
-    const duplicate = platformIn(directory), shadow = probe({ pluginId: "io.molis.work.plugin-builder" });
+    const duplicate = platformIn(directory), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
       const refused = await wrong.platform.start([{ definition: strange.definition, ...GRANTED }]);
       assert.deepEqual(refused.running, []);
@@ -541,7 +542,7 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
   withDirectory(async directory => {
     // A second source for such an owner would blend into the platform's row in the register: the assistant's Agent, Plugin Builder's
     // Agents and questions (PG-051 Q2).
-    for (const owner of ["system.assistant", "io.molis.work.plugin-builder"]) {
+    for (const owner of ["system.assistant", "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]) {
       const item = platformIn(directory), shadow = probe({ pluginId: owner });
       try {
         const refused = await item.platform.start([{ definition: shadow.definition, ...GRANTED }]);
@@ -551,9 +552,9 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
       } finally { item.store.close(); }
     }
     // A built-in plugin is no exception: Todo's instructions come with its definition, and nothing else registers them (PG-051).
-    const todo = platformIn(directory, { current: standIn().complete }), own = probe({ pluginId: "io.molis.work.todo" });
+    const todo = platformIn(directory, { current: standIn().complete }), own = probe({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" });
     try {
-      assert.deepEqual((await todo.platform.start([{ definition: own.definition, ...GRANTED, trust: HOST_BUILD_TRUST }])).running, ["io.molis.work.todo"]);
+      assert.deepEqual((await todo.platform.start([{ definition: own.definition, ...GRANTED, trust: HOST_BUILD_TRUST }])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
       assert.deepEqual(await todo.invoke(own.ask), { text: "摘要结果" });
     } finally { todo.store.close(); }
   }));

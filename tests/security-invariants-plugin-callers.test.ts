@@ -487,5 +487,5 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   } };
   const { space, client } = await homeSetup(t, [sender, receiver]);
   assert.equal(await sender.actions(space.project_id).invoke(who, {}), sender.id, "the plugin that called is named by the Host");
-  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "io.molis.work.feed" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
+  assert.equal(await client.invoke({ ...person([READ], space.project_id), calling_plugin_uuid: "04e96c4f-993a-405f-8b01-d65d1b47ef51" }, who, {}), null, "a person's call is told no plugin, whatever it carries");
 });

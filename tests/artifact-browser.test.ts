@@ -31,8 +31,8 @@ const exactPath = (version: number) => `/artifacts/${encodedId}/versions/${versi
 function registration(overrides: Partial<RegisterArtifactVersionInput> = {}): RegisterArtifactVersionInput {
   const input = {
     project_id: DEMO_PROJECT_ID, actor_id: "report-owner", artifact_id: artifactId, version: 1,
-    artifact_type_id: "io.example.report", schema_version: 1,
-    producer: { plugin_id: "io.example.writer", plugin_version: "1.0.0", binding_signature: "fixture-publisher" },
+    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "fixture-publisher" },
     content: { kind: "inline" as const, payload: { title: "Original report", custom: ["</pre><script>attack()</script>", 7, null] } },
     metadata: { origin: "plugin-owned-shape", details: { preserved: true } }, ...overrides,
   };
@@ -48,8 +48,8 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample")
   const store = new LocalProjectDatabase(databasePath);
   const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   // Installed in this project (S-81): the fixture's own writer, which also writes other owners' type ids to prove it gets no preview of theirs.
-  installProducers(store.db, { plugin_id: "io.example.writer", artifact_types: ["io.example.report", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
-    { plugin_id: "com.example.installed", artifact_types: ["coding.changeset.v1"] });
+  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
+    { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", artifact_types: ["coding.changeset.v1"] });
   const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, homeDirectory: directory,
     controlToken: "artifact-browser-test-control-token-0123456789" });
   t.after(async () => {
@@ -112,7 +112,7 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const directory = await index.text();
   assert.ok(directory.includes(`href="${exactPath(1)}"`));
   assert.ok(directory.includes(`href="${exactPath(2)}"`));
-  assert.match(directory, /data-artifact-type-fold="io.example.report"/);
+  assert.match(directory, /data-artifact-type-fold="d91a8c21-a846-4afb-8463-25cf375569c2"/);
   assert.match(directory, /<strong>report<\/strong>/);
   assert.match(directory, /mw-stage-entry directory-list-row/);
   assert.match(directory, /artifact-version-list/);
@@ -197,8 +197,8 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
   assert.match(embed, /没有兼容插件/);
   assert.match(embed, /<h3 translate="no"><a href="\/projects\/current\/artifacts\/[^"]+\/versions\/1">Original report<\/a><\/h3>/);
   assert.doesNotMatch(embed, /attack\(\)|\/export/);
-  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 1 }]).compatibility?.consumable, true);
-  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 2 }]).compatibility?.consumable, false);
+  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }]).compatibility?.consumable, true);
+  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 2 }]).compatibility?.consumable, false);
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, ...reference, actor_id: "report-owner", reason: "Source disconnected" });
   const unavailable = await (await surface(exactPath(1))).text();
   assert.match(unavailable, /这个版本的内容不可用|Source disconnected/);
@@ -219,7 +219,7 @@ test("Artifact navigation and export retain the selected catalog Project", async
   catalog.close();
   const store = new LocalProjectDatabase(alpha.database_path);
   const library = openProjectVersionStores(store);
-  installProducers(store.db, { plugin_id: "io.example.writer", artifact_types: ["io.example.report"] });
+  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2"] });
   const original = library.artifacts.commands.registerVersion(registration({ project_id: alpha.project_id })).artifact;
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-project-test-control-token-0123456789" });
@@ -276,14 +276,14 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const access = { actor_id: "fixture-goal-owner", scope };
   for (const [key, type, version] of [["input", "goal.input", 1], ["output", "goal.output", 2], ["missing", "goal.output", 99]] as const) {
     ledger.commands.put(access, { key, type, cause: "Explicit fixture association",
-      source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "V1", version: null, scope },
+      source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
       target: { module: "artifacts", id: artifactId, version, scope } });
   }
   ledger.commands.put(access, { key: "unrelated", type: "goal.output", cause: "Another Goal's result",
-    source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "PLATFORM", version: null, scope },
+    source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "PLATFORM", version: null, scope },
     target: { module: "artifacts", id: "not-for-V1", version: 1, scope } });
   ledger.commands.put(access, { key: "foreign", type: "goal.input", cause: "Explicit foreign namespace",
-    source: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "V1", version: null, scope },
+    source: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "V1", version: null, scope },
     target: { module: "artifacts", id: artifactId, version: 1, scope, project_id: "foreign-project" } });
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const beforeEdges = ledger.query.list(access);
@@ -339,7 +339,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     artifact_id: "feed-capture",
     version: 1,
     artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "io.molis.work.feed", plugin_version: "1.0.0", binding_signature: "official-feed-binding" },
+    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "official-feed-binding" },
     content: { kind: "inline", payload: { title: "Captured item" } },
   }));
   const html = await (await surface("/artifacts")).text();
@@ -349,7 +349,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.feed\.capture<\/strong>/);
   const forged = library.artifacts.commands.registerVersion(registration({
     artifact_id: "same-plugin-different-binding", artifact_type_id: "io.molis.work.feed.capture",
-    producer: { plugin_id: "io.molis.work.feed", plugin_version: "1.0.0", binding_signature: "different-publisher" },
+    producer: { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", plugin_version: "1.0.0", binding_signature: "different-publisher" },
   })).artifact;
   const other = await (await surface(`/artifacts/${forged.artifact_id}/versions/1`)).text();
   assert.doesNotMatch(other, /捕获的消息/u, "a same-named producer from another binding cannot lend its type label");
@@ -359,7 +359,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
 });
 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {
-  const id = "com.example.producer", artifactType = "io.example.producer.note", word = "producer.artifacts.type-title";
+  const id = "0f5af56e-5d56-4b3e-b4b2-8481f1954201", artifactType = "6585578e-2fe1-4d62-923e-0d5a179a6f5a.note", word = "producer.artifacts.type-title";
   const preview = defineArtifactPreviewAction("producer.artifacts.preview", 1, "Preview", []);
   const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
@@ -421,7 +421,7 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
   // A report pins its session at one round (artifact-positioning A1); Coding previews it and the link opens that session (A4).
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.report.v1",
     origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-fixed" }, revision: "run-original" },
-    producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.15.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.15.0", binding_signature: "official-coding-binding" },
     content: { kind: "inline", payload: { title: "已保存的原报告", run_id: "run-original", source: { session_id: "session-fixed" },
       body_markdown: "## 原任务结果\n固定正文，不能使用后来的会话。\n\n<script>attack()</script>\n\n[危险](javascript:attack())" } } });
   const original = library.artifacts.commands.registerVersion(input).artifact;
@@ -462,7 +462,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
     files: [{ path: "cart.mjs", kind: "modified", added_lines: 1, removed_lines: 1, diff: "",
       review: { review_id: "review-0", before_text: "before\n", after_text: "after\n", decision: "approved", execution: "applied" } }] };
   const input = registration({ artifact_id: fixedId, artifact_type_id: "coding.changeset.v1",
-    producer: { plugin_id: "io.molis.work.coding", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
+    producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.20.0", binding_signature: "official-coding-binding" },
     content: { kind: "inline", payload }, metadata: { title: "购物车的固定变更" } });
   const recorded = library.processItems.commands.registerVersion(input).artifact;
   assert.equal(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: fixedId, version: 1 }), null);
@@ -479,7 +479,7 @@ test("A Coding changeset is a process item: it never shows in the 成果库, and
   assert.throws(() => library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library" }), { code: "artifacts.artifact.type_undeclared" });
   // Another producer writing the same type into the 成果库 still gets no change set preview of its own.
   library.artifacts.commands.registerVersion({ ...input, artifact_id: "coding-changeset:session-fixed:in-library",
-    producer: { plugin_id: "com.example.installed", plugin_version: "1.0.0", binding_signature: "installed-binding" } });
+    producer: { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", plugin_version: "1.0.0", binding_signature: "installed-binding" } });
   const direct = await (await surface(`/artifacts/${encodeURIComponent("coding-changeset:session-fixed:in-library")}/versions/1`)).text();
   assert.doesNotMatch(direct, /data-artifact-business-preview|在 Coding 查看固定变更并返回原任务/);
 });
@@ -495,7 +495,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   catalog.close();
   const store = new LocalProjectDatabase(project.database_path);
   const library = openProjectVersionStores(store);
-  installProducers(store.db, { plugin_id: "io.example.writer", artifact_types: ["io.molis.work.pages.document"] });
+  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.molis.work.pages.document"] });
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-pages-preview-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
@@ -511,7 +511,7 @@ test("each visible type is previewed by its owner: Pages renders its own version
   const body = { type: "doc", content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "季度目标" }] },
     { type: "paragraph", content: [{ type: "text", text: "保持每周发布。<script>attack()</script>" }] }] };
   library.artifacts.commands.registerVersion(inProject({ artifact_id: "pages-page-q3", artifact_type_id: "io.molis.work.pages.document",
-    producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
     content: { kind: "inline", payload: { title: "季度计划", page_id: "page-q3", goal_id: "", body } },
     origin: { kind: "pinned", subject: { kind: "pages_document", id: "page-q3" }, revision: "4" }, title: "季度计划", media_type: "application/json" }));
   const list = await (await surface("/artifacts")).text();

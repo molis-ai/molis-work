@@ -7,7 +7,7 @@ import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/moli
 
 import { signPluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 
-export const PACKAGE_PLUGIN_ID = "com.example.notes";
+export const PACKAGE_PLUGIN_ID = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 
 export function packageContract(pluginId = PACKAGE_PLUGIN_ID): SandboxPluginContract {
   return { version: 1, pluginId, revision: "one", entities: [], acceptance: [],

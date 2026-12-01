@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.schedule",
+  "owner": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
   "locale": "en",
   "messages": {
     "schedule.action.archive": "Archive",

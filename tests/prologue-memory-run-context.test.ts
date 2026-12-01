@@ -12,7 +12,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } fro
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 
-const project = "run-facts", coding = "io.molis.work.coding";
+const project = "run-facts", coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "agent", plugin_id: coding, current_scene: "coding" } as const;
 const person = { ...caller, consumer: "ui", person: true, purpose: "management" } as const;
 
@@ -83,12 +83,12 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       { text: "Release checklist: BETA_ONLY", goal: "goal-b", object: "document" }]) {
       entries.push(await backend.withCaller(person).write({ scope: "project", owner: project, text: item.text, origin: "person", operation_id: item.goal,
         meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" },
-          applies_when: { plugins: [coding], objects: [{ plugin_id: "io.molis.work.goals", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
+          applies_when: { plugins: [coding], objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
     }
     const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
     const session = await adapter.createSession({ ...sessionOwner, workspace: "none", role_id: "reader", title: "Memory context" });
     const run = async (goal: string, object: string) => {
-      const associated = [{ plugin_id: "io.molis.work.goals", kind: "goal", id: goal }];
+      const associated = [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: goal }];
       const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { query: "Release checklist", situation: { objects: associated, object_kind: object } });
       assert.ok(recipe); assert.equal(recipe.task, true); assert.equal(recipe.skip, false); assert.deepEqual(recipe.pinned, []);
       assert.deepEqual(recipe.facts, { plugins: [coding], objects: associated, object_kinds: [object] });
@@ -155,7 +155,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     assert.equal(service.uses({ work_id: "work-context" }).length, 2);
     assert.notEqual(second.ref.run_id, first.ref.run_id);
     const recipe = await service.forRun({ ...caller, work: { work_id: "refused-work", title: "Refused release" } },
-      { query: "Release checklist", situation: { objects: [{ plugin_id: "io.molis.work.goals", kind: "goal", id: "goal-a" }], object_kind: "file" } });
+      { query: "Release checklist", situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
     assert.ok(recipe);
     let finalFenceChecks = 0;
     const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none", role_id: "reader", task: "Release checklist",
@@ -311,7 +311,7 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
       assert.deepEqual(fromAssistant.items.map(item => item.memory_id), [shared.memory_id], "both scenes read the one reference");
       assert.equal((await molis.backend.withCaller(person).list("project", project)).length, 1, "no per-scene copy is stored");
     } finally { await molis.close(); }
-    const other = await runRig({ home, appId: "io.example.notes" });
+    const other = await runRig({ home, appId: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" });
     try {
       assert.deepEqual(await other.backend.withCaller(person).list("project", project), [], "Molis's authority shows another App nothing");
       await assert.rejects(other.save("Release checklist: OTHER_APP", { classification: { scenes: ["coding"], lifecycle: "long-term" } }), { code: "MEMORY_SCOPE_DENIED" });

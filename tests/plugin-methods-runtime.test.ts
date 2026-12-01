@@ -29,7 +29,7 @@ import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProj
  * read them by id and version; they are withdrawn when it is disabled or uninstalled, and an upgrade registers the new version's.
  */
 
-const PLUGIN_ID = "com.example.methodprobe";
+const PLUGIN_ID = "b92afcb7-f449-4fcc-8278-8b2cd8d3f9c7";
 const declared = (skill_id: string, version = 1): PluginMethodDeclaration => ({ skill_id, version, name: `方法 ${skill_id}`, summary: `何时用 ${skill_id}`, tools: ["read-capability"],
   description: `用户要 ${skill_id} 时使用。`, applies_to: "assistant" });
 const body = (skill_id: string, version = 1, text = `${skill_id} 第 ${version} 版的做法`): PluginMethodDefinition => ({ ...declared(skill_id, version), body: text });
@@ -137,38 +137,38 @@ test("W4-02-03 an upgrade that starts while another project still runs the earli
 test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running definition and only then; a definition for an owner the platform registers itself is refused; a sandboxed definition that carries methods does not start", { timeout: 60_000 },
   withHome(async home => {
     // Pages is built in, and nothing of it is offered until it runs (PG-051): no catalog registers it at start.
-    assert.deepEqual(listed(home, "io.molis.work.pages"), [], "not running: no method for other Agents");
-    const pages = platformIn(home), own = probe({ pluginId: "io.molis.work.pages", methods: [...pagesManifest.methods ?? []], bodies: [...pagesSkills] });
+    assert.deepEqual(listed(home, "94020ba8-1177-4976-a21a-f2ee58b702e2"), [], "not running: no method for other Agents");
+    const pages = platformIn(home), own = probe({ pluginId: "94020ba8-1177-4976-a21a-f2ee58b702e2", methods: [...pagesManifest.methods ?? []], bodies: [...pagesSkills] });
     try {
-      assert.deepEqual((await pages.platform.start([{ definition: own.definition, trust: { level: "host" } }])).running, ["io.molis.work.pages"]);
+      assert.deepEqual((await pages.platform.start([{ definition: own.definition, trust: { level: "host" } }])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);
-      assert.match(registeredBody(home, "io.molis.work.pages", pages.installId("io.molis.work.pages"), "meeting-notes", meetingNotes.version) ?? "", /待定问题/, "the current body its definition ships");
+      assert.match(registeredBody(home, "94020ba8-1177-4976-a21a-f2ee58b702e2", pages.installId("94020ba8-1177-4976-a21a-f2ee58b702e2"), "meeting-notes", meetingNotes.version) ?? "", /待定问题/, "the current body its definition ships");
     } finally { pages.store.close(); }
     // Plugin Builder's Agents and instructions are the platform's own (PG-051 Q2): a definition naming that owner does not start.
-    const project = platformIn(home), shadow = probe({ pluginId: "io.molis.work.plugin-builder" });
+    const project = platformIn(home), shadow = probe({ pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" });
     try {
       const refused = await project.platform.start([{ definition: shadow.definition }]);
       assert.deepEqual(refused.running, []);
-      assert.deepEqual(refused.failed.map(entry => entry.plugin_id), ["io.molis.work.plugin-builder"]);
+      assert.deepEqual(refused.failed.map(entry => entry.plugin_id), ["0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]);
       assert.equal(shadow.started(), 0, "the plugin never started");
-      assert.equal(homeAgentDefinitions(home).prompts().find(view => view.owner_id === "io.molis.work.plugin-builder")?.source.kind, "system", "the platform's registration is untouched");
+      assert.equal(homeAgentDefinitions(home).prompts().find(view => view.owner_id === "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca")?.source.kind, "system", "the platform's registration is untouched");
     } finally { project.store.close(); }
     // A method's body goes into another Agent's round: only a plugin the Host runs itself registers one, and a sandboxed package that carries methods
     // does not start until an install can show the person what it adds (S-60, PG-017 BL-493).
-    const sandboxed = platformIn(home), generated = probe({ pluginId: "com.example.generated", execution: "sandbox" });
+    const sandboxed = platformIn(home), generated = probe({ pluginId: "bd6899d5-6347-48e4-9e31-470ff3492e16", execution: "sandbox" });
     try {
       assert.deepEqual((await sandboxed.platform.start([{ definition: generated.definition, grants: [] }])).running, []);
       assert.equal(generated.started(), 0, "the plugin never started");
       assert.equal(sandboxed.platform.runtime.get(sandboxed.platform.runtime.list()[0]!.install_id).last_error_code, "sandbox.service_not_given");
-      assert.deepEqual(listed(home, "com.example.generated"), [], "its methods are not registered");
+      assert.deepEqual(listed(home, "bd6899d5-6347-48e4-9e31-470ff3492e16"), [], "its methods are not registered");
     } finally { sandboxed.store.close(); }
   }));
 
 test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles and prompts; the person's edit is what a run gets, and outlives a stop", { timeout: 60_000 },
   withHome(async home => {
-    const AGENT_ID = "com.example.agentprobe";
+    const AGENT_ID = "05e18120-be75-4bdc-b6cb-f4b939f26c24";
     const text = { prompt_id: "probe-role", version: 1, body: "按清单逐项核对" };
     const plugin = probe({ pluginId: AGENT_ID, methods: [], bodies: [] });
     const definition: PluginDefinition = { ...plugin.definition, agent_prompts: [text],
@@ -202,7 +202,7 @@ function agentProbe(options: { version?: string; prompt?: string; signature?: st
     manifest: { ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", version: 1, name: "核对员", workspace: "none", prompts: [prompt] }], prompts: [{ prompt_id: prompt, version: 1 }] } } };
   return definition;
 }
-const AGENT_PROBE = "com.example.agentprobe";
+const AGENT_PROBE = "05e18120-be75-4bdc-b6cb-f4b939f26c24";
 const promptsOf = (home: string) => homeAgentDefinitions(home).prompts().filter(view => view.owner_id === AGENT_PROBE)
   .map(view => `${view.prompt_id}:${view.source.kind === "plugin" ? view.source.state : "system"}`);
 

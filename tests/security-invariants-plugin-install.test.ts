@@ -66,9 +66,9 @@ async function harness(ledger: PluginConsentLedger = new MemoryPluginConsentLedg
 const signRef = { capability_id: localPackageSignAction.capability_id, version: localPackageSignAction.version, provider_id: "plugin-install" };
 const signPerson: ActionCallContext = { ...who, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "local-package", message_ref: "publish" } };
-const localContentId = "com.example.local-signed-skills";
+const localContentId = "993e477b-1bdb-4ab7-a403-f0a221162406";
 const localDraft = (scope: "home" | "project" = "project", version = "1.0.0") => contentPackageDraft({
-  plugin_id: localContentId, version, name: "Signed Skills", scope,
+  plugin_uuid: localContentId, version, name: "Signed Skills", scope,
   skills: [skillFromFolder(new Map([
     ["SKILL.md", Buffer.from("---\nname: notes\ndescription: Organize notes.\napplies_to: both\n---\n\nSort the notes.\n")],
     ["assets/byte.txt", Buffer.from("M")],
@@ -254,7 +254,7 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   ["a file the format does not have", files => { files["extra.txt"] = "hello"; }],
   ["no prompts.json", files => { delete files["prompts.json"]; }],
   ["no contract.json", files => { delete files["contract.json"]; }],
-  ["a contract for another plugin", files => { files["contract.json"] = files["contract.json"]!.replace(PACKAGE_PLUGIN_ID, "com.example.other"); }],
+  ["a contract for another plugin", files => { files["contract.json"] = files["contract.json"]!.replace(PACKAGE_PLUGIN_ID, "ec816a07-64a6-4a90-a5d1-0df59fc85458"); }],
   ["an interface key the format does not have", files => { files["interface.json"] = JSON.stringify({ ...JSON.parse(files["interface.json"]!), script: "alert(1)" }); }],
   ["no parts", files => { files["interface.json"] = JSON.stringify({ parts: [], nodes: [] }); }],
   ["a part that reads an operation its region does not have", files => {
@@ -269,7 +269,7 @@ const NOT_IN_THE_FORMAT: Array<[string, (files: PackageFiles, manifest: PluginMa
   // BL-588: whatever a Manifest declares beyond the sandbox shape has no sandbox form, so it is refused at the package, not installed to run in the Host.
   ["an integration plugin (a connector driver runs in the Host)", (_files, manifest) => { Object.assign(manifest, { kind: "integration" }); }],
   ["a look for local tools", (_files, manifest) => { Object.assign(manifest, { local_tools: { tools: [{ tool_id: "git", binaries: ["git"] }] } }); manifest.permissions = [...manifest.permissions, { permission: "local-tools:read", reason: "x" }]; }],
-  ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "com.example.notes.changed", type_version: 1 }], subscribes: [] } }); }],
+  ["an event of its own", (_files, manifest) => { Object.assign(manifest, { events: { publishes: [{ event_type_id: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.changed", type_version: 1 }], subscribes: [] } }); }],
   ["a port of its own", (_files, manifest) => { Object.assign(manifest, { ports: { inputs: [], outputs: [] } }); }],
   ["a permission the contract does not ask for", (_files, manifest) => { manifest.permissions = [...manifest.permissions, { permission: "network:any", reason: "x" }]; }],
 ];
@@ -500,16 +500,16 @@ test("RAC-1680 RAC-1681 S-84 a package whose plugin id the Host's build ships, o
   const h = await harness(undefined, true);
   try {
     // The plugin studio left the plugin catalog for a platform package (47-1 C); its id stays the Host's, so no package takes its page grants.
-    for (const id of ["io.molis.work.todo", "io.molis.work.git", "io.molis.work.native.workflows", "io.molis.work.plugin-builder"]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
-    assert.equal(HOST_PLUGIN_IDS.has("io.molis.work.files"), false, "retired Files id is refused by S-reserved-host-prefix without a HOST_PLUGIN_IDS entry");
+    for (const id of ["e09bb1cc-e709-492a-a1f8-b27ed89514c8", "920e5488-c8d1-41dc-a336-5bcfd3581a69", "738c293f-f4f6-4752-9526-2580d65c2ae4", "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
+    assert.equal(HOST_PLUGIN_IDS.has("4d58cf59-d69d-4fb8-8bfe-246a66520f93"), false, "retired Files id is refused by S-reserved-host-prefix without a HOST_PLUGIN_IDS entry");
     const publisher = newPublisher();
     const cases: Array<[string, PluginPackageBundle]> = [
-      ["RAC-1680 a package with the Todo plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.todo" })],
-      ["RAC-1680 a project package with a project plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.git" })],
-      ["RAC-1680 a project package with the retired Files plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.files" })],
-      ["RAC-1680 a project package with the platform studio's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.plugin-builder" })],
-      ["RAC-1681 a package under a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.todo.notes" })],
-      ["RAC-1681 a project package above a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "io.molis.work.native" })],
+      ["RAC-1680 a package with the Todo plugin's id", signedPackage(publisher, undefined, { pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" })],
+      ["RAC-1680 a project package with a project plugin's id", signedPackage(publisher, undefined, { pluginId: "920e5488-c8d1-41dc-a336-5bcfd3581a69" })],
+      ["RAC-1680 a project package with the retired Files plugin's id", signedPackage(publisher, undefined, { pluginId: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" })],
+      ["RAC-1680 a project package with the platform studio's id", signedPackage(publisher, undefined, { pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" })],
+      ["RAC-1681 a package under a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "f3fe0f68-79f3-46f8-8ff7-373988edd42b" })],
+      ["RAC-1681 a project package above a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "473439d9-0799-47bf-9f97-910dd0a915e6" })],
     ];
     const results: Record<string, string> = {};
     for (const [name, bundle] of cases) results[name] = await h.service.preview({ bundle }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -522,15 +522,15 @@ test("PSD-04 PSD-04a S-reserved-host-prefix a signed package outside the release
   const h = await harness(undefined, true);
   try {
     const publisher = newPublisher();
-    const ids = ["io.molis.work.characters", "io.molis.work.assistant", "system.shelf", "io.molis.work.artifacts", "io.molis.work.not-yet-released", "io.molis.work.content.design-accessibility", "system.artifacts", "system.characters"];
+    const ids = ["01bef777-efc6-4ac1-84b2-54eb9e204ba1", "5b5d534b-138e-41e8-9023-4eac7502ca59", "system.shelf", "f8058c73-44b5-4ac4-9496-376fa4a50b2d", "2f968d02-4609-4f88-a201-a8ea102cd36a", "ab5074d0-0b24-4126-88f0-451866f53709", "system.artifacts", "system.characters"];
     // The two ids the old list missed: refused by the prefix alone, with no entry of their own.
-    for (const id of ["io.molis.work.characters", "io.molis.work.assistant", "io.molis.work.not-yet-released"]) assert.ok(!HOST_PLUGIN_IDS.has(id), `${id} is not in the Host's list`);
+    for (const id of ["01bef777-efc6-4ac1-84b2-54eb9e204ba1", "5b5d534b-138e-41e8-9023-4eac7502ca59", "2f968d02-4609-4f88-a201-a8ea102cd36a"]) assert.ok(!HOST_PLUGIN_IDS.has(id), `${id} is not in the Host's list`);
     const results: Record<string, string> = {};
     for (const id of ids) results[id] = await h.service.preview({ bundle: signedPackage(publisher, undefined, { pluginId: id }) }, who)
       .then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, "plugin.id_namespace_conflict"])), "every one is refused at the preview");
     h.nothingWritten();
-    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "studio.294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a name of its own installs");
+    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a name of its own installs");
   } finally { await h.done(); }
 });
 
@@ -553,7 +553,7 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
 });
 
 type Harness = Awaited<ReturnType<typeof harness>>;
-const CHILD_ID = `${PACKAGE_PLUGIN_ID}.extra`, THIRD_ID = "com.example.third";
+const CHILD_ID = `${PACKAGE_PLUGIN_ID}.extra`, THIRD_ID = "c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f";
 
 /** What the install path has written so far: the pinned publishers, the kept packages, the installations. */
 const writtenBy = async (h: Harness) => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), installs: h.installed.length,

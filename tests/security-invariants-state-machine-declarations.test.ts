@@ -11,7 +11,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
-const pluginId = "io.molis.work.state-probe";
+const pluginId = "d548d403-af8d-4d35-94f1-9d1c167eac35";
 const data = {
   machine_id: pluginId + ".item", version: 1,
   states: { idle: "idle", active: "running", closed: "done" },

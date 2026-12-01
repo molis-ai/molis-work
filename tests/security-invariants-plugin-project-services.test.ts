@@ -21,6 +21,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
@@ -67,7 +68,7 @@ const declaredSubject = (type: string) => ({ type, object_kind: type === "goal_d
 
 /** A plugin that exists only for the test, with a table of its own in the project's library; `grants` are the permissions it asks for. */
 function probe(short: string, grants: readonly string[], subjects: readonly string[], peer?: () => PluginHostServices, actionPermissions?: readonly string[],
-  idOf = `com.example.${short}`) {
+  idOf = testPluginUuid(`com.example.${short}`)) {
   const id = idOf, read = `${short}:read`, write = `${short}:write`;
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown, value: undefined as unknown, kept: undefined as (() => unknown) | undefined };
   let services: PluginHostServices | undefined;
@@ -578,7 +579,7 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
 
 // RAC-279
 test("S-68 a Manifest declares attention subjects only with attention:write, in the owner's own declared shape, once each", () => {
-  const base = { plugin_id: "com.example.subjects", version: "1.0.0", name: "subjects", kind: "app",
+  const base = { plugin_id: "ae07026a-d77c-496a-ac74-2233ebf052fe", version: "1.0.0", name: "subjects", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-subjects" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };

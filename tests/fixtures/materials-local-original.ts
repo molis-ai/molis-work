@@ -4,6 +4,7 @@ import { actionErrorResponse, bindPluginActionRoute } from "@molis-ai/molis-work
 import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 interface Input { url?: string; key?: string; max?: number }
 
@@ -15,7 +16,7 @@ interface Input { url?: string; key?: string; max?: number }
  * declares (install means grant, batch 109: a Manifest permission no longer says `required`).
  */
 export function localOriginalProbe(name = "localoriginal", options: { permissions?: string[]; version?: string } = {}) {
-  const id = `com.example.${name}`, permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
+  const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", ...(options.permissions ?? ["materials:fetch", "materials:fetch_local", "materials:original"])];
   const contexts: PluginStartContext[] = [];
   const action = (suffix: string, needed: string[]): ActionDefinition<Input, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.google-calendar",
+  "owner": "abf9b8c3-3160-4938-ba0a-ee81c0d1180b",
   "locale": "ja",
   "messages": {
     "google-calendar.connection.auth-help": "calendar.readonly 権限を持つ Google アクセストークンを入力してください。カレンダーの scope を含めれば Gmail と同じ OAuth クライアントを使えます。",

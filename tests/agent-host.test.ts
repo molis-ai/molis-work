@@ -20,7 +20,7 @@ import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-
 import { AgentHost, AgentReviewQueue, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 
 const BOARD = "board-agent";
-const PLUGIN = "io.molis.work.coding";
+const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
 
 const manifest: AgentManifest = {

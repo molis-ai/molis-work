@@ -122,10 +122,10 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const prefix = `/projects/${encodeURIComponent(project.project_id)}`;
   const goalIds = ["BUDGET-ONE", "BUDGET-TWO"];
   for (const goalId of goalIds) {
-    await home.web.post(prefix + "/api/plugins/io.molis.work.goals/goals", { title: goalId, goal_id: goalId, idempotency_key: goalId });
+    await home.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { title: goalId, goal_id: goalId, idempotency_key: goalId });
   }
   const title = "Measured document", markdown = "Content for the file preview budget.";
-  await home.web.post(prefix + "/api/plugins/io.molis.work.pages/pages", { title, markdown });
+  await home.web.post(prefix + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title, markdown });
 
   const fileKind = "pages_document";
   const sourcesPath = prefix + "/api/side/files/sources";
@@ -318,7 +318,7 @@ test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previe
   const extra = await measure(async () => {
     for (let index = 0; index < 200; index++) {
       const answer = await live({ actor_id: "web-user", project_id: "budget-project", audience: "user", permissions: [] },
-        { provider: { plugin_id: "io.molis.work.goals" } });
+        { provider: { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" } });
       assert.equal((answer as { available: boolean }).available, true);
     }
   });

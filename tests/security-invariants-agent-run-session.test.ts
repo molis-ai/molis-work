@@ -45,7 +45,7 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
  */
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "com.example.round-sessions", version: "1.0.0",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685", version: "1.0.0",
     name: "Round sessions", kind: "app", publisher: { publisher_id: "example", signature: "round-sessions" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [agentHostCapabilities.startRun.capability_id, agentHostCapabilities.listActions.capability_id, agentOfferActions.run.capability_id] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -122,7 +122,7 @@ async function world(t: TestContext) {
       return { ref, frozen };
     },
   });
-  localHost.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [note],
+  localHost.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [note],
     handlers: [{ ...note, handle(context) { handled.push({ actor_id: context.actor_id, runtime_session_id: context.runtime_session_id, audit_actor_id: context.audit_actor_id }); return "noted"; } }] });
   const grants = await grantGoalsMcp(served, project, CLIENT, [note, connectorSetupAction, connectorSetupExecuteAction]);
   const reference = (capability_id: string): ExactActionReference => {
@@ -185,7 +185,7 @@ test("S-17 a start in a session the Host does not hold (RCPT-392)", { timeout: 1
   // The Runtime's own record disagrees with the request: another session, another plugin, install, person or project.
   const records: Array<[string, (session: AgentSessionRef) => AgentSessionView]> = [
     ["another session", session => ({ session: { ...session, session_id: "another" }, owner: w.owner, title: "Other", runs: [], latest_run: null })],
-    ["another plugin", session => ({ session, owner: { ...w.owner, plugin_id: "io.molis.work.other" }, title: "Other", runs: [], latest_run: null })],
+    ["another plugin", session => ({ session, owner: { ...w.owner, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }, title: "Other", runs: [], latest_run: null })],
     ["another install", session => ({ session, owner: { ...w.owner, install_id: "other" }, title: "Other", runs: [], latest_run: null })],
     ["another person", session => ({ session, owner: { ...w.owner, actor_id: "someone-else" }, title: "Other", runs: [], latest_run: null })],
     ["another project", session => ({ session, owner: { ...w.owner, project_id: "another-project" }, title: "Other", runs: [], latest_run: null })],

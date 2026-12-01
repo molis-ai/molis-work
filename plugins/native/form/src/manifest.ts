@@ -35,7 +35,7 @@ export const formManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
   capabilities: { provides: [], consumes: [] },
-  // Served under /api/plugins/io.molis.work.form in the project (a route needs a path below the plugin's own); each one only maps
+  // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project (a route needs a path below the plugin's own); each one only maps
   // the request to its action (plugin.ts).
   databases: { partition: FORM_DATABASE },
   routes: [

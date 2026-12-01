@@ -25,7 +25,7 @@ const GOALS_EVENT_WRITES = ["event-configure", "event-report", "event-progress",
 
 /**
  * The page's Goals operations, one handler each in `goalsRoutes` (PG094-09). The page calls them under Goals' plugin prefix,
- * `/api/plugins/io.molis.work.goals` and the path, and the Plugin Runtime dispatch checks their installation grants (S-15): Goals runs
+ * `/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891` and the path, and the Plugin Runtime dispatch checks their installation grants (S-15): Goals runs
  * on the Runtime supervisor, so a route here that declares a `permission` is judged by the installation's grants, not the address.
  */
 const GOALS_ROUTES: PluginRouteDeclaration[] = [

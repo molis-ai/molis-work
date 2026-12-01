@@ -95,7 +95,7 @@ test("RAC-2650 every built-in catalog entry is started by a supervisor or is the
 test("a plugin listed as Runtime-assembled really is started by the supervisor", async () => {
   // RAC-2530 (BL-616) made Files a declared project instance like the others; batch 06 retired it (its snapshots, selections and
   // reading position are the platform's materials service now), so no registration of any kind names it any more.
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "files" || entry.manifest.plugin_uuid === "io.molis.work.files"), false,
+  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.project_plugin_id === "files" || entry.manifest.plugin_uuid === "4d58cf59-d69d-4fb8-8bfe-246a66520f93"), false,
     "the retired Files plugin is not registered");
   // A declared project instance is the factory its package ships, under the registration's own Manifest.
   for (const entry of PROJECT_RUNTIME_ENTRIES) {

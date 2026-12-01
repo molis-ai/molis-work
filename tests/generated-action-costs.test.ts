@@ -77,7 +77,7 @@ test('cost refresh preserves exact MCP grants; a new release still requires its 
 
 test('a command that already committed is reported as done-but-unconfirmed when the caller\'s authority ends during the call, never as a plain failure to retry', async () => {
   const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
-  const contract = { version: 1, pluginId: 'studio.notes', revision: 'r', entities: [], pages: [], acceptance: [], operations: [
+  const contract = { version: 1, pluginId: 'notes', revision: 'r', entities: [], pages: [], acceptance: [], operations: [
     { id: 'notes.add', kind: 'command', description: '记一条', input: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
     { id: 'notes.list', kind: 'query', description: '列出', input: { type: 'object', properties: {} }, output: { type: 'array' }, errors: [], effects: { storage: ['read'] }, examples: [] },
   ] };

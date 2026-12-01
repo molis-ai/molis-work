@@ -54,7 +54,7 @@ const openedByHost = async (host: MolisWorkLocalHost, ref: NonNullable<Parameter
 };
 
 test('BSH-03 S-59 a real installed project SQL child exits before the Host releases the Home lease', { timeout: 20_000 }, async t => {
-  const permissions = ['storage:private', 'fixture:read', 'fixture:write'], pluginId = 'com.example.fixture.statement';
+  const permissions = ['storage:private', 'fixture:read', 'fixture:write'], pluginId = '9489aff2-5da9-49fa-b5c4-049067dc11ca';
   const capture: { statements?: PluginProjectStatements } = {};
   const definition: PluginDefinition = { execution: 'sandbox', manifest: {
     plugin_uuid: pluginId, version: '1.0.0', name: 'Statement fixture', kind: 'app',

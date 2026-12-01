@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.salesforce",
+  "owner": "3fd46833-bbea-4274-a1c2-4c08bbb163c7",
   "locale": "zh",
   "messages": {
     "salesforce.connection.auth-help": "格式 instanceUrl|accessToken。instance 用 https://yourorg.my.salesforce.com；漏写 https:// 也会补上。",

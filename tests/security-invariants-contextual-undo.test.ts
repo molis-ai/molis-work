@@ -15,9 +15,9 @@ import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
  */
 const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
 const OWNER: UndoOwner = { project: "project-a", actor: "person-a" };
-const focus: SurfaceFocus = { context_id: "c1", plugin_id: "io.molis.work.pages", activity: "selecting", granularity: "range",
+const focus: SurfaceFocus = { context_id: "c1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
   object: { kind: "pages_document", id: "doc-1", version: 3, title: "留存计划" }, targets: [{ kind: "text_range", role: "paragraph", text: "约设计评审" }] };
-const provider = { provider_id: "io.example.notes", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
+const provider = { provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", kind: "plugin", plugin_install_id: "install-1" } as ActionView["provider"];
 const view = (capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", install = provider): ActionView => ({
   capability_id, version: 1, provider_id: provider.provider_id, operation, provider: install, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", scope: "project", audiences: ["user"], permissions: [],
@@ -95,7 +95,7 @@ test("S-40 the page hands back the token and nothing else: a body that names an 
   for (const body of [
     { undo_token: token, capability_id: "notes.create", version: 1 },
     { undo_token: token, input: { id: "n-other" } },
-    { undo_token: token, reference: { capability_id: "notes.remove", version: 1, provider_id: "io.example.notes" } },
+    { undo_token: token, reference: { capability_id: "notes.remove", version: 1, provider_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" } },
   ]) {
     const refused = await undo(body);
     assert.equal(refused.status, 400, JSON.stringify(body));

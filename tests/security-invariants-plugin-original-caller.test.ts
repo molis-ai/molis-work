@@ -25,8 +25,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // service writing for one installation refuses inside another installation's action. A project plugin has no private files
 // (`owner_files` is the Home half's, PG-102); the same rules for them are in security-invariants-plugin-owner-files-lifecycle.test.ts.
 
-const ID = "com.example.callerprobe", READ = "callerprobe:read", WRITE = "callerprobe:write", ITEM = "example.item";
-const LISTENER = "com.example.callerlistener", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
+const ID = "0e1150f9-3077-42bb-8f44-afb94f27e329", READ = "callerprobe:read", WRITE = "callerprobe:write", ITEM = "example.item";
+const LISTENER = "3e3597a1-667c-4b47-a37a-7fec2dbfaee4", ANNOUNCED = `${ID}.announced`, WRITTEN = `${ID}.written`;
 const DATABASE: PluginDatabaseDeclaration = { store_name: "callerprobe", version: 1, read_permission: READ, write_permission: WRITE,
   schema: "CREATE TABLE notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);" };
 /** The probe's own table in the project's library (PLIB-07). */

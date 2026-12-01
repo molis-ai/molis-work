@@ -620,7 +620,7 @@ test('RAC-661 adoption writes no document and makes no project when no plugin de
     actions: async (home: string, projectId: string, original_file?: { path: string; install_id: string }): Promise<BoundActionClient> => {
       const client = await base.actions(home, projectId, original_file);
       // The directory shows Pages' actions only under another provider's id.
-      return fakeBoundActionClient({ discover: async () => (await client.discover()).map(view => view.capability_id.startsWith('pages.') ? { ...view, provider: { ...view.provider, provider_id: 'com.example.pages' } } : view),
+      return fakeBoundActionClient({ discover: async () => (await client.discover()).map(view => view.capability_id.startsWith('pages.') ? { ...view, provider: { ...view.provider, provider_id: '61c0e80f-109e-4dc0-b238-d19a36b6b842' } } : view),
         invoke: async (definition, input, control) => { invoked.push(definition.capability_id); return client.invoke(definition, input, control); } });
     },
     take: async (home: string, projectId: string, definition: ActionDefinition) => { invoked.push(definition.capability_id); return base.take(home, projectId, definition); } };
@@ -936,7 +936,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   for (const kind of ['downloads', 'documents', 'desktop'] as const)
     assert.equal(codeRoot({ sources: [{ kind, selected: true, path: '/Users/x/' + kind, metadata: meta(['package.json']) }] }), null, kind + ' is never handed over');
   // BCD-16: the takers are what Manifests declare. Of the plugins this build ships, Coding is the one that declares `code_root`.
-  assert.deepEqual(onboardingTakers('code_root').map(taker => [taker.plugin_id, taker.take.capability_id, taker.take.action.audiences]), [['io.molis.work.coding', 'coding.onboarding.take', ['user']]]);
+  assert.deepEqual(onboardingTakers('code_root').map(taker => [taker.plugin_id, taker.take.capability_id, taker.take.action.audiences]), [['4195638c-0ef3-4d89-9f95-e97baad5e8c8', 'coding.onboarding.take', ['user']]]);
   // BCD-16: onboarding's Host code, page script and words name no plugin that takes a folder.
   const sourcesOf = (dir: string, match: RegExp) => readdirSync(dir).filter(name => match.test(name)).map(name => [name, readFileSync(join(dir, name), 'utf8')] as const);
   const scanned = [...sourcesOf('apps/local-host/src', /onboarding.*\.ts$/), ...sourcesOf('apps/workbench/src/scripts', /^context-onboarding.*\.ts$/)];
@@ -954,7 +954,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   await mkdir(folder); await writeFile(join(folder, 'package.json'), '{"name":"my-app"}'); await writeFile(join(folder, 'README.md'), '# My app\nShip the login page');
   // A taker as onboarding sees one: its declared action, called through a client bound to that action alone (§7.7 C1).
   const declared = onboardingTakers('code_root')[0]!, calls: { project: string; input: Record<string, unknown> }[] = [];
-  const taker = { ...declared, plugin_id: 'test.taker', name: 'Test taker' };
+  const taker = { ...declared, plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', name: 'Test taker' };
   // The materials are kept first by the plugin that keeps documents (contract-design §2.5); every other call is the code-root taker's.
   const keeper = onboardingTakers('documents')[0]!, base = pagesPorts(dir);
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
@@ -972,8 +972,8 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     return adoptContextJourney(dir, id, { title: pick ? 'Ticked' : 'Not ticked', body: ready.summary!.body,
       ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
-  const unticked = await journeyOf(undefined), ticked = await journeyOf('test.taker');
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: 'test.taker', project_plugin_id: declared.project_plugin_id, code_root: folder, output_set: true });
+  const unticked = await journeyOf(undefined), ticked = await journeyOf('052b032b-70a6-4437-ae7e-e9a67da02dff');
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', project_plugin_id: declared.project_plugin_id, code_root: folder, output_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
     assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(declared.project_plugin_id), 'the taker is in the project');
@@ -988,14 +988,14 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
     assert.notEqual(catalog.projectDirectories(unticked.project_id).directories.find(d => d.roles.includes('output'))!.canonical_path, await realpath(folder), 'a material folder is not made the output');
   });
   // BCD-17: a repeat does not call the taker again; a plugin that declares nothing, or a round with no such folder, is refused.
-  assert.equal((await adoptContextJourney(dir, ticked.id, { take: 'test.taker' }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
+  assert.equal((await adoptContextJourney(dir, ticked.id, { take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
   // A taker that refuses does not hold the round: the project and materials are made, it completes, and says nothing was handed.
   const refusing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
     ? base.take(home, project, definition) : ({ discover: () => [], invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);
-  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: 'test.taker' }, refusing);
+  const refused = await adoptContextJourney(dir, refusedId, { title: 'Refused', body: refusedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, refusing);
   assert.equal(refused.phase, 'complete', refused.error ?? ''); assert.deepEqual(refused.take_result, { open: null, materials: 0, of: refused.take_result!.of, not_taken: 'refused' });
   // A transient failure is not a refusal: the round completes, but says it could not hand over rather than that the plugin said no.
   const transient = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
@@ -1003,7 +1003,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const transientId = randomUUID(); withContextJourneys(dir, s => s.create(transientId));
   selectContextSources(dir, transientId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, transientId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, transientId, transient); const transientReady = await waitContextJourney(dir, transientId);
-  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: 'test.taker' }, transient);
+  const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, transient);
   assert.equal(unavailable.phase, 'complete', unavailable.error ?? ''); assert.equal(unavailable.take_result?.not_taken, 'unavailable');
   // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the output, and whose output the person
   // changed before retrying, completes without handing anything over.
@@ -1017,7 +1017,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       return client.invoke(definition, input);
     } };
   } };
-  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: 'test.taker' }, failing);
+  const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, failing);
   assert.equal(failed.phase, 'failed');
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, catalog => catalog.commit(() => catalog.changeDirectories({ project_id: failed.project_id, actor_id: 'web-user',
     change: { kind: 'set_output', target: { workspace_path: elsewhere } }, expected_revision: catalog.projectDirectories(failed.project_id).revision })));
@@ -1026,11 +1026,11 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const other = randomUUID(); withContextJourneys(dir, s => s.create(other));
   selectContextSources(dir, other, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, other, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, other, ports); const otherReady = await waitContextJourney(dir, other);
-  await assert.rejects(adoptContextJourney(dir, other, { title: 'x', body: otherReady.summary!.body, take: 'io.molis.work.pages' }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, other, { title: 'x', body: otherReady.summary!.body, take: '94020ba8-1177-4976-a21a-f2ee58b702e2' }, ports), /不能这样交出去/);
   const plain = randomUUID(); withContextJourneys(dir, s => s.create(plain));
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
   startContextJourney(dir, plain, ports); const ready = await waitContextJourney(dir, plain);
-  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: 'test.taker' }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports), /不能这样交出去/);
 });
 
 
@@ -1038,13 +1038,13 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
   // The declaration is the action's intake accepting `code_root` (contract-design §2.5); the Manifest's `onboarding.takes` is gone.
   const take = codingManifest.actions!.find(action => action.capability_id === "coding.onboarding.take")!;
   const others = (codingManifest.actions ?? []).filter(action => action !== take);
-  const declaring = { ...codingManifest, plugin_id: "test.onboarding.taker", name: "Test taker", actions: [...others, { ...take, capability_id: "test.onboarding.take" }] };
-  const notDeclaring = { ...codingManifest, plugin_id: "test.onboarding.other", name: "Other",
+  const declaring = { ...codingManifest, plugin_id: "a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b", name: "Test taker", actions: [...others, { ...take, capability_id: "test.onboarding.take" }] };
+  const notDeclaring = { ...codingManifest, plugin_id: "1b06775a-a21e-4eea-9b8e-c232ca5c294e", name: "Other",
     actions: [...others, { ...take, capability_id: "test.onboarding.other", action: { ...take.action, intake: undefined } }] };
   const stop = installedArtifacts.watch({ effectiveManifests: () => [declaring, notDeclaring], knownPluginIds: () => [], alive: () => true });
   try {
     const ids = onboardingTakers("code_root").map(taker => taker.plugin_id);
-    assert.ok(ids.includes("test.onboarding.taker"), "the declaring test plugin appears in the review list");
-    assert.ok(!ids.includes("test.onboarding.other"), "a plugin with no declaration takes nothing");
+    assert.ok(ids.includes("a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b"), "the declaring test plugin appears in the review list");
+    assert.ok(!ids.includes("1b06775a-a21e-4eea-9b8e-c232ca5c294e"), "a plugin with no declaration takes nothing");
   } finally { stop(); }
 });

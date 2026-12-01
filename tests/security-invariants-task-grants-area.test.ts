@@ -11,7 +11,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-wo
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-const READER = "com.example.areareader", NEIGHBOUR = "com.example.areaneighbour", SCHEDULE = "io.molis.work.schedule";
+const READER = "80e16c11-1841-4680-8150-329abf8e8dbc", NEIGHBOUR = "f5fd9f8b-7dac-44da-8f35-2b39577e8bdc", SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 const empty = { type: "object", properties: {} } as const;
 const notesOf = (name: string): ActionDefinition => ({ capability_id: `${name}.notes.list`, version: 1, operation: "query", action: { title: "Notes", description: "What a task reads",
   kind: "query", scope: "project", audiences: ["agent", "user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "object" } } });

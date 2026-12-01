@@ -1,7 +1,7 @@
 import type { PluginManifest, PluginSyncDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
 import {agentHostCapabilities as agent} from '@molis-ai/molis-work-contracts/services/agent-host';
 import {projectDirectoryActions} from '@molis-ai/molis-work-contracts/modules/projects';
-export const BUILDER_PLUGIN_ID='io.molis.work.plugin-builder';
+export const BUILDER_PLUGIN_ID='0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca';
 export const BUILDER_PROJECT_PLUGIN_ID='plugin-builder';
 export const BUILDER_UI_ID="io.molis.work.plugin-builder.ui.v1";
 export const builderSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'authoring',title:'插件创作与发布内容',schema_version:1,requires:[]}]};

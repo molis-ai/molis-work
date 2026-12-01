@@ -17,14 +17,14 @@ for (const [width,height] of [[1024,400],[390,500]]) test(`Long content keeps ac
   for(const plugin_id of ["feed"])await addProjectPlugin(b.web, projectId!, plugin_id);
 
   const app=openProjectVersionStores(b.store);
-  installProducers(b.store.db,{plugin_id:"io.example.writer",artifact_types:["io.example.report"]});
-  app.artifacts.commands.registerVersion({...pinnedArtifact("工作台阅读体验检查与修复记录"),project_id:DEMO_PROJECT_ID,actor_id:"content-test",artifact_id:"reading-report",version:1,artifact_type_id:"io.example.report",schema_version:1,producer:{plugin_id:"io.example.writer",plugin_version:"1.0.0",binding_signature:"fixture"},content:{kind:"inline",payload:{title:"工作台阅读体验检查与修复记录",findings:Array.from({length:60},(_,i)=>({title:`第 ${i+1} 项检查`,detail:"保留阅读位置与动作入口，让长内容在所属组件内滚动。"}))}},metadata:{review:"组件内阅读"}});
+  installProducers(b.store.db,{plugin_id:"db155760-96b5-4c7f-aa1c-ce05ad88f8c4",artifact_types:["d91a8c21-a846-4afb-8463-25cf375569c2"]});
+  app.artifacts.commands.registerVersion({...pinnedArtifact("工作台阅读体验检查与修复记录"),project_id:DEMO_PROJECT_ID,actor_id:"content-test",artifact_id:"reading-report",version:1,artifact_type_id:"d91a8c21-a846-4afb-8463-25cf375569c2",schema_version:1,producer:{plugin_id:"db155760-96b5-4c7f-aa1c-ce05ad88f8c4",plugin_version:"1.0.0",binding_signature:"fixture"},content:{kind:"inline",payload:{title:"工作台阅读体验检查与修复记录",findings:Array.from({length:60},(_,i)=>({title:`第 ${i+1} 项检查`,detail:"保留阅读位置与动作入口，让长内容在所属组件内滚动。"}))}},metadata:{review:"组件内阅读"}});
   const source=createLocalFeedSourceService(b.store.db,DEMO_PROJECT_ID).register({kind:"web_query",query:"交互检查"}).source;
   const item=createLocalFeedApplication(b.store.db).ingestItem({source,externalId:"long-reading",title:"请确认工作台在矮窗口和上下分屏中的阅读体验：标题、处理动作与上下文应当保持清晰可达",summary:"核对真实长内容。",body:"需要保留原消息。",occurredAt:new Date().toISOString(),attention:false}).item;
   await command("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:false},sessionId);
   await command("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:"reduce"}]},sessionId);
   await navigate(()=>command("Page.navigate",{url:`${origin}/projects/${projectId}/`},sessionId));
-  const added=await fetch(`${origin}/projects/${projectId}/api/plugins/io.molis.work.feed/items/${item.item_id}/inbox`,{method:"POST",headers:{origin,"content-type":"application/json","x-molis-work-control-token":"goals-risk-test-control-token-0123456789","x-molis-work-idempotency-key":"reading-inbox"},body:JSON.stringify({expected_revision:item.revision})});
+  const added=await fetch(`${origin}/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/${item.item_id}/inbox`,{method:"POST",headers:{origin,"content-type":"application/json","x-molis-work-control-token":"goals-risk-test-control-token-0123456789","x-molis-work-idempotency-key":"reading-inbox"},body:JSON.stringify({expected_revision:item.revision})});
   assert.equal(added.status,200);
   await b.reloadPage();
   const openPlugin=async(id:string)=>{
@@ -61,7 +61,7 @@ for (const [width,height] of [[1024,400],[390,500]]) test(`Long content keeps ac
   // Completing is handled in place (status request, then the Inbox stage refreshes); the page does not navigate.
   await inbox.click('[data-inbox-detail]:not([hidden]) [data-inbox-action="done"]');
   await inbox.waitFor("document.querySelector(" + JSON.stringify('[data-inbox-stage-group="history"] [data-inbox-entry-id="' + entryId + '"]') + ")");
-  const history=await (await fetch(`${origin}/projects/${projectId}/api/plugins/io.molis.work.inbox/entries?filter=history`)).json() as {entries:Array<{entry_id:string;status:string}>};
+  const history=await (await fetch(`${origin}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries?filter=history`)).json() as {entries:Array<{entry_id:string;status:string}>};
   assert.equal(history.entries.find(e=>e.entry_id===entryId)?.status,"done");
   assert.equal(createLocalFeedApplication(b.store.db).getItem(DEMO_PROJECT_ID,item.item_id).body,"需要保留原消息。","completing the attention reference retains its Feed item");
   await openPlugin("artifacts");

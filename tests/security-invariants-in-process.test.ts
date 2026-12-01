@@ -14,7 +14,7 @@ const FINGERPRINT = `ed25519:sha256:${"a".repeat(64)}`;
 const PINNED = { level: "pinned", publisher_key_id: FINGERPRINT } as const;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
-function manifest(pluginId = "com.example.inproc", signature = "inproc-label"): PluginManifest {
+function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86", signature = "inproc-label"): PluginManifest {
   return { plugin_uuid: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
     publisher: { publisher_id: "inproc", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
@@ -75,7 +75,7 @@ test("RAC-990 S-75 a Runtime that admits no definition refuses unsigned and pinn
   const h = observed(new Set());
   for (const trust of [UNSIGNED_TRUST, PINNED] as const) {
     const before = h.snapshot();
-    assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest("com.example.inproc", trust.level === "pinned" ? FINGERPRINT : "inproc-label")),
+    assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest("62cafdef-3146-422c-9f75-e67835ffaa86", trust.level === "pinned" ? FINGERPRINT : "inproc-label")),
       deployment: "local", grants: [], trust }), code("plugin.in_process_denied"), trust.level);
     assert.deepEqual(h.snapshot(), before, "a refusal leaves no install, consent or effect");
   }
@@ -84,9 +84,9 @@ test("RAC-990 S-75 a Runtime that admits no definition refuses unsigned and pinn
 
 test("RAC-990 S-75 the Host's own build, and sandboxed definitions of any level, are not what the rule refuses", () => {
   const h = observed(new Set());
-  assert.equal(h.runtime.install({ definition: inProcessDefinition(manifest("com.example.build", "build")), deployment: "local", trust: HOST_BUILD_TRUST }).install.publisher_trust, "host");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("com.example.generated", "generated")), deployment: "local", grants: [], trust: UNSIGNED_TRUST }).install.publisher_trust, "unsigned");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("com.example.signed", FINGERPRINT)), deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
+  assert.equal(h.runtime.install({ definition: inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0", "build")), deployment: "local", trust: HOST_BUILD_TRUST }).install.publisher_trust, "host");
+  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16", "generated")), deployment: "local", grants: [], trust: UNSIGNED_TRUST }).install.publisher_trust, "unsigned");
+  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("6f18896b-e522-4a26-83b0-a541151a55dc", FINGERPRINT)), deployment: "local", grants: [], trust: PINNED }).install.publisher_trust, "pinned");
 });
 
 test("RAC-991 S-75 a definition is admitted as the object the Host named, not by what it says or looks like", async () => {
@@ -136,14 +136,14 @@ test("RAC-992 S-75 a live instance is rechecked when it is started again, and wi
 });
 
 test("RAC-996 S-75 a start entry that forgets its trust runs nowhere in a strict Runtime; the Host's build and an admitted fixture do", async () => {
-  const forgotten = inProcessDefinition(manifest("com.example.forgot", "forgot")), shipped = inProcessDefinition(manifest("com.example.shipped", "shipped"));
-  const fixture = inProcessDefinition(manifest("com.example.fixture", "fixture"));
+  const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579", "forgot")), shipped = inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "shipped"));
+  const fixture = inProcessDefinition(manifest("da452664-b412-41d7-8d1e-4f9e1282fdde", "fixture"));
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, inProcess: { admit: new Set([fixture]) } });
   const supervisor = new PluginSupervisor(runtime);
   const report = await supervisor.start([{ definition: forgotten }, { definition: shipped, trust: HOST_BUILD_TRUST }, { definition: fixture }]);
-  assert.deepEqual(report.running.sort(), ["com.example.fixture", "com.example.shipped"]);
-  assert.deepEqual(report.failed.map(state => [state.plugin_id, state.code]), [["com.example.forgot", "plugin.in_process_denied"]]);
-  assert.deepEqual(runtime.list().filter(record => record.plugin_id === "com.example.forgot"), [], "nothing of it was installed");
+  assert.deepEqual(report.running.sort(), ["da452664-b412-41d7-8d1e-4f9e1282fdde", "d816edfb-1ff5-4964-bb10-5e9ffe1f0617"]);
+  assert.deepEqual(report.failed.map(state => [state.plugin_id, state.code]), [["5f676660-fbad-4136-8448-4f3c026b8579", "plugin.in_process_denied"]]);
+  assert.deepEqual(runtime.list().filter(record => record.plugin_id === "5f676660-fbad-4136-8448-4f3c026b8579"), [], "nothing of it was installed");
 });
 
 test("RAC-993 S-75 nothing a plugin, a package or a caller writes opens the Host's process to it", () => {

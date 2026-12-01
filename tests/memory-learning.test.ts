@@ -613,7 +613,7 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 
 test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
-  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "io.molis.work.coding", install_id: "binding-install", workspace: "none" as const, title: "Binding" };
+  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();

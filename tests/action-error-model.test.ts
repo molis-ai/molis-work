@@ -230,7 +230,7 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
 test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 413 for one that is too large, with the code in the body", { timeout: 60_000 }, async t => {
   const f = await serveHomeRuntime(t), { request } = f;
   // Todo is a partition plugin since batch 108: its route is the personal space's.
-  const items = `/projects/${(await f.personal(["todo"])).project_id}/api/plugins/io.molis.work.todo/items`;
+  const items = `/projects/${(await f.personal(["todo"])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const notJson = await request(items, { method: "POST", raw: "{not json" });
   const notJsonBody = await notJson.json() as { code: string; error: string };
   assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
@@ -257,7 +257,7 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["a system error code is not passed on as the answer's code", Object.assign(new Error("ENOENT: no such file, open /x/y"), { code: "ENOENT" }), 500, "actions.execution_failed"],
     ["nor is a database driver's", Object.assign(new Error("disk I/O error"), { code: "ERR_SQLITE_ERROR" }), 500, "actions.execution_failed"],
   ];
-  const id = "com.example.failing";
+  const id = "e5272148-2238-470f-849b-edffc3bc1e59";
   const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
@@ -502,10 +502,10 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   );
   queue.request({
     review_id: "rev-browser-upload",
-    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "io.molis.work.coding", install_id: "inst-1" }, id: "rev-browser-upload", version: "v1" },
+    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1" }, id: "rev-browser-upload", version: "v1" },
     run: { run_id: "run-1", session_id: "sess-1" },
     project_id: "p-1",
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     kind: "tool-operation",
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
@@ -513,10 +513,10 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   });
   queue.request({
     review_id: "rev-legacy-fixture",
-    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "io.molis.work.coding", install_id: "inst-1" }, id: "rev-legacy-fixture", version: "v1" },
+    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1" }, id: "rev-legacy-fixture", version: "v1" },
     run: { run_id: "run-2", session_id: "sess-2" },
     project_id: "p-1",
-    plugin_id: "io.molis.work.coding",
+    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
     kind: "tool-operation",
     document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
     requested_at: "2026-11-24T00:00:01.000Z",

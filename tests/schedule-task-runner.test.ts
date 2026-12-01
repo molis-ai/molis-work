@@ -59,7 +59,7 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
 async function taskRecords(f: Awaited<ReturnType<typeof scheduledAgent>>) {
   const caller = await f.host.localPersonContext(f.project.reference);
   const result = await f.client.invoke(caller, observationActions.recordsQuery, {
-    project_id: f.project.project_id, fact: "io.molis.work.schedule.task_turn", use: "evaluation",
+    project_id: f.project.project_id, fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", use: "evaluation",
   }) as ObservationQueryOutput;
   return result.records;
 }
@@ -71,7 +71,7 @@ async function evaluateTask(f: Awaited<ReturnType<typeof scheduledAgent>>, sampl
     project_id: f.project.project_id, initial_intent: "按本次任务实际保存的轮次核对交付数量",
     query: { project_id: f.project.project_id, ...(callId ? { call_id: callId } : {}) },
     expectations: [{ expectation_id: "turn", stage: "execution", source: "deterministic", description: "定时回合已留业务依据",
-      rule: { check: "record_count", fact: "io.molis.work.schedule.task_turn", min_count: 1 } }],
+      rule: { check: "record_count", fact: "4bf2ba62-9fbf-4992-afb8-a439d8224336.task_turn", min_count: 1 } }],
   });
   return f.client.invoke(caller, evaluationActions.runsExecute, { sample_id: sampleId }) as Promise<EvaluationRunView>;
 }

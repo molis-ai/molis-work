@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.supabase",
+  "owner": "74a19c1b-b3ed-4089-870a-762768491521",
   "locale": "zh",
   "messages": {
     "supabase.connection.auth-help": "Supabase Management API access token。拉项目列表。",

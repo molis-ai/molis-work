@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.zoom",
+  "owner": "86b6be7a-3a16-4fa8-8acb-534015d67351",
   "locale": "en",
   "messages": {
     "zoom.connection.auth-help": "Use a Zoom OAuth user access token. The identity check calls /v2/users/me. Server-to-Server account tokens can’t access /users/me and fail the live check, so use a token with user context.",

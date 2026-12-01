@@ -107,7 +107,7 @@ test("RAC-2361 ATTN-OWNER-07 a noncurrent project with legal namespace-shaped id
     old.exec(`PRAGMA user_version = ${ahead}`);
     old.prepare("INSERT INTO project_root (project_id, created_at) VALUES (?, ?)").run("p", "2026-10-24");
     old.prepare("INSERT INTO attention_entries (project_id, entry_id, subject_type, subject_id, reason, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run("p", "io.molis.work.example:entry", "goal_decision", "io.molis.work.example:goal", "goal_decision", "open", "2026-10-24", "2026-10-24");
+      .run("p", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:entry", "goal_decision", "7dbf91a7-59c1-407d-97e9-67ad0b76db20:goal", "goal_decision", "open", "2026-10-24", "2026-10-24");
     const before = { schema: describeSqliteSchema(old), rows: old.prepare("SELECT * FROM attention_entries").all() };
     old.close();
     const bytes = readFileSync(file);
@@ -139,13 +139,13 @@ test("PLIB-01, PLIB-13: the library's baseline imports no plugin package, so no 
 });
 
 test("RAC-2362 PLIB-02: every plugin's declared tables match the complete current business fixture", () => {
-  assert.deepEqual(declaring.map(manifest => manifest.plugin_uuid).sort(), ["io.molis.work.coding", "io.molis.work.feed", "io.molis.work.goals", "io.molis.work.inbox", "io.molis.work.risk", "io.molis.work.schedule"]);
+  assert.deepEqual(declaring.map(manifest => manifest.plugin_uuid).sort(), ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "04e96c4f-993a-405f-8b01-d65d1b47ef51", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "41df8c2c-f1c7-4cd6-8f20-e59848760bc1", "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe", "4bf2ba62-9fbf-4992-afb8-a439d8224336"]);
   const expected = shape(fixture("goal-event-history/approved.sql")).tables;
   for (const manifest of declaring) {
     // The business fixture does not activate Inbox's optional scene-binding store.
-    if (manifest.plugin_uuid === "io.molis.work.inbox") continue;
+    if (manifest.plugin_uuid === "41df8c2c-f1c7-4cd6-8f20-e59848760bc1") continue;
     // Risk (batch 17) is newer than every Goal history the fixture holds, and a new project does not carry it.
-    if (manifest.plugin_uuid === "io.molis.work.risk") continue;
+    if (manifest.plugin_uuid === "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe") continue;
     for (const [table, now] of Object.entries(shape(manifest.databases!.project!.schema).tables)) {
       assert.ok(expected[table], `${table} is present in the independent current fixture`);
       assert.deepEqual(now, expected[table], table);

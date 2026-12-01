@@ -21,7 +21,7 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
     cwd: f.directory, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
   })).stdout;
   await git("init", "-b", "main"); await writeFile(join(f.directory, "note"), before); await git("add", "note"); await git("commit", "-m", "base");
-  const project = f.project.project_id, coding = "/api/plugins/io.molis.work.coding", gitApi = "/api/plugins/io.molis.work.git", diff = "/api/plugins/io.molis.work.diff/state";
+  const project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", gitApi = "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69", diff = "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state";
   const session = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", {}); assert.equal(session.status, 200);
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, coding + `/sessions/${session.body.session.session_id}/runs`, {
     task: "Change note to the specified text. Do not run commands or stage files.", intent: "edit", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",

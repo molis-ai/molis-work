@@ -32,7 +32,7 @@ function skill(over: Json = {}): Json {
 /** The smallest plugin with only declarations that parses, with `over` laid over its top-level keys. */
 function contentManifest(over: Json = {}): Json {
   return {
-    plugin_id: "io.molis.work.meeting-skills", version: "1.0.0", name: "会议技能", kind: "content",
+    plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
     publisher: { publisher_id: "example", signature: "example-signature" },
     entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
@@ -77,7 +77,7 @@ test("SKC-01: a plugin with only declarations parses, without entrypoints, and t
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"] }, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } }));
   const read = parseContentPackage(contentPackage());
   assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
-  assert.equal(read.manifest.plugin_uuid, "io.molis.work.meeting-skills");
+  assert.equal(read.manifest.plugin_uuid, "b45c6ecd-d01c-48c9-aca9-56ddef7c3945");
 });
 
 test("FSS-53 SKC-03 content language files must match the signed package declarations exactly", () => {
@@ -123,7 +123,7 @@ test("SKC-01: what a content plugin must leave empty is refused when it is not",
     ["只有声明的插件的 permissions 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ capabilities: { provides: ["example.read"], consumes: [] } })))),
     ["只有声明的插件的 capabilities.provides 必须是空列表"]);
-  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: ["io.molis.work.meeting-skills.main"] } })))),
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ ui: { contributions: ["b45c6ecd-d01c-48c9-aca9-56ddef7c3945.main"] } })))),
     ["只有声明的插件的 ui.contributions 必须是空列表"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ methods: [] })))), ["只有声明的插件至少要声明一个方法（methods）或场景包（blueprint）"]);
   const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ body: undefined })] })));

@@ -21,7 +21,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 const FILES = { store_name: "notes", entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: "notes:read", write_permission: "notes:write" };
 const manifest = (owner_files: unknown, permissions = ["storage:private", "notes:read", "notes:write"]) => ({
-  plugin_id: "com.example.notes-probe", version: "0.1.0", name: "Notes", kind: "native",
+  plugin_id: "ba005197-6034-4ec1-8827-22ab8150325d", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的文件" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -54,10 +54,10 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   const shelf = shelfSurface;
   assert.equal(shelf.manifest.owner_files, SHELF_OWNER_FILES);
   assert.equal("owner_files" in (shelf.runtime ?? {}), false, "the registration carries no files of its own");
-  const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "io.molis.work.images")!;
+  const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
   assert.equal("files" in (images.runtime ?? {}), false, "and no start entry of its own either");
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["io.molis.work.images"]);
+  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
   assert.equal(readFileSync(new URL("../apps/local-host/src/plugin-owner-files-entries.ts", import.meta.url), "utf8").includes("readonly owner_files?"), false,
     "the start entry type does not either");
 });

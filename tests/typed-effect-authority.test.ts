@@ -30,7 +30,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     // Hold the downstream Goals policy only after the actual originating execution's async check completed.
     // SDK discovery pins the consumed action too, but only the actual invoke has a dispatcher-issued call_id.
     if (held && originChecked && caller.call_id && view.capability_id === "goals.note"
-      && caller.audience === "plugin" && caller.host_plugin?.plugin_id === "com.example.typed-authority") {
+      && caller.audience === "plugin" && caller.host_plugin?.plugin_id === "2bc5c8f1-606d-407e-8c01-94ccdc97aea9") {
       entered.resolve(); await release.promise;
     }
     return { available: true };
@@ -43,7 +43,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   const beforeState = await goals.invoke(goalsActions.state, { goal_id });
   const progress = { goal_id, body: "One genuinely authorized note", idempotency_key: "typed-note" };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: "com.example.typed-authority", version: "1.0.0", name: "Typed consumer", kind: "app",
+    plugin_uuid: "2bc5c8f1-606d-407e-8c01-94ccdc97aea9", version: "1.0.0", name: "Typed consumer", kind: "app",
     publisher: { publisher_id: "example", signature: "typed-authority-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "goals:write", reason: "Record authorized progress" }],
     capabilities: { provides: [], consumes: [goalsActions.note.capability_id] },
@@ -135,7 +135,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
       artifacts, processItems, ui: new UiHost(), dependencyCheck: reference => host.client(project).availability(reference, { consumer: "plugin" }),
       privateStorageFor: () => { throw new Error("This consumer declares no private storage"); } }), { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions });
     let capturedSdk: PluginActionClient | undefined;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: "com.example.fixture.tail-consumer", version: "1.0.0", name: "Tail consumer", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: "4c1a2f75-2929-4e0e-9dd5-f93f4388bd59", version: "1.0.0", name: "Tail consumer", kind: "app",
       publisher: { publisher_id: "fixture", signature: "tail" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
       capabilities: { provides: [], consumes: [descriptor.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] },
       async start(context) { capturedSdk = context.services?.actions; return { kind: "app" }; } };

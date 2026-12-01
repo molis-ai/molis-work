@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.canva",
+  "owner": "6dc9acaf-114d-4844-8a69-62340855497a",
   "locale": "ja",
   "messages": {
     "canva.connection.auth-help": "Canva には PAT がありません。上の OAuth からご自身の Connect App で認証するか、取得済みのアクセストークンを貼り付けてください（期限切れ後は再取得が必要です）。",

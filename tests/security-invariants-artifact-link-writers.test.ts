@@ -21,7 +21,7 @@ function rig(t: test.TestContext, linkKinds: ReturnType<typeof artifactLinkKinds
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "io.example.report", schema_version: 1,
+  artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "io.example", plugin_version: "1", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
   // Batch 44 C6: an object's end names the plugin it is in; the kind's owner is the plugin that declared it, whatever the object kind says.
   const edge = (pluginId: string, id: string) => ledger.commands.put(at, { key: `goal.input:${pluginId}:${id}:a@1`, type: "goal.input", cause: "reason",
@@ -40,14 +40,14 @@ test("RAC-421 S-82 an edge of a Goals link kind written by another module is not
   const r = rig(t, artifactLinkKinds());
   r.edge("io.example", "X1");
   assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "another plugin's object of the same kind is counted as some other link, never listed as a Goal");
-  r.edge("io.molis.work.goals", "G1");
-  assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "io.molis.work.goals", plugin_title: "Goals",
+  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
+  assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", plugin_title: "Goals",
     objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] }], other: 1 }, "the owner's own edge is");
 });
 
 test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {
   const r = rig(t, new Map());
-  r.edge("io.molis.work.goals", "G1");
+  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
   assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "no kind, so no Goal link and no failure");
   assert.equal(r.artifacts.query.getArtifactVersion(projectId, { artifact_id: "a", version: 1 })?.artifact_id, "a", "the linked version is still there to read");
 });

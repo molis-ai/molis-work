@@ -324,7 +324,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   // 1. Register a CLI-only service (no token, no ready OAuth) and verify offerProjectAutomation never puts CLI-only or MCP-only services onto a proactive card.
   const registry = await homeIntegrationRegistry(fixture.home);
   const attached = await registry.attach({
-    plugin_uuid: "com.example.clionly",
+    plugin_uuid: "a7d2b72b-0aed-4273-9b68-82bb9fe11e8d",
     version: "1.0.0",
     name: "CLI Only Fixture",
     kind: "integration",

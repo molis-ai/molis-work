@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
-export const DECLARATION_PLUGIN_ID = "com.example.declaration-rules";
+export const DECLARATION_PLUGIN_ID = "b442d637-76e3-4d7f-b123-87f99b193c4b";
 
 /**
  * The smallest Manifest that parses, with `parts` laid over it field by field (a part replaces the field it names,

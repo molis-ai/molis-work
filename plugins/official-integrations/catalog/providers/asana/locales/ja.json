@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.asana",
+  "owner": "e13d1e0b-e5de-4316-bf55-485216f244a2",
   "locale": "ja",
   "messages": {
     "asana.connection.auth-help": "Asana PAT を入力してください。あなたに割り当てられた未完了タスクを取得します。",

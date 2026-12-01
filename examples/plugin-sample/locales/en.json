@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "com.example.notes",
+  "owner": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
   "locale": "en",
   "messages": {
     "notes.action.read-note.description": "Read the current text, revision, and links of a sample note",

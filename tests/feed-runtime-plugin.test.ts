@@ -101,7 +101,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"] });
   const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
   const goals = new Set(known);
-  return { manifest: { plugin_uuid: "io.molis.work.goals", name: "Goals (test)", version: "1.0.0", kind: "app",
+  return { manifest: { plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", name: "Goals (test)", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture-goals" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },
@@ -169,7 +169,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   const started = await running.start([{ definition: feedDefinition, trust },
     ...(options.goals ? [{ definition: goalsStandIn(options.goals, goalsAsked), trust }] : [])]);
   // Which plugin the Runtime starts first is its own business; that each one runs is the fixture's.
-  assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid, ...(options.goals ? ["io.molis.work.goals"] : [])].sort(), JSON.stringify(started));
+  assert.deepEqual([...started.running].sort(), [feedManifest.plugin_uuid, ...(options.goals ? ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"] : [])].sort(), JSON.stringify(started));
   const count = (sql: string, ...parameters: unknown[]) => (store.db.prepare(sql).get(...parameters as never[]) as { n: number }).n;
   const installId = () => running.runtime.list().find(record => record.plugin_id === feedManifest.plugin_uuid)!.install_id;
   // The bodies the platform keeps are this fixture Home's, sealed with its own key; never the Home the test process would resolve to by default.
@@ -446,7 +446,7 @@ test("D0117 RAC-518 deleting a source with its local history gives its bodies an
   assert.ok(pullRecords(f) > 0, "the pull left its search record");
   // D0117: seed both payload revisions and a different source, then exercise the real delete action.
   const signals = new SignalsModule(fromProjectConnection(f.store.db));
-  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "io.example.history", version: "1.0.0" }, provenance: {} };
+  const draft = { project_id: DEMO_PROJECT_ID, source_id: f.sourceId, provider_dedupe_id: "history-probe", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history-probe", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c", version: "1.0.0" }, provenance: {} };
   const signal = signals.commands.submitDraft(draft).signal;
   signals.commands.submitDraft({ ...draft, payload: { title: "second" } });
   const other = signals.commands.submitDraft({ ...draft, source_id: "other-source" }).signal;
@@ -901,8 +901,8 @@ test("RAC-507 feed.goals.context reads the Goal as the caller, then the item the
   const ledger = createContextLedger(f.store.db, { authorize: () => true, initializeSchema: false });
   const scope = { kind: "personal" as const, id: DEMO_PROJECT_ID };
   for (const id of [linked, newer]) {
-    ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${id}`, type: "feed.goal", source: { module: "plugins", plugin_id: "io.molis.work.feed", object_type: "feed_item", id, version: null, scope },
-      target: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "goal-1", version: null, scope }, cause: "feed.link_goal" });
+    ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${id}`, type: "feed.goal", source: { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id, version: null, scope },
+      target: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-1", version: null, scope }, cause: "feed.link_goal" });
   }
   f.store.db.prepare("UPDATE feed_items SET updated_at = ? WHERE item_id = ?").run("2099-01-01T00:00:00.000Z", newer);
   const ask = (input: { goal_id: string; item_id?: string }, permissions: readonly string[] = [...BODIES, "goals:read"]) =>
@@ -916,8 +916,8 @@ test("RAC-507 feed.goals.context reads the Goal as the caller, then the item the
   // The links are read live and the content is the owner's at the time of the call: a relinked item leaves, an edited one reads as edited, a removed edge ends the link.
   f.store.db.prepare("UPDATE feed_items SET title = ? WHERE item_id = ?").run("T newer, edited", newer);
   assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /标题：T newer, edited/);
-  ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${newer}`, type: "feed.goal", source: { module: "plugins", plugin_id: "io.molis.work.feed", object_type: "feed_item", id: newer, version: null, scope },
-    target: { module: "plugins", plugin_id: "io.molis.work.goals", object_type: "goal", id: "goal-other", version: null, scope }, cause: "feed.relink" });
+  ledger.commands.put({ actor_id: FEED_PLUGIN_ID, scope }, { key: `${FEED_PLUGIN_ID}:feed.goal:${newer}`, type: "feed.goal", source: { module: "plugins", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", object_type: "feed_item", id: newer, version: null, scope },
+    target: { module: "plugins", plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", object_type: "goal", id: "goal-other", version: null, scope }, cause: "feed.relink" });
   assert.match((await ask({ goal_id: "goal-1" }))!.source_context, /标题：T linked/, "the relinked item no longer answers for this Goal");
   ledger.commands.remove({ actor_id: FEED_PLUGIN_ID, scope }, `${FEED_PLUGIN_ID}:feed.goal:${linked}`, "feed.item_deleted");
   assert.equal(await ask({ goal_id: "goal-1" }), null, "with no live link there is nothing to give");
@@ -1174,7 +1174,7 @@ test("RAC-1025 the Runtime Feed's Manifest asks for one slot per service the pla
 
 // RAC-1027 .. RAC-1028 (4e-2e; provisional numbers): the platform's notifications reach a Runtime Feed as the platform's own delivery, in one commit.
 const RECEIVER = declaredNotificationReceivers([feedManifest])[0]!;
-const SENDER = "com.example.sender";
+const SENDER = "7d418963-cccf-4266-9875-c361543d8e29";
 const delivery = (key: string, sender = SENDER) => ({ notification_id: `n-${key}`, sender_plugin_id: sender, sender_name: "Sender", sender_install_id: "install-1", sender_generation: "g1",
   key, title: `Title ${key}`, summary: "A summary", body: `Body of ${key}`, open_plugin_id: sender, created_at: "2026-10-26T12:00:00.000Z" });
 /** The platform's notification service as a caller: the workflow audience under its own identity, holding what the receiving action declares. */
@@ -1201,7 +1201,7 @@ test("RAC-1027 a Runtime Feed takes the platform's notification as one write: th
   assert.equal(second.created, true);
   assert.deepEqual([f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", `plugin-notifications:${SENDER}`), f.count("SELECT count(*) AS n FROM feed_sources WHERE kind = 'plugin'")], [2, 1]);
   // Another sender has a source of its own.
-  await receive("one", "com.example.other");
+  await receive("one", "ec816a07-64a6-4a90-a5d1-0df59fc85458");
   assert.equal(f.count("SELECT count(*) AS n FROM feed_sources WHERE kind = 'plugin'"), 2);
 });
 
@@ -1221,13 +1221,13 @@ test("RAC-1027 only the platform's notification service delivers: a person, a wo
 test("RAC-1028 a notification delivered by a caller who is revoked at any point is all there or not there: the source, the item and the Inbox entry together", async t => {
   const f = await platform(t);
   const probe = platformCaller();
-  await f.client.invoke(probe.context, RECEIVER.reference, delivery("probe", "com.example.probe"));
+  await f.client.invoke(probe.context, RECEIVER.reference, delivery("probe", "65b41545-0e29-478d-833b-1c2d053ba665"));
   const asked = probe.checks();
   assert.ok(asked >= 2, "a delivery asks its caller more than once: " + asked);
   // A later delivery asks a few more times than the first (the Inbox has more in it), so the sweep covers a good way past what the probe asked.
   let cutOff = 0, committedFirst = 0;
   for (let from = 1; from <= asked * 2; from += 1) {
-    const sender = `com.example.sweep${from}`, source = `plugin-notifications:${sender}`;
+    const sender = `44489f94-5dcd-4bd2-b55b-11ba5a1106bf${from}`, source = `plugin-notifications:${sender}`;
     const outcome = await f.client.invoke(platformCaller(from).context, RECEIVER.reference, delivery(`sweep-${from}`, sender)).then(() => "done" as const, () => "refused" as const);
     const parts = [f.count("SELECT count(*) AS n FROM feed_sources WHERE source_id = ?", source), f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", source),
       f.count("SELECT count(*) AS n FROM attention_entries WHERE subject_type = 'feed_item' AND subject_id IN (SELECT item_id FROM feed_items WHERE source_id = ?)", source)];

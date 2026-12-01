@@ -19,7 +19,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 // specs/archive/repository-anti-corruption PG-036 (C8-3): the Assistant carries a work in any plugin that publishes the work-executor protocol,
 // found by the roles' types and kept by the plugin's id. These tests speak the protocol with a plugin that is not Coding.
 
-const PLUGIN = "com.example.fixture-agent", KIND = "fixture_session", MODES = EXECUTOR_MODES;
+const PLUGIN = "ee15f276-2976-4326-b3cc-91b03be09a8e", KIND = "fixture_session", MODES = EXECUTOR_MODES;
 type Session = { mode: string | null; runs: AgentRunView[] };
 type Input = Record<string, unknown>;
 type Call = { role: WorkExecutorRole; input: Input };
@@ -86,15 +86,15 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
     title: "Start", description: "Start a round", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
     subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   let current = true, writes = 0;
-  actions.registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [definition],
+  actions.registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [definition],
     handlers: [{ ...definition, async handle(context) { await context.beforeEffect(); writes++; return {}; } }] });
   const seen: Array<{ reference: unknown; permissions: unknown }> = [];
   const caller: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", permissions: ["fixture:write"],
     assert_authority_current: (reference, permissions) => { seen.push({ reference, permissions }); } };
   // The control the Assistant hands its executor for a follow-up's round, joined to the person's checks the way the Host's client joins it.
   const live = () => { if (!current) throw new Error("Follow-up removed"); };
-  const reference = { capability_id: definition.capability_id, version: 1, provider_id: "fixture.agent" };
-  const pending = bindActionClient(actions, () => caller).invoke({ ...definition, provider_id: "fixture.agent" }, {}, { beforeEffect: async () => live(), assert_authority_current: live });
+  const reference = { capability_id: definition.capability_id, version: 1, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
+  const pending = bindActionClient(actions, () => caller).invoke({ ...definition, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" }, {}, { beforeEffect: async () => live(), assert_authority_current: live });
   try { await entered.promise; current = false; release.resolve(); await assert.rejects(pending, /Follow-up removed/); }
   finally { release.resolve(); }
   assert.equal(writes, 0);
@@ -104,7 +104,7 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
 });
 
 test("RAC-430 the executors on offer are the providers that publish all six protocol roles, read from their own state; one short of a role is not offered", async () => {
-  const whole = fakeExecutor(), partial = fakeExecutor("com.example.partial", "partial_session");
+  const whole = fakeExecutor(), partial = fakeExecutor("a580508c-eebf-4c2a-a8f5-218b0320ee5c", "partial_session");
   partial.views.splice(partial.views.findIndex(view => view.capability_id.endsWith(".run.control")), 1);
   const { service, caller } = fixture([whole, partial]);
   const offers = await service.dispatcher.executors(caller);
@@ -115,7 +115,7 @@ test("RAC-430 the executors on offer are the providers that publish all six prot
 });
 
 test("RAC-431 a work is kept with its plugin by id: it goes on in that plugin, and is refused, not moved to another, once the plugin no longer offers the protocol", async () => {
-  const first = fakeExecutor(), other = fakeExecutor("com.example.other-agent", "other_session");
+  const first = fakeExecutor(), other = fakeExecutor("19e0b2be-d028-4e05-bfbf-bc4d17db3ce5", "other_session");
   const { service, caller, plugin, project } = fixture([first, other]);
   const sent = await service.send({ executor: plugin, scope: project, text: "加一个 subtract 函数", request_id: randomUUID() }, caller);
   assert.equal((sent.work.executor as { plugin_id: string }).plugin_id, PLUGIN);
@@ -130,7 +130,7 @@ test("RAC-431 a work is kept with its plugin by id: it goes on in that plugin, a
 
 test("RAC-432 a new work names its executor by plugin id; an id nobody offers is refused before a work is made", async () => {
   const { service, store, caller, project } = fixture();
-  await assert.rejects(inAssistantPage("zh", () => service.send({ executor: { kind: "plugin", plugin_id: "com.example.nobody" }, scope: project, text: "做点什么", request_id: randomUUID() }, caller)),
+  await assert.rejects(inAssistantPage("zh", () => service.send({ executor: { kind: "plugin", plugin_id: "72006b2b-45aa-4e05-bb69-65127b280558" }, scope: project, text: "做点什么", request_id: randomUUID() }, caller)),
     (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable");
   assert.equal(store.list("web-user").length, 0, "no work was left behind");
   await assert.rejects(service.send({ executor: { kind: "plugin" } as never, scope: project, text: "做点什么", request_id: randomUUID() }, caller), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
@@ -340,7 +340,7 @@ test("handing a work to a plugin carries what its documents say now, read from t
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
   const reader = defineSubjectContextAction("pages.subject.read", 1, "pages_document", "Pages", ["pages:read"]);
-  const view: ActionView = { capability_id: reader.capability_id, version: reader.version, operation: reader.operation, provider: { provider_id: "io.molis.work.pages", kind: "plugin", title: "Pages" },
+  const view: ActionView = { capability_id: reader.capability_id, version: reader.version, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };
   const pages = { discover: async () => [view], invoke: async (_reference: unknown, input: unknown) => {
     assert.deepEqual(input, { subject_id: "doc-1" });

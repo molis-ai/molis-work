@@ -85,10 +85,10 @@ function registration(
     artifact_id: "artifact-report",
     version: 1,
     actor_id: "user-a",
-    artifact_type_id: "io.example.report",
+    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2",
     schema_version: 1,
     producer: {
-      plugin_id: "io.example.writer",
+      plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
       plugin_version: "1.0.0",
       binding_signature: "publisher-signature-a",
     },
@@ -167,7 +167,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     const thirdInput = registration({
       version: 3,
       producer: {
-        plugin_id: "io.example.writer",
+        plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
         plugin_version: "2.0.0",
         binding_signature: "publisher-signature-a",
       },
@@ -199,7 +199,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       () => module.commands.registerVersion(registration({
         version: 4,
         producer: {
-          plugin_id: "io.example.writer",
+          plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
           plugin_version: "3.0.0",
           binding_signature: "different-binding-signature",
         },
@@ -218,7 +218,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
       { artifact_id: "artifact-report", version: 3 },
-      [{ artifact_type_id: "io.example.report", schema_version: 1 }],
+      [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).consumable, true);
 
     expectCode(
@@ -242,7 +242,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
       { artifact_id: "artifact-report", version: 3 },
-      [{ artifact_type_id: "io.example.report", schema_version: 1 }],
+      [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).reason, "artifact_unavailable");
     const replayAfterAvailabilityChange = module.commands.registerVersion(thirdInput);
     assert.equal(replayAfterAvailabilityChange.replayed, true);
@@ -258,7 +258,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
     assert.equal(module.query.consumptionCompatibility(
       "board-artifacts",
       { artifact_id: "artifact-report", version: 1 },
-      [{ artifact_type_id: "io.example.report", schema_version: 1 }],
+      [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).reason, "artifact_archived");
   } finally {
     db.close();
@@ -364,8 +364,8 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
 test("D0264: filtered artifact pages retain later matches and stable ties without truncating complete callers", () => {
   const { db, module } = createHarness(() => "2026-11-08T00:00:00.000Z");
   try {
-    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `page-${String(n).padStart(3, "0")}`, artifact_type_id: n % 2 ? "io.example.other" : "io.example.report" }));
-    const filter = { artifact_type_id: "io.example.report", schema_version: 1, lifecycle_state: "active" as const };
+    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `page-${String(n).padStart(3, "0")}`, artifact_type_id: n % 2 ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "d91a8c21-a846-4afb-8463-25cf375569c2" }));
+    const filter = { artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, lifecycle_state: "active" as const };
     const first = module.query.listArtifacts("board-artifacts", { ...filter, limit: 200, offset: 0 });
     const next = module.query.listArtifacts("board-artifacts", { ...filter, limit: 200, offset: 200 });
     assert.deepEqual([first.length, next.length], [200, 3]);
@@ -384,12 +384,12 @@ test("D0264 listConsumable reads bounded declared pages and preserves artifact p
   try {
     db.exec(PROCESS_ITEMS_SCHEMA_SQL);
     const process = new artifactsPackage.ProcessItemsModule({ db, appendEvent: () => 0, eventCursor: () => 0 });
-    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "io.example.unrelated", content: { kind: "inline", payload: { content: "unselected body".repeat(100) } } }));
+    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36", content: { kind: "inline", payload: { content: "unselected body".repeat(100) } } }));
     for (let n = 0; n < 205; n++) {
       module.commands.registerVersion(registration({ artifact_id: `wanted-artifact-${n}` }));
       process.commands.registerVersion(registration({ artifact_id: `wanted-process-${n}` }));
     }
-    module.commands.registerVersion(registration({ artifact_id: "shadowed", artifact_type_id: "io.example.unrelated" }));
+    module.commands.registerVersion(registration({ artifact_id: "shadowed", artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36" }));
     process.commands.registerVersion(registration({ artifact_id: "shadowed" }));
     process.commands.registerVersion(registration({ artifact_id: "foreign-personal", actor_id: "someone-else" }));
     let loaded = 0, bodiesByReference = 0;
@@ -399,10 +399,10 @@ test("D0264 listConsumable reads bounded declared pages and preserves artifact p
       const get = query.getArtifactVersion.bind(query);
       t.mock.method(query, "getArtifactVersion", (...args) => { bodiesByReference++; return get(...args); });
     }
-    const manifest = { plugin_id: "io.example.reader", version: "1.0.0", name: "Reader", kind: "app" as const,
+    const manifest = { plugin_id: "7d94b64d-2cd3-4793-935f-8105c89e4556", version: "1.0.0", name: "Reader", kind: "app" as const,
       publisher: { publisher_id: "example", signature: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
-      artifacts: { produces: [], consumes: [{ artifact_type_id: "io.example.report", schema_version: 1 }] }, process_items: { produces: [], consumes: [{ artifact_type_id: "io.example.report", schema_version: 1 }] } };
+      artifacts: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] }, process_items: { produces: [], consumes: [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }] } };
     const operations = artifactsPackage.createPluginArtifactOperations({ api: module, process, manifest, project_id: "board-artifacts", actor_id: "user-a", authorize() {}, assertCallerCurrent() {}, assertInput: assertActionInput });
     const listed = operations.client.listConsumable();
     assert.deepEqual([listed.filter(item => item.kind === "artifact").length, listed.filter(item => item.kind === "process_item").length], [205, 205]);

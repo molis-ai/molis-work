@@ -14,7 +14,7 @@ import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
-export const SCHEDULE_PLUGIN_ID = "io.molis.work.schedule";
+export const SCHEDULE_PLUGIN_ID = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 /** What the project database stores for this Plugin. */
 export const SCHEDULE_PROJECT_PLUGIN_ID = "schedule";
 

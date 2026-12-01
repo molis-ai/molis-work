@@ -39,8 +39,8 @@ function openProject() {
   createContextLedgerSchema(db);
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-26T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "io.example.report", schema_version: 1,
-    producer: { plugin_id: "io.example.producer", plugin_version: "1.0.0", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
+  artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", plugin_version: "1.0.0", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
     content: { kind: "inline", payload: { title: "季度计划", content: "平台提供方" } } });
   return { db, artifacts };
 }

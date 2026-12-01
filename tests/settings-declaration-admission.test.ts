@@ -10,11 +10,12 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginRuntimeReleaseArtifact, SqlitePluginRuntimeReleaseArtifactRepository, UNSIGNED_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { bindActionHandler, defineSettingsActions, parsePluginManifest, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 function definition(name: string, key: string, options: {
   next?: true; link?: string; start?(): Promise<void>; preflight?(): Promise<void>;
 } = {}): PluginDefinition {
-  const plugin_id = `com.example.admission.${name}`;
+  const plugin_id = testPluginUuid(`com.example.admission.${name}`);
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
   return {

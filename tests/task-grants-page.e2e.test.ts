@@ -11,7 +11,7 @@ import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
-const SCHEDULE = "io.molis.work.schedule";
+const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
 type Sent = { mode: string; plugin_install_id?: string; key?: string; cursor?: string | null; expected_revision?: string; categories?: Array<{ provider_id: string; group_id?: string; confirm?: true }> };
 
 /**
@@ -196,8 +196,8 @@ const EVIL = `唯一的任务<img src=x onerror="window.tgpRan=1">"'&`;
  */
 const ANSWER = String.raw`(() => {
   const cat = (provider_id, group_id, title, description) => ({ provider_id, ...(group_id ? { group_id } : {}), title, description });
-  const todo = cat("plugin.todo", null, "待办", "标题、截止日期和是否完成"), notes = cat("plugin.notes", "pages", "笔记", "这个项目里页面的标题和正文");
-  const inbox = cat("plugin.inbox", null, "收件箱", "发件人、主题和开头几行"), gone = cat("plugin.feed", null, "订阅", "关注来源的标题和摘要");
+  const todo = cat("c119bf15-965b-4e08-9a7d-74d7975eb0e0", null, "待办", "标题、截止日期和是否完成"), notes = cat("5932cdc4-e361-4e81-9663-eca1b8dc9ba7", "pages", "笔记", "这个项目里页面的标题和正文");
+  const inbox = cat("578f8534-21ca-4035-86c6-c789f72cbfa4", null, "收件箱", "发件人、主题和开头几行"), gone = cat("921e6bc3-a4f0-45fd-b5bf-a3933c62761f", null, "订阅", "关注来源的标题和摘要");
   const state = (category, status) => ({ ...category, status });
   window.tgpSubjects = [
     { plugin_install_id: "install-a", key: "morning", revision: "r1", categories: [state(todo, "granted"), state(notes, "needs_confirmation"), state(inbox, "unavailable"), state(gone, "removed")] },
@@ -209,8 +209,8 @@ const ANSWER = String.raw`(() => {
   let page = 0;
   return body => {
     if (body.mode === "list") return { body: { categories: [todo, notes], subjects: window.tgpSubjects, installations: [
-      { plugin_install_id: "install-a", plugin_id: "io.molis.work.schedule", name: "日程", titled: true }, { plugin_install_id: "install-b", plugin_id: "io.molis.work.example", name: "示例", titled: true },
-      { plugin_install_id: "install-c", plugin_id: "io.molis.work.single", name: "单个", titled: true }, { plugin_install_id: "install-d", plugin_id: "io.molis.work.endless", name: "无尽", titled: true }] } };
+      { plugin_install_id: "install-a", plugin_id: "4bf2ba62-9fbf-4992-afb8-a439d8224336", name: "日程", titled: true }, { plugin_install_id: "install-b", plugin_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20", name: "示例", titled: true },
+      { plugin_install_id: "install-c", plugin_id: "b8adfdae-940d-425f-9404-fa6c87184777", name: "单个", titled: true }, { plugin_install_id: "install-d", plugin_id: "5a467f1a-bd32-4ac0-8d5e-fd56c855efef", name: "无尽", titled: true }] } };
     if (body.mode === "titles" && body.plugin_install_id === "install-b") return { status: 503, body: { code: "actions.unavailable", error: "暂时不可用" } };
     if (body.mode === "titles" && body.plugin_install_id === "install-c") return { body: { entries: [{ key: "solo", title: ${JSON.stringify(EVIL)}, open: { surface: "single", id: "solo" } }], next_cursor: "more" } };
     if (body.mode === "titles" && body.plugin_install_id === "install-d") { page += 1; return { body: { entries: [{ key: "other-" + page, title: "别的", open: { surface: "endless", id: "other" } }], next_cursor: "d" + page } }; }
@@ -255,7 +255,7 @@ test("TGA-25 TGA-26 a category in each state has its own action, sent with the r
     return { text: strong.textContent, tooltip: strong.title, label: card.querySelector("header a").getAttribute("aria-label"), parts: [...card.querySelector("header").querySelectorAll("*")].map(part => part.tagName),
       images: document.querySelector("[data-task-grants-list]").querySelectorAll("img").length, ran: window.tgpRan === 1 }; })()`);
   assert.deepEqual(solo, { text: EVIL, tooltip: EVIL, label: "打开 · " + EVIL, parts: ["STRONG", "SPAN", "A", "BUTTON"], images: 0, ran: false }, "a provider's markup is shown as its words");
-  assert.deepEqual(await p.rows("install-a\nmorning"), [["plugin.todo\n", "granted"], ["plugin.notes\npages", "needs_confirmation"], ["plugin.inbox\n", "unavailable"], ["plugin.feed\n", "removed"]].map(([name, status]) => ({ name, status })));
+  assert.deepEqual(await p.rows("install-a\nmorning"), [["c119bf15-965b-4e08-9a7d-74d7975eb0e0\n", "granted"], ["5932cdc4-e361-4e81-9663-eca1b8dc9ba7\npages", "needs_confirmation"], ["578f8534-21ca-4035-86c6-c789f72cbfa4\n", "unavailable"], ["921e6bc3-a4f0-45fd-b5bf-a3933c62761f\n", "removed"]].map(([name, status]) => ({ name, status })));
   const acts = await browser.evaluate<string[][]>(`[...(${p.task("install-a\nmorning")}).querySelectorAll("[data-task-grants-row]")].map(row => [...row.querySelectorAll("[data-task-grants-act]")].map(button => button.dataset.taskGrantsAct))`);
   assert.deepEqual(acts, [["off"], ["allow", "off"], ["off"], ["remove"]], "允许 only where there is more to allow, 移除 only where it is no longer offered");
   // The rows are the area's own (task-grants-area.ts `taskGrantRowHtml`): the same row class and the same note for each state.
@@ -265,17 +265,17 @@ test("TGA-25 TGA-26 a category in each state has its own action, sent with the r
 
   // TGA-25: 允许 is the task's categories as read, this one with confirm; the others, the removed one by its provider alone, as they are.
   const mark = (await p.sent()).length;
-  await p.pressIn(p.row("install-a\nmorning", "plugin.notes\npages"), "[data-task-grants-act=allow]");
-  await browser.waitFor(`(${p.row("install-a\nmorning", "plugin.notes\npages")})?.dataset.status === "granted"`);
+  await p.pressIn(p.row("install-a\nmorning", "5932cdc4-e361-4e81-9663-eca1b8dc9ba7\npages"), "[data-task-grants-act=allow]");
+  await browser.waitFor(`(${p.row("install-a\nmorning", "5932cdc4-e361-4e81-9663-eca1b8dc9ba7\npages")})?.dataset.status === "granted"`);
   assert.deepEqual((await p.sent()).slice(mark), [{ mode: "set", plugin_install_id: "install-a", key: "morning", expected_revision: "r1",
-    categories: [{ provider_id: "plugin.todo" }, { provider_id: "plugin.notes", group_id: "pages", confirm: true }, { provider_id: "plugin.inbox" }, { provider_id: "plugin.feed" }] }]);
+    categories: [{ provider_id: "c119bf15-965b-4e08-9a7d-74d7975eb0e0" }, { provider_id: "5932cdc4-e361-4e81-9663-eca1b8dc9ba7", group_id: "pages", confirm: true }, { provider_id: "578f8534-21ca-4035-86c6-c789f72cbfa4" }, { provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f" }] }]);
   assert.equal(await p.toast(), "已允许 笔记 的新读取能力；不想要可以撤回这一类", "what it did, in the page's own words: there is no switch here to point to");
   // 移除 takes the removed one off and keeps the rest as they are now, with the revision the answer gave.
   const mark2 = (await p.sent()).length;
-  await p.pressIn(p.row("install-a\nmorning", "plugin.feed\n"), "[data-task-grants-act=remove]");
-  await browser.waitFor(`!(${p.row("install-a\nmorning", "plugin.feed\n")})`);
+  await p.pressIn(p.row("install-a\nmorning", "921e6bc3-a4f0-45fd-b5bf-a3933c62761f\n"), "[data-task-grants-act=remove]");
+  await browser.waitFor(`!(${p.row("install-a\nmorning", "921e6bc3-a4f0-45fd-b5bf-a3933c62761f\n")})`);
   assert.deepEqual((await p.sent()).slice(mark2), [{ mode: "set", plugin_install_id: "install-a", key: "morning", expected_revision: "r1+",
-    categories: [{ provider_id: "plugin.todo" }, { provider_id: "plugin.notes", group_id: "pages" }, { provider_id: "plugin.inbox" }] }]);
+    categories: [{ provider_id: "c119bf15-965b-4e08-9a7d-74d7975eb0e0" }, { provider_id: "5932cdc4-e361-4e81-9663-eca1b8dc9ba7", group_id: "pages" }, { provider_id: "578f8534-21ca-4035-86c6-c789f72cbfa4" }] }]);
   assert.match(await p.toast(), /已移除/u);
 
   // The page in English, dark, and at three widths: rows stay one line, buttons keep their bounds.
@@ -300,9 +300,9 @@ test("TGA-25 TGA-26 a category in each state has its own action, sent with the r
   // (The page was read again for English, so the task is as first answered.)
   await browser.setViewport(1440, 960);
   const mark3 = (await p.sent()).length;
-  await p.pressIn(p.row("install-a\nmorning", "plugin.inbox\n"), "[data-task-grants-act=off]");
-  await browser.waitFor(`!(${p.row("install-a\nmorning", "plugin.inbox\n")})`);
+  await p.pressIn(p.row("install-a\nmorning", "578f8534-21ca-4035-86c6-c789f72cbfa4\n"), "[data-task-grants-act=off]");
+  await browser.waitFor(`!(${p.row("install-a\nmorning", "578f8534-21ca-4035-86c6-c789f72cbfa4\n")})`);
   assert.deepEqual((await p.sent()).slice(mark3), [{ mode: "set", plugin_install_id: "install-a", key: "morning", expected_revision: "r1",
-    categories: [{ provider_id: "plugin.todo" }, { provider_id: "plugin.notes", group_id: "pages" }, { provider_id: "plugin.feed" }] }]);
+    categories: [{ provider_id: "c119bf15-965b-4e08-9a7d-74d7975eb0e0" }, { provider_id: "5932cdc4-e361-4e81-9663-eca1b8dc9ba7", group_id: "pages" }, { provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f" }] }]);
   assert.equal(await p.toast(), "收件箱 withdrawn; to read it again, turn it on in the task’s “Data it can read”");
 });

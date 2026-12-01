@@ -19,7 +19,7 @@ import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 
 const IMAGES = { store_name: "notes", read_permission: "notes:read", write_permission: "notes:write", generate_permission: "notes:generate" };
 const manifest = (extra: Record<string, unknown>, permissions = ["storage:private", "model:invoke", "notes:read", "notes:write", "notes:generate"]) => ({
-  plugin_id: "io.molis.work.notes-probe", version: "0.1.0", name: "Notes", kind: "native",
+  plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
   publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的设置" })),
   capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
@@ -52,8 +52,8 @@ test("RAC-311 the Manifest's image_generation declares its store, names and the 
 
 test("RAC-312 Images' image connections are its own Manifest's declaration and no registration names them", () => {
   const find = (id: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === id)!;
-  assert.equal(find("io.molis.work.images").manifest.image_generation, IMAGES_IMAGE_GENERATION);
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_uuid), ["io.molis.work.images"]);
+  assert.equal(find("9be7b865-e8f0-45b5-9a69-56d79237ad94").manifest.image_generation, IMAGES_IMAGE_GENERATION);
+  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_uuid), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
   for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.runtime ?? {}), false, `${entry.manifest.plugin_uuid}: runtime.image_generation`);
 });
 

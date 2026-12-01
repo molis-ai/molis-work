@@ -16,7 +16,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // declares. A plugin that ships with the Host holds them at every start and every build it follows, whatever its record or its start
 // entry says; a fresh install of any other plugin holds them too, and the Runtime's own grant() is the only way to narrow one.
 
-const PLUGIN_ID = "com.example.bundled-grants";
+const PLUGIN_ID = "12e73bbe-3d48-453a-a618-0f63331bafd7";
 const CORE = { permission: "grants:core", reason: "插件没有它就不能运行" } as const;
 const EXTRA = { permission: "grants:extra", reason: "插件的一部分功能要用它" } as const;
 const NEWER = { permission: "grants:newer", reason: "只有新构建声明的能力" } as const;

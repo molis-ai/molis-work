@@ -14,6 +14,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const ROOT = new URL("../", import.meta.url);
 const OPTIONS = DECLARED_RULE_OPTIONS, rule = declaredRule, scene = declaredScene, registration = declaredRegistration;
@@ -51,7 +52,7 @@ test("RAC-484 a Home no scene has been registered into has no rule, and a starte
 test("RAC-485 a rule an installed plugin's scene declares is written like a shipped one, with its own words and options", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   const registry = home.host.actionRegistry();
-  const dispose = registry.registerProvider(registration("com.example.installed", [scene("example.pick", rule("example_pick_next"))]));
+  const dispose = registry.registerProvider(registration("9c02db83-9fd2-4388-bb7c-330a04f47e14", [scene("example.pick", rule("example_pick_next"))]));
   try {
     const written = withFunctionsService(home.home, service => service.getByKey("example_pick_next"), OPTIONS);
     assert.ok(written, "the installed plugin's rule is in the library");
@@ -66,21 +67,21 @@ test("RAC-485 a rule an installed plugin's scene declares is written like a ship
 test("RAC-486 a rule key belongs to the plugin that declared it first: another plugin declaring it is refused, with nothing registered or written", async t => {
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   const registry = home.host.actionRegistry();
-  const first = registry.registerProvider(registration("com.example.first", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
+  const first = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
   const before = withFunctionsService(home.home, service => service.getByKey("example_shared"), OPTIONS)!;
   try {
     for (const [plugin, name] of [["second", "后声明的"], ["third", "第三个声明的"]] as const) {
-      assert.throws(() => registry.registerProvider(registration(`com.example.${plugin}`, [scene(`example.${plugin}`, rule("example_shared", { name, instructions: "另一套说明" }))])),
+      assert.throws(() => registry.registerProvider(registration(testPluginUuid(`com.example.${plugin}`), [scene(`example.${plugin}`, rule("example_shared", { name, instructions: "另一套说明" }))])),
         (error: { code?: string }) => error.code === "functions.rule_key_taken", `${plugin} is refused`);
     }
     const kept = withFunctionsService(home.home, service => service.list().filter(record => record.function_key === "example_shared"), OPTIONS);
     assert.equal(kept.length, 1);
     assert.deepEqual(kept[0], before, "the stored rule is untouched");
-    assert.equal(kept[0]!.id, "declared:com.example.first:example_shared", "the row names who declared it");
+    assert.equal(kept[0]!.id, "declared:e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2:example_shared", "the row names who declared it");
     assert.equal(kept[0]!.scene_id, "example.first");
     // The declarer registering again (its provider restarted) is no conflict.
     first();
-    const again = registry.registerProvider(registration("com.example.first", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
+    const again = registry.registerProvider(registration("e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2", [scene("example.first", rule("example_shared", { name: "先声明的" }))]));
     again();
     assert.deepEqual(withFunctionsService(home.home, service => service.getByKey("example_shared"), OPTIONS), before);
   } finally { first(); }
@@ -91,7 +92,7 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   assert.ok(reserved.includes(SYSTEM_INBOX_NEXT_FUNCTION_KEY));
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
   for (const key of [...reserved, SYSTEM_HOME_DOCK_FUNCTION_KEY]) {
-    assert.throws(() => home.host.actionRegistry().registerProvider(registration("com.example.squatter", [scene("example.squat", rule(key))])),
+    assert.throws(() => home.host.actionRegistry().registerProvider(registration("bdb5479f-0b64-439a-a7c7-76a3e10a82bf", [scene("example.squat", rule(key))])),
       (error: { code?: string }) => error.code === "functions.rule_key_taken", key);
   }
   assert.deepEqual(withFunctionsService(home.home, service => service.list(), OPTIONS), [], "a refused registration writes nothing");
@@ -132,6 +133,6 @@ test("RAC-487 a malformed default rule is refused with the scene, and nothing is
   assert.deepEqual(inspectActionDeclarations([], [scene("example.ok", rule("example_fine"))]), []);
 
   const home = await openTestHome(t, { host: { functions: OPTIONS } });
-  assert.throws(() => home.host.actionRegistry().registerProvider(registration("com.example.bad", [scene("example.bad", bad[0]![1])])));
+  assert.throws(() => home.host.actionRegistry().registerProvider(registration("50cd2840-b5a9-4aa6-abaa-268755bd3892", [scene("example.bad", bad[0]![1])])));
   assert.equal(withFunctionsService(home.home, service => service.getByKey("example_one"), OPTIONS), null);
 });

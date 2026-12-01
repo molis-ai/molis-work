@@ -23,8 +23,8 @@ import {
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 
-const PRODUCER = "com.example.producer";
-const CONSUMER = "com.example.consumer";
+const PRODUCER = "0f5af56e-5d56-4b3e-b4b2-8481f1954201";
+const CONSUMER = "d2d5f1e5-3d4e-492a-9361-fa9eddb79310";
 const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 

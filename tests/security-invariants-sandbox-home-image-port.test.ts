@@ -24,7 +24,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // used it at, and a package can neither be the first to use it nor move it. The broker's half is tests/security-invariants-sandbox-model-image-broker.test.ts; real packages in real
 // processes are the last test below (model settings of a signed package in a project) and tests/security-invariants-connection-card.test.ts (S-91 images).
 
-const PLUGIN = "com.example.imageport", OTHER = "com.example.imageother", INSTALL = "image-port", OTHER_INSTALL = "image-other";
+const PLUGIN = "671e70a3-14c9-4dd3-9705-e1e3fd09b5ce", OTHER = "b49535bf-bb33-4f4a-9f89-d0b4b26868d9", INSTALL = "image-port", OTHER_INSTALL = "image-other";
 const refused = (code: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === code;
 
 test("BL-491 RAC-2631 the derived names are 32 hex digits of the installation id, differ per installation, and no library or ledger row may take them", async t => {

@@ -6,7 +6,7 @@ import { inspectLocaleSet, matchLocale, parseLocalePack, parseStrictJson } from 
 
 // `parseLocalePack` and `inspectLocaleSet`: FSS-46 for the language file, FSS-47's refusal of the old plural, FSS-51 and FSS-70 (specs/font-and-skin-system/spec.md §11).
 
-const OWNER = "com.example.notes";
+const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const file = (fields: object = {}, messages: object = { "notes.main.title": "Notes" }) => JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, locale: "en", messages, ...fields });
 
 function refused<T>(result: UiFileResult<T>, code: string, path?: string) {
@@ -42,7 +42,7 @@ test("FSS-46: unknown fields, a wrong format_version, a bad tag and an oversized
 });
 
 test("FSS-46: a repeated name is refused before JSON.parse could keep the last, with its path, line and column", () => {
-  const source = '{\n  "format_version": 1,\n  "owner": "com.example.notes",\n  "locale": "en",\n  "messages": {\n    "notes.a": "x",\n    "notes.a": "y"\n  }\n}';
+  const source = '{\n  "format_version": 1,\n  "owner": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",\n  "locale": "en",\n  "messages": {\n    "notes.a": "x",\n    "notes.a": "y"\n  }\n}';
   const problem = refused(parseLocalePack(source), "ui.json_repeated_name", '$.messages["notes.a"]');
   assert.equal(problem?.line, 7);
   assert.equal(problem?.column, 5);
@@ -65,7 +65,7 @@ test("FSS-43: a pack's keys start with its owner's name; common is the platform'
   refused(parseLocalePack(file({}, { "common.save": "Save" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { notes: "x" })), "ui.locale_key");
   refused(parseLocalePack(file({}, { [`notes.${"a".repeat(TEXT_REF_LIMITS.key)}`]: "x" })), "ui.locale_key");
-  refused(parseLocalePack(file({ owner: "io.molis.work.common" }, {})), "ui.locale_owner", "$.owner");
+  refused(parseLocalePack(file({ owner: "b10187d7-cc1e-4152-a79b-79281e09f5e9" }, {})), "ui.locale_owner", "$.owner");
   const long = "a".repeat(TEXT_REF_LIMITS.key - 1);
   const problem = refused(parseLocalePack(file({ owner: `io.molis.work.${long}` }, {})), "ui.locale_owner", "$.owner");
   assert.match(problem?.reason ?? "", /最后一段长 119/);
@@ -150,7 +150,7 @@ test("FSS-51 and FSS-70: markup characters block, unless it is a content pack", 
 
 test("FSS-51: no default language, and two owners in one set, block", () => {
   assert.deepEqual(codes([pack("zh", {})]), [{ code: "ui.locale_default_missing", locale: "en", key: null, blocking: true }]);
-  assert.deepEqual(codes([pack("en", {}), pack("zh", {}, "io.molis.work.other")]), [{ code: "ui.locale_owner", locale: "zh", key: null, blocking: true }]);
+  assert.deepEqual(codes([pack("en", {}), pack("zh", {}, "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb")]), [{ code: "ui.locale_owner", locale: "zh", key: null, blocking: true }]);
   assert.equal(inspectLocaleSet([pack("zh", {})], { default: "en", directory: "resources/locales" })[0]?.file, "resources/locales/en.json");
 });
 

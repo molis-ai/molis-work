@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.feishu",
+  "owner": "072ad8de-ad8e-47cc-aed1-c498d7817487",
   "locale": "zh",
   "messages": {
     "feishu.connection.auth-help": "企业自建应用，格式 app_id:app_secret。导入正文需文档只读权限，并将文档共享给应用；知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",

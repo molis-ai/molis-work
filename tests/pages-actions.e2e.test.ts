@@ -37,7 +37,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
   const child = "JSON.parse(document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')||'null')";
   await waitFor(`(${parent})?.object?.id===${JSON.stringify(a.id)}`);
   await evaluate(`(() => {
-    const original=window.fetch.bind(window),path='/projects/${projectId}/api/plugins/io.molis.work.pages/pages/${a.id}';let hold=true;const pending=[];
+    const original=window.fetch.bind(window),path='/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${a.id}';let hold=true;const pending=[];
     window.fetch=(input,init)=>new URL(input instanceof Request?input.url:String(input),location.href).pathname===path&&(init?.method||input.method)==='POST'&&hold
       ?new Promise((resolve,reject)=>pending.push(()=>original(input,init).then(resolve,reject))):original(input,init);
     window.releaseBudgetSaves=async()=>{hold=false;await Promise.all(pending.splice(0).map(run=>run()));};
@@ -50,7 +50,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     const context = await evaluate<{ plugin_id: string; surface_title: string; object: { kind: string; id: string; version: number; title: string }; unsaved: boolean; draft_text: string }>(parent);
     const raw = await pages.evaluate<string>("document.querySelector('[data-pages=workbench]').getAttribute('data-assistant-context')");
     assert.ok(raw.length < 32000);assert.ok(context.draft_text.length < 20000);assert.ok(long.startsWith(context.draft_text));
-    assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "io.molis.work.pages", surface_title: "Pages", object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
+    assert.deepEqual({ ...context, draft_text: undefined }, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", surface_title: "Pages", object: { kind: "pages_document", id: a.id, title: a.title, version: a.version }, unsaved: true, draft_text: undefined });
     assert.deepEqual(await pages.evaluate(child), context, "the actual child publication survives the unchanged parent path");
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent.length"), 44000, "only the excerpt shrinks, never the editor document");
     const oldSize = JSON.stringify({ ...context, draft_text: long.slice(0, 20000) }).length;
@@ -75,11 +75,11 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     })();
     assert.equal(await pages.evaluate(`!!document.querySelector('button[data-page-id="${waiting.id}"]')`), false, "the directory has not read this new document");
     await evaluate(`(() => {
-      const fetchOriginal = window.fetch, path = '/projects/${projectId}/api/plugins/io.molis.work.pages/pages/${waiting.id}';
+      const fetchOriginal = window.fetch, path = '/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}';
       window.pageSelectionRequests = [];
       window.fetch = (input, init) => {
         const pathname = new URL(String(input?.url || input), location.href).pathname, method = init?.method || 'GET';
-        if (pathname.includes('/api/plugins/io.molis.work.pages/pages/')) pageSelectionRequests.push([method, pathname]);
+        if (pathname.includes('/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/')) pageSelectionRequests.push([method, pathname]);
         if (pathname === path && method === 'GET') return fetchOriginal(input, init).then(response => new Promise(resolve => {
           window.releasePendingPage = () => { window.fetch = fetchOriginal; resolve(response); };
         }));
@@ -113,7 +113,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
     await evaluate("releasePendingPage()");
     await waitFor(`(${parent})?.object?.id===${JSON.stringify(waiting.id)}`);
     assert.equal(await pages.evaluate("window.contextBudgetEditor.view.state.doc.textContent"), "读取完成才显示的正文");
-    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/io.molis.work.pages/pages/${waiting.id}`]], "the language switch did not repeat the open or save either document");
+    assert.deepEqual(await evaluate("pageSelectionRequests"), [["GET", `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${waiting.id}`]], "the language switch did not repeat the open or save either document");
     t.diagnostic(JSON.stringify({ originalDraftLength: long.length, oldSerializedLength: oldSize, retainedSerializedLength: raw.length, retainedExcerptLength: context.draft_text.length, originalVersion: a.version, savedVersion, parentId: a.id, homeDirectory }));
   } finally { await evaluate("window.releasePendingPage?.(); window.restoreBudgetFetch()"); }
 });

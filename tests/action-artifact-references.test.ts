@@ -17,7 +17,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 type Part = Record<string, unknown>;
 const ID = DECLARATION_PLUGIN_ID;
 const SEPARATOR = "；";
-const TYPE_ID = "example.note";
+const TYPE_ID = "97e2a094-a1e6-4560-8113-8511a1d57858";
 const KEY = `${TYPE_ID}@1`;
 
 const preview = defineArtifactPreviewAction(`${ID}.preview`, 1, "笔记", []);

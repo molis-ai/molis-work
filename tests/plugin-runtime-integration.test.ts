@@ -310,7 +310,7 @@ function openRuntimeDatabase(directory: string, name: string): SqliteDatabase {
 }
 
 test("J1A-01/02: a current owner crash code persists, revokes the live instance and recovers; driver codes use the fallback", async () => {
-  const pluginId = "io.molis.work.crash-code-probe";
+  const pluginId = "f3211c4b-2374-4604-8058-0efb32482aad";
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
   let live: PluginStartContext | undefined;
   const definition: PluginDefinition = { manifest: probeManifest(pluginId),
@@ -333,9 +333,9 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
 test("a rebuilt runtime activates a persisted running plugin and does not revive crashed or quarantined ones", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-runtime-rebuild-"));
   const databasePath = join(directory, "runtime.sqlite");
-  const healthyId = "io.molis.work.audit.healthy";
-  const crashedId = "io.molis.work.audit.crashed";
-  const quarantinedId = "io.molis.work.audit.quarantined";
+  const healthyId = "86b568db-ff7c-48c0-a904-fd7e78a63dbc";
+  const crashedId = "1c45c866-fb8e-4e7f-b896-4f8fa26507af";
+  const quarantinedId = "ed134fbf-0ae9-4035-a1ed-ec8c0c0924d3";
   let healthyStarts = 0;
   let crashedStarts = 0;
   let quarantinedStarts = 0;
@@ -468,8 +468,8 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
 
 test("a failed reactivation revokes grants, and a cold stop does not activate or spend recovery", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-runtime-reactivate-"));
-  const failingId = "io.molis.work.audit.reactivate";
-  const parkedId = "io.molis.work.audit.parked";
+  const failingId = "5e2e3cd1-1aad-4a83-ab74-27edfb9102be";
+  const parkedId = "2867a40a-f4eb-40af-aa8f-7802da32137a";
   let failingStarts = 0;
   let parkedStarts = 0;
   let parkedStops = 0;
@@ -555,7 +555,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
 });
 
 test("repeated and concurrent start register once, and a stop queued behind start revokes grants", async () => {
-  const pluginId = "io.molis.work.audit.once";
+  const pluginId = "a64d95d8-f41f-4968-a3fe-1750e01030ba";
   let starts = 0;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -609,8 +609,8 @@ test("repeated and concurrent start register once, and a stop queued behind star
 });
 
 test("revoke withdraws enablement until enable, including delivery, routes, and inputs", async () => {
-  const producerId = "io.molis.work.audit.producer";
-  const consumerId = "io.molis.work.audit.consumer";
+  const producerId = "53bcf6a2-565d-4f80-8ef5-20fe1cd19160";
+  const consumerId = "27ae2862-d5b2-4626-b3dd-fe12494c6c56";
   const eventType = `${producerId}.changed`;
   const projectId = "board-revoke";
   const received: unknown[] = [];
@@ -828,7 +828,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
 });
 
 test("a start that finishes after revoke does not become the active instance", async () => {
-  const pluginId = "io.molis.work.audit.late";
+  const pluginId = "e9fcad48-bd69-46d9-869e-a1bba431a6c4";
   let starts = 0;
   let release: () => void = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -884,7 +884,7 @@ test("a start that finishes after revoke does not become the active instance", a
 });
 
 test("ensureStarted that finishes after revoke cannot register an active instance", async () => {
-  const pluginId = "io.molis.work.audit.lazy";
+  const pluginId = "15f60c68-74aa-4f04-a33d-6fa72eadf193";
   let starts = 0;
   let mode: "fail" | "block" | "ok" = "fail";
   let release: () => void = () => {};
@@ -936,7 +936,7 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
 test("PRERR-02: Runtime distinguishes its current refusals from foreign common errors", async () => {
   const failures = [pluginErrors.state_invalid("原始状态拒绝"), pluginErrors.storage_denied("private-store-fixture-detail"), new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" })];
   for (const [index, failure] of failures.entries()) {
-    const pluginId = "com.example.error-boundary-" + index;
+    const pluginId = "90a99d30-5bd9-4330-a23c-916c436c2b29" + index;
     const repository = new MemoryPluginRuntimeRepository();
     const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
     const definition: PluginDefinition = { manifest: probeManifest(pluginId), async start() { throw failure; } };

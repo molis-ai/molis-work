@@ -33,13 +33,13 @@ async function withPluginReporter(t: TestContext, answer: () => unknown, audienc
   const reference = molisWorkHostProjectReference({ databasePath: h.f.project.database_path, projectId: h.f.project.project_id });
   const definition = audiences ? { ...FAKE, action: { ...FAKE.action, audiences } } as typeof FAKE : FAKE;
   let calls = 0;
-  h.f.host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fake.reporter", title: "假上报者", kind: "plugin", plugin_id: CONTENT_PLUGIN_ID,
+  h.f.host.actionRegistry(reference).registerProvider({ provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "假上报者", kind: "plugin", plugin_id: CONTENT_PLUGIN_ID,
     plugin_install_id: installId, project_id: h.f.project.project_id }, definitions: [definition],
     handlers: [{ capability_id: definition.capability_id, version: definition.version, handle: async () => { calls++; return answer(); } }] });
   return { h, installId, calls: () => calls };
 }
-const fakeIssues = (kit: KitCatalog) => kit.issues.filter(row => row.provider_id === "fake.reporter");
-const fakeEntries = (kit: KitCatalog) => kit.entries.filter(row => row.reporter.provider_id === "fake.reporter");
+const fakeIssues = (kit: KitCatalog) => kit.issues.filter(row => row.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3");
+const fakeEntries = (kit: KitCatalog) => kit.entries.filter(row => row.reporter.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3");
 
 test("S-kit-catalog 1: an Agent, a plugin and an MCP client cannot list the kit", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
@@ -77,7 +77,7 @@ test("S-kit-catalog 5: a plugin cannot report a Skill, a tool or a pack header; 
 });
 
 test("S-kit-catalog 6: a plugin's prompt hung under another plugin's role is dropped", { timeout: 120_000 }, async t => {
-  const { h } = await withPluginReporter(t, () => ({ entries: [prompt("p1", { prompt: { use: "agent", edited: false, roles: [{ kind: "plugin", owner_id: "io.molis.work.coding", role_id: "coder" }] } })] }));
+  const { h } = await withPluginReporter(t, () => ({ entries: [prompt("p1", { prompt: { use: "agent", edited: false, roles: [{ kind: "plugin", owner_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", role_id: "coder" }] } })] }));
   const kit = await h.kit();
   assert.deepEqual(fakeEntries(kit), []);
   assert.equal(fakeIssues(kit).length, 1);
@@ -86,7 +86,7 @@ test("S-kit-catalog 6: a plugin's prompt hung under another plugin's role is dro
 test("S-kit-catalog 8: a plugin's 「去处」 into another plugin, the Host's settings or elsewhere is taken off", { timeout: 120_000 }, async t => {
   const { h } = await withPluginReporter(t, () => ({ entries: [
     prompt("own", { manage: { href: `/plugins/${CONTENT_PLUGIN_ID}?tab=prompts`, label: "x" } }),
-    prompt("other", { manage: { href: "/plugins/io.molis.work.coding", label: "x" } }),
+    prompt("other", { manage: { href: "/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8", label: "x" } }),
     prompt("host", { manage: { href: "/settings/prompts", label: "x" } }),
   ] }));
   const kit = await h.kit(), manage = Object.fromEntries(fakeEntries(kit).map(row => [row.name, row.manage?.href ?? null]));
@@ -97,12 +97,12 @@ test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pa
   const { h, installId } = await withPluginReporter(t, () => new Promise(resolve => setTimeout(() => resolve({ entries: [] }), 8_000)));
   const kit = await h.kit(), pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
   assert.equal(pack.state.kind, "unknown");
-  assert.equal(pack.state.kind === "unknown" && pack.state.issues.some(index => kit.issues[index]!.provider_id === "fake.reporter"), true);
+  assert.equal(pack.state.kind === "unknown" && pack.state.issues.some(index => kit.issues[index]!.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3"), true);
   assert.notEqual(kit.packs.find(row => row.pack_id === "system:builtin")!.state.kind, "unknown");
 });
 
 // The gatherer alone, over a directory of named system providers, so each one may be made to overstep (§4.11 #7).
-const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "io.example.one", title: "One", version: "1.0.0", install_id: "i1", publisher_label: "One", trust: "pinned" } as const;
+const PLUGIN_SOURCE = { kind: "plugin", plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", title: "One", version: "1.0.0", install_id: "i1", publisher_label: "One", trust: "pinned" } as const;
 const view = (provider_id: string): ActionView => ({ capability_id: `${provider_id}.kit.report`, version: 1, provider: { provider_id, title: provider_id, kind: "system" },
   action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE }, availability: { available: true } }) as never;
 async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {
@@ -116,12 +116,12 @@ async function gather(answers: Record<string, KitReport>): Promise<KitCatalog> {
 
 test("S-kit-catalog 7: a named system provider that gives a source or pack outside its row, or a pack no header has, is dropped and listed", async () => {
   const skill = (pack: string, source: KitReportedEntry["source"] = PLUGIN_SOURCE) => ({ ...prompt("s"), kind: "skill", skill: {}, source, pack }) as never;
-  const role = (pack: string, source: KitReportedEntry["source"] = PLUGIN_SOURCE) => ({ ...prompt("r"), kind: "role", ref: { kind: "plugin", owner_id: "io.example.one", role_id: "r" }, role: { subagent: false, host_tools: [] }, source, pack }) as never;
+  const role = (pack: string, source: KitReportedEntry["source"] = PLUGIN_SOURCE) => ({ ...prompt("r"), kind: "role", ref: { kind: "plugin", owner_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", role_id: "r" }, role: { subagent: false, host_tools: [] }, source, pack }) as never;
   const mcp = (pack: string) => ({ ...prompt("m"), kind: "mcp", ref: { part: "server", owner: "project", server_id: "m", configuration_version: 1 }, mcp: {}, source: { kind: "mcp_server", owner: "project", server_id: "m", label: "m" }, pack }) as never;
   const cases: Array<[string, KitReportedEntry]> = [
-    ["system.skills", skill("plugin:missing")], ["system.skills", skill("plugin:i1", { ...PLUGIN_SOURCE, plugin_id: "io.example.other" })],
+    ["system.skills", skill("plugin:missing")], ["system.skills", skill("plugin:i1", { ...PLUGIN_SOURCE, plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc" })],
     ["system.skills", skill("plugin:i1", { kind: "runtime", package: "x", version: "1" })],
-    ["system.agent-definitions", role("plugin:missing")], ["system.agent-definitions", role("plugin:i1", { ...PLUGIN_SOURCE, plugin_id: "io.example.other" })],
+    ["system.agent-definitions", role("plugin:missing")], ["system.agent-definitions", role("plugin:i1", { ...PLUGIN_SOURCE, plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc" })],
     ["system.agent-mcp", mcp("plugin:missing")], ["system.connectors", mcp("plugin:missing")],
     ["system.agent-tools", { ...prompt("t"), kind: "tool", source: { kind: "outbound", title: "x" }, pack: "system:builtin" } as never],
     ["system.mcp-access", mcp("system:characters")],
@@ -136,11 +136,11 @@ test("S-kit-catalog 7: a named system provider that gives a source or pack outsi
 test("S-kit-catalog 9: listing the project's MCP reads the library's safe view and never connects, lists, controls or calls", async () => {
   const counted: string[] = [];
   const never = (name: string) => async () => { counted.push(name); throw new Error(`${name} must not run`); };
-  const library = { catalog: async () => [{ owner: { project_id: "p", plugin_id: "io.molis.work.coding" }, server: { id: "srv", version: 2, label: "Docs", enabled: true, transport: "http", timeout_ms: 1000,
+  const library = { catalog: async () => [{ owner: { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, server: { id: "srv", version: 2, label: "Docs", enabled: true, transport: "http", timeout_ms: 1000,
     credential: "none", health: "connected", tools: [{ server: "srv", tool: "search", version: "1", configuration_version: 2, server_label: "Docs", description: "找文档" }], resources: [] } }],
   list: never("list"), save: never("save"), control: never("control"), validate: never("validate"), validateSources: never("validateSources"), tools: never("tools"), call: never("call"),
   live: () => true } as never;
-  const installations = async () => [{ record: { plugin_id: "io.molis.work.coding", install_id: "i9" }, manifest: { name: "Coding" }, scope: "project", readLocalePacks: () => null }] as never;
+  const installations = async () => [{ record: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i9" }, manifest: { name: "Coding" }, scope: "project", readLocalePacks: () => null }] as never;
   const report = await agentMcpKitEntries(library, installations, { actor_id: "web-user", project_id: "p", audience: "user", permissions: [] });
   assert.deepEqual(report.entries.map(entry => [entry.kind === "mcp" && entry.ref.part, entry.pack]), [["server", "plugin:i9"], ["tool", "plugin:i9"]]);
   assert.equal(report.entries[1]?.description, "找文档");

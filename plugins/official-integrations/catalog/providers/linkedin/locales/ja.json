@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.linkedin",
+  "owner": "c7cb76ba-8dfe-4598-aeab-3669224d4b77",
   "locale": "ja",
   "messages": {
     "linkedin.connection.auth-help": "openid と profile を含む LinkedIn OpenID メンバートークンを入力してください。アカウント確認には /v2/userinfo を使います。投稿一覧には Community Management 権限が必要で多くの開発者アプリでは 403 になりますが、userinfo が成功すれば接続は正常です。",

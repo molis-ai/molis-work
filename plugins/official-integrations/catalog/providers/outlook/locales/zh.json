@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.outlook",
+  "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
   "locale": "zh",
   "messages": {
     "outlook.connection.auth-help": "使用 Microsoft Graph 委托令牌，需要 Mail.Read。Outlook / OneDrive / Teams / SharePoint 可共用同一 Graph 令牌（需对应 scope）。",

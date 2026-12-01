@@ -19,9 +19,9 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // reach in process, or `null`, which says it reaches none), and a Host can be given plugins that exist only for a test or a
 // probe (`pluginFixtures`). The services themselves (`services.homeStore`, `services.model`) come in D and E.
 
-const PROBE = "com.example.fixture-probe";
-const SECOND = "com.example.fixture-second";
-const SHIPPED = "io.molis.work.diff";
+const PROBE = "b3184d49-a3d0-416e-9fa8-a4858e3076f6";
+const SECOND = "db095889-db11-4a62-b8fa-bc8dcf85eac6";
+const SHIPPED = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 function hello(id: string): ActionDefinition<Record<string, never>, string> {
@@ -225,7 +225,7 @@ test("a fixture that cannot run the way the Host runs a plugin stops the project
     try {
       // B2R-02: cold reminder discovery keeps working without admitting unsupported project fixtures.
       const declared = existingPartitionPluginHost(home)!.plugins();
-      assert.ok(declared.includes("io.molis.work.todo"));
+      assert.ok(declared.includes("e09bb1cc-e709-492a-a1f8-b27ed89514c8"));
       assert.ok(!declared.includes(SECOND));
       // A sandboxed definition is not a plugin the Host runs itself: assembling the project's plugins refuses it with its reason (W3-06-F-01).
       await assert.rejects(pluginsSeen(sandbox, sandboxed!, PROBE, SECOND, SHIPPED), /沙箱执行/u);

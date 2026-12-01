@@ -15,7 +15,7 @@ import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
  * instance, and the fence no longer re-serializes the copy on every check. The platform's view of a definition is still the Host's
  * object for every identity the Host keyed by it, and a copy of that view is not.
  */
-const ID = "io.molis.work.frozen-manifest-probe";
+const ID = "cca15fd8-a945-492d-b1e1-36817c651aef";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
@@ -76,7 +76,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   Object.assign(manifest, { name: "Changed by the caller", version: "9.9.9" });
   (manifest.ui.views![0] as { slot: string }).slot = "island";
   (manifest.permissions as unknown[]).push({ permission: "storage:private", reason: "late" });
-  Object.assign(definition, { manifest: { ...manifest, plugin_id: "io.molis.work.other" } });
+  Object.assign(definition, { manifest: { ...manifest, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } });
 
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");
   assert.equal(JSON.stringify(platform), before, "and its content");

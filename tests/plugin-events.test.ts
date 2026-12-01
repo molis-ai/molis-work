@@ -137,9 +137,9 @@ function harness(definitions: PluginDefinition[]) {
   };
 }
 
-const FILES = "io.molis.work.files";
-const CODING = "io.molis.work.coding";
-const BYSTANDER = "io.molis.work.bystander";
+const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const BYSTANDER = "3d7fefc4-e312-411b-8b31-a7cbce2450e4";
 const CHANGED = `${CODING}.file-changed`;
 
 test("an event reaches its declared subscriber and nobody else", async () => {

@@ -350,15 +350,15 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const docA: DocumentDriver = { read: async () => { throw new Error("a"); }, refused: () => false };
   const docB: DocumentDriver = { read: async () => { throw new Error("b"); }, refused: () => false };
   const multiDocs = integrationDriverDirectory([
-    { order: 1, integrations: () => [docDef("io.example.a", "source-a")], documents: docA },
-    { order: 2, integrations: () => [docDef("io.example.b", "source-b")], documents: docB },
+    { order: 1, integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
+    { order: 2, integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-b")], documents: docB },
   ]);
   assert.equal(multiDocs.documentDriver("source-a"), docA);
   assert.equal(multiDocs.documentDriver("source-b"), docB);
   assert.equal(multiDocs.documentDriver("source-c"), undefined);
   assert.throws(() => integrationDriverDirectory([
-    { order: 1, integrations: () => [docDef("io.example.a", "source-a")], documents: docA },
-    { order: 2, integrations: () => [docDef("io.example.b", "source-a")], documents: docB },
+    { order: 1, integrations: () => [docDef("2dda25da-fa83-4c79-bcca-ed353e047f01", "source-a")], documents: docA },
+    { order: 2, integrations: () => [docDef("72cd2d55-5997-478a-b0fe-a13213f0b51a", "source-a")], documents: docB },
   ]), /two integrations declare the document driver of source-a/u);
   const mailB: MailboxDriver = { service: "mail-b", title: "Mail B", account_title: "Mail B account", origin: "https://mail-b.example.com/", readRecent: async () => [] };
   const multiMail = integrationDriverDirectory([{ order: 2, mailbox: mailB }, { order: 1, mailbox }]);

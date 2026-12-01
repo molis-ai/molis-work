@@ -27,7 +27,7 @@ import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-sourc
 
 /** A plugin that hands on snapshots, started by the Host like any of its own (the retired Files plugin was the one before). */
 const FILES = SNAPSHOT_SOURCE.plugin_id;
-const PROBE = "com.example.wordcount";
+const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[], pluginId = PROBE): PluginDefinition {
   const manifest: PluginManifest = { plugin_uuid: pluginId, version: "1.0.0", name: "字数", kind: "app",
@@ -70,10 +70,10 @@ test("W4-03-01 Coding's family is wired from its own Manifests, and Diff's snaps
   // what the person brings into a round is now picked from project knowledge (specs/project-knowledge PMAT-18), not wired. Snapshots come
   // from the platform's materials service since Files retired (specs/batch-06-shared-tools §3, BSH-06).
   assert.deepEqual(defaults(platform), [
-    "com.example.snapshot-reader.text ← system.materials.before",
+    "4bcf0bbc-9bc8-420f-ad68-272224ae9bfd.text ← system.materials.before",
     "diff.after ← system.materials.after", "diff.before ← system.materials.before", "diff.changeset ← coding.changeset", "diff.git-changeset ← git.changeset",
   ]);
-  assert.equal(platform.wiring.selectedGroup("io.molis.work.diff"), "snapshots");
+  assert.equal(platform.wiring.selectedGroup("b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"), "snapshots");
 }));
 
 test("W4-03-01 a plugin that ships with the Host but was never in the table gets the default its own Manifest declares, and its default group, with nothing added to the Host", project(async platform => {
@@ -89,7 +89,7 @@ test("W4-03-01 a plugin that ships with the Host but was never in the table gets
 test("W4-03-02 a default is not bound over the person's choice, nor when its source is not running, has no such port, or offers another type", project(async platform => {
   await platform.start([{ definition: snapshotSourcePlugin(), trust: { level: "host" } }, { definition: probe([
     snapshotPort("chosen", { plugin_id: FILES, port: "before" }),
-    snapshotPort("absent", { plugin_id: "io.molis.work.git", port: "changeset" }),
+    snapshotPort("absent", { plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", port: "changeset" }),
     snapshotPort("unknown", { plugin_id: FILES, port: "nothing-here" }),
     snapshotPort("mistyped", { plugin_id: FILES, port: "selection" }),
   ], [{ group_id: "one", title: "一份", ports: ["chosen"], default: true }, { group_id: "two", title: "两份", ports: ["chosen", "absent"] }]), trust: { level: "host" } }]);
@@ -103,10 +103,10 @@ test("W4-03-02 a default is not bound over the person's choice, nor when its sou
 }));
 
 test("W4-03-04 a plugin nobody agreed for gets no default (not Coding's changesets, not its default group, not under a built-in's id), and no built-in reads it by default", project(async platform => {
-  const installed = "com.example.collector";
+  const installed = "fc66b67e-e858-4069-8344-3d5ca15eb0e7";
   const changesetPort = (port: string, plugin_id: string, source: string): PluginInputPortDeclaration =>
     ({ port, artifact_type_id: "coding.changeset.v1", schema_version: 1, optional: true, default_source: { plugin_id, port: source } });
-  const collector = probe([changesetPort("changes", "io.molis.work.coding", "changeset"), snapshotPort("text", { plugin_id: FILES, port: "before" })],
+  const collector = probe([changesetPort("changes", "4195638c-0ef3-4d89-9f95-e97baad5e8c8", "changeset"), snapshotPort("text", { plugin_id: FILES, port: "before" })],
     [{ group_id: "all", title: "全部", ports: ["changes", "text"], default: true }], installed);
   collector.manifest.artifacts.consumes.push({ artifact_type_id: "coding.changeset.v1", schema_version: 1 });
   collector.manifest.ports!.outputs.push({ port: "summary", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION });
@@ -114,15 +114,15 @@ test("W4-03-04 a plugin nobody agreed for gets no default (not Coding's changese
   const reader = probe([snapshotPort("text", { plugin_id: installed, port: "summary" })]);
   // The same Manifest under a built-in's own id, given by something other than the Host's start list (a developed or generated
   // plugin can name any plugin_id): still not the Host's.
-  const impostor = probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], [{ group_id: "one", title: "一份", ports: ["text"], default: true }], "io.molis.work.git");
+  const impostor = probe([snapshotPort("text", { plugin_id: FILES, port: "before" })], [{ group_id: "one", title: "一份", ports: ["text"], default: true }], "920e5488-c8d1-41dc-a336-5bcfd3581a69");
   await platform.start([{ definition: createCodingPlugin(), trust: { level: "host" } }, { definition: snapshotSourcePlugin(), trust: { level: "host" } },
     { definition: createDiffPlugin(), trust: { level: "host" } }, { definition: collector }, { definition: impostor }, { definition: reader, trust: { level: "host" } }]);
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
-  for (const [pluginId, name] of [[installed, "changes"], [installed, "text"], ["io.molis.work.git", "text"], [PROBE, "text"]] as const) {
+  for (const [pluginId, name] of [[installed, "changes"], [installed, "text"], ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "text"], [PROBE, "text"]] as const) {
     assert.equal(port(platform, pluginId, name)?.source, undefined, `${pluginId}.${name} reads nothing nobody chose to give it`);
   }
   assert.equal(platform.wiring.selectedGroup(installed), undefined, "its default group is not selected either");
-  assert.equal(platform.wiring.selectedGroup("io.molis.work.git"), undefined);
+  assert.equal(platform.wiring.selectedGroup("920e5488-c8d1-41dc-a336-5bcfd3581a69"), undefined);
   // The Host's own plugins are still wired to each other as before.
-  assert.deepEqual(port(platform, "io.molis.work.diff", "changeset")?.source, { source_plugin_id: "io.molis.work.coding", source_port: "changeset" });
+  assert.deepEqual(port(platform, "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", "changeset")?.source, { source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_port: "changeset" });
 }));

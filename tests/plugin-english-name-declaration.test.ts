@@ -12,7 +12,7 @@ import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runW
 
 installHostUiText();
 const primitives = { readText: t.text, escapeHtml, icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-const LEDGER = "io.molis.work.ledger", STAGE = "io.molis.work.stage";
+const LEDGER = "1f4e90b7-2849-4c0c-9168-2d858a54f9d8", STAGE = "93ee2972-95af-454a-9191-12272731b886";
 const view = (pluginId: string, id: string, slot: string, title: string, extra: Record<string, unknown> = {}) =>
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
@@ -63,8 +63,8 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
   const stage = parsePluginManifest(manifestOf(STAGE, "原舞台名", [
     view(STAGE, "stage", "stage", "舞台视图", { title_text: { literal: "View title" } }),
   ], { name_text: { literal: "Stage publisher title" } }, false));
-  const unknown = parsePluginManifest(manifestOf("io.molis.work.fixture.images", "未运行", [
-    view("io.molis.work.fixture.images", "nav", "navigator", "原视图", { title_text: { key: "images.directory.view-directory" } }),
+  const unknown = parsePluginManifest(manifestOf("98ad8919-eae1-4129-8894-3bfc9dcdb860.images", "未运行", [
+    view("98ad8919-eae1-4129-8894-3bfc9dcdb860.images", "nav", "navigator", "原视图", { title_text: { key: "images.directory.view-directory" } }),
   ]));
   const records = [ledger, stage, unknown];
   runWithLocale("en", () => {
@@ -79,7 +79,7 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
     assert.equal(railEntries([], directory).find(entry => entry.id === unknown.plugin_uuid)?.label, "原视图", "a registration of the same prefix cannot supply this instance's words");
     assert.ok(!JSON.stringify(directory).includes("title_text"));
   });
-  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ id: "raw", plugin_id: "io.example.raw", name: "  A\u0007B  ", chosen: false, ui: { views: [
+  const raw: PluginDirectoryEntry = JSON.parse(JSON.stringify({ id: "raw", plugin_id: "a41f5b85-a5ae-4822-9161-967d8a5aa365", name: "  A\u0007B  ", chosen: false, ui: { views: [
     { view_id: "nav", slot: "navigator", title: "😀".repeat(100) }, { view_id: "isle", slot: "island", title: "\u0007" }, { view_id: "other", slot: "navigator", title: 5 },
   ] } }));
   const [clean] = sanitizePluginDirectory([raw]);

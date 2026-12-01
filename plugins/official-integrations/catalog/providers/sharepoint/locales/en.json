@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.sharepoint",
+  "owner": "8d3fc347-81d8-4ab7-9450-f9c9429af131",
   "locale": "en",
   "messages": {
     "sharepoint.connection.auth-help": "Use a Microsoft Graph token. Followed sites are read first; there may be no results if you follow none.",

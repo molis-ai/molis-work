@@ -5229,7 +5229,7 @@
     "workbench.settings-assistant.add-rule": "添加规则",
     "workbench.settings-assistant.all-system-permissions-granted": "系统授权齐全。",
     "workbench.settings-assistant.app-identifier": "应用标识",
-    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "应用标识，如 com.example.app",
+    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "应用标识，如 deabe305-aae1-4d3f-8da6-eb4151d9efd1",
     "workbench.settings-assistant.apps-assistant-never-even-looks-system-settings-keychain": "助理绝不读取或操作的应用。系统设置、钥匙串、密码与支付类应用及 Molis Work 自身已默认禁止且不可移除；可继续添加其他应用。",
     "workbench.settings-assistant.ask-me-before-each-run-can-be-undone": "每次执行前都请我确认（它可以撤销，默认在你明确要求时直接执行）",
     "workbench.settings-assistant.assistant": "助理",

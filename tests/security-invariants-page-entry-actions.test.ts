@@ -40,7 +40,7 @@ test("S-page-entry-actions 2: without the page's own credential every write is r
     ["no user_action", {}],
     ["the credential's text written by hand", { user_action: text }],
     ["the same text, frozen", { user_action: Object.freeze({ ...text }) }],
-    ["a call made on the person's behalf", { delegated_by: "io.molis.work.example", user_action: text }],
+    ["a call made on the person's behalf", { delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20", user_action: text }],
     ["an Agent's call", { audience: "agent", user_action: text }],
   ];
   for (const definition of definitions) {

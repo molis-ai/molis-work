@@ -35,7 +35,7 @@ import { codingResultDocument } from "./contract.js";
 import { CODING_PROJECT_DATABASE } from "./database.js";
 
 import { codingPresentation, codingPresentationActions } from "./presentation.js";
-export const CODING_PLUGIN_ID = "io.molis.work.coding";
+export const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 /** What the project database stores for this Plugin. */
 export const CODING_PROJECT_PLUGIN_ID = "coding";
 
@@ -265,7 +265,7 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["io.molis.work.git", "io.molis.work.diff"],
+    embedded_plugins: ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true },

@@ -8,7 +8,7 @@ import * as design from "@molis-ai/molis-work-design-system";
 import * as ui from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SurfaceCompositionService } from "@molis-ai/molis-work-service-surfaces";
 
-const owner = "io.example.notes";
+const owner = "36c0caec-8f06-4e7a-b6a8-e3842d06334e";
 const plugin = { name: "Notes & ideas", icon: "note", hue: "mint" } as const;
 const subject = { id: "internal-subject-id", kind: "note" };
 const at = "2026-11-08T17:40:00Z";

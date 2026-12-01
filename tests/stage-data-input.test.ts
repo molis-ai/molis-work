@@ -102,12 +102,12 @@ test("RAC-2681 a declared parameter over the limit is refused with the route's r
 });
 
 test("RAC-2681 each plugin's declarations are matched by one matcher; the first plugin whose route fits answers", () => {
-  const manifests = [{ plugin_id: "io.example.one", ui: { contributions: [], page_routes: [{ route_id: "a", path: "/a/:id" }] } },
-    { plugin_id: "io.example.two", ui: { contributions: [], page_routes: [{ route_id: "b", path: "/b/:id" }] } },
-    { plugin_id: "io.example.none", ui: { contributions: [] } }];
+  const manifests = [{ plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", ui: { contributions: [], page_routes: [{ route_id: "a", path: "/a/:id" }] } },
+    { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", ui: { contributions: [], page_routes: [{ route_id: "b", path: "/b/:id" }] } },
+    { plugin_id: "bde697e5-322f-46ad-976b-f0b6b482ad3a", ui: { contributions: [] } }];
   const ask = (path: string) => matchDeclaredPageRoute(manifests, path, new URLSearchParams());
-  assert.deepEqual(ask("/b/7"), { plugin_id: "io.example.two", route_id: "b", kind: "page", params: { id: "7" } });
-  assert.deepEqual(ask("/a/1"), { plugin_id: "io.example.one", route_id: "a", kind: "page", params: { id: "1" } });
+  assert.deepEqual(ask("/b/7"), { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", route_id: "b", kind: "page", params: { id: "7" } });
+  assert.deepEqual(ask("/a/1"), { plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", route_id: "a", kind: "page", params: { id: "1" } });
   assert.equal(ask("/c/1"), null);
 });
 
@@ -140,7 +140,7 @@ test("RAC-2681 the Host gives a stage only the request parameters it names, from
   // A path no route declares, a plugin the page does not show and another plugin's route give nothing.
   assert.deepEqual(requests("/elsewhere"), {});
   assert.deepEqual(requests("/tasks/t1", ["feed"]), {});
-  assert.deepEqual(declaredStageRequests(["schedule"], { plugin_id: "io.example.other", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
+  assert.deepEqual(declaredStageRequests(["schedule"], { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
   assert.deepEqual(declaredStageRequests(["schedule"], null, [registration]), {});
   // A stage that names no input is given nothing even when its plugin's route matched.
   assert.deepEqual(declaredStageRequests(["schedule"], ask("/tasks/t1"), [registrationNaming().registration]), {});

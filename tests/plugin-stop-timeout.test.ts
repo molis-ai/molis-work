@@ -121,7 +121,7 @@ function projectRig(t: TestContext, stop: (context: PluginStartContext) => Promi
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), invalidateView: () => {},
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
-  const id = "com.example.projectstop", starts: PluginStartContext[] = [];
+  const id = "81723bf6-79e3-4ed9-ab25-53da85cf0148", starts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "projectstop", kind: "app",
     publisher: { publisher_id: "example", signature: "project-stop" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },

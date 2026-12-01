@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.tavily",
+  "owner": "f6cd2458-347f-4775-9232-5d21bd60ab63",
   "locale": "ja",
   "messages": {
     "tavily.connection.auth-help": "Tavily ダッシュボードから API Key（tvly- で始まる値）をコピーしてください。接続時は利用状況の参照のみでキーを確認し、検索回数にはカウントされません。",

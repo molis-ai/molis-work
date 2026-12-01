@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.sentry",
+  "owner": "b3f5cff3-ef23-4360-844c-075668ff9f40",
   "locale": "ja",
   "messages": {
     "sentry.connection.auth-help": "event:read と org:read 権限を持つ Sentry User/Org Auth Token を入力してください。",

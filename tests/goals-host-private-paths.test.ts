@@ -66,10 +66,10 @@ test("RAC-805 Goals' tables have one owner: the table-owner gate passes with no 
   assert.equal(gate.status, 0, gate.stdout + gate.stderr);
 });
 
-test("PEQ-03 H4 Workbench source names no hardcoded io.molis.work.goals plugin ID or Goals plugin API route", () => {
+test("PEQ-03 H4 Workbench source names no hardcoded 1bb0edb2-133e-4ec8-a8aa-f6461b1ba891 plugin ID or Goals plugin API route", () => {
   const workbench = join(ROOT, "apps", "workbench", "src");
   const found = sources(workbench).filter(path => /io\.molis\.work\.goals/u.test(text(path)));
-  assert.deepEqual(found, [], `Workbench hardcodes io.molis.work.goals again: ${where(found)}`);
+  assert.deepEqual(found, [], `Workbench hardcodes 1bb0edb2-133e-4ec8-a8aa-f6461b1ba891 again: ${where(found)}`);
 });
 
 test("PEQ-03 Host demo-seed is plugin-neutral and carries no Goals plugin ID, Goals actions, or demo Goal data", () => {

@@ -12,7 +12,7 @@ const OWNER_PERMISSION = "home:write";
 
 /** A plugin whose `owned` route declares a permission the person also holds as owner. Installing grants it; the test takes it away again. */
 function ownerNamedRoute() {
-  const id = "com.example.owner-route", reached: string[] = [];
+  const id = "8933c5f3-fc07-4d2e-8758-a3308673d58b", reached: string[] = [];
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Owner route",
     kind: "app", publisher: { publisher_id: "example", signature: "owner-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],

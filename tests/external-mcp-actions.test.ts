@@ -31,7 +31,7 @@ test("ASC-01 ASC-02 ASC-32: a connected external MCP tool is one directory actio
   let adapter = await openAdapter();
   const reference = project.reference;
   let directory = createExternalMcpDirectory({ localHost: host, homeDirectory: home });
-  const owner = { project_id: project.project_id, plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   let library = adapter.mcpLibrary!;
   const runtime = await host.withProject(reference, project => project) as MolisWorkProjectRuntime;
   const user: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, EXTERNAL_MCP_PERMISSION] };

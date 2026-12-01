@@ -317,7 +317,7 @@ test("atomic private storage rejects stale writers across connections without ov
   const file = join(directory, "private.db");
   const firstDb = openPluginTestDatabase(file), secondDb = openTestSqlite(file);
   let permitted = true;
-  const manifest = {plugin_uuid:"io.molis.work.storage-test",version:"1.0.0",
+  const manifest = {plugin_uuid:"1b343d83-c45b-4ca2-80eb-6dcbca65aeb8",version:"1.0.0",
     permissions:[{permission:"storage:private",reason:"test"}]} as PluginManifest;
   const context = {plugin_id:manifest.plugin_uuid,version:manifest.version,install_id:"one",
     requireGrant(){if(!permitted)throw new Error("revoked");}} as unknown as PluginStartContext;

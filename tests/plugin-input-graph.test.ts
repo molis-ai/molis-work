@@ -23,9 +23,9 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 
 const BOARD = "board-wiring";
-const PROJECTS = "io.molis.work.projects";
-const FILES = "io.molis.work.files";
-const CODING = "io.molis.work.coding";
+const PROJECTS = "c11f5a02-6db0-417c-bb7d-d044d26829cc";
+const FILES = "4d58cf59-d69d-4fb8-8bfe-246a66520f93";
+const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const FILES_TYPE = "files.selection";
 

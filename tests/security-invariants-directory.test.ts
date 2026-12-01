@@ -374,7 +374,7 @@ test("S-83 UPP-15 a per-partition plugin's folder grant is the person's: chosen 
   const inA = bindActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" })), () => caller);
   const vault = join(home, "shared-vault"); mkdirSync(vault); writeFileSync(join(vault, "note.md"), "Shared evidence");
   await inA.invoke(cogniaActions.workspace, {}); // the person has Cognia open in a: its instance there asks for the folder
-  const grant = await directories.select({ plugin_id: "io.molis.work.cognia", project_id: "a", actor_id: caller.actor_id }, async () => ({ status: "picked", path: vault }));
+  const grant = await directories.select({ plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: "a", actor_id: caller.actor_id }, async () => ({ status: "picked", path: vault }));
   assert.ok(grant);
   assert.equal((await directories.list()).find(row => row.grant_id === grant.grant_id)?.project_id, null, "kept at the Home, in no project");
   const elsewhere = molisWorkHostProjectReference({ databasePath: join(home, "b.sqlite"), projectId: "b" });

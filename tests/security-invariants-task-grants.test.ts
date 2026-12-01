@@ -31,7 +31,7 @@ import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/sandb
 import { openTestHome, serveTestHost, type TestHostServer, type TestProject } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
-const READER = "com.example.taskreader";
+const READER = "7755b66f-2754-4b61-aba0-a1f865404d12";
 /** The plugin Agent service runs its rounds on the Prologue Runtime; this fixture's Runtime answers under its id. */
 const RUNTIME = "prologue";
 const empty = { type: "object", properties: {} } as const;
@@ -73,7 +73,7 @@ function taskReader() {
   return { definition, contexts, handled };
 }
 
-const SHELF = "com.example.taskshelf", CHANGES = "com.example.taskchanges";
+const SHELF = "d8db73e4-8724-490f-84f5-326cc2564498", CHANGES = "96593f4f-9616-4db9-a4df-d990d48eb66c";
 /** The shelf declares no read groups, so it is one whole category: its read, beside a command and a query that writes. */
 const shelfRead = query("taskshelf.list"), shelfAdded = query("taskshelf.count");
 const shelfChange: ActionDefinition = { capability_id: "taskshelf.change", version: 1, operation: "command", action: { title: "Change", description: "Changes",
@@ -398,7 +398,7 @@ test("S-task-grant-subjects a category that is not offered now is refused as a w
   const w = await world(t), a = await w.open("Named");
   await assert.rejects(a.set("daily", [{ provider_id: a.providerId }]), { code: "actions.input_invalid" });
   await assert.rejects(a.set("daily", [a.group, { provider_id: a.providerId, group_id: "gone" }]), { code: "actions.input_invalid" });
-  await assert.rejects(a.set("daily", [{ provider_id: "fixture.unknown" }]), { code: "actions.input_invalid" });
+  await assert.rejects(a.set("daily", [{ provider_id: "66b212c2-dad7-4d29-b20e-01f4f92df001" }]), { code: "actions.input_invalid" });
   assert.deepEqual(await w.records("agent:task:"), []);
   const first = await a.set("daily", [a.group]);
   await assert.rejects(a.set("daily", [], "a-revision-from-before"), { code: "actions.conflict" });
@@ -657,7 +657,7 @@ test("S-task-grant-subjects a task reads a partition plugin's items only in its 
     await addProjectPlugin(w.served.web, project.project.project_id, "todo");
     await w.call(project.project, { ...w.person(project.project), permissions: [...TODO_ACTION_PERMISSIONS] }, todoActions.create, { title: `只在 ${project.project.display_name}` });
   }
-  const todo = (await w.list(a.project)).categories.filter(category => category.plugin_id === "io.molis.work.todo");
+  const todo = (await w.list(a.project)).categories.filter(category => category.plugin_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.ok(todo.length, "Todo offers a category");
   await a.set("daily", todo.map(categoryReference));
   await a.run({ grant_subject: "daily" }, async gateway => {

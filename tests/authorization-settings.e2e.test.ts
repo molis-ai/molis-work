@@ -24,9 +24,9 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const { agentHost } = ensureSystemAgentService(f.host, f.home);
   await ensureSystemAgentService(f.host, f.home).mcpLibrary();
   const queue = agentHost.reviews, reviewId = "authorization-manager-browser-review";
-  const review = queue.request({ reference: { owner: { kind: "agent-review", project_id: project.project_id, plugin_id: "fixture.authorization",
+  const review = queue.request({ reference: { owner: { kind: "agent-review", project_id: project.project_id, plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557",
     install_id: "original-install" }, id: reviewId, version: "one" }, review_id: reviewId, project_id: project.project_id,
-    plugin_id: "fixture.authorization", run: { session_id: "original-session", run_id: "original-run" },
+    plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557", run: { session_id: "original-session", run_id: "original-run" },
     kind: "tool-operation", document: { kind: "tool-operation", tool: "fixture.note", summary: "Review a note title", fields: [] },
     requested_at: new Date().toISOString(), expires_at: null });
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), async () => () => true);

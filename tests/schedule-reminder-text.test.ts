@@ -8,7 +8,7 @@ import { createScheduleReminders, getScheduleReminder, reminderActions, SCHEDULE
 import { wakeupInstallation } from './fixtures/scheduler-owner.js';
 
 const at = '2026-09-28T00:00:00.000Z';
-const identity = { projectId: 'p', pluginId: 'io.molis.work.test.reminders', installationId: 'installed' };
+const identity = { projectId: 'p', pluginId: '3b766745-78ad-46fd-9389-7dbb99d6416f', installationId: 'installed' };
 const schema = reminderActions.add.action.input_schema;
 const takes = (text: string) => assert.doesNotThrow(() => assertActionInput(schema, { at, text }), 'the action schema takes it');
 const refuses = (text: string) => assert.throws(() => assertActionInput(schema, { at, text }), { code: 'actions.input_invalid' });

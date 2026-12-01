@@ -109,7 +109,7 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
   const final = await scan(fixture, project);
   assert.equal(final.evidence.length, 0);
   assert.ok(final.gaps.some(row => row.code === "no-workspace"));
-  const persisted = await fixture.web.get<{ documents: unknown[] }>(`/projects/${project.project_id}/api/plugins/io.molis.work.pages/pages`);
+  const persisted = await fixture.web.get<{ documents: unknown[] }>(`/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`);
   assert.deepEqual(persisted.documents, []);
 });
 
@@ -140,7 +140,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await assert.rejects(save(other), { status: 409, code: "actions.conflict" });
   const saved = await save(project);
   assert.equal((await save(project)).document_id, saved.document_id);
-  const persisted = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/io.molis.work.pages/pages");
+  const persisted = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
   assert.deepEqual(persisted.documents.map(row => row.id), [saved.document_id]);
   // The report went to the project's `documents` keeper by its declaration, and opens where that keeper says (here Pages).
   assert.deepEqual([saved.open.surface, saved.open.id], ["pages", saved.document_id]);

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.cloudflare",
+  "owner": "721b0957-0220-4f6a-84ad-dcf67e5d34df",
   "locale": "ja",
   "messages": {
     "cloudflare.connection.auth-help": "Cloudflare API Token を入力してください。アカウント確認には公式の /user/tokens/verify を呼び出します（Global API Key のメールヘッダーは使えません）。ドメイン一覧の取得には Zone.Read も必要です。",

@@ -10,7 +10,7 @@ test("QEA-113 split Goal documents follow actual pane visibility through focus, 
   const prefix = `/projects/${b.projectId}`, panes = "[...document.querySelectorAll('[data-tab-pane]')]";
   const doc = "pane.querySelector('[data-goal-event-document]')";
   const mark = () => b.evaluate(`${panes}.forEach(pane => { pane.__beforeProjection = ${doc}; pane.__beforeCursor = pane.querySelector('[data-document-pane]')?.dataset.boardCursor || ''; })`);
-  const add = (id: string) => b.web.post(prefix + "/api/plugins/io.molis.work.goals/goals", { goal_id: id, title: id, outcome: "Follow current pane visibility", priority: 10 });
+  const add = (id: string) => b.web.post(prefix + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals", { goal_id: id, title: id, outcome: "Follow current pane visibility", priority: 10 });
   const collection = async (id: string, visibleOnly = false) => {
     try {
       await b.waitFor(`document.querySelectorAll('iframe.tab-content-frame').length === 0 && Boolean(document.querySelector('.tree-node[data-select-goal="${id}"]')) && ${panes}.length === 2 && ${panes}.filter(pane => ${visibleOnly ? "pane.checkVisibility({visibilityProperty:true})" : "true"}).every(pane => ${doc} && ${doc} !== pane.__beforeProjection && pane.querySelector('[data-document-pane]')?.dataset.boardCursor === String(document.querySelector('#molis-work-data').boardCursor))`, 15_000);

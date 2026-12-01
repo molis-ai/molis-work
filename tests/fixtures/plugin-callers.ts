@@ -8,6 +8,7 @@ import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 /*
  * A plugin's call reaches the action gateway only with a caller the Host issued its session. A test that calls an action the way a
@@ -61,7 +62,7 @@ export function callerPlugin(name: string, scope: CallerScope, permissions: Read
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
   const held = Object.entries(declared).filter(([, holds]) => holds).map(([permission]) => permission);
-  const definition: PluginDefinition = { manifest: { plugin_uuid: `com.example.${name}`, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_uuid: testPluginUuid(`com.example.${name}`), version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `callers-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [], consumes: [peek.capability_id, note.capability_id, ...consumes] }, artifacts: { produces: [], consumes: [] },

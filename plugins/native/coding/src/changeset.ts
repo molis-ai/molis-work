@@ -15,7 +15,7 @@ export const codingChangeSetReference = (sessionId: string, runId: string) => ({
 export function codingChangeSetPreview(artifact: FixedVersionRecord | null) {
   if (!artifact || artifact.artifact_type_id !== CODING_CHANGESET_TYPE || artifact.schema_version !== 1
     || artifact.availability !== "available" || artifact.content_kind !== "inline"
-    || artifact.producer_plugin_id !== "io.molis.work.coding" || artifact.producer_binding_signature !== "official-coding-binding") return null;
+    || artifact.producer_plugin_id !== "4195638c-0ef3-4d89-9f95-e97baad5e8c8" || artifact.producer_binding_signature !== "official-coding-binding") return null;
   try {
     const change = parseCodingChangeSet(artifact.payload);
     const reference = codingChangeSetReference(change.origin.session_id, change.run_id);

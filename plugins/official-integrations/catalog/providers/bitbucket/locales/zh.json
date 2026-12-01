@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.bitbucket",
+  "owner": "e66a8469-ade7-492c-9402-57ab9c204a1a",
   "locale": "zh",
   "messages": {
     "bitbucket.connection.auth-help": "Bitbucket App Password 已停用。API Token 用 Atlassian 邮箱:api-token；OAuth 用户访问令牌可直接粘贴。",

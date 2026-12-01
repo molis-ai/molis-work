@@ -5,7 +5,7 @@ import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 
 export function feedCaptureFixture(evaluate: (content: string) => { status: "ok" | "needs_review"; suggested_behavior_ids: string[] }) {
   const service = new ActionService();
-  const reference = { capability_id: "fixture.feed-judgment", version: 1, provider_id: "fixture.judgment" };
+  const reference = { capability_id: "fixture.feed-judgment", version: 1, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
   const definition: ActionDefinition = { ...reference, operation: "command", action: { title: "Fixture judgment", description: "Fixture model response", kind: "judgment",
     scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema,
     output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };
@@ -16,7 +16,7 @@ export function feedCaptureFixture(evaluate: (content: string) => { status: "ok"
       const caller: ActionCallContext = { actor_id: "fixture", project_id: projectId, audience: "user", permissions: ["feed:read", "feed:write", "inbox:write", "model:invoke"] };
       service.registerProvider({ provider: { provider_id: reference.provider_id, title: "Fixture", kind: "plugin", project_id: projectId },
         definitions: [definition], handlers: [{ ...definition, handle: (_caller, input) => evaluate((input as { content: string }).content) }] });
-      service.registerProvider({ provider: { provider_id: "fixture.feed", kind: "plugin", title: "Feed", project_id: projectId }, definitions: [], handlers: [], scenes: [feedCaptureScene], scene_handlers: [createFeedCaptureSceneHandler({ projectId: projectId,
+      service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", kind: "plugin", title: "Feed", project_id: projectId }, definitions: [], handlers: [], scenes: [feedCaptureScene], scene_handlers: [createFeedCaptureSceneHandler({ projectId: projectId,
         rules: () => feed.outRules.list(projectId), resolve: id => feed.getFeedItem(projectId, id),
         save: (rule, binding) => { feed.outRules.update(projectId, rule.rule_id, { judgment: binding.function, enabled: binding.enabled }); },
         record: (item, rule, binding, result) => {

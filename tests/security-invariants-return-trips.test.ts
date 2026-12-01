@@ -36,7 +36,7 @@ function owner(options: { storage?: ReturnType<typeof memory>; window?: string; 
 
 const place = { pane: "pane-1", surface: "coding" };
 const pageFrom = (extra: Partial<{ scope: string; surface: string; place: typeof place | null }> = {}) =>
-  ({ kind: "page", mount: "mount-1", scope: SCOPE, plugin: "io.molis.work.coding", surface: "coding", place, ...extra });
+  ({ kind: "page", mount: "mount-1", scope: SCOPE, plugin: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", surface: "coding", place, ...extra });
 const origin = (extra: Partial<{ scope: string; surface: string; place: typeof place | null }> = {}) => ({ scope: SCOPE, surface: "coding", place, ...extra });
 const goTrip = (o: ReturnType<typeof owner>, id = "go-1", extra: Parameters<typeof pageFrom>[0] = {}) =>
   o.trips.open({ id, from: pageFrom(extra), need: { kind: "model" }, carry: { draft_key: "composer:1", step: "send:k1" }, claim: true, cover: "settings models" });
@@ -69,7 +69,7 @@ test("S-return-trip-source a page's return-go carries only the need and its carr
 
 test("S-return-trip-source ④ a pane's request is put on the pane its frame is, never the one it names", () => {
   const asked = { type: "workbench-open-settings", paneId: "pane-9", href: "/settings/models", return_id: "r-1", carry: { step: "send" },
-    from: { kind: "page", mount: "m", scope: SCOPE, plugin: "io.molis.work.coding", surface: "coding", place: { pane: "pane-9", surface: "coding" } } };
+    from: { kind: "page", mount: "m", scope: SCOPE, plugin: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", surface: "coding", place: { pane: "pane-9", surface: "coding" } } };
   const relayed = returnRelay(asked, "pane-1", "coding");
   assert.deepEqual(relayed.from.place, { pane: "pane-1", surface: "coding" }, "the place is the frame's pane");
   assert.deepEqual(Object.keys(relayed).sort(), ["carry", "from", "href", "return_id"], "nothing else the message holds is passed on");

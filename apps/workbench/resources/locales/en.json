@@ -5626,7 +5626,7 @@
     "workbench.settings-assistant.add-rule": "Add rule",
     "workbench.settings-assistant.all-system-permissions-granted": "All system permissions are granted.",
     "workbench.settings-assistant.app-identifier": "App identifier",
-    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "App identifier, e.g. com.example.app",
+    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "App identifier, e.g. deabe305-aae1-4d3f-8da6-eb4151d9efd1",
     "workbench.settings-assistant.apps-assistant-never-even-looks-system-settings-keychain": "Apps the Assistant never views or operates. System Settings, Keychain, password and payment apps, and Molis Work itself are permanently blocked; you can add more.",
     "workbench.settings-assistant.ask-me-before-each-run-can-be-undone": "Ask me before each run (it can be undone; by default it runs directly when you ask for it)",
     "workbench.settings-assistant.assistant": "Assistant",

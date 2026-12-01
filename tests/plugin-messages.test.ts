@@ -5,7 +5,7 @@ import { createTextReader, inspectLocaleSet, parseLocalePack, refuseSharedTextPr
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagePack } from "./fixtures/page-text.js";
 
-const OWNER = "com.example.notes";
+const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const TITLE = "notes.panel.title";
 const COUNT = "notes.panel.count";
 const pack = (locale: string, messages: unknown, owner = OWNER) => ({ format_version: 1, owner, locale, messages });

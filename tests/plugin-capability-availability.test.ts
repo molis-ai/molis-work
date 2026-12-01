@@ -37,7 +37,7 @@ async function startPlugin(host: LocalHost<unknown>, project: ReturnType<typeof 
   const modules = { db: store.db, appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const raw = host.client(project), contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "com.example.dependency", version: "1.0.0", name: "Dependency", kind: "app",
+    manifest: { plugin_uuid: "b5b512e1-8353-4e20-b4ce-43168e55656b", version: "1.0.0", name: "Dependency", kind: "app",
       publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [...consumes] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       ...(options.definitions ? { actions: options.definitions } : {}), ...(options.background ? { background: options.background } : {}) },
@@ -109,7 +109,7 @@ test("a plugin query does not discover every action on each read; a command conf
     discover: async (who) => { discovered++; return client.discover(who); },
     discoverOne: async (who, target) => { discoveredOne++; return client.discoverOne!(who, target); },
   }, () => caller);
-  const context: PluginStartContext = { install_id: "fixture", installation_generation: "1", provider_id: "fixture", plugin_id: "com.example.reads", version: "1.0.0", deployment: "local", grants: [], actor_id: caller.actor_id,
+  const context: PluginStartContext = { install_id: "fixture", installation_generation: "1", provider_id: "fixture", plugin_id: "8b508f3e-cf1f-49d6-b999-dd5309faa691", version: "1.0.0", deployment: "local", grants: [], actor_id: caller.actor_id,
     services: { actions: { ...actions, availability: () => ({ available: true }), invokeQuery: async () => { throw new Error("No query delegation expected"); } },
       artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, publish: () => { throw new Error("No Artifact writes expected"); } },
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {} } },

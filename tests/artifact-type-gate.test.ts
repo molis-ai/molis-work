@@ -86,17 +86,17 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
   const source = (plugin_id: string, report: boolean, item: boolean): ArtifactProducerSource => ({ plugin_id, name: plugin_id, surface: plugin_id, actions: [],
     artifacts: { produces: [{ artifact_type_id: `${plugin_id}.report.v1`, schema_version: 1, ...(report ? { copy_out: true as const } : {}) }], consumes: [] },
     process_items: { produces: [{ artifact_type_id: "shared.item.v1", schema_version: 1, ...(item ? { copy_out: true as const } : {}) }], consumes: [] } });
-  const marked = source("io.example.marked", true, true), unmarked = source("io.example.unmarked", false, false);
+  const marked = source("fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7", true, true), unmarked = source("f31b9ffe-509c-4866-8ca7-eef95dbfc11d", false, false);
   const copy = copyOutTypes([marked, unmarked]);
   assert.deepEqual(copy.artifacts, [{ artifact_type_id: "io.example.marked.report.v1", schema_version: 1 }], "an unmarked type is not given");
   assert.deepEqual(copy.process_items, [{ artifact_type_id: "shared.item.v1", schema_version: 1 }]);
-  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "io.example.marked" }), true);
+  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), true);
   // A process item type may have several producers (BL-375): one producer's mark does not take another's items out of the project.
-  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "io.example.unmarked" }), false);
+  assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "f31b9ffe-509c-4866-8ca7-eef95dbfc11d" }), false);
   // A producer no longer in effect is not among the sources (`artifactProducerSources`), so nothing of its is given.
   const gone = copyOutTypes([unmarked]);
   assert.deepEqual([gone.artifacts, gone.process_items], [[], []]);
-  assert.equal(gone.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "io.example.marked" }), false);
+  assert.equal(gone.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), false);
   // As built: Coding marks its report and its change set, and nothing else of any producer is marked.
   const shipped = copyOutTypes();
   assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.changeset.v1", "coding.report.v1"]);

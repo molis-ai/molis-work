@@ -26,8 +26,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // permission, declared and granted; and only while that very activation runs, is enabled and subscribes in its current Manifest.
 // It is not stored, never starts a plugin, is never replayed, and runs outside any action as the subscriber itself.
 
-const A = "com.example.hostasker", B = "com.example.hostbystander", C = "com.example.hostdeaf";
-const W = "com.example.hostwatcher", V = "com.example.hostviewer", R = "com.example.hostreader";
+const A = "f5a059f5-1406-4c46-9530-894c2ac5ec7d", B = "a6c24d73-2e91-49e9-983d-812d8c01c7c9", C = "e7e93edc-f752-491b-85aa-15917b22c86f";
+const W = "274b5936-2364-4949-82e1-92ed163715c8", V = "b5c0c0cf-d210-4e79-95d4-f9631a52303b", R = "91163f31-82a7-4d27-a668-882f03c53b06";
 const SETTLED: PluginEventSubscribeDeclaration = { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 };
 const CHANGED: PluginEventSubscribeDeclaration = { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1 };
 const READ: PluginPermissionDeclaration = { permission: "workspace:read", reason: "工作区变了就重读" };

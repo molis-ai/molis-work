@@ -6170,7 +6170,7 @@
    {
     "project_id": "molis-work-v1-demo",
     "entry_id": "inboxentry-00000000-0000-4000-8000-000000000122",
-    "owner_plugin_id": "io.molis.work.goals",
+    "owner_plugin_id": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
     "subject_type": "goal_decision",
     "subject_id": "ONBOARDING",
     "reason": "goal_decision",
@@ -6855,7 +6855,7 @@
    "jobs": [
     {
      "job_id": "job_00000000-0000-4000-8000-000000000123",
-     "plugin_id": "io.molis.work.feed",
+     "plugin_id": "04e96c4f-993a-405f-8b01-d65d1b47ef51",
      "capability_id": "feed.sources.wake",
      "object_ref": "sources",
      "title": "拉取到期的 Feed 来源",

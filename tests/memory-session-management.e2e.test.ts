@@ -31,7 +31,7 @@ type Scope = "personal" | "project";
 interface Target { kind: "coding" | "assistant"; id: string; project: string | null; plugin_id?: string; provider_id?: string }
 interface SeenRequest { path: string; method: string; body: Record<string, unknown> | null; rawBody: string | null; requestId: string; mainPage: boolean }
 interface SeenResponse { path: string; requestId: string; status: number }
-const coding = "/api/plugins/io.molis.work.coding";
+const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const active = "[data-session-memory-active]";
 const row = (id: string) => `${active} [data-memory-id="${id}"]`;
 const protectedBase = (target: Target) => (target.project ? "/projects/" + encodeURIComponent(target.project) : "")
@@ -51,7 +51,7 @@ async function codingWork(f: Product, title: string): Promise<Target> {
     task: "检查当前目录，不改文件。", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
   });
   assert.equal(started.status, 200, JSON.stringify(started.body)); assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
-  return { kind: "coding", id, project: f.project.project_id, plugin_id: "io.molis.work.coding", provider_id: "io.molis.work.coding" };
+  return { kind: "coding", id, project: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
 }
 async function assistantWork(f: Product, project: string | null, text: string): Promise<Target> {
   const prefix = project ? "/projects/" + encodeURIComponent(project) : "";
@@ -247,7 +247,7 @@ async function archive(f: Product, target: Target) {
   }
   const project = { project_id: target.project!, storage_key: f.project.database_path };
   await f.host.actionClient(project).invoke(await f.host.localPersonContext(project),
-    { capability_id: "coding.sessions.update", version: 1, provider_id: "io.molis.work.coding" }, { session_id: target.id, archive: true });
+    { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: target.id, archive: true });
 }
 async function refusesArchivedWrite(f: Product, j: Journey, target: Target, item: MemoryItem) {
   await archive(f, target); await j.page.click(active + " [data-memory-reload]"); await ready(j.page);
@@ -669,7 +669,7 @@ test("BL-memory-shared-scene-session-binding Chrome management pages distinguish
   const codingOwner = await j.page.evaluate<{ text: string; plugin: string; scene: string }>(
     `(() => { const n = document.querySelector('${active} [data-memory-session-owner]'); return { text: n?.textContent || '', plugin: n?.dataset.memorySessionPlugin || '', scene: n?.dataset.memorySessionScene || '' }; })()`,
   );
-  assert.equal(codingOwner.plugin, "io.molis.work.coding");
+  assert.equal(codingOwner.plugin, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.equal(codingOwner.scene, "coding");
   assert.match(codingOwner.text, /Coding/);
 

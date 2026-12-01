@@ -27,7 +27,7 @@ test("RAC-711 a running plugin gets the marks only when it is the built-in itsel
   const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "feed")!;
   const manifests = new Map([
     [feed.manifest.plugin_uuid, feed.manifest],
-    ["io.example.notes", { plugin_uuid: "io.example.notes", name: "Notes", publisher: { signature: "unsigned:io.example" }, ui: { views: [] } }],
+    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { signature: "unsigned:io.example" }, ui: { views: [] } }],
   ]);
   const source = (signature: string): DirectorySource => ({
     enabledPluginIds: () => [...manifests.keys()],
@@ -36,7 +36,7 @@ test("RAC-711 a running plugin gets the marks only when it is the built-in itsel
   });
   const [builtin, other] = runningPluginDirectory(source(feed.manifest.publisher.signature));
   assert.deepEqual([builtin!.id, builtin!.chosen, builtin!.companions], ["feed", true, ["inbox"]]);
-  assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["io.example.notes", false, false, false]);
+  assert.deepEqual([other!.id, other!.chosen, "personal" in other!, "companions" in other!], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", false, false, false]);
   // A package that takes a built-in's plugin id under another publisher is not that built-in: keyed by its own id, no marks.
   const [impostor] = runningPluginDirectory(source("unsigned:io.example"));
   assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_uuid, false, false]);

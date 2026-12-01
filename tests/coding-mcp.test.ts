@@ -12,7 +12,7 @@ export { MCP_FIXTURE };
 
 test("MCP real stdio handshake, version selection, revocation and persisted config keep project ownership", async()=>{
   const root=await mkdtemp(join(tmpdir(),'molis-mcp-'));
-  const owner={project_id:'a',plugin_id:'io.molis.work.coding'}, other={...owner,project_id:'b'};
+  const owner={project_id:'a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'}, other={...owner,project_id:'b'};
   const open=()=>createPrologueNodeAdapter({app:{appId:'io.molis.mcp-test',appVersion:'1.0.0'},reviewQueue:new AgentReviewQueue(),storageRoot:join(root,'runtime'),modelConfiguration:async()=>null,resolveCredential:()=>null});
   let adapter:Awaited<ReturnType<typeof open>>|undefined;
   try{
@@ -48,7 +48,7 @@ test("MCP real stdio handshake, version selection, revocation and persisted conf
 
 test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; config identity, cancellation and timeout invalidate old selections", async()=>{
   const root=await mkdtemp(join(tmpdir(),'molis-mcp-http-'));
-  const owner={project_id:'http-project',plugin_id:'io.molis.work.coding'};
+  const owner={project_id:'http-project',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'};
   const secret='mcp-test-only-credential-123456789';
   const authSeen:boolean[]=[];let initialized=0;
   const server=createServer(async(request,response)=>{
@@ -102,7 +102,7 @@ test("ASC-08 ASC-18: MCP HTTP credentials survive Host restart outside views; co
 
 test("MCP connection selection resolves the current Connector secret again after rotation", async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-mcp-connector-"));
-  const owner = { project_id: "connector-project", plugin_id: "io.molis.work.coding" };
+  const owner = { project_id: "connector-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const authSeen: string[] = [];
   const server = createServer(async (request, response) => {
     authSeen.push(String(request.headers.authorization ?? ""));

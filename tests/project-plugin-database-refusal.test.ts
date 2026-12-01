@@ -24,7 +24,7 @@ import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding
  * edit would.
  */
 const PLUGINS = [CODING_PLUGIN_ID, FEED_PLUGIN_ID, SCHEDULE_PLUGIN_ID];
-const GOALS_PLUGIN_ID = "io.molis.work.goals";
+const GOALS_PLUGIN_ID = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 /** The directory lists only what the caller may call, so the person asking holds what the three plugins' actions need. */
 const PERMISSIONS = [...new Set([...CODING_ACTIONS, ...FEED_ITEM_ACTIONS, ...FEED_SOURCE_ACTIONS, ...SCHEDULE_ACTIONS].flatMap(definition => definition.action.permissions))];
 

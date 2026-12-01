@@ -360,15 +360,15 @@ test("VUX-55: ui.help and sandbox help declarations validate structure, owner ke
     },
   }).length >= 2, "rejects literal text and parameterized args in manifest ui.help");
   assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     help: { topics: [{ id: "page", title: "进度表", sections: [{ id: "what", heading: "这是什么", body: "记录每周进展" }] }] },
   }), []);
   assert.ok(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
   }).some((msg) => msg.includes("ui.locales")), "P2-9: sandbox contract help keys still require ui.locales");
   assert.deepEqual(sdkUi.sandboxHelpDeclarationProblems({
-    pluginId: "io.molis.generated.tracker",
+    pluginId: "14612bbf-0d52-44e1-b33f-3058253a6677",
     ui: { locales },
     help: { topics: [{ id: "page", title: { key: "tracker.help.title" }, sections: [{ id: "what", heading: { key: "common.help.section-what" }, body: { key: "tracker.help.what" } }] }] },
   }), [], "P2-9: sandbox contract help keys pass when ui.locales is declared");

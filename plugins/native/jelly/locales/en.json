@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.jelly",
+  "owner": "180d8725-84a4-4575-b313-1b2bc156db5b",
   "locale": "en",
   "messages": {
     "jelly.action.cancel": "Cancel",

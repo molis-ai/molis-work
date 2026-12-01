@@ -110,7 +110,7 @@ test("RAC-1838 S-75 S-84 another publisher's package whose plugin id is on the d
     const installed = await only(h), step = installStep(h);
     const results: Record<string, { code: string; unchanged: boolean }> = {};
     results["below the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: `${PACKAGE_PLUGIN_ID}.extra` }));
-    results["above the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: "io.molis.work.example" }));
+    results["above the installed id"] = await step(signedPackage(b, readsAndWrites, { pluginId: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" }));
     const refusedUntouched = { code: "plugin.id_namespace_conflict", unchanged: true };
     assert.deepEqual(results, { "below the installed id": refusedUntouched, "above the installed id": refusedUntouched }, "refused, with no publisher pinned and no package kept");
     assert.deepEqual(await only(h), installed, "the installation is as it was");
@@ -242,7 +242,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
 test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", mac, async () => {
   const h = await installedPackageHost();
   try {
-    for (const plugin_id of ["goals", "com.example.nowhere"]) {
+    for (const plugin_id of ["goals", "de325989-5045-4369-9147-cd49f22a6534"]) {
       await assert.rejects(h.control("disable", { plugin_id }), refused("plugin.state_invalid"), plugin_id);
       await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused("plugin.state_invalid"), plugin_id);
     }

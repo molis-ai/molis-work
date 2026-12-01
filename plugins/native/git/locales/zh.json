@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.git",
+  "owner": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
   "locale": "zh",
   "messages": {
     "git.action.stage": "暂存",

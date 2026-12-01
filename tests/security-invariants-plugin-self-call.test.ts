@@ -4,6 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext, typ
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 /**
  * S-73 (PG-028): a plugin's call to one of its own actions (`services.actions.invoke`) is made in the audience of the call it is part
@@ -23,7 +24,7 @@ interface StartedProbe {
 
 /** A project plugin (batch 109-3: every plugin runs in a partition) with an outer action, an inner one open to every audience, and one open to the person alone (the plugin audience reaches what agents reach). */
 function selfCallProbe(name: string, options: { consumes?: readonly string[]; delegate?: boolean; atStart?: (context: PluginStartContext, self: StartedProbe) => void } = {}) {
-  const id = `com.example.${name}`;
+  const id = testPluginUuid(`com.example.${name}`);
   const action = (suffix: string, audiences: ActionAudience[]): ActionDefinition => ({ capability_id: `${name}.${suffix}`, version: 1, operation: "command", action: {
     title: suffix, description: "A self call probe", kind: "operation", scope: "project", scheduling: "concurrent", audiences, permissions: ["storage:private"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "string" } } });

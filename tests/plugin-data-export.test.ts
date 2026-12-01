@@ -26,7 +26,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // Audit #7 (PEQ-09): built-in and installed third-party plugins both expose their declared business data
 // sections through `plugins.data.sections@1` and read-only `plugins.data.export@1` in the same format.
 
-const THIRD_PARTY_ID = "com.example.exportable";
+const THIRD_PARTY_ID = "5e66b395-880b-4d92-bfcc-971e584be24b";
 const SCHEMA = "CREATE TABLE tp_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL);";
 const CODE = `export const operations = {
   'items.add': async (input, sdk) => {
@@ -196,7 +196,7 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
     refused("host.plugin_data_project_required"),
   );
   await assert.rejects(
-    homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: "io.molis.work.missing" }),
+    homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: "05886b24-0ec3-48a5-b7c3-708cee407978" }),
     refused("host.plugin_data_not_found"),
   );
 });

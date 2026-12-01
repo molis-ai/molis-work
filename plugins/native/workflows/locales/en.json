@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.native.workflows",
+  "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
   "locale": "en",
   "messages": {
     "workflows.action.check-first": "Check in {place} first; run it again only if it didn’t take effect.",

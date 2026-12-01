@@ -75,8 +75,8 @@ test("AC-28-3: a refused pick is worded on its own field, with the cap when ther
 type Tool = { name: string; input_schema: { properties: { questions: { items: { properties: Record<string, { items?: { enum?: string[] } }> } } } } };
 type Body = { tools?: Tool[]; messages?: unknown; system?: unknown };
 const enumOf = (body: Body | undefined) => body?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.refKinds?.items?.enum;
-const external = (kind: string, title: string, plugin_id = "io.example.notes"): ReferenceKindCandidate => ({ plugin_id, installation: plugin_id, kind, title });
-const owner = { project_id: "questions", plugin_id: "io.molis.work.test", install_id: "test", actor_id: "person" };
+const external = (kind: string, title: string, plugin_id = "36c0caec-8f06-4e7a-b6a8-e3842d06334e"): ReferenceKindCandidate => ({ plugin_id, installation: plugin_id, kind, title });
+const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const helper = { role_id: "helper", version: 1, workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 
 async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | undefined, reply: (body: Body, index: number) => Response, count = 1) {
@@ -87,7 +87,7 @@ async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | und
     bodies.push(body);
     return reply(body, bodies.length - 1);
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.reference-kinds-rounds", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "acf86db1-6739-4b65-a50c-49e0d4293f0f", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     ...(referenceKindsFor ? { referenceKindsFor } : {}),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
@@ -117,7 +117,7 @@ test("BL-152: an external plugin's kind can be asked for, and the person gets th
 });
 
 test("BL-152: two rounds in one project see the same kinds in the same order, however the Host lists them", { timeout: 30_000 }, async t => {
-  const listed = [external("x_note", "笔记"), external("x_card", "卡片", "io.example.cards"), external("goal", "目标", "io.molis.work.goals"), external("x_board", "看板")];
+  const listed = [external("x_note", "笔记"), external("x_card", "卡片", "d148d3e6-54bb-4554-8579-55aeaa971b45"), external("goal", "目标", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"), external("x_board", "看板")];
   let calls = 0;
   const { bodies } = await rounds(t, async () => (calls++ % 2 ? [...listed].reverse() : listed), () => cogniaModelResponse("好"), 2);
   assert.deepEqual(enumOf(bodies[0]), ["x_card", "x_board", "x_note", "goal"], "by plugin id and kind, built-in or not (PG-015)");
@@ -159,12 +159,12 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
     return parent === 2 && ref ? cogniaScriptedResponse({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } }) : cogniaModelResponse("好");
   });
   const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.reference-kinds-child", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ app: { appId: "b6914130-3f8b-4706-b9a5-ca25ca759cb4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), referenceKindsFor: async () => [external("x_note", "笔记")],
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(() => adapter.close());
   const host = new AgentHost({ reviews: queue }); host.register(adapter);
-  const coding = { project_id: "b", plugin_id: "io.molis.work.coding", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+  const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...coding, directory, title: "Parent" });
   const handle = await host.start("prologue", { ...coding, session, directory, role_id: "coordinator", task: "Delegate one question." },
     { manifest, prompts: codingPrompts, authorizedDirectories: [root] });

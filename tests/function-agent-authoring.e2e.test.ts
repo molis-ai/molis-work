@@ -39,7 +39,7 @@ test("Agent authoring discovers runtime capabilities, preserves exact references
     input_schema: { type: "object", properties: { state: { enum: ["reviewed", "later"] } }, required: ["state"] },
   } };
   const privateAction = { ...read, capability_id: "unknown.user-only", action: { ...read.action, audiences: ["user" as const] } };
-  const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.agent-notes", version: "1.0.0", name: "原插件笔记",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "fb1811f5-81a1-4da3-8e1a-03421b5a90dd", version: "1.0.0", name: "原插件笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "agent-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "访问原笔记" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read, write, privateAction] },

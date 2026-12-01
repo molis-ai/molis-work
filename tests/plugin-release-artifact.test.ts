@@ -27,7 +27,7 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { nativePluginReleaseArtifact } from "@molis-ai/molis-work-app-local-host";
 
-const PLUGIN_ID = "io.molis.work.release-fixture";
+const PLUGIN_ID = "a22f01f5-da69-4fdb-9a87-2339699c07b1";
 const SIGNATURE = "release-fixture-publisher";
 
 // Permissions the fixtures declare: two required ones, an optional one a build may drop, one that stays optional, one only a newer build declares, and one for private storage.

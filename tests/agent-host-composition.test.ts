@@ -201,10 +201,10 @@ test("an Agent round carries the number of the call that started it: its tool ca
   t.after(async () => { starters.close(); await rm(startersDirectory, { recursive: true, force: true }); });
   const starter = await roundStarter(localHost, reference, starters, "numbers", home), client = starter.actions;
   owner = starter.owner;
-  localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [ping],
+  localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [ping],
     handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });
   await grantGoalsMcp(served, project, "agent:probe", [ping]);
-  const action = { capability_id: ping.capability_id, version: 1, provider_id: "fixture.agent" };
+  const action = { capability_id: ping.capability_id, version: 1, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const start: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: home, realpath_verified: true }, action_tools: [action] };
   // A number written into the request body is dropped before the handler (W1-b): the round's number is never the plugin's to give.
   const started = newCallId();
@@ -277,7 +277,7 @@ test("没有声明 Agent 的插件，一个角色都拿不到", async () => {
     const plain = await directoryReader(item, "no-agent");
     assert.deepEqual(await plain.invoke(agentHostCapabilities.availableRoles, [READ_ONLY]), [], "没声明就是没有，不是给个默认角色");
     // RAC-182: 也不能点名别的插件来读它的角色（输入里没有插件这一项）
-    await assert.rejects(plain.invoke(agentHostCapabilities.availableRoles, [READ_ONLY, "io.molis.work.coding"] as never), { code: "actions.input_invalid" });
+    await assert.rejects(plain.invoke(agentHostCapabilities.availableRoles, [READ_ONLY, "4195638c-0ef3-4d89-9f95-e97baad5e8c8"] as never), { code: "actions.input_invalid" });
   } finally {
     await close(item);
   }
@@ -339,12 +339,12 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   const queue = f.agent.agentHost.reviews;
   const real = queue.get(asked.review_id)!;
   const install_id = real.reference.owner.install_id;
-  assert.equal(real.plugin_id, 'io.molis.work.git');
+  assert.equal(real.plugin_id, '920e5488-c8d1-41dc-a336-5bcfd3581a69');
   for (const id of ['approved', 'unknown', 'undelivered', 'done', 'failed', 'denied', 'other-workspace', 'other-project']) {
     const project_id = id === 'other-project' ? 'project-b' : f.projectId;
     queue.request({ ...structuredClone(real), reference: { ...real.reference, owner: { ...real.reference.owner, project_id }, id, version: 'proposal-1' }, review_id: id, project_id,
       operation: { ...real.operation!, operation_id: id, workspace_id: id === 'other-workspace' ? 'other' : f.workspaceId } as typeof real.operation,
-      requested_at: '2026-09-22T00:00:00Z', expires_at: null }, { plugin_id: 'io.molis.work.git', install_id, kind: 'git-index', holds: () => true });
+      requested_at: '2026-09-22T00:00:00Z', expires_at: null }, { plugin_id: '920e5488-c8d1-41dc-a336-5bcfd3581a69', install_id, kind: 'git-index', holds: () => true });
     queue.registerDecisionHandler(id, async (_input, commit) => commit());
     await queue.respond({ review_id: id, version: 'proposal-1', decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
     if (id === 'denied') continue;

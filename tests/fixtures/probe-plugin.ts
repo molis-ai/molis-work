@@ -2,6 +2,7 @@ import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-w
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginAppContribution, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 type Answer = { project_id: string | null };
 /** Every action answers in what project it ran; a `reach` answers with the answer of the action it called. */
@@ -19,7 +20,7 @@ type Share = Omit<PluginAppContribution, "kind">;
  * (`pluginInvocationReadOnly`), so what `inside` writes needs one.
  */
 export function probePlugin(name = "probe", writes = false) {
-  const id = `com.example.${name}`, read = `${name}:read`, changed = `${id}.changed`, view = `${id}.stage`;
+  const id = testPluginUuid(`com.example.${name}`), read = `${name}:read`, changed = `${id}.changed`, view = `${id}.stage`;
   const action = (suffix: string, audiences: Array<"user" | "mcp" | "workflow">, write = false): ProbeAction => ({ capability_id: `${name}.${suffix}`,
     version: 1, operation: write ? "command" : "query", action: { title: `探针的 ${suffix}`, description: "分区探针", scope: "project", permissions: [read],
       kind: write ? "operation" : "query", audiences, subject_kinds: [], input_schema: { type: "object", properties: { call: { type: "string" } } } } });

@@ -9,6 +9,7 @@ import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBo
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-88 (PG-032 P4, user decision 2026-10-26): a plugin's scene callback writes an Inbox entry or a ledger edge through
 // `services.attention` / `services.contextLedger` only when the scene itself declares the write permission, the callback may write
@@ -27,7 +28,7 @@ type Step = "write" | "no-before" | "revoked" | "ledger" | "retained";
 
 /** A plugin of the test: a scene whose callbacks do what `state.step` says, with a table of its own in the project's library. */
 function sceneProbe(short: string, scenePermissions: readonly string[]) {
-  const id = `com.example.${short}`, read = `${short}:read`, write = `${short}:write`;
+  const id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
   const scene: ActionSceneDefinition = { scene_id: `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...scenePermissions] };
   const state = { step: "write" as Step, hook: () => {}, outcome: undefined as unknown, prepared: undefined as unknown, services: undefined as PluginHostServices | undefined,

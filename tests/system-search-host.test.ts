@@ -57,15 +57,15 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     await call(refB, pagesActions.create, { title: "乙项目的预算", body: doc("乙项目预算只在乙项目里") });
 
     const first = await search(refA, "预算");
-    assert.deepEqual(ids(first), ["io.molis.work.pages:pages_document"], JSON.stringify(first.sources));
+    assert.deepEqual(ids(first), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"], JSON.stringify(first.sources));
     assert.equal(first.hits[0]!.title, "第四季度计划要点");
     assert.deepEqual(first.hits[0]!.open, { surface: "pages", id: page.id });
     assert.equal(first.hits[0]!.locator.text, "预算");
-    assert.ok(first.sources.some(source => source.plugin_id === "io.molis.work.goals" && source.state === "ready"));
-    assert.deepEqual(ids(await search(refA, "OKR")), ["io.molis.work.form:form"]);
-    assert.deepEqual(ids(await search(refA, "满意")), ["io.molis.work.form:form"]);
-    assert.deepEqual(ids(await search(refA, "两字")), ["io.molis.work.lingguang:lingguang_spark"]);
-    assert.deepEqual(ids(await search(refA, "系统级搜索")), ["io.molis.work.goals:goal"]);
+    assert.ok(first.sources.some(source => source.plugin_id === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" && source.state === "ready"));
+    assert.deepEqual(ids(await search(refA, "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
+    assert.deepEqual(ids(await search(refA, "满意")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
+    assert.deepEqual(ids(await search(refA, "两字")), ["1664eed4-14e6-4a1d-816d-0583cff24bab:lingguang_spark"]);
+    assert.deepEqual(ids(await search(refA, "系统级搜索")), ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal"]);
     assert.deepEqual(ids(await search(refA, "法务", { scope: "personal" })), [], "project content is not personal content");
     assert.deepEqual(ids(await search(refB, "预算")).length, 1);
     assert.equal((await search(refB, "预算")).hits[0]!.title, "乙项目的预算");
@@ -75,12 +75,12 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     await call(refSpace, cogniaActions.createMaterial, { title: "个人知识：鲸落", body: "鲸落是深海生态的重要养分来源" });
     for (const reference of [refA, refB, refSpace]) {
       const found = await search(reference, "鲸落");
-      assert.deepEqual(ids(found), ["io.molis.work.cognia:cognia_material"]);
+      assert.deepEqual(ids(found), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
       assert.equal(found.hits[0]!.project_id, PERSONAL_SPACE_PROJECT_ID, "the hit names the personal space it is in");
     }
     assert.deepEqual(ids(await search(refA, "鲸落", { scope: "project" })), []);
     const homeOnly = await host.homeActionClient().invoke(personalCaller, searchActions.query, { query: "深海生态" }) as SearchQueryResponse;
-    assert.deepEqual(ids(homeOnly), ["io.molis.work.cognia:cognia_material"]);
+    assert.deepEqual(ids(homeOnly), ["1057ecf4-58a6-4c70-9d49-8f55c16483f6:cognia_material"]);
     assert.ok(homeOnly.sources.every(source => source.scope === "personal"), "a caller without a project sees no project source");
 
     // Shelf: a material reaches as far as it is readable; clipboard history stays with the local person, as every clipboard action does.
@@ -106,7 +106,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // A change through the owner's command is visible to the next query; the old words are gone.
     await call(refA, pagesActions.update, { id: page.id, expected_version: page.version, body: doc("成本控制在六十万以内。") });
     assert.deepEqual(ids(await search(refA, "预算")), []);
-    assert.deepEqual(ids(await search(refA, "六十万")), ["io.molis.work.pages:pages_document"]);
+    assert.deepEqual(ids(await search(refA, "六十万")), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"]);
     const hit = (await search(refA, "六十万")).hits[0]!;
     const opened = await call(refA, searchActions.open, { hit_id: hit.hit_id });
     assert.equal(opened.state, "ok");
@@ -123,13 +123,13 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     const asClient = (allowed: ActionDefinition[], query: string) => host.actionClient(refA).invoke(mcp(allowed), searchActions.query, { query }) as Promise<SearchQueryResponse>;
     await assert.rejects(asClient([], "OKR"), (error: { code?: string }) => ["actions.forbidden", "actions.missing"].includes(error.code ?? ""));
     assert.deepEqual(ids(await asClient([searchActions.query], "OKR")), [], "search itself grants no content");
-    assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries, formActions.subject], "OKR")), ["io.molis.work.form:form"]);
+    assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries, formActions.subject], "OKR")), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
     assert.deepEqual(ids(await asClient([searchActions.query, formActions.searchEntries], "满意")), [], "reader-provided text needs the reader grant");
 
     // A plugin nobody told the Host about joins by declaring the protocol, through the real Plugin Runtime.
     const entries = defineSearchEntriesAction("newcomer.search.entries", 1, [{ kind: "newcomer-note", title: "新插件笔记", surface: "newcomer" }], "新插件笔记", ["newcomer:read"]);
     const reader = defineSubjectContextAction("newcomer.subject.read", 1, "newcomer-note", "新插件笔记", ["newcomer:read"]);
-    const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.newcomer-search", version: "1.0.0", name: "新插件",
+    const plugin = definePlugin({ manifest: { plugin_uuid: "edf5cad6-1693-4d6a-94d9-f99d769ed01c", version: "1.0.0", name: "新插件",
       kind: "app", publisher: { publisher_id: "example", signature: "example-newcomer" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "newcomer:read", reason: "读取笔记" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
       async start() { return { kind: "app", actions: [
@@ -158,7 +158,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.equal((await post(`/projects/${a.project_id}/api/search/query`, { query: "OKR" }, false)).status, 403);
     const viaHttp = await post(`/projects/${a.project_id}/api/search/query`, { query: "OKR" });
     assert.equal(viaHttp.status, 200, await viaHttp.clone().text());
-    assert.deepEqual(ids(await viaHttp.json() as SearchQueryResponse), ["io.molis.work.form:form"]);
+    assert.deepEqual(ids(await viaHttp.json() as SearchQueryResponse), ["320281a5-951e-4d88-8059-982a0578e75e:form"]);
     const personal = await post("/api/search/query", { query: "OKR" });
     assert.equal(personal.status, 200, await personal.clone().text());
     assert.deepEqual(ids(await personal.json() as SearchQueryResponse), [], "the project list page searches personal content only");

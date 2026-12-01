@@ -373,7 +373,7 @@ test("S-97 RAC-1019: repository.read refuses what is not a repository and a sour
 test("RAC-2507 a pure presentation rechecks the original consumer authority after its provider await", { timeout: 30_000 }, async t => {
   const registry = new IntegrationRegistry();
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let presentations = 0;
-  const definition = definePollingIntegrationPlugin({ manifest: { plugin_uuid: "com.example.deferred-presentation", version: "1.0.0", name: "Pure display",
+  const definition = definePollingIntegrationPlugin({ manifest: { plugin_uuid: "944c96b3-8ac0-40ea-9cad-de7ecbfa7a12", version: "1.0.0", name: "Pure display",
     kind: "integration", publisher: { publisher_id: "example", signature: "deferred-display" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, source_presentations: ["deferred-display"] },
     createProvider() { throw new Error("a display cannot bind a source"); }, async presentSource() { presentations++; entered.resolve(); await release.promise; return { home_url: "https://example.com/" }; } });

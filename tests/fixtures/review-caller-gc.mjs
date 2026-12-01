@@ -41,7 +41,7 @@ const ask = { capability_id: "review-caller.ask", version: 1, operation: "comman
   audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object" } } };
 let services;
 const { install } = runtime.install({ trust: { level: "unsigned" }, deployment: "local", grants: [permission, askPermission], definition: {
-  manifest: { plugin_id: "com.example.review-caller", version: "1.0.0", name: "Review caller", kind: "app",
+  manifest: { plugin_id: "20f66572-7fe5-4c33-a494-978bb1746dca", version: "1.0.0", name: "Review caller", kind: "app",
     publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
     permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
     capabilities: { provides: [], consumes: [peek.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],

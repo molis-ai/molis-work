@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.issues",
+  "owner": "1af96624-4c5a-46a1-a53e-e5e5c6fdb973",
   "locale": "zh",
   "messages": {
     "issues.capture.abandon-text": "写下的内容和截图都不会保存。",

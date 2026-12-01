@@ -76,7 +76,7 @@ export const openPptCopyOwner=(home:string,partition:string,scope:AggregateCopyC
 export const openLingguangCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,'lingguang','lingguang-test').libraryPath('lingguang')))return null;const store=openLingguangStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
 
 type CopyPort={owner:ProjectCopyOwner;close():void};
-const COPY_KINDS={form:['io.molis.work.form:form'],dataset:['io.molis.work.dataset:dataset'],ppt:['io.molis.work.ppt:presentation'],lingguang:['io.molis.work.lingguang:spark','io.molis.work.lingguang:conversation']} as const;
+const COPY_KINDS={form:['320281a5-951e-4d88-8059-982a0578e75e:form'],dataset:['2c190cf4-acdf-4090-b805-ddfbc6327da3:dataset'],ppt:['a1be8c16-c50b-45ea-9235-3bc9a4df9e89:presentation'],lingguang:['1664eed4-14e6-4a1d-816d-0583cff24bab:spark','1664eed4-14e6-4a1d-816d-0583cff24bab:conversation']} as const;
 /**
  * One copy owner over a plugin's libraries in several partitions: each partition has its own library (U2), so the asset's key names the
  * partition whose owner reads or writes it. A source library that does not exist has nothing to copy; a target one is made on first write.

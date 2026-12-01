@@ -18,7 +18,7 @@ import { CHARACTER_ARTIFACT_TYPE, characterRoleActions } from "@molis-ai/molis-w
 
 test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   const parsed = parsePluginManifest(JSON.parse(JSON.stringify(codingManifest)));
-  assert.equal(parsed.plugin_uuid, "io.molis.work.coding");
+  assert.equal(parsed.plugin_uuid, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   // ROLE-07: Coding reads the person's roles through Characters' role actions, never a role's 成果 version.
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === CHARACTER_ARTIFACT_TYPE));
   assert.ok([characterRoleActions.list, characterRoleActions.resolve].every(({ capability_id }) => parsed.capabilities.consumes.includes(capability_id)));
@@ -123,7 +123,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
     async health() { return { ok: true, status: "ready", message: "ok" }; },
     async createSession() { return { session_id: "s", runtime_id: "probe" }; },
     // Start checks the run against the session's recorded owner, as a real adapter reports it.
-    async readSession() { return { session: { session_id: "s", runtime_id: "probe" }, owner: { project_id: "board", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "actor" } }; },
+    async readSession() { return { session: { session_id: "s", runtime_id: "probe" }, owner: { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" } }; },
     async start(request: { role?: { prompts: Array<{ prompt_id: string }>; role_id: string; version: number; execution: string } }) {
       seen.push(request.role!.prompts.map((prompt) => prompt.prompt_id));
       return { ref: { run_id: "r", session_id: "s" }, frozen: { ...request.role!, model_id: "m", skills: [], mcp_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/ws", realpath_verified: true }, role_version: request.role!.version } };
@@ -140,7 +140,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
     prompts: codingPrompts,
   };
   const base = {
-    project_id: "board", plugin_id: "io.molis.work.coding", install_id: "install", actor_id: "actor",
+    project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor",
     session: { session_id: "s", runtime_id: "probe" },
     task: "看看这段代码",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },

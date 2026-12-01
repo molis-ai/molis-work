@@ -205,8 +205,8 @@ test("PEQ-04: platform contracts contain zero retired plugin-specific fields, ev
     { label: "placement.goal_in", pattern: /\bplacement\.goal_in\b/u },
     { label: "goal-acceptance", pattern: /\bgoal-acceptance\b/u },
     { label: "work-mode-changed", pattern: /\bwork-mode-changed\b/u },
-    { label: "io.molis.work.coding.", pattern: /io\.molis\.work\.coding\./u },
-    { label: "io.molis.work.git.", pattern: /io\.molis\.work\.git\./u },
+    { label: "4195638c-0ef3-4d89-9f95-e97baad5e8c8.", pattern: /io\.molis\.work\.coding\./u },
+    { label: "920e5488-c8d1-41dc-a336-5bcfd3581a69.", pattern: /io\.molis\.work\.git\./u },
     { label: "molis.goal.promote.", pattern: /molis\.goal\.promote\./u },
   ];
   const files = tracked("packages/contracts/src");

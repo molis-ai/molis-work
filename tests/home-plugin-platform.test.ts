@@ -139,9 +139,9 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   assert.equal(platform.runtime.get(install.install_id).installation_generation, install.installation_generation, "refused requests change nothing");
   assert.equal((await request(route("not-declared"))).status, 404);
   // An unregistered global URL keeps the catalog's project-required answer; a real project's unknown plugin route is 404.
-  const notInstalled = await request("/api/plugins/io.molis.work.not-installed/restart", { method: "POST", body: {} });
+  const notInstalled = await request("/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart", { method: "POST", body: {} });
   assert.deepEqual([notInstalled.status, await notInstalled.json()], [400, { error: "请先选择一个 Molis Work 项目" }]);
-  assert.equal((await request(`${prefix}/api/plugins/io.molis.work.not-installed/restart`, { method: "POST", body: {} })).status, 404);
+  assert.equal((await request(`${prefix}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, { method: "POST", body: {} })).status, 404);
   const first = await request(route("view-revision")); assert.equal(first.headers.get("cache-control"), "no-store");
   const revision = (await first.json()).revision;
   assert.equal((await (await request(route("view-revision"))).json()).revision, revision);
@@ -182,7 +182,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
 // added to, so the project's own instance answers and its grants are that installation's.
 test("W5-01-HPR-01 a partition route answers in the project its path names and loses revoked grants", async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Project-only route grants", ["images"]);
-  const plugin = "io.molis.work.images", root = `/api/plugins/${plugin}`;
+  const plugin = "9be7b865-e8f0-45b5-9a69-56d79237ad94", root = `/api/plugins/${plugin}`;
   const scoped = `/projects/${project.project_id}${root}`;
   const missing = await f.request(scoped + "/jobs", { method: "POST", body: {} });
   assert.equal(missing.status, 400, await missing.clone().text());

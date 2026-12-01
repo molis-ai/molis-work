@@ -1,5 +1,5 @@
 {
-  "plugin_id": "com.example.notes",
+  "plugin_uuid": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
   "version": "2.0.0",
   "name": "Local Plugin Sample",
   "name_text": {
@@ -48,7 +48,7 @@
   ],
   "state_machines": [
     {
-      "machine_id": "com.example.notes.result",
+      "machine_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result",
       "version": 1,
       "states": {
         "empty": "idle",
@@ -65,7 +65,7 @@
   "artifacts": {
     "produces": [
       {
-        "artifact_type_id": "com.example.note",
+        "artifact_type_id": "8bb516ac-22f4-4034-8b8d-771533bcee88",
         "schema_version": 1,
         "title": "Sample result",
         "preview": {
@@ -76,14 +76,14 @@
     ],
     "consumes": [
       {
-        "artifact_type_id": "com.example.note",
+        "artifact_type_id": "8bb516ac-22f4-4034-8b8d-771533bcee88",
         "schema_version": 1
       }
     ]
   },
   "ui": {
     "contributions": [
-      "com.example.notes.main"
+      "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main"
     ],
     "locales": {
       "default": "en",
@@ -1923,7 +1923,7 @@
   "work_terminals": [
     {
       "subject_kind": "sample_note",
-      "prompt_action": "com.example.notes.work_prompt"
+      "prompt_action": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.work_prompt"
     }
   ],
   "settings_entries": {

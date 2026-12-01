@@ -37,7 +37,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 // declares what the built-in plugins declare. The Host offers each to the person as it offers a built-in one, and MCP reads its resume summary.
 
 const SAMPLE = new URL("../examples/plugin-sample/", import.meta.url);
-const PLUGIN = "com.example.notes";
+const PLUGIN = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const id = (name: string) => PLUGIN + "." + name;
 
 function settingsInstallation(html: string) {
@@ -192,7 +192,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(afterWebClear.focus, null, "PEQ-05: Workbench HTTP trusted decision atomically cleared sample notes");
 });
 
-const SIGNED_SANDBOX_ID = "com.example.sandbox-standing";
+const SIGNED_SANDBOX_ID = "4efd35d8-a9d0-487b-8e6c-652464c132d5";
 const SANDBOX_CODE = `
 async function readState(sdk) {
   const raw = await sdk.storage.get('state');
@@ -212,7 +212,7 @@ function attachedTo(state, key) {
 export const operations = {
   'scene.choose': async (input, sdk) => { const result = await sdk.scenes.run('proofread', input); return { status: result.status, suggested_behavior_ids: result.suggested_behavior_ids }; },
   'artifact.save': async (input, sdk) => {
-    const receipt = await sdk.artifacts.put({ artifact_id:'standing-card-'+input.word, version:1, artifact_type_id:'com.example.standing.note', schema_version:1,
+    const receipt = await sdk.artifacts.put({ artifact_id:'standing-card-'+input.word, version:1, artifact_type_id:'fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0', schema_version:1,
       title:'Notebook record', media_type:'application/json', subject:{kind:'sandbox_card',id:'card-1'}, revision:'1', payload:{special_topic:input.word} });
     return receipt.artifact_id;
   },
@@ -316,7 +316,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
         instructions: "Choose revise if the note needs corrections", subject_kind: "sandbox_card", options: [{ key: "revise", description: "Revise the note" }, { key: "keep", description: "Keep the note" }] }],
       agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
         tools: [{ operation: "artifact.save", review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } }] },
-      artifact_types: [{ artifact_type_id: "com.example.standing.note", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
+      artifact_types: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
       ui: { locales: { default: "en", available: ["en"] } },
       entities: [],
       acceptance: [],
@@ -714,7 +714,7 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
 
 /** A signed package with one project-layer setting it keeps in its own storage, and its notes; the same release in every project. */
 function partitionSettingsPackage() {
-  const pluginId = "com.example.settings", key = "greeting", title = "Shared settings";
+  const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", key = "greeting", title = "Shared settings";
   const example = { values: [{ key, value: "Hello", state: "ok", source: "project", revision: "1" }] };
   return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
     const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
@@ -751,7 +751,7 @@ function partitionSettingsPackage() {
 // in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.
 test("44C-01/02 PSD-04 one installation's settings and data stay with each partition it runs in", { ...mac, timeout: 180_000 }, async t => {
   let f = await serveHomeRuntime(t);
-  const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "com.example.settings", bundle = partitionSettingsPackage();
+  const projects = [await f.project("Settings in A"), await f.project("Settings in B")], pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15", bundle = partitionSettingsPackage();
   for (const project of projects) {
     const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
     const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };

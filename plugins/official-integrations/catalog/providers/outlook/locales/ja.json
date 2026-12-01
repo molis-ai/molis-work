@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.outlook",
+  "owner": "a688945d-0ae3-4b58-8461-6c3c31b7ffae",
   "locale": "ja",
   "messages": {
     "outlook.connection.auth-help": "Mail.Read 権限を持つ Microsoft Graph 委任トークンを入力してください。必要な scope が含まれていれば Outlook・OneDrive・Teams・SharePoint で同じ Graph トークンを共有できます。",

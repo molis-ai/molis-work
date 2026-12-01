@@ -25,8 +25,8 @@ import {
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 
-const PRODUCER = "io.molis.work.producer";
-const CONSUMER = "io.molis.work.consumer";
+const PRODUCER = "b73bec42-e0bf-45fd-a89c-949c71d676e7";
+const CONSUMER = "024d7107-c0bd-4200-8bfc-94850fa870d4";
 const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 

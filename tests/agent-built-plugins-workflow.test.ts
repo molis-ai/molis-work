@@ -340,7 +340,7 @@ test('the designer runs the person’s edit from “Prompt 与 Character”, and
   const home = mkdtempSync(join(tmpdir(), 'molis-builder-prompts-'));
   try {
     const registry = agentDefinitionsFor(home, builtinRegistrations);
-    registry.save('io.molis.work.plugin-builder/builder-designer', BUILDER_PROMPTS.designer.text + '\n所有候选都用暖色。', null, 'person');
+    registry.save('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-designer', BUILDER_PROMPTS.designer.text + '\n所有候选都用暖色。', null, 'person');
     const h = harness([PROPOSALS]);
     const workflow = new AgentBuilderWorkflow(memoryStorage(), { ...h.ports, prompt: builderPrompts(home) });
     try {
@@ -352,8 +352,8 @@ test('the designer runs the person’s edit from “Prompt 与 Character”, and
       const shipped = BUILDER_PROMPTS.designer, read = builderPrompts(home);
       assert.equal(designer.promptVersion, `${shipped.version}+user.1`);
       assert.equal(build.runs.find(run => run.role === 'designer')?.promptVersion, `${shipped.version}+user.1`, 'N31: the run persists the origin label and user revision that actually ran');
-      assert.equal(registry.uses.list('io.molis.work.plugin-builder/builder-designer')[0]?.user_revision, 1, 'the register records the use');
-      registry.reset('io.molis.work.plugin-builder/builder-designer', 1, 'person');
+      assert.equal(registry.uses.list('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-designer')[0]?.user_revision, 1, 'the register records the use');
+      registry.reset('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-designer', 1, 'person');
       assert.deepEqual(runWithLocale('zh', () => read('designer', shipped)), { version: shipped.version, text: shipped.text }, 'after reset the shipped Chinese text runs again');
       assert.deepEqual(runWithLocale('en', () => read('designer', shipped)), { version: shipped.version, text: shipped.body_by_locale.en }, 'the same reset restores the shipped English text');
     } finally { await workflow.close(); }
@@ -383,7 +383,7 @@ test('experience, UI and screenshot review use the registered user prompts and r
   h.ports.inspectPresentation = async () => ({ structural: true, issues: [], images: [] });
   const workflow = new AgentBuilderWorkflow(memoryStorage(), { ...h.ports, prompt: builderPrompts(home) });
   try {
-    for (const stage of stages) registry.save('io.molis.work.plugin-builder/builder-' + stage, BUILDER_PROMPTS[stage].text + '\n已登记的用户修改：' + stage, null, 'person');
+    for (const stage of stages) registry.save('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-' + stage, BUILDER_PROMPTS[stage].text + '\n已登记的用户修改：' + stage, null, 'person');
     const { id } = workflow.create('阅读并记录');
     let build = await until(workflow, id, value => value.phase === 'choosing');
     await workflow.action(id, { action: 'choose', revision: build.revision, candidateId: 'quick' });
@@ -396,7 +396,7 @@ test('experience, UI and screenshot review use the registered user prompts and r
       assert.ok(request, stage + ' must resolve the registered prompt');
       assert.ok(request.instruction.endsWith('已登记的用户修改：' + stage));
       assert.ok(build.runs.some(run => run.promptVersion === version));
-      assert.equal(registry.uses.list('io.molis.work.plugin-builder/builder-' + stage)[0]?.user_revision, 1);
+      assert.equal(registry.uses.list('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/builder-' + stage)[0]?.user_revision, 1);
     }
   } finally { await workflow.close(); rmSync(home, { recursive: true, force: true }); }
 });
@@ -816,7 +816,7 @@ test('44C-06 Studio polls the original installed signed service across restart, 
       await assert.rejects(install(key), { code: 'actions.execution_failed', details: { install_phase: 'start' } });
     }
     const catalog = await f.host.inspectActions(who, project.reference);
-    const providers = new Set(['com.example.image-quartz', 'com.example.image-cobalt']);
+    const providers = new Set(['1fba5cb3-355b-4665-b0c0-12f1f1f4f4b8', 'cdd655fe-7c5c-48bf-a5fa-96865552cc47']);
     assert.deepEqual(catalog.filter(view => view.provider.plugin_id && providers.has(view.provider.plugin_id) && view.availability.available), []);
     assert.deepEqual((await studio.send<{ choices: unknown[] }>('/image-services')).choices, []);
     const created = await createDraft();
@@ -1490,7 +1490,7 @@ test('the two questions the studio asks Jev are the registered defaults word for
   assert.equal(BUILDER_CHOOSE_CAPABILITY.body, CAPABILITY_WORDS);
   assert.equal(BUILDER_CHOOSE_COMPONENT.body, COMPONENT_WORDS);
   assert.deepEqual([BUILDER_CHOOSE_CAPABILITY.owner_id, BUILDER_CHOOSE_CAPABILITY.prompt_id, BUILDER_CHOOSE_COMPONENT.owner_id, BUILDER_CHOOSE_COMPONENT.prompt_id],
-    ['io.molis.work.plugin-builder', 'choose.capability', 'io.molis.work.plugin-builder', 'choose.component']);
+    ['0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca', 'choose.capability', '0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca', 'choose.component']);
   const edited = (prompt: { prompt_id: string }) => '用户改过：' + prompt.prompt_id;
   // The capability question, settled before the full design.
   const capability = harness([proposalsUsing('goals.note'), detailUsing('快记', 'goals.progress.record')], { jev: 'goals.progress.record' });
@@ -1525,7 +1525,7 @@ test('the host reads the studio\'s two questions from the register: the default 
   try {
     const definitions = agentDefinitionsFor(home, builtinRegistrations);
     const instruction = builderInstructions(home);
-    const keys = ['io.molis.work.plugin-builder/choose.capability', 'io.molis.work.plugin-builder/choose.component'];
+    const keys = ['0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.capability', '0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.component'];
     for (const key of keys) { const view = definitions.prompt(key); assert.equal(view.kind, 'instruction'); assert.equal(view.source.title, '插件创作工作台'); }
     assert.equal(instruction(BUILDER_CHOOSE_CAPABILITY), CAPABILITY_WORDS);
     assert.equal(definitions.uses.list(keys[0]!)[0]?.caller, 'plugin-builder', 'the question that was read is a recorded use');
@@ -1546,7 +1546,7 @@ test('through the studio surface: the studio asks Jev the question the person sa
   seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath), fixture = agentStudioFixture(0), asked: string[] = [];
   const edited = '只看这一页的版面和相邻的零件，不管数据。';
-  const saved = agentDefinitionsFor(home, builtinRegistrations).save('io.molis.work.plugin-builder/choose.component', edited, null, 'web-user');
+  const saved = agentDefinitionsFor(home, builtinRegistrations).save('0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca/choose.component', edited, null, 'web-user');
   assert.deepEqual([saved.effective, saved.body], ['user', edited], 'the person\'s edit is in the register');
   // The code Agent is held idle until the build is stopped (it may start after that, so an already aborted signal ends it at once):
   // nothing is written or checked, and this ends as soon as the first question has been put.
@@ -1888,7 +1888,7 @@ test('F-horiz-runtime-39 concurrent undo uses revision CAS and aborted enable-pl
   const h2 = harness([PROPOSALS, detailUsing('待启用', 'goals.note')]);
   const enableHeld = Promise.withResolvers<void>(), enableRelease = Promise.withResolvers<void>();
   h2.ports.catalog = async () => GOALS_CATALOG;
-  h2.ports.missingPlugins = async () => [{ pluginId: 'io.molis.work.goals', title: 'Goals', capabilities: ['goals.note'] }];
+  h2.ports.missingPlugins = async () => [{ pluginId: '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', title: 'Goals', capabilities: ['goals.note'] }];
   h2.ports.enablePlugins = async () => { enableHeld.resolve(); await enableRelease.promise; };
   const workflow2 = new AgentBuilderWorkflow(memoryStorage(), h2.ports);
   try {
@@ -1917,7 +1917,7 @@ test('F-horiz-runtime-40 missingCapability revision pauses on unenabled plugin a
   const h1 = harness([PROPOSALS, detail('补能力'), detailUsing('补能力', 'goals.note')]);
   h1.ports.catalog = async () => GOALS_CATALOG;
   h1.ports.missingPlugins = async design => design.contract.operations.some(op => op.effects.capabilities?.includes('goals.note'))
-    ? [{ pluginId: 'io.molis.work.goals', title: 'Goals', capabilities: ['goals.note'] }] : [];
+    ? [{ pluginId: '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891', title: 'Goals', capabilities: ['goals.note'] }] : [];
   h1.ports.check = async (currentBuild, operationIds) => {
     const addOp = currentBuild.design?.contract.operations.find(op => op.id === 'notes.add');
     if (operationIds.includes('notes.add') && !addOp?.effects.capabilities?.includes('goals.note')) {
@@ -1934,7 +1934,7 @@ test('F-horiz-runtime-40 missingCapability revision pauses on unenabled plugin a
     assert.equal(build.phase, 'paused', studioBuildDiagnostic(build.error) ?? '');
     assert.equal(build.error, null);
     assert.equal(build.pendingPlugins?.length, 1);
-    assert.equal(build.pendingPlugins![0]!.pluginId, 'io.molis.work.goals');
+    assert.equal(build.pendingPlugins![0]!.pluginId, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
   } finally { await workflow1.close(); }
 
   // 2. repairAcceptance display revision hitting pendingPart pauses cleanly instead of throwing acceptance failure.

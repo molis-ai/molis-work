@@ -16,7 +16,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 
 test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads and missing model", async t => {
   // Cognia works in a partition (batch 108): the personal space's library, under its project path.
-  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), path = `/projects/${space.project_id}/api/plugins/io.molis.work.cognia/library`;
+  const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]), path = `/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`;
   const url = f.origin + path;
   const post = (suffix: string, body: unknown) => f.request(path + suffix, { method: "POST", body });
   assert.equal((await f.request(path + "/import/preview", { method: "POST", authorized: false, body: { path: "/etc", kind: "markdown" } })).status, 403);

@@ -37,7 +37,7 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   const db = new DatabaseSync(":memory:");
   db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, project TEXT NOT NULL, body TEXT NOT NULL)");
   const service = new ActionService();
-  const id = "com.example.dynamic-notes";
+  const id = "2f107d94-bd94-4f2d-aee0-94c9fe7d8d71";
   const write = defineAction<{ text: string }, { id: number }>({
     capability_id: `${id}.create`, version: 1, operation: "command",
     action: { title: "新建笔记", description: "将内容保存到当前项目", kind: "operation", scope: "project",
@@ -383,7 +383,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     return row ? { ...JSON.parse(row.binding), revision: row.revision } as ActionSceneBinding : null;
   };
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
-  const plugin = definePlugin({ manifest: { plugin_uuid: "com.example.configurable", version: "1.0.0", name: "配置位置插件",
+  const plugin = definePlugin({ manifest: { plugin_uuid: "dcf24956-c6d5-4e8f-8357-72dfa6477de4", version: "1.0.0", name: "配置位置插件",
     kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,

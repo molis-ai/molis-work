@@ -8,11 +8,11 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 
 const draft = { source: "draft" } as const;
-const pack = { source: "package", owner: "io.molis.work.weekly" } as const;
+const pack = { source: "package", owner: "fb449477-ade9-4b56-8de1-4e04587b3059" } as const;
 const draftRole: RoleTemplate = { title: { literal: "Draft role" }, instructions: "" };
 const packageRole: RoleTemplate = { title: { key: "weekly.role.editor" }, instructions: "" };
 const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
-const skill = { pack: "io.molis.work.notes", skill_id: "draft-summary" };
+const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
 
 function assertProblem(value: unknown, path: string, reason: RegExp, options: RoleTemplateInspectionOptions = draft): void {
   const problems = inspectRoleTemplate(value, options);
@@ -98,7 +98,7 @@ test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", (
 });
 
 test("SPC-C06: Skill references use package and token rules across packs, and collaborators are locally unique IDs", () => {
-  const skills = Array.from({ length: 129 }, (_, index) => ({ ...skill, pack: `io.molis.work.pack-${index}` }));
+  const skills = Array.from({ length: 129 }, (_, index) => ({ ...skill, pack: `8ef17da7-fb38-4e2a-8c1f-cf6da1bca3e2${index}` }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, skills, works_with: ["writer", "not-looked-up-here"] }, draft), []);
   assertProblem({ ...draftRole, skills: [{ ...skill, pack: "notes" }] }, "$.skills[0].pack", /插件 ID/u);
   assertProblem({ ...draftRole, skills: [{ ...skill, skill_id: "Draft_Summary" }] }, "$.skills[0].skill_id", /Skill 标识/u);

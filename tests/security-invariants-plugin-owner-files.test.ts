@@ -199,9 +199,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     databases: { home: homeDb },
   });
 
-  const ownedId = "com.example.p06data";
-  const unownedId = "com.example.p06unowned";
-  const quarantinedId = "com.example.p06quarantined";
+  const ownedId = "e873a6ce-5d15-48f2-a6b7-7dd66ba7904e";
+  const unownedId = "b1762082-2a17-40ec-914d-463bf0c4b9f9";
+  const quarantinedId = "530c1ec6-9e6a-4c5f-a60a-b0ed5d79e4f4";
   const ownedManifest = makeManifest(ownedId, "sig-p06-owned", ownedDecl);
   const unownedManifest = makeManifest(unownedId, "sig-p06-unowned", unownedDecl);
   const quarantinedManifest = makeManifest(quarantinedId, "sig-p06-quarantined", quarantinedDecl);
@@ -273,13 +273,13 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     ["plugin", { ...basePerson, audience: "plugin", actor_kind: "runtime" }],
     ["workflow", { ...basePerson, audience: "workflow", actor_kind: "runtime" }],
     ["mcp", { ...basePerson, audience: "mcp", actor_kind: "runtime" }],
-    ["delegated", { ...basePerson, delegated_by: "io.molis.work.todo" }],
-    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "io.molis.work.todo" }],
+    ["delegated", { ...basePerson, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
+    ["calling_plugin_uuid", { ...basePerson, calling_plugin_uuid: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }],
     ["host_plugin", {
       ...basePerson,
       host_plugin: {
-        plugin_id: "io.molis.work.todo",
-        install_id: "builtin:io.molis.work.todo",
+        plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
+        install_id: "builtin:e09bb1cc-e709-492a-a1f8-b27ed89514c8",
         actor_id: LOCAL_PERSON_ACTOR_ID,
         project_id: project.project_id,
         declaration: { manifest: {} as never },
@@ -406,9 +406,9 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
     "built-in Shelf Home owner_files must be refused under project scope",
   );
 
-  const homeSandboxFilesId = "com.example.p12homesandbox";
-  const hostExecFilesId = "com.example.p12hostexec";
-  const multiInstallId = "com.example.p23multi";
+  const homeSandboxFilesId = "ce6fa56d-fde4-4cb4-a4f6-da8750eb5373";
+  const hostExecFilesId = "ee8d5152-0ef7-4328-825b-4aa26333ffcc";
+  const multiInstallId = "08bb4f73-4d6a-4168-9915-19e936493774";
   const hardenedDbDecl: HomePluginDatabaseDeclaration = {
     store_name: "p23multi",
     version: 1,

@@ -39,7 +39,7 @@ const titles = (result: TodoListResult) => result.items.map(item => item.title).
 
 test("manifest parses, every action runs in its partition and delete is the only irreversible one", () => {
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(todoManifest)));
-  assert.equal(manifest.plugin_uuid, "io.molis.work.todo");
+  assert.equal(manifest.plugin_uuid, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(manifest.databases?.partition?.store_name, TODO_DATABASE.store_name);
   assert.equal(manifest.databases?.home, undefined);
   assert.deepEqual(manifest.overview_projection, { kinds: ["task"] });

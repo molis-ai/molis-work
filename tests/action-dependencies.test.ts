@@ -5,7 +5,7 @@ import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition, ActionReference, ActionSceneBinding, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", permissions: ["source:read"] };
-const provider = { provider_id: "unknown.provider", title: "Unknown provider", kind: "plugin" as const };
+const provider = { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "Unknown provider", kind: "plugin" as const };
 const action = (id: string, dependencies: readonly ActionReference[] = []): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
   action: { title: id, description: "Read through declared dependencies", kind: "query", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" }, required_actions: dependencies } });

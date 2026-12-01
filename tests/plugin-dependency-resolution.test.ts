@@ -50,11 +50,11 @@ function manifest(input: {
 test("providers activate before the Plugins that require them", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.coding", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
-      manifest({ id: "io.molis.work.projects", provides: ["projects.read.v1"] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
+      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read.v1"] }),
     ],
   });
-  assert.deepEqual(resolution.order, ["io.molis.work.projects", "io.molis.work.coding"]);
+  assert.deepEqual(resolution.order, ["c11f5a02-6db0-417c-bb7d-d044d26829cc", "4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.deepEqual(resolution.blocked, []);
   assert.deepEqual(resolution.diagnostics, []);
 });
@@ -62,14 +62,14 @@ test("providers activate before the Plugins that require them", () => {
 test("an unsatisfied required Capability blocks only its own Plugin and names the contract", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.coding", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
-      manifest({ id: "io.molis.work.files" }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read.v1", version: 1 }] }),
+      manifest({ id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" }),
     ],
   });
-  assert.deepEqual(resolution.blocked, ["io.molis.work.coding"]);
-  assert.deepEqual(resolution.order, ["io.molis.work.files"]);
+  assert.deepEqual(resolution.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
+  assert.deepEqual(resolution.order, ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"]);
   const missing = resolution.diagnostics.find((item) => item.code === "plugin.capability_missing");
-  assert.equal(missing?.plugin_id, "io.molis.work.coding");
+  assert.equal(missing?.plugin_id, "4195638c-0ef3-4d89-9f95-e97baad5e8c8");
   assert.equal(missing?.contract, "projects.read.v1@1");
 });
 
@@ -77,72 +77,72 @@ test("an optional Capability degrades instead of blocking", () => {
   const resolution = resolvePluginActivation({
     manifests: [
       manifest({
-        id: "io.molis.work.coding",
+        id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
         requires: [{ capability_id: "git.workspace.v1", version: 1, optional: true }],
       }),
     ],
   });
   assert.deepEqual(resolution.blocked, []);
-  assert.deepEqual(resolution.order, ["io.molis.work.coding"]);
+  assert.deepEqual(resolution.order, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.equal(resolution.diagnostics[0]?.code, "plugin.capability_optional_missing");
 });
 
 test("Host-provided Capabilities satisfy requirements without adding an ordering edge", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.coding", requires: [{ capability_id: "artifacts.read.v1", version: 1 }] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "artifacts.read.v1", version: 1 }] }),
     ],
     hostCapabilities: [{ capability_id: "artifacts.read.v1", version: 1 }],
   });
-  assert.deepEqual(resolution.order, ["io.molis.work.coding"]);
+  assert.deepEqual(resolution.order, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.deepEqual(resolution.diagnostics, []);
 });
 
 test("a Capability version mismatch is an unsatisfied requirement, not a silent match", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.coding", requires: [{ capability_id: "projects.read", version: 2 }] }),
-      manifest({ id: "io.molis.work.projects", provides: ["projects.read@1"] }),
+      manifest({ id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", requires: [{ capability_id: "projects.read", version: 2 }] }),
+      manifest({ id: "c11f5a02-6db0-417c-bb7d-d044d26829cc", provides: ["projects.read@1"] }),
     ],
   });
-  assert.deepEqual(resolution.blocked, ["io.molis.work.coding"]);
+  assert.deepEqual(resolution.blocked, ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"]);
   assert.equal(resolution.diagnostics[0]?.contract, "projects.read@2");
 });
 
 test("a dependency cycle blocks its members with a named diagnostic and spares the rest", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.a", provides: ["a.v1"], requires: [{ capability_id: "b.v1", version: 1 }] }),
-      manifest({ id: "io.molis.work.b", provides: ["b.v1"], requires: [{ capability_id: "a.v1", version: 1 }] }),
-      manifest({ id: "io.molis.work.c" }),
+      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", provides: ["a.v1"], requires: [{ capability_id: "b.v1", version: 1 }] }),
+      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", provides: ["b.v1"], requires: [{ capability_id: "a.v1", version: 1 }] }),
+      manifest({ id: "ad9f0a39-4223-4122-9901-c0b02dbe75a1" }),
     ],
   });
-  assert.deepEqual(resolution.order, ["io.molis.work.c"]);
-  assert.deepEqual(resolution.blocked, ["io.molis.work.a", "io.molis.work.b"]);
+  assert.deepEqual(resolution.order, ["ad9f0a39-4223-4122-9901-c0b02dbe75a1"]);
+  assert.deepEqual(resolution.blocked, ["1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6"]);
   assert.ok(resolution.diagnostics.some((item) => item.code === "plugin.dependency_cycle"));
 });
 
 test("a blocked provider blocks the Plugins that required it", () => {
   const resolution = resolvePluginActivation({
     manifests: [
-      manifest({ id: "io.molis.work.a", requires: [{ capability_id: "missing.v1", version: 1 }], provides: ["a.v1"] }),
-      manifest({ id: "io.molis.work.b", requires: [{ capability_id: "a.v1", version: 1 }] }),
+      manifest({ id: "1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", requires: [{ capability_id: "missing.v1", version: 1 }], provides: ["a.v1"] }),
+      manifest({ id: "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", requires: [{ capability_id: "a.v1", version: 1 }] }),
     ],
   });
   assert.deepEqual(resolution.order, []);
-  assert.deepEqual(resolution.blocked, ["io.molis.work.a", "io.molis.work.b"]);
+  assert.deepEqual(resolution.blocked, ["1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98", "6b36f1b1-6cc8-42da-9e60-9e8b02029dd6"]);
 });
 
 test("ports never create ordering edges, and an unproducible required input is reported", () => {
   const resolution = resolvePluginActivation({
     manifests: [
       manifest({
-        id: "io.molis.work.diff",
+        id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb",
         inputs: [{ port: "change-set", type: "coding.change-set", version: 1 }],
         outputs: [{ port: "selection", type: "diff.selection", version: 1 }],
       }),
       manifest({
-        id: "io.molis.work.coding",
+        id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
         inputs: [{ port: "selection", type: "diff.selection", version: 1 }],
         outputs: [{ port: "change-set", type: "coding.change-set", version: 1 }],
       }),
@@ -155,7 +155,7 @@ test("ports never create ordering edges, and an unproducible required input is r
   const unsatisfiable = resolvePluginActivation({
     manifests: [
       manifest({
-        id: "io.molis.work.coding",
+        id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
         inputs: [
           { port: "project", type: "projects.project", version: 1 },
           { port: "files", type: "files.selection", version: 1, optional: true },

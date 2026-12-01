@@ -13,7 +13,7 @@ for (const width of [1440, 390]) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 844 : 950, deviceScaleFactor: 1, mobile: width === 390 }, sessionId);
     openProjectVersionStores(store).artifacts.commands.registerVersion({ project_id: projectId!, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "io.molis.work.pages", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
       content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
       ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
     // QRF-06: the Goal form is available even while a real Assistant reference response is still on its way.
@@ -39,7 +39,7 @@ for (const width of [1440, 390]) {
     await waitFor("Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin=\"goals\"][data-workbench-item-id=\"V1\"]'))", 15_000);
     assert.match(await evaluate<string>("document.querySelector('[data-artifact-links] li').innerText"), /输入/);
     const inputs = await evaluate<{ inputs: Array<{ reference: { artifact_id: string; version: number }; proposed: boolean }> }>(
-      `fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/io.molis.work.goals/goals/V1/artifact-inputs`)}).then(response => response.json())`);
+      `fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)}).then(response => response.json())`);
     assert.deepEqual(inputs.inputs.map(item => [item.reference.artifact_id, item.reference.version, item.proposed]), [["pages-brief", 1, false]]);
     assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   });

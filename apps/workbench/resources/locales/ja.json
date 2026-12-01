@@ -5074,7 +5074,7 @@
     "workbench.settings-assistant.add-rule": "ルールを追加",
     "workbench.settings-assistant.all-system-permissions-granted": "必要なシステム権限はすべて許可されています。",
     "workbench.settings-assistant.app-identifier": "アプリID",
-    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "アプリID（例：com.example.app）",
+    "workbench.settings-assistant.app-identifier-e-g-com-example-app": "アプリID（例：deabe305-aae1-4d3f-8da6-eb4151d9efd1）",
     "workbench.settings-assistant.apps-assistant-never-even-looks-system-settings-keychain": "アシスタントが見たり操作したりしない除外アプリです。システム設定・キーチェーン・パスワードや決済アプリ・Molis Work 自身は常に除外され、解除できません。ほかのアプリも追加できます。",
     "workbench.settings-assistant.ask-me-before-each-run-can-be-undone": "実行のたびに確認する（取り消し可能な操作のため、既定では明示的に依頼された際にそのまま実行します）",
     "workbench.settings-assistant.assistant": "アシスタント",

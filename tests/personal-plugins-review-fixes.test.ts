@@ -247,7 +247,7 @@ test("客户端使用当前插件路径", () => {
 });
 
 // BFTC-01: FI-2 seeds a rule when its scene registers, after the Host opens the Home; both seeding tests use the same contract input.
-const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "test.declarer", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
+const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
 
 test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再进它的 handler（W6-01，RAC-1020）", async () => {
   await withHome(async (home) => {
@@ -260,7 +260,7 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
       assert.equal(own.status, 200);
       const body = await own.json() as { functions: Array<{ function_key: string }> };
       assert.ok(body.functions.some((row) => row.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY));
-      for (const old of ["/api/plugins/functions", "/api/plugins/io.molis.work.functions", "/api/plugins/functions/some-id"]) {
+      for (const old of ["/api/plugins/functions", "/api/plugins/77a6f516-f288-4adf-b49b-7014afa7aa99", "/api/plugins/functions/some-id"]) {
         const refused = await fetch(`${dispatcher.origin}${old}`);
         assert.equal(refused.status, 404, `${old} is no spelling of /api/functions any more`);
         assert.equal((await refused.text()).includes("function_key"), false, `${old} lists no functions`);

@@ -27,7 +27,7 @@ import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installa
 // there; RAC-417 / S-82 a type id or link kind has one owner in the whole Home, worked out from the installation records on disk,
 // and an install, a version change and an enable each ask.
 
-const PRODUCER = "com.example.notes", OTHER = "com.example.other";
+const PRODUCER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", OTHER = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
 
 /** An installed app Plugin of another publisher, declaring `types` and link `kinds`. */
 function plugin(id: string, version: string, types: string[], kinds: string[] = []): PluginDefinition {
@@ -231,7 +231,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
     await t.test("RAC-417-R1 missing library: the Home's install table still names the holder, and a free name installs", async () => {
       assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ },
         "refused for its holder, not because a project's library cannot be read");
-      const free = pa.install(plugin("com.example.free", "1.0.0", ["example.sheet"])).install;
+      const free = pa.install(plugin("22a85294-0c61-47b2-a975-3c0dabef966a", "1.0.0", ["example.sheet"])).install;
       await pa.runtime.uninstall(free.install_id, { retain_private_data: false });
     });
     await t.test("RAC-417-R1 missing library: a disable and a retaining uninstall keep the rule and sample, and the last cleanup releases them", async () => {
@@ -338,7 +338,7 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
 test("RAC-416 S-81 a producer the project cannot be asked about is refused, never passed", t => {
   const p = project(t, bareHome(t));
   assert.throws(() => p.write(OTHER, "example.note", "no-installation"), { ...undeclared, message: /不是这个项目里装着的插件/ }, "not installed in this project");
-  assert.throws(() => p.write(pagesManifest.plugin_uuid, "io.example.not-pages", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
+  assert.throws(() => p.write(pagesManifest.plugin_uuid, "987af777-03f4-45aa-b1ad-b601c5d6ef14", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
 
   const file = join(bareHome(t), "alone.db");
   seedDemoBoard(file);
@@ -431,9 +431,9 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   assert.equal(artifactTypeDeclarations().get("example.note")?.plugin_id === PRODUCER, false, "and it stays out of the registry");
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
-  const z = plugin("com.example.unkept", "1.0.0", ["example.unkept"]);
+  const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
   new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
-  assert.throws(() => pa.install(plugin("com.example.third", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
+  assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
 
@@ -449,7 +449,7 @@ test("RAC-417 S-82 a development installation with no kept Manifest is not refus
   assert.equal((await p.supervisor.enable(PRODUCER)).status, "running", "its own enable is not refused by its own record");
   // Another plugin's names are held by the Manifest this project's supervisor is running for it.
   assert.throws(() => p.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ }, "a name the running development plugin declares");
-  assert.doesNotThrow(() => p.install(plugin("com.example.third", "1.0.0", ["example.third"])), "a plugin of other names installs next to it");
+  assert.doesNotThrow(() => p.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), "a plugin of other names installs next to it");
 });
 
 test("RAC-417 S-82 two development installations start together, whichever the supervisor reaches first", { timeout: 180_000 }, async t => {
@@ -495,9 +495,9 @@ test("RAC-417 S-82 two Homes in one process do not share names", { timeout: 120_
 test("F-hc-14: artifactProducerSources isolates project views and artifactActionProvider resolves link kinds dynamically", async t => {
   const home = bareHome(t);
   const p = project(t, home);
-  const pluginA = plugin("com.example.dyn-a", "1.0.0", ["example.dyn.a"], ["example.dyn.a.link"]).manifest;
-  const pluginB = plugin("com.example.dyn-b", "1.0.0", ["example.dyn.b"], ["example.dyn.b.link"]).manifest;
-  const pluginHome = plugin("com.example.dyn-home", "1.0.0", ["example.dyn.home"], ["example.dyn.home.link"]).manifest;
+  const pluginA = plugin("688c7eea-cd4c-4492-8e5c-0f176c9573fd", "1.0.0", ["example.dyn.a"], ["example.dyn.a.link"]).manifest;
+  const pluginB = plugin("758e0f35-a6af-4125-b8d3-70cff0f0b30f", "1.0.0", ["example.dyn.b"], ["example.dyn.b.link"]).manifest;
+  const pluginHome = plugin("4b797fdc-fa9d-42ef-9041-5024f1e8f960", "1.0.0", ["example.dyn.home"], ["example.dyn.home.link"]).manifest;
 
   const provider = artifactActionProvider(
     { project_id: p.projectId, artifacts: p.versions.artifacts, processItems: p.versions.processItems, store: p.store } as never,

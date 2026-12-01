@@ -12,6 +12,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // S-63 (PG-094 S9-0): a plugin reaches the project's journal (the events and the idempotency records of its actions) only through
 // `services.project_database.journal`, which asks, on every call, what a statement of its own tables asks: the grants, and the
@@ -40,7 +41,7 @@ function journalCall(tx: PluginProjectDatabaseTransaction, method: Method, actor
 interface ProbeInput { readonly name: string; readonly step: string; readonly method?: Method; readonly actor?: string; readonly project?: string }
 
 /** A plugin that exists only for the test, with a table of its own in the project's library; `journal` says whether it asks for the journal permission. */
-function probe(short: string, journal: boolean, peer?: () => PluginHostServices, idOf = `com.example.${short}`) {
+function probe(short: string, journal: boolean, peer?: () => PluginHostServices, idOf = testPluginUuid(`com.example.${short}`)) {
   const id = idOf, read = `${short}:read`, write = `${short}:write`;
   const gate = { entered: deferred(), release: deferred(), left: undefined as Promise<unknown> | undefined, hook: () => {}, inner: undefined as unknown };
   let services: PluginHostServices | undefined;

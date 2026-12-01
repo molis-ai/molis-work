@@ -34,22 +34,22 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
   try {
     const invalid = spawnSync(process.execPath, [cli, "create", project, "invalid", "developer", "local-binding"], { encoding: "utf8" });
     assert.equal(invalid.status, 1);
-    execFileSync(process.execPath, [cli, "create", project, "com.example.notes", "developer", "local-binding"]);
+    execFileSync(process.execPath, [cli, "create", project, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "developer", "local-binding"]);
     const original = readFileSync(join(project, "index.mjs"), "utf8");
-    const repeat = spawnSync(process.execPath, [cli, "create", project, "com.example.other", "developer", "local-binding"], { encoding: "utf8" });
+    const repeat = spawnSync(process.execPath, [cli, "create", project, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "developer", "local-binding"], { encoding: "utf8" });
     assert.equal(repeat.status, 1);
     assert.equal(readFileSync(join(project, "index.mjs"), "utf8"), original);
     const validated = JSON.parse(execFileSync(process.execPath, [cli, "validate", join(project, "manifest.json")], { encoding: "utf8" }));
-    assert.equal(validated.plugin_id, "com.example.notes");
+    assert.equal(validated.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
     const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
     assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith("notes.permission.")), true,
       "CLI scaffold generates localized permissions[].reason_text keys");
     // SMP-04: the CLI generates and validates the same declaration the isolated sample uses.
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
-    assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), ["com.example.notes.result"]);
-    assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
+    assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result"]);
+    assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "8bb516ac-22f4-4034-8b8d-771533bcee88");
     assert.deepEqual(validated.state_machines, sampleManifest.state_machines);
-    assert.equal(validated.state_machines[0].machine_id, "com.example.notes.result");
+    assert.equal(validated.state_machines[0].machine_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
     const zhPath = join(project, "locales/zh.json"), zhSource = readFileSync(zhPath, "utf8");
     writeFileSync(zhPath, zhSource.replace("已保存的结果：{count}", "已保存的结果：{count"));
@@ -78,7 +78,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const sandbox = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { effectsFromContract, sandboxPluginManifest, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
       const effects=effectsFromContract({operations:[{effects:{storage:["read"]}},{effects:{storage:["write","read"]}}]});
-      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"com.example.sandbox",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects}));
+      const manifest=parsePluginManifest(sandboxPluginManifest({pluginId:"3ea790fa-a67f-4823-af1b-8ed2f7c85538",name:"Sandbox author",version:"1.0.0",publisher:{publisher_id:"author",signature:"author-binding"},presentation:true,effects}));
       console.log(JSON.stringify({effects,entry:manifest.entrypoints[0].entrypoint,runtime:"runtime" in manifest,requires:manifest.requires.map(x=>[x.capability_id,x.version])}));
     `], { cwd: project, encoding: "utf8" });
     assert.equal(sandbox.status, 0, sandbox.stderr);
@@ -370,7 +370,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       console.log(JSON.stringify({ pack: pack.ok, owner: pack.value.owner, before, skin: skin.ok ? true : skin.problems, locale: environment.locale.tag, title, none }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(texts.status, 0, texts.stderr);
-    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: "com.example.notes", before: "ui.text_no_context", skin: true, locale: "zh",
+    assert.deepEqual(JSON.parse(texts.stdout), { pack: true, owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", before: "ui.text_no_context", skin: true, locale: "zh",
       title: "已保存的结果：2", none: { code: "ui.text_no_context", key: true } });
     // The SDK's `/ui` goes into a browser page: bundled for the browser it reaches no Node built-in module.
     const forBrowser = await build({ stdin: { contents: 'export * from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: repositorySample, loader: "js" },
@@ -394,13 +394,13 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(repositoryRun.status, 0, repositoryRun.stderr);
     const repositoryResult = JSON.parse(repositoryRun.stdout);
     assert.equal(repositoryResult.installation.state, "uninstalled");
-    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "com.example.note");
+    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "8bb516ac-22f4-4034-8b8d-771533bcee88");
     assert.deepEqual(repositoryResult.artifacts[0].payload, { title: "Local sample result", sequence: 1 });
     assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 1/);
 
     // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
     const secondProject = join(directory, "drafts");
-    execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "com.example.drafts", "second-author", "dev-binding"]);
+    execFileSync(process.execPath, [appCli, "plugin", "create", secondProject, "769402f6-4a20-40fd-b71d-43e5c07df80f", "second-author", "dev-binding"]);
     execFileSync("npm", ["install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(directory, "npm-cache"),
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: secondProject });
@@ -470,11 +470,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const secondId = runtime.install({ trust: { level: "unsigned" }, definition: secondDefinition, deployment: "local" }).install.install_id;
     runtime.grant(secondId, secondDefinition.manifest.permissions.map(permission => permission.permission));
     await runtime.start(secondId);
-    const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "com.example.drafts." + suffix)!;
+    const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "769402f6-4a20-40fd-b71d-43e5c07df80f." + suffix)!;
     const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { artifact_id: string; version: number };
     const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: secondSaved.artifact_id, version: secondSaved.version })!;
-    assert.equal(secondArtifact.artifact_type_id, "com.example.drafts.result");
-    assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, "com.example.notes.result");
+    assert.equal(secondArtifact.artifact_type_id, "49878c01-9e4d-4565-b320-193b26eb2a7d");
+    assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
     assert.notEqual(secondArtifact.artifact_id, reference.artifact_id);
     assert.equal((await actions.client.invoke(caller, secondAction("results.read"), {}) as { count: number }).count, 1);
     const secondPreview = await actions.client.invoke(caller, secondAction("results.preview"), { artifact: secondArtifact }) as { data: string };

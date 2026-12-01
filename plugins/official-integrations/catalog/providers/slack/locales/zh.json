@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.slack",
+  "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
   "locale": "zh",
   "messages": {
     "slack.connection.auth-help": "Slack Bot User OAuth Token。需要 channels:read 或 groups:read。",

@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.lark",
+  "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "ja",
   "messages": {
     "lark.connection.auth-help": "国際版 Lark のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください（Feishu の認証情報とは別々に保存されます）。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",

@@ -79,7 +79,7 @@ export async function contentDraftFromFolder(directory: string, options: Omit<Pa
   // Only read to check the locale declaration: a draft carries no publisher, so any well-formed one does.
   const publisher = { publisher_id: options.publisherId, signature: options.publisherKeyId ?? 'ed25519:sha256:' + '0'.repeat(64) };
   const localeSource = options.localeSource;
-  const draft = contentPackageDraft({ plugin_id: options.pluginId, version: options.version, name: options.name,
+  const draft = contentPackageDraft({ plugin_uuid: options.pluginId, version: options.version, name: options.name,
     ...(options.nameText !== undefined ? { name_text: options.nameText } : {}), ...(options.summary ? { summary: options.summary } : {}),
     ...(options.summaryText !== undefined ? { summary_text: options.summaryText } : {}),
     ...(localeSource ? { locales: localeSource.declaration } : {}), scope: options.scope ?? 'project',

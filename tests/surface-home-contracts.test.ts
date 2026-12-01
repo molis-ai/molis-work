@@ -8,7 +8,7 @@ import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActio
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 
-const owner = "io.molis.work.notes";
+const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
 const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
@@ -71,7 +71,7 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
   for (const input of [
     { ...home, home_order: [owner, owner] },
-    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => "io.molis.work.p" + index) },
+    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => "936576a6-9dfc-41f9-86be-bfb6f521342d" + index) },
     { slot: { kind: "attention" }, home_order: [owner] },
   ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
   assert.equal(calls, 1);
@@ -138,7 +138,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   const outline = { kind: "outline", owner_plugin_id: owner, state: "ok", title: { owner, key: "notes.home.outline" }, items: [row("a"), row("b")],
     outline: [{ subject: goal("a"), depth: 0, progress: { done: 1, total: 2 } }, { subject: goal("b"), depth: 1 }] } satisfies SurfaceGroup;
   const lede = { label: { owner, key: "notes.home.version" }, as_of: "2026-11-22T08:00:00.000Z",
-    sentences: [{ text: "交付有延期风险。", sources: ["io.molis.work.risk"], mark: "yours" }, { text: "其余按计划。" }] } satisfies NonNullable<SurfacePluginCard["lede"]>;
+    sentences: [{ text: "交付有延期风险。", sources: ["a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe"], mark: "yours" }, { text: "其余按计划。" }] } satisfies NonNullable<SurfacePluginCard["lede"]>;
   const written = { ...group, plugin_card: { ...card, lede } } satisfies SurfaceGroup;
   const candidate = description([written, outline]);
   assert.deepEqual(assertSurfaceDescription(candidate, candidate), { description: candidate, dropped: [] });
@@ -162,7 +162,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["no title", { ...outline, title: undefined }],
     ["a tree on a plugin group", { ...group, outline: outline.outline }],
     ["an outline group without its tree", { ...outline, outline: undefined }],
-    ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "io.molis.work.todo" }] }],
+    ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }] }],
     ["a label that is not the owner's", { ...written, plugin_card: { ...card, lede: { ...lede, label: { owner: "other", key: "notes.home.version" } } } }],
     ["nine sentences", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } } }],
     ["a sentence of 601 characters", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "𠀀".repeat(601) }] } } }],

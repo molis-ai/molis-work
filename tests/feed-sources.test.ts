@@ -634,7 +634,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.doesNotMatch(page, /不会迁移账号凭据/);
 
     const definition = listTestFeedSourceCatalog()[0]!;
-    const registered = await mutate("/api/plugins/io.molis.work.feed/sources", "POST", {
+    const registered = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources", "POST", {
       kind: "rss",
       definition_id: definition.id,
     });
@@ -643,7 +643,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal(registeredBody.source.sync_kind, "public_source");
 
     const paused = await mutate(
-      `/api/plugins/io.molis.work.feed/sources/${encodeURIComponent(registeredBody.source.source_id)}/pause`,
+      `/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}/pause`,
       "POST",
       {},
     );
@@ -651,7 +651,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal((await paused.json() as { source: { status: string } }).source.status, "paused");
 
     const configured = await mutate(
-      `/api/plugins/io.molis.work.feed/sources/${encodeURIComponent(registeredBody.source.source_id)}`,
+      `/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}`,
       "PATCH",
       { name: "Internal RSS", description: "真实来源", scope: "product updates" },
     );
@@ -659,7 +659,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal((await configured.json() as { source: { name: string } }).source.name, "Internal RSS");
 
     const scheduled = await mutate(
-      `/api/plugins/io.molis.work.feed/sources/${encodeURIComponent(registeredBody.source.source_id)}/schedule`,
+      `/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}/schedule`,
       "PUT",
       { mode: "interval", enabled: true, interval_minutes: 30 },
     );
@@ -685,7 +685,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(realPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
 
     const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "github-test-token-12345" }));
-    const feed = await (await fetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/snapshot`)).json() as {
+    const feed = await (await fetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).json() as {
       sources: Array<{ kind: string; status: string }>;
       connector_auth: { github: { bound: boolean } };
     };
@@ -696,26 +696,26 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal(JSON.stringify(feed).includes("github-test-token-12345"), false);
 
     withConnectorConnections(home, store => store.disconnect(github.connection_id));
-    assert.equal((await (await fetch(`${origin}${prefix}/api/plugins/io.molis.work.feed/snapshot`)).json() as { connector_auth: { github: { bound: boolean } } })
+    assert.equal((await (await fetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).json() as { connector_auth: { github: { bound: boolean } } })
       .connector_auth.github.bound, false);
 
     const deleted = await mutate(
-      `/api/plugins/io.molis.work.feed/sources/${encodeURIComponent(registeredBody.source.source_id)}`,
+      `/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/${encodeURIComponent(registeredBody.source.source_id)}`,
       "DELETE",
       { history_decision: "retain_history" },
     );
     assert.equal(deleted.status, 200);
     assert.equal((await deleted.json() as { history_decision: string }).history_decision, "retain_history");
     // RAC-2665: the page adds an account source empty, through Feed's own route; the same name is the same source, and no account is named.
-    const added = await mutate("/api/plugins/io.molis.work.feed/sources/accounts", "POST", { service: "github", name: "Work GitHub" });
+    const added = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/accounts", "POST", { service: "github", name: "Work GitHub" });
     assert.equal(added.status, 201, await added.clone().text());
-    assert.equal((await mutate("/api/plugins/io.molis.work.feed/sources/accounts", "POST", { service: "github", name: "Work GitHub" })).status, 200, "the same name is the same source");
-    assert.equal((await mutate("/api/plugins/io.molis.work.feed/sources/accounts", "POST", { service: "github", name: "Other", connection_id: github.connection_id })).status, 201,
+    assert.equal((await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/accounts", "POST", { service: "github", name: "Work GitHub" })).status, 200, "the same name is the same source");
+    assert.equal((await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources/accounts", "POST", { service: "github", name: "Other", connection_id: github.connection_id })).status, 201,
       "the route passes on only the service and the name");
 
     // S-71 RAC-2666: the source's account is chosen on its record slot; a record bound to one account is not moved to another there (409,
     // the binding and the source's cursor as they were) until the person unbinds it.
-    const record = { plugin_id: "io.molis.work.feed", slot_id: "github", service_id: "github", record_key: (await added.json() as { source: { source_id: string } }).source.source_id };
+    const record = { plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", slot_id: "github", service_id: "github", record_key: (await added.json() as { source: { source_id: string } }).source.source_id };
     const choose = (connection_id: string | null) => fetch(`${origin}/api/settings/connectors/plugin-slots/record?project=${encodeURIComponent(projectId)}`, {
       method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": `feed-record-slot-${++mutation}` }, body: JSON.stringify({ ...record, connection_id }) });
     const sourceNow = () => { const board = new LocalProjectDatabase(databasePath); try { return createLocalFeedApplication(board.db).sources.get(projectId, record.record_key); } finally { board.close(); } };
@@ -757,7 +757,7 @@ test("D0117 source history removes signals, revisions and events atomically and 
     const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
     const other = service.register({ kind: "custom_rss", feed_url: "https://example.com/retained-signals.xml" }).source;
     const signals = new SignalsModule(fromProjectConnection(store.db));
-    const draft = { project_id: DEMO_PROJECT_ID, source_id: source.source_id, provider_dedupe_id: "history", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history", adapter: { plugin_id: "io.example.history", version: "1.0.0" }, provenance: {} };
+    const draft = { project_id: DEMO_PROJECT_ID, source_id: source.source_id, provider_dedupe_id: "history", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c", version: "1.0.0" }, provenance: {} };
     const first = signals.commands.submitDraft(draft).signal;
     signals.commands.submitDraft({ ...draft, payload: { title: "second" } });
     const kept = signals.commands.submitDraft({ ...draft, source_id: other.source_id }).signal;

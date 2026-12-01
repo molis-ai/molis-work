@@ -11,6 +11,7 @@ import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { HOST_BUILD_TRUST } from "@molis-ai/molis-work-plugin-runtime";
 import { grantPartitionFixture, person } from "./home-runtime.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 export const LOCAL_TOOLS: PluginLocalToolsDeclaration = {
   tools: [{ tool_id: "alpha", binaries: ["alpha-cli", "alpha"] }, { tool_id: "beta", binaries: ["beta-cli"] }],
@@ -21,7 +22,7 @@ export const LOCAL_TOOLS: PluginLocalToolsDeclaration = {
 /** A Home plugin that declares `local_tools` and exposes the service through real actions; the service is what the Host built for it. */
 /** `null` declares none: what a plugin that does not look for tools is. */
 export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToolsDeclaration | null = LOCAL_TOOLS) {
-  const id = `com.example.${name}`, permissions = ["storage:private", PLUGIN_LOCAL_TOOLS_PERMISSION], contexts: PluginStartContext[] = [];
+  const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", PLUGIN_LOCAL_TOOLS_PERMISSION], contexts: PluginStartContext[] = [];
   const action = (suffix: string, operation: "query" | "command"): ActionDefinition<{ path?: string }, unknown> => ({
     capability_id: `${name}.${suffix}`, version: 1, operation,
     action: { title: suffix, description: "Ask the Host's local tools service", kind: operation === "query" ? "query" : "operation", scope: "home", audiences: ["user"],

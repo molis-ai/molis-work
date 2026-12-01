@@ -72,7 +72,7 @@ export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
       prefsFor: (scope, id) => memory.prefsFor(EVALUATION_ACTOR, scope, id), owners: id => ledger!.owners(id), candidateOwners: id => ledger!.candidateOwners(id),
       projectExists: async id => ["project-a", "project-b"].includes(id), deletingProject: () => undefined };
     originals = await evaluationOriginals(home, () => adapter && alive ? { adapter, policy,
-      sessionAllowed: async owner => owner.actor_id === EVALUATION_ACTOR && (owner.plugin_id === "io.molis.work.coding"
+      sessionAllowed: async owner => owner.actor_id === EVALUATION_ACTOR && (owner.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
         ? owner.install_id === "evaluation-coding-install" : owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID),
       sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs) } : undefined, () => clock, options.registerFixture);
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });

@@ -36,9 +36,9 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
       if(method==='PATCH'&&hold.slow)return new Promise(resolve=>setTimeout(resolve,hold.slow)).then(()=>originalFetch(input,init));
       const fake=fakes.find(one=>one.method===method&&path.includes(one.path));
       if(fake)return Promise.resolve(new Response(JSON.stringify(fake.body),{status:200,headers:{'content-type':'application/json'}}));
-      if(method==='GET'&&(path.endsWith('/api/plugins/io.molis.work.coding/state')||path.includes('/api/plugins/io.molis.work.coding/state?')))stateReads++;
+      if(method==='GET'&&(path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state')||path.includes('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state?')))stateReads++;
       const read=/\\/api\\/plugins\\/io\\.molis\\.work\\.coding\\/sessions\\/([^/?]+)\\?window=6$/.exec(path);
-      const create=method==='POST'&&path.endsWith('/api/plugins/io.molis.work.coding/sessions');
+      const create=method==='POST'&&path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions');
       const first=method==='GET'&&read&&decodeURIComponent(read[1])!==hold.except;
       if(hold.what&&(hold.what==='create'?create:first)){
         const what=hold.what,fail=hold.fail;hold.what=hold.next;hold.next=null;hold.fail=false;hold.seen++;if(read)hold.id=decodeURIComponent(read[1]);
@@ -126,7 +126,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   /** What the page saved into this session with PATCH. */
   const saved = (id: string) => evaluate<Array<Record<string, unknown>>>(`patches.filter(one=>one.path.endsWith('/sessions/'+${JSON.stringify(encodeURIComponent(id))})).map(one=>JSON.parse(one.body))`);
   /** What the service holds for this session, read past the page. */
-  const stored = (id: string) => evaluate<Record<string, unknown>>(`(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/io.molis.work.coding/sessions')).path;
+  const stored = (id: string) => evaluate<Record<string, unknown>>(`(async()=>{const made=posts.find(one=>one.path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions')).path;
     return (await fetch(made+'/'+${JSON.stringify(encodeURIComponent(id))}+'?window=1')).json();})()`);
   /** Opens an item the way the workbench does: a session by its id, a fixed change as `coding-changeset:<session>:<run>`. */
   const openItem = (itemId: string) => evaluate(`document.querySelector('${coding}').dispatchEvent(new CustomEvent('molis-work:select-item',{detail:{itemId:${JSON.stringify(itemId)}}}))`);

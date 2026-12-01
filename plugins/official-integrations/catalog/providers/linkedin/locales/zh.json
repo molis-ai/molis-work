@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "owner": "io.molis.work.integration.linkedin",
+  "owner": "c7cb76ba-8dfe-4598-aeab-3669224d4b77",
   "locale": "zh",
   "messages": {
     "linkedin.connection.auth-help": "LinkedIn OpenID 会员令牌（openid profile）。identity 打官方 /v2/userinfo。帖子列表要 Community Management 权限，多数开发者应用会 403，连接仍以 userinfo 成功为准。",

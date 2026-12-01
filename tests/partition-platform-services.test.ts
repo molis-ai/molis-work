@@ -25,7 +25,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { directoryPackProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const A = { install_id: "todo-install", plugin_id: "io.molis.work.todo", partition_id: "personal" };
+const A = { install_id: "todo-install", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", partition_id: "personal" };
 const B = { ...A, partition_id: "project-b" };
 const ref = (n: number) => `molis-work-evidence/sha256/${n.toString(16).padStart(64, "0")}`;
 
@@ -212,7 +212,7 @@ test("UPP-34 one overview row check: what the SDK refuses to write is what the p
   assert.equal(overviewEventWindowEnd(windowBase).getTime() - windowBase.getTime(), OVERVIEW_EVENT_WINDOW_DAYS * 24 * 60 * 60 * 1000, "90-day recurring event window");
 });
 
-const TODO_PLUGIN = "io.molis.work.sample-todo";
+const TODO_PLUGIN = "6ba4e034-a3f6-4c95-ba01-e127a550907a";
 const todoDb: PluginDatabaseDeclaration = {
   store_name: "todo",
   version: 1,
@@ -493,7 +493,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   const parsed = parsePluginManifest(base({
     overview_projection: { kinds: ["task", "event"], rolling_window: true, title_text: { key: "sample-todo.overview.title" } },
     market: { category: "plan" },
-    dependencies: [{ plugin_id: "io.molis.work.helper", enable_with: true, reason: "提供日程同步" }],
+    dependencies: [{ plugin_id: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", enable_with: true, reason: "提供日程同步" }],
   }));
   assert.equal(parsed.market?.category, "plan");
   assert.equal(parsed.overview_projection?.rolling_window, true);
@@ -534,7 +534,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   // market, dependencies, and push checks.
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: "io.molis.work.helper", reason: "   " }] })), /reason/u);
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_id: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
   const pushBase = { plugin_id: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
   assert.deepEqual(partitionDeclarationProblems({
     ...pushBase,
@@ -599,7 +599,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
 // S-98 through a real Host: a plugin's partition instance is given `services.evidence` (batch 109: holds are recorded per partition and
 // installation). Since batch 109-3 a plugin runs once per partition, so the probe below is one project instance; these proofs moved here
 // from the retired dual-instance services test, without its Home half.
-const EVIDENCE_PROBE = "com.example.evidenceprobe";
+const EVIDENCE_PROBE = "7567d16d-7aae-4bcb-81d5-076109996054";
 type EvidenceUse = (services: PluginHostServices, caller: ActionExecutionContext) => unknown;
 type EvidenceOutcome = { outcome: string; message?: string; value?: unknown };
 

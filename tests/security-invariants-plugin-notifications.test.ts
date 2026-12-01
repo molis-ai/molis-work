@@ -104,7 +104,7 @@ test("SYS-15-N2: notification transactions and clients reject foreign, copied an
   await a.invoke(async caller => {
     receipt = await a.database.transaction(caller.beforeEffect, tx => {
       retained = tx;
-      assert.throws(() => a.notifications!.deliver(tx, { ...notice, open_plugin_id: "io.molis.work.not-installed" }), { code: "actions.input_invalid" });
+      assert.throws(() => a.notifications!.deliver(tx, { ...notice, open_plugin_id: "9a903d36-2794-4606-886d-299f0c0e6422" }), { code: "actions.input_invalid" });
       assert.throws(() => b.notifications!.deliver(tx, notice), { code: "actions.forbidden" });
       assert.throws(() => elsewhere.notifications!.deliver(tx, notice), { code: "actions.forbidden" });
       assert.throws(() => a.notifications!.deliver({ ...tx }, notice), { code: "actions.forbidden" });

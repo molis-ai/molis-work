@@ -53,7 +53,7 @@ test("QEA-15/16 QEA-169 Home keeps partial background work visible and retries o
   assert.match(await b.evaluate<string>(`${list}.textContent`), /Alpha/);
   assert.equal(await b.evaluate("document.querySelector('[data-side-tab=tasks]').parentElement.querySelector('[data-background-tasks-count]').textContent"), "1+");
   mode = "complete";
-  await b.web.post(`/projects/${otherProject}/api/plugins/io.molis.work.goals/goals`,
+  await b.web.post(`/projects/${otherProject}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`,
     { title: "Another project updates Home", idempotency_key: "QEA-169-home-invalidation" });
   await waitRows(2, false);
   assert.match(await b.evaluate<string>(`${list}.textContent`), /Beta/);

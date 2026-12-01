@@ -44,14 +44,14 @@ test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布
   catalog.close();
   const server = await listen(home);
   try {
-    const created = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/io.molis.work.pages/pages?project_id=${first.project_id}`, {
+    const created = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages?project_id=${first.project_id}`, {
       method: "POST",
       headers: headers(server.origin, "pages-create-a"),
       body: JSON.stringify({ project_id: first.project_id, title: "只属于 A" }),
     });
     assert.equal(created.status, 200);
     const page = (await created.json() as { document: { id: string; version: number; artifact_version: number } }).document;
-    const mismatched = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/io.molis.work.pages/pages/${page.id}/promote?project_id=${second.project_id}`, {
+    const mismatched = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${second.project_id}`, {
       method: "POST",
       headers: headers(server.origin, "pages-promote-mismatch"),
       body: JSON.stringify({ project_id: second.project_id }),
@@ -59,7 +59,7 @@ test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布
     const mismatchBody = await mismatched.json() as { code?: string; error?: string };
     assert.equal(mismatched.status, 403);
     assert.equal(mismatchBody.code, "actions.scope_mismatch");
-    const split = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/io.molis.work.pages/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    const split = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
       method: "POST",
       headers: headers(server.origin, "pages-promote-split"),
       body: JSON.stringify({ project_id: second.project_id }),
@@ -86,13 +86,13 @@ test("W5-01-PAGES-02 Host 路由里的项目与 query/body 不一致时，发布
       }
     }
 
-    const promoted = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/io.molis.work.pages/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    const promoted = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
       method: "POST",
       headers: headers(server.origin, "pages-promote-ok"),
       body: JSON.stringify({ project_id: first.project_id }),
     });
     assert.equal(promoted.status, 200);
-    const again = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/io.molis.work.pages/pages/${page.id}/promote?project_id=${first.project_id}`, {
+    const again = await fetch(`${server.origin}/projects/${first.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${page.id}/promote?project_id=${first.project_id}`, {
       method: "POST",
       headers: headers(server.origin, "pages-promote-again"),
       body: JSON.stringify({ project_id: first.project_id }),

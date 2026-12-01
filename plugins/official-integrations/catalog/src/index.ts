@@ -18,6 +18,7 @@ import { catalogOAuthMethod } from "./oauth-methods.js";
 import { catalogMcpMethod } from "./mcp-methods.js";
 import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
+import { catalogPluginUuid } from "./plugin-uuids.js";
 
 const languages = { default: "zh", available: ["zh", "en", "ja"] } as const;
 
@@ -101,7 +102,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
   return {
-    plugin_uuid: `io.molis.work.integration.${connectorId}`,
+    plugin_uuid: catalogPluginUuid(connectorId),
     // 1.1.0: the account check moved to the connector action `connectors.account.read`.
     // 1.2.0: declares its connection service and what it does with it (`connection_services`, `integrations`, and for a document
     // import the ways of connecting it reads with).

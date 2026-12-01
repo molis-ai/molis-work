@@ -12,7 +12,7 @@ export function alternateAsanaIntegration(): PluginDefinition {
   assert.ok(service);
   // The replacement owns its display text. The service's authentication fields and endpoints stay the same.
   return { ...definition, manifest: {
-    ...manifest, plugin_uuid: "io.molis.work.integration.asana.lookalike", ui,
+    ...manifest, plugin_uuid: "296d2525-b2bf-43fb-bdc6-a908599c22b8", ui,
     permissions: manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
     connection_services: [{
       ...service,

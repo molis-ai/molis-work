@@ -192,7 +192,7 @@ test("QEA-80: schema 1 imports stay exact through restart, download and continue
   assert.equal([...page.matchAll(/data-artifact-continue="io\.molis\.work\.pages"/gu)].length, 1);
   assert.equal(await (await get(`/api${path}/file`)).text(), original);
   const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(),
-    body: JSON.stringify({ reference: { artifact_id: saved.artifact_id, version: saved.version }, plugin_id: "io.molis.work.pages" }) });
+    body: JSON.stringify({ reference: { artifact_id: saved.artifact_id, version: saved.version }, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
   assert.equal((await continued.json()).open.surface, "pages");
 
@@ -508,7 +508,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   assert.match(download.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(await download.text(), "# 接着写\n\n从这一版继续。");
   // 「从这一版继续」 (A4b): the plugin the person chose starts a new object; Pages reads the file the way it imports files.
-  const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: text, plugin_id: "io.molis.work.pages" }) });
+  const continued = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: text, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(continued.status, 201, await continued.clone().text());
   const result = await continued.json() as { open: { surface: string; id: string; title: string } };
   assert.deepEqual([result.open.surface, result.open.title], ["pages", "接着写"]);
@@ -517,7 +517,7 @@ test("any file imports as a 成果 with its original bytes and real media type; 
   try {
     assert.deepEqual(library.prepare("SELECT id FROM pages WHERE title = ?").all("接着写").map(row => (row as { id: string }).id), [result.open.id], "exactly one document, the one that opens");
   } finally { library.close(); }
-  const refused = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: image, plugin_id: "io.molis.work.pages" }) });
+  const refused = await fetch(origin + "/api/artifacts/continue", { method: "POST", headers: headers(), body: JSON.stringify({ reference: image, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }) });
   assert.equal(refused.status, 400);
   await refused.text();
 });
@@ -783,7 +783,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     const registry = await homeIntegrationRegistry(home);
     const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work", summary: "A document source a package declares",
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
-    const manifest = { plugin_id: "com.example.docimport", version: "1.0.0", name: "Doc import fixture",
+    const manifest = { plugin_id: "57250966-d199-42e1-a09f-b72ec28a0062", version: "1.0.0", name: "Doc import fixture",
       kind: "integration" as const, publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
       permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [], consumes: [] },

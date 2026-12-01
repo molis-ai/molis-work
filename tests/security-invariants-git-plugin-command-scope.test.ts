@@ -48,7 +48,7 @@ const REVIEW_FILES = [
 ] as const;
 const review = (files: ReadonlyArray<{ path: string; before_text: string | null; after_text: string | null; before_mode: "100644" | "100755" | null; after_mode: "100644" | "100755" | null }> = REVIEW_FILES): VcsReviewBinding => ({
   workspace_id: "out", paths: ["a.txt"],
-  document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
+  document: { shape: "file-changes", action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.stage.action" } as never, files: files.map(file => ({ ...file })) },
 });
 
 let shared: Promise<Fixture> | undefined;
@@ -85,7 +85,7 @@ function fixture(): Promise<Fixture> {
     const processPort: VcsProcessPort = request => { requests.push(request); return spawnVcsProcess(request); };
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
-      plugin_id: "io.molis.work.git", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
+      plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
       environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
@@ -93,7 +93,7 @@ function fixture(): Promise<Fixture> {
       },
     });
     const call: VcsReadCall = {
-      project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+      project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
       check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked"); }, beforeEffect: () => state.before(), open: () => state.open,
     };
     const read = createVcsReadClient(install, () => call);
@@ -123,7 +123,7 @@ const status = { program: "git", args: ["status", "--porcelain=v1", "-z"], direc
 
 test("S-git-plugin-command-scope ① a sandboxed package, a package without host trust and a call without vcs:run are refused, and nothing starts", async () => {
   const f = await fixture();
-  const manifest: PluginManifest = { plugin_uuid: "com.example.vcsprobe", version: "1.0.0", name: "probe", kind: "app",
+  const manifest: PluginManifest = { plugin_uuid: "6a9860a3-0147-470a-b12d-2e70e7902a7a", version: "1.0.0", name: "probe", kind: "app",
     publisher: { publisher_id: "example", signature: "probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "vcs:run", reason: "probe" }], vcs: { programs: ["git"] },
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
@@ -428,9 +428,9 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   // A source run whose session gained a running child after approval: the agent host's port refuses it, and nothing runs.
   const sourceRun = { session_id: "s1", run_id: "r1" };
   const asked: unknown[] = [];
-  const guarded = createVcsInstall({ plugin_id: "io.molis.work.git", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
+  const guarded = createVcsInstall({ plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
     sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
-  const coding = { plugin_id: "io.molis.work.coding", install_id: "coding-install" };
+  const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" };
   const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
     check: () => {}, beforeEffect: async () => {}, open: () => true }));
   await refused(f, () => readAs(coding).run({ ...status, directory: { source_run: sourceRun } }), "agent.review_source_running", "source run refused");

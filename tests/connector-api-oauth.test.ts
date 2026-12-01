@@ -9,6 +9,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext, assertHeldOAuthDeclared } from "../apps/local-host/dist/connector-api-oauth.js";
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connector-access.js";
+import { oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
 import { createPluginConnectionsPort, readConnectorAccount, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -279,6 +280,45 @@ test("disconnect cancels an API preview already waiting on the provider", async 
     release();
     await assert.rejects(pending, /连接已改变/u);
   } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+// BM-1117 C-09 (113 P co-review): the account read's guard holds the authorization the read started on. Disconnecting and connecting
+// again, or putting a new token in, while the read waits is the person withdrawing what it used: the read is refused and hands nothing back.
+test("BM-1117 C-09 an account read refuses its answer when the connection was reconnected or given a new token meanwhile", async t => {
+  for (const change of ["disconnect-and-reconnect", "new-token"] as const) await t.test(change, async () => {
+    const directory = home(), originalFetch = globalThis.fetch;
+    let entered!: () => void, release!: () => void, answered = 0;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    try {
+      const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
+      globalThis.fetch = async () => { entered(); await blocked; answered++; return json({ data: { gid: "a", name: "A" } }); };
+      const pending = inspectApiConnection(directory, connection.connection_id);
+      await started;
+      withConnectorConnections(directory, store => {
+        if (change === "disconnect-and-reconnect") store.disconnect(connection.connection_id);
+        store.replaceToken(connection.connection_id, "another-private-token");
+      });
+      release();
+      await assert.rejects(pending, /连接已改变/u, "the guard stops the read once its answer is back");
+      assert.equal(answered, 1, "the request that was out came back and its answer was not used");
+      assert.equal(withConnectorConnections(directory, store => store.resolveToken(connection.connection_id, "asana")), "another-private-token");
+    } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
+  });
+});
+
+test("BM-1117 the account guard lets a rename and a disable and enable pass, and stops at a new authorization", () => {
+  const directory = home();
+  try {
+    const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
+    const guard = oauthRefreshGuard(directory, connection.connection_id);
+    withConnectorConnections(directory, store => { store.rename(connection.connection_id, "Renamed"); store.setEnabled(connection.connection_id, false); });
+    assert.throws(guard, /停用或断开/u, "while it is disabled the read is stopped (C-09)");
+    withConnectorConnections(directory, store => store.setEnabled(connection.connection_id, true));
+    guard();
+    withConnectorConnections(directory, store => store.replaceToken(connection.connection_id, "another-private-token"));
+    assert.throws(guard, /重新授权或断开/u);
+  } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
 // RAC-1085 (W5-11 slice 5; 用户 10-27 定：只存新令牌): a cancelled call no longer aborts a refresh it already sent. When its answer comes

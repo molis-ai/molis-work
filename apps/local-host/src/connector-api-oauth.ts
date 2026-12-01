@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorErrors, type ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,6 +19,7 @@ import { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuth
   oauthKept, oauthSecretRequired, oauthTokenRequest, resolveOAuthSettings, type OAuthRequestDescription, type OAuthResolvedSettings } from "./connector-oauth-declarations.js";
 import { publicOAuthFetch, type OAuthNetwork, type OAuthSendChecks } from "./connector-oauth-send.js";
 import { startSharedRefresh, type SharedRefresh, type SharedRefreshRun } from "./connector-shared-refresh.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { connectorProtocolSecrets, withConnectorProtocols, type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { tokenEndpointRefused } from "./connector-refresh-refusals.js";
@@ -469,7 +471,8 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
           return;
         }
         if (!secrets.get("oauth")) throw new ApiOAuthError("访问令牌已失效，请重新授权此连接");
-        started = startSharedRefresh(control, refresh => renewed(home, id, { config, owner: owner!, method }, refresh, { fetchImpl, network }, owners));
+        const authorization = connectionAuthorization(home, id);
+        started = startSharedRefresh(control, refresh => renewed(home, id, { config, owner: owner!, method, authorization }, refresh, { fetchImpl, network }, owners));
         refreshes.set(key, started);
         releasePending(started);
         resolveTurn(started);
@@ -494,7 +497,7 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
  * cost the rotated token (BM-1117): a one-time refresh token dropped here would leave the connection unusable. After `settle` and the last `await`, `outcome` says what may be written: everything to the participants still
  * waiting; only the rotated credentials when every participant cancelled; nothing when one lost its authority.
  */
-async function renewed(home: string, id: string, read: { config: OAuthConfiguration; owner: OAuthServiceOwner; method: PluginOAuthMethodDeclaration },
+async function renewed(home: string, id: string, read: { config: OAuthConfiguration; owner: OAuthServiceOwner; method: PluginOAuthMethodDeclaration; authorization: string | null },
   refresh: SharedRefreshRun, { fetchImpl, network }: { fetchImpl?: typeof fetch; network?: OAuthNetwork }, owners: OAuthOwners): Promise<string> {
   const { config, method } = read;
   const secrets = connectorProtocolSecrets(home, id);
@@ -514,10 +517,15 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   if (outcome === "discard") throw new ApiOAuthError(LOST_AUTHORITY);
   if (!owner || owner.install_id !== read.owner.install_id) throw new ApiOAuthError("声明这个服务的插件在刷新期间已停用或重装，换到的令牌不保存");
   boundMethod(config, owner);
-  // A disconnect or disable during the network request must win over a token refresh, and so must a new authorization (S-95): it replaces
-  // the refresh token, or for a service that does not rotate it, the protocol configuration the refresh read.
+  // A disconnect or disable during the network request must win over a token refresh, and so must a new authorization (S-95): another
+  // refresh token than the one sent, or the connection authorized again (or disconnected and reconnected) since the refresh started, even
+  // with the same refresh token for a service that does not rotate it, or another protocol configuration than the one the refresh read.
+  // A rename or a disable and enable is none of these (BM-1117).
+  // The protocol configuration is compared too, by value: a refresh writes it back only from what it read.
   const now = configured(home, id);
-  if (secrets.get("oauth") !== sentRefreshToken || JSON.stringify(now) !== JSON.stringify(config)) throw new ApiOAuthError("连接在刷新期间已重新授权，请重试");
+  if (secrets.get("oauth") !== sentRefreshToken || connectionAuthorization(home, id) !== read.authorization || !isDeepStrictEqual(now, config)) {
+    throw new ApiOAuthError("连接在刷新期间已重新授权，请重试");
+  }
   secrets.put("access", next);
   if (text(json.refresh_token)) secrets.put("oauth", text(json.refresh_token));
   const nextExpiry = oauthExpiry(method, json, Date.now());

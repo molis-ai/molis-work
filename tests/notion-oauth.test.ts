@@ -516,6 +516,27 @@ test("S-95 BM-1117 a refresh writes nothing when the connection was authorized a
   } finally { endpoint.releaseAll(); }
 });
 
+// The same, with nothing but the connection's authorization moving: a grant saved again with the same references, the same refresh token
+// and the same configuration still overtakes the refresh that was out (the authorization generation, S-95).
+test("S-95 BM-1117 a refresh writes nothing when the grant was saved again meanwhile, even with every value the same", async t => {
+  const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();
+  try {
+    const sent = endpoint.next();
+    const call = resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch);
+    await sent;
+    withConnectorConnections(f.home, store => {
+      const row = store.require(f.id);
+      store.upsertOAuth({ connectionId: row.connection_id, serviceId: row.service_id, displayName: row.display_name, accessRef: row.credential_ref!,
+        refreshRef: row.refresh_ref, expiresRef: row.expires_ref, stableAccountValidated: true });
+    });
+    endpoint.requests[0]!.release();
+    await assert.rejects(call, /重新授权/u);
+    assert.equal(f.secrets.get("access"), "expired-access");
+    assert.equal(f.secrets.get("oauth"), "original-refresh");
+    assert.equal(f.protocol(), saved);
+  } finally { endpoint.releaseAll(); }
+});
+
 // C-09: a connection still disabled when the answer comes back takes nothing of it.
 test("BM-1117 C-09 a connection left disabled while its refresh is out writes nothing of the answer", async t => {
   const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();

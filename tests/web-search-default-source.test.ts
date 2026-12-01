@@ -6,6 +6,7 @@ import test from "node:test";
 import { MolisWorkLocalHost, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
+import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
 
 /**
  * The default web search source (specs/assistant-service-connections §13.7; ASC-54, ASC-55). The three search services are reached
@@ -63,6 +64,32 @@ test("ASC-54: the search sources come from declarations, and the built-in source
     assert.deepEqual(settings.sources.filter(source => source.kind === "service").map(source => source.state), ["not_connected", "not_connected", "not_connected"]);
     await assert.rejects(search.choose("service:tavily"), { code: "connector.web_search.source_unknown" }, "a service with no account cannot be the default");
   });
+});
+
+// D5-05 (113): the built-in source is one AnySearch `search` call through the one AnySearch transport; no result page is fetched and
+// nothing is kept for the search but its last-use line.
+test("ASC-54 D5-05: the built-in source answers with one AnySearch search and the snippets AnySearch returns", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-web-search-"));
+  const before = process.env.MOLIS_WORK_HOME;
+  process.env.MOLIS_WORK_HOME = home;
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  try {
+    const search = searchActions(host);
+    const answer = await search.query({ query: "interview evidence" });
+    assert.deepEqual(seen.calls, ["search"], "one search request, and no page is fetched to make a snippet");
+    assert.equal(seen.publicDnsQueries, 0);
+    assert.equal(answer.source.source_id, WEB_SEARCH_BUILTIN_SOURCE);
+    assert.deepEqual(answer.results, [{ title: "Interview research", url: "https://research.example/interviews", snippet: "Original evidence" }]);
+    assert.equal((await search.settings()).last_use?.source_id, WEB_SEARCH_BUILTIN_SOURCE);
+    // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
+    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn"); }), { code: "actions.forbidden" });
+    assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
+  } finally {
+    await host.close();
+    if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;
+    await rm(home, { recursive: true, force: true });
+  }
 });
 
 test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result names that account", async () => {

@@ -3,12 +3,20 @@
 //    to the desktop assistant: menu paths that would bring it forward are refused before injection, and neither the
 //    Window menu hint nor `window-metadata` offers it.
 // 2. A model-supplied node selector is never compiled into a RegExp (preventing catastrophic backtracking over the tree).
+// 3. C-07 (specs/slimming-and-unified-permissions/spec.md §1.3): the refusals that hold whatever a window is called — password
+//    managers, Keychain, system authorization, payment and banking apps and Molis Work's own app by its bundle id, a password
+//    field, a capture that shows another process or an uncovered password field, a pointer landing on another process — and a
+//    person's settings cannot take a built-in one away. No title in these cases says "Molis Work": they must survive the switch
+//    from the title rule to real process identity.
 // The shipped driver runs here on a fake helper (no macOS needed). Public entries only.
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDriver, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 
 const TEST_CONTEXT = surfaceContext("s");
@@ -195,4 +203,121 @@ test("S-25 `~text` matches a part of the name case-insensitively, and the tree t
 
   await assert.rejects(() => acted(selectorDesk(nodes, []), click("~")), /「~」后面要写名称里的一段文字/u);
   await assert.rejects(() => acted(selectorDesk(nodes, []), click("/Save|Open/")), /没有「\/Save\|Open\/」这个可点的控件/u);
+});
+
+type Probe = { window?: { pid?: number; title?: string }; element?: { pid?: number; window_title?: string } };
+type Shot = { png: string; included_pids?: number[]; password_fields?: number; masked?: number };
+
+/** A desk on one app (pid 4 unless named) whose helper answers like the native one; every input that reaches it is counted. */
+function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?: number }, options: {
+  settings?: { forbiddenIds(): readonly string[] }; probe?: Probe; shot?: Shot; field?: { name: string; secure: boolean }; steps?: Step[];
+} = {}): DeskContext & { inputs(): number } {
+  const pid = app.pid ?? 4, frame: [number, number, number, number] = [0, 0, 120, 80];
+  const state = desktopState({ bundle_id: app.bundle_id, name: app.name, pid, active: true, hidden: false, front_pid: pid, window: { title: app.title, frame, window_id: 1, document: "" } });
+  const target = { bundle_id: app.bundle_id, name: app.name, pid, verdict: { tier: "ask" as const, reason: "", built_in: true } };
+  const probe = options.probe ?? { window: { pid, title: app.title }, element: { pid, window_title: app.title } };
+  let inputs = 0;
+  return {
+    helper: {
+      async call<T>(op: string, _payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+        beforeSend?.();
+        onDispatch?.();
+        if (op === "app.state" || op === "app.open") return state as T;
+        if (op === "apps.installed" || op === "apps.running") return { apps: [{ bundle_id: app.bundle_id, name: app.name }] } as T;
+        if (op === "observe.screenshot") return (options.shot ?? { png: Buffer.from("png").toString("base64"), included_pids: [pid], password_fields: 0, masked: 0 }) as T;
+        if (op === "observe.tree") return { window: { title: app.title, frame }, nodes: [{ role: "AXButton", name: "按钮", depth: 0, frame: [0, 0, 10, 10] }], truncated: false, menus: [] } as T;
+        if (op === "probe.point") return { window: probe.window ? { id: 1, ...probe.window } : undefined, element: probe.element ? { name: "按钮", ...probe.element } : undefined } as T;
+        if (op === "focused.field") return (options.field ?? { name: "", secure: false }) as T;
+        if (op.startsWith("input.")) { inputs += 1; return { done: true } as T; }
+        throw new Error(op);
+      },
+    },
+    settings: options.settings ?? { forbiddenIds: () => [] },
+    noteInjected: () => undefined,
+    target: () => target,
+    setTarget: () => undefined,
+    takeovers: () => 0,
+    assertCurrent: () => undefined,
+    assertReady: () => undefined,
+    ready: async () => undefined,
+    readiness: async () => null,
+    mark: () => undefined,
+    activity: () => null,
+    recordStep: step => { options.steps?.push(step); },
+    emitFrame: () => undefined,
+    rememberProduced: () => undefined,
+    masked: () => false,
+    pauseForPerson: () => undefined,
+    pendingPersonMove: () => false,
+    changed: () => undefined,
+    describeRound: () => undefined,
+    noteRun: () => undefined,
+    release: () => undefined,
+    inputs: () => inputs,
+  };
+}
+
+const POINT: HostSurfaceAction = { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 };
+const refusedBy = (pattern: RegExp) => (error: unknown) => isRefused(error) && pattern.test(error.message);
+
+test("C-07 S-25 password managers, Keychain, system authorization, payment and banking apps and Molis Work's own app are refused by identity, and a person's settings cannot let them back", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c07-settings-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const settings = new ComputerSettings(home);
+  const builtIn = [
+    { bundle_id: "com.apple.keychainaccess", name: "Keychain Access" },
+    { bundle_id: "com.1password.1password", name: "1Password" },
+    { bundle_id: "com.apple.SecurityAgent", name: "SecurityAgent" },
+    { bundle_id: "com.apple.systempreferences", name: "System Settings" },
+    { bundle_id: "com.cmbchina.MPBBank", name: "招商银行" },
+    { bundle_id: "com.paypal.PPClient", name: "PayPal" },
+    // Molis Work's own desktop app, named by its bundle id: the window title here says nothing about Molis Work.
+    { bundle_id: "com.molis.work", name: "Workbench" },
+  ];
+  for (const app of builtIn) {
+    // The person adds the app to the forbidden list and takes it out again: only a built-in rule is left to decide.
+    settings.forbid(app);
+    settings.allow(app.bundle_id);
+    assert.equal(settings.forbiddenIds().includes(app.bundle_id), false);
+    for (const action of [POINT, { what: "text", text: "hunter2" } as HostSurfaceAction, { what: "app", app: app.bundle_id } as HostSurfaceAction]) {
+      const steps: Step[] = [];
+      const desk = guardedDesk({ ...app, title: "Vault" }, { settings, steps });
+      await assert.rejects(() => acted(desk, action), refusedBy(/禁区/u), `${app.bundle_id} ${action.what}`);
+      assert.equal(desk.inputs(), 0, `${app.bundle_id} ${action.what}: nothing reaches the input helper`);
+    }
+  }
+  // The person's own forbidden app is refused the same way while it is listed, and only then: their list adds, never removes.
+  const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" };
+  settings.forbid(notes);
+  const forbidden = guardedDesk(notes, { settings });
+  await assert.rejects(() => acted(forbidden, POINT), refusedBy(/禁止/u));
+  assert.equal(forbidden.inputs(), 0);
+  settings.allow(notes.bundle_id);
+  const allowed = guardedDesk(notes, { settings });
+  await acted(allowed, POINT);
+  assert.equal(allowed.inputs(), 1, "the same click on an app the person allows reaches the helper");
+});
+
+test("C-07 S-25 a password field takes no typing, a capture that shows another process or an uncovered password field is refused, and a pointer over another process is not sent", async () => {
+  const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" };
+  const secure = guardedDesk(notes, { field: { name: "Password", secure: true } });
+  await assert.rejects(() => acted(secure, { what: "text", text: "hunter2" }), refusedBy(/密码/u));
+  assert.equal(secure.inputs(), 0, "nothing was typed");
+
+  for (const shot of [
+    { png: "", included_pids: [4, 8], password_fields: 0, masked: 0 },
+    { png: "", included_pids: [4], password_fields: 1, masked: 0 },
+  ]) {
+    await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/别的应用|密码框/u), JSON.stringify(shot));
+  }
+
+  // The window under the pointer belongs to process 9 while the step targets process 4: refused before any input, by process, not by title.
+  const covered = guardedDesk(notes, { probe: { window: { pid: 9, title: "Notes" }, element: { pid: 9, window_title: "Notes" } } });
+  await assert.rejects(() => acted(covered, POINT), refusedBy(/落点不在目标应用/u));
+  assert.equal(covered.inputs(), 0);
+
+  const clear = guardedDesk(notes);
+  await acted(clear, POINT);
+  assert.equal(clear.inputs(), 1, "the same click over the target's own window is sent");
+  assert.equal((await observeSurface(new ComputerDriver(guardedDesk(notes)).surface(), "screenshot", TEST_CONTEXT)).byteLength > 0, true);
 });

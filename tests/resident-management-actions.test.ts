@@ -18,7 +18,7 @@ import { currentCallId } from "@molis-ai/molis-work-kernel";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { grantMcpAction, revokeMcpAction, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { McpToolResult } from "@molis-ai/molis-work-app-mcp";
-import { FORGED_CALL, residentManagement } from "./fixtures/resident-management.js";
+import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/resident-management.js";
 
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
@@ -149,4 +149,30 @@ test("W3-07-7-03 an authorized management action tool still executes through the
   const rows = await env.host.withProject(env.reference, runtime => runtime.store.db.prepare("SELECT actor, text FROM management_notes").all() as { actor: string; text: string }[]);
   assert.deepEqual(rows.map(row => [row.actor, row.text]), [[actor, "唯一常驻写入"]]);
   assert.deepEqual(opened, [], "management action tools keep the resident execution and never fall back to a second project runtime");
+});
+
+// C-05 / C-11: the management port is the person's on this machine. A Runtime's MCP connection that sits beside a running resident, with
+// the resident's address and starter configured the way the installed composition has them, still holds no management port: both
+// review tools are refused before anything is forwarded, and the resident is neither started nor asked.
+test("C-05 C-11 W3-07-7-03 a Runtime's MCP connection beside a running resident gets no management port: the review tools are refused and nothing reaches the resident", async t => {
+  const env = await residentManagement(t);
+  let forwarded = 0, started = 0;
+  env.server.on("request", (request: { url?: string }) => { if (request.url === MANAGEMENT_ROUTE) forwarded += 1; });
+  const fallbackHost = createMolisWorkLocalHost({});
+  const runtime = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime",
+    { projectId: env.project.project_id, databasePath: env.project.database_path, webBaseUrl: env.origin },
+    { homeDirectory: env.home, runtimeContext: { runtime_id: "runtime-beside-resident", stable_work_context_id: "resident-runtime", host_declares_stable: true } },
+    fallbackHost, env.origin, async () => { started += 1; });
+  t.after(async () => { await runtime.close(); await fallbackHost.close(); });
+  const facts = await env.facts(), rows = env.host.callLog!.list(env.project.project_id).length;
+  for (const name of ["molis_work_v1_review_request", "molis_work_v1_review_decide"]) {
+    const reply = await runtime.handleMessage({ id: 1, method: "tools/call", params: { name,
+      arguments: { database_path: env.project.database_path, project_id: env.project.project_id, request_key: "k" } } }) as { result: McpToolResult };
+    assert.equal(reply.result.isError, true, `${name}: ${JSON.stringify(reply.result)}`);
+    assert.equal((JSON.parse(reply.result.content[0]!.text) as { code?: string }).code, "mcp.authority_denied", name);
+  }
+  assert.equal(forwarded, 0, "no management request reached the resident");
+  assert.equal(started, 0, "the resident was not started for a Runtime");
+  assert.equal(env.host.callLog!.list(env.project.project_id).length, rows, "no call row");
+  assert.deepEqual(await env.facts(), facts, "no fact changed");
 });

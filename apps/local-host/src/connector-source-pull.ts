@@ -72,11 +72,12 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
           if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
-        // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own.
+        // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own. A cancelled pull
+        // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
         const driver = integration.connector_driver, started_at = new Date().toISOString();
         await run.beforeEffect(); current();
         const control = { signal, current, beforeEffect: async () => { current(); await run.beforeEffect(); current(); } };
-        const poll = () => runWithMolisWorkHome(home, () => driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control));
+        const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
         const result = source ? await withObservationSource(source, poll) : await poll();
         await run.beforeEffect(); current();
         const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(), result };
@@ -101,6 +102,15 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
       return Object.fromEntries(service_ids.map(id => [id, { bound: bound.has(id), pullable: pullable.has(id), title: titles.get(id) ?? id }]));
     },
   };
+}
+
+/** The pending call, or the signal's reason as soon as it is aborted. */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  pending.catch(() => undefined);
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener("abort", onAbort, { once: true }); });
+  return Promise.race([pending, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
 }
 
 /**

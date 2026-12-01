@@ -2,7 +2,7 @@
 
 **提供：** connection create/test/refresh/revoke、Secret reference 解析、插件连接槽绑定、health 和标准化 Connector Receipt。
 
-**技术状态：** connection handle、provider health、rate-limit window、短期 token refresh 状态；Secret 正文只在安全 Adapter 中出现。
+**技术状态：** connection 记录、连接槽绑定、provider health（最近一次连通检查）、短期 token refresh 状态；Secret 正文只在安全 Adapter 中出现。
 
 **不拥有：** Source desired state、Signal、Feed、Action 或 Provider-specific 业务规则。GitHub/Gmail 等协议实现跟随各自 Integration Plugin。
 

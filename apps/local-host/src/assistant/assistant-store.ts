@@ -270,6 +270,17 @@ export class AssistantStore {
     return work;
   }
 
+  /**
+   * Take back a conversation the system opened that never had a round (a report whose round did not start): nothing in it was said or
+   * kept, so nothing is lost. One with a round is left as it is. Returns whether it was taken back.
+   */
+  discardUnstarted(actorId: string, workId: string): boolean {
+    const changed = this.db.prepare("DELETE FROM assistant_works WHERE work_id=? AND actor_id=? AND NOT EXISTS (SELECT 1 FROM assistant_rounds WHERE work_id=?)")
+      .run(workId, actorId, workId).changes > 0;
+    if (changed) attentionChanged(null);
+    return changed;
+  }
+
   get(actorId: string, workId: string): StoredWork {
     const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
     if (!row) throw assistantErrors.not_found("找不到这项工作，可能已被删除");

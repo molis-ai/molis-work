@@ -9,6 +9,7 @@ import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // specs/work-line §4.4 as §16「第十三版的落点」 rewrote it: a press on an event turns the conversation to it — its name in the
@@ -209,7 +210,8 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
 });
 
 test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns the conversation to it (its line, the placeholder, the row marked) and opens its page at the top, with its composed card in the information column, its own draft, and words sent for it", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -314,7 +316,6 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor(`Boolean(${CARD})`);
   await evaluate(press("[data-work-task-float] [data-task-event]"));
   await waitFor(`${ABOUT} === '给王总回电话' && !document.querySelector('[data-work-task-float]')`);
-  // (This Home has no model: the round could not start, so the Host keeps the words as the work's draft and the input still shows them.)
   assert.equal(await evaluate("document.querySelector('[data-toast]:not([hidden])')?.textContent || ''"), "", "nothing was refused on the way");
   await evaluate(openRow);
   await waitFor(`Boolean(${CARD})`);
@@ -425,12 +426,13 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
   assert.equal(box.small, 0, "every target in the foot, the conversation's line and the column's tabs is at least 44px");
 });
 
-// WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. This Home
-// has no model, so no round begins and nothing delegates by itself: the page's read of the conversation is given the round
+// WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. The
+// fixture model delegates nothing by itself: the page's read of the conversation is given the round
 // and one task it handed out — the work started for the event, with where the Host says it stands now — and everything after
 // that read is the product's own.
 test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -445,7 +447,7 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
       // Every way the page gets the conversation: a read, the wait that follows it, the answer to a Send.
       const body = await response.clone().json(), view = body.view && body.view.work ? body.view : body;
       if (!view.work || view.work.work_id === window.__handed || (view.work.serves || []).length || !Array.isArray(view.rounds)) return response;
-      // (No model here: the words were kept as a draft and no round began. The reply that handed the task out is given too.)
+      // (The model here hands nothing out by itself: the reply that handed the task out is given, with its round if none is there yet.)
       if (!view.rounds.length) view.rounds = [{ run_id: 'run-handed', text: '顺便订会议室', materials: [], context: null, started_at: view.work.created_at, phase: 'completed', turns: [], activity: [], awaiting_input: [] }];
       const child = (await real(url.pathname.replace(/\\/api\\/assistant\\/.*$/, '/api/assistant/works/' + encodeURIComponent(window.__handed))).then(read => read.json())).work, serves = child.serves || [];
       view.delegated = [{ work_id: child.work_id, title: child.title, state: child.state, follow_ups: 0, created_at: view.rounds[view.rounds.length - 1].started_at, ...(serves.length ? { serves } : { line_event: true }) }];
@@ -572,15 +574,16 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   await waitFor(`${ABOUT} === '严格的编辑' && ${INPUT}.value === '帮我改改周报开头'`);
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
   await waitFor("window.__sent.length > 0");
-  const [sent] = await evaluate<Array<{ text: string; main?: boolean; character?: unknown; work_id?: string; for_event?: unknown }>>("window.__sent");
-  assert.deepEqual([sent!.text, sent!.main, sent!.character, sent!.work_id, sent!.for_event], ["帮我改改周报开头", undefined, editor, undefined, undefined]);
+  const [sent] = await evaluate<Array<{ text: string; character?: unknown; work_id?: string; for_event?: unknown }>>("window.__sent");
+  assert.deepEqual([sent!.text, sent!.character, sent!.work_id, sent!.for_event], ["帮我改改周报开头", editor, undefined, undefined]);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 });
 
 // WLN-09, WLN-14: the card says who registered the event and lists the tasks done for it; parked, the same card stays open in the
 // side panel's 「对话」 page while the dialog is closed, and what is pressed there is what is pressed in the dialog.
 test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the side panel it stays open, acts the same and goes back to the dialog", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
@@ -644,10 +647,11 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
 
 // WLN-10 (PWA-135): a task that waits on the person shows what it asks at the head of the event's card — the question, why, what
 // would change — with 同意／改一下／拒绝; an answer names that question of that task only. The task table here is the real one with
-// the question written onto the task's row on its way to the page (no model runs in this fixture, so no step is really held);
+// the question written onto the task's row on its way to the page (the fixture model asks nothing, so no step is really held);
 // that the service runs only what the owner still asks is tests/mainline-background-tasks.test.ts.
 test("WLN-10: a waiting task's question heads the event's card with what would change; 同意 and 「改一下」 with its words answer that question only", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null);
+  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);

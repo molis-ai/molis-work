@@ -365,10 +365,10 @@ for (const stage of ["Request", "Response"]) test(`B10-R3: after reload a lost $
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
     assert.equal(await browser.evaluate("document.querySelectorAll('[data-assistant-composer] .mw-upload').length"), 0);
     const work = await waitWork(browser, await browser.evaluate<string>(CURRENT_WORK), view => view.work.state === "completed");
-    // With no conversation in front a Send starts one (user decision 2026-12-01, no main conversation): the page never learned where
-    // a lost Response's words went, so the new content starts a conversation of its own, its first round; a lost Request left none.
-    assert.equal(work.rounds.length, 1); assert.equal(work.rounds.at(-1)!.materials?.[0]?.title, "new-after-reload.txt");
-    assert.equal((await browser.evaluate<unknown[]>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)")).length, stage === "Response" ? 2 : 1);
+    // A lost Response's words started a conversation: reading the old request by its key finds it, and the page goes back to it, so
+    // the new content is its next round (no main conversation, user decision 2026-12-01); a lost Request started none.
+    assert.equal(work.rounds.length, stage === "Response" ? 2 : 1); assert.equal(work.rounds.at(-1)!.materials?.[0]?.title, "new-after-reload.txt");
+    assert.equal((await browser.evaluate<unknown[]>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.works)")).length, 1, "one conversation either way");
     assert.match(JSON.stringify(browser.model!.requests.at(-1)), /刷新后新加的正文/, "the submitted attachment reaches the actual model request");
   } finally { await barrier.close(); }
 });

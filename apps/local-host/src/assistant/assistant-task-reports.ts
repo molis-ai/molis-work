@@ -4,7 +4,7 @@ import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/mol
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
+import { assistantErrors } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -208,7 +208,7 @@ export class AssistantTaskReports {
 }
 
 interface ReportRoundPorts {
-  store: Pick<AssistantStore, "get" | "rounds" | "noticeReceipts" | "raiseNotice">;
+  store: Pick<AssistantStore, "list" | "noticeReceipts" | "raiseNotice" | "discardUnstarted">;
   actorId: string;
   /** A new conversation the system opens for the person in the project, titled by what ended. */
   open(project: LocalHostProjectReference, title: string): Promise<StoredWork>;
@@ -225,9 +225,11 @@ interface ReportRoundPorts {
  * found ended. A job some conversation started and follows is that conversation's news, not reported here.
  */
 export class AssistantReportRounds {
-  /** The conversation opened for a report whose round has not started yet (busy, or a transient failure): its retry uses it, not a second one. */
-  readonly #opened = new Map<string, string>();
-  constructor(private readonly ports: ReportRoundPorts) {}
+  constructor(private readonly ports: ReportRoundPorts) {
+    // A conversation opened for a report whose round never started before the Host last stopped: nothing was said in it, so it goes.
+    for (const work of ports.store.list(ports.actorId, { archived: "any", limit: Number.MAX_SAFE_INTEGER }))
+      if (work.origin?.surface === REPORT_SURFACE) ports.store.discardUnstarted(ports.actorId, work.work_id);
+  }
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
@@ -238,40 +240,37 @@ export class AssistantReportRounds {
     const followed = await this.ports.followed(report.project_id);
     const news = unseen.filter(task => !followed.has(task.row.subject.id)).slice(0, REPORT_BATCH_LIMIT);
     if (!news.length) return "none";
-    const work = await this.#conversation(project, news);
+    // The conversation is opened for this round only, titled by what this batch reports: a round that does not start takes it back,
+    // so no empty conversation is left, and a later try opens its own for what it reports then.
+    const work = await this.ports.open(project, clipReportField(news[0]!.row.title, 120));
     let startedRound = false;
     try {
       await this.ports.start(work, reportWords(news));
       startedRound = true;
     } catch (error) {
+      this.ports.store.discardUnstarted(this.ports.actorId, work.work_id);
       const code = String((error as { code?: unknown } | undefined)?.code ?? "");
-      // The round could not start yet: the report waits for the next change, in the conversation already opened for it.
+      // The round could not start yet: the report waits for the next change.
       if (BUSY_REPORT_CODES.has(code)) return "later";
       // Permanent refusals (no model, budget, unavailable character/executor) cannot start a round: still tell the person once.
       // Any other error is transient: propagate so neither noticeReceipts nor #told silently swallows the report.
       if (!NOTICE_ONLY_REPORT_CODES.has(code)) throw error;
     }
-    this.#opened.delete(report.project_id);
     for (const { row, end, key } of news) {
       this.ports.store.raiseNotice(this.ports.actorId, {
         kind: end === "failed" ? "failed" : "completed",
-        work_id: work.work_id,
-        work_title: work.title,
+        // Reported: the notice opens the conversation. Told by notice only: there is no conversation; it opens the task's own place.
+        ...(startedRound ? { work_id: work.work_id, work_title: work.title }
+          : { work_id: "", work_title: row.title, ...(row.open?.id ? { open: { surface: row.open.surface, id: row.open.id, title: row.open.title, project_id: report.project_id } } : {}) }),
         text: assistantWords(`workbench.assistant-notice.task-report-${end}`, { title: row.title, from: row.origin.title }),
       }, key);
     }
     return startedRound ? "reported" : "noticed";
   }
-
-  async #conversation(project: LocalHostProjectReference, news: readonly EndedTask[]): Promise<StoredWork> {
-    const waiting = this.#opened.get(project.project_id);
-    const held = waiting ? whenThere(() => this.ports.store.get(this.ports.actorId, waiting)) : undefined;
-    if (held && !held.archived && !this.ports.store.rounds(held.work_id, 1).length) return held;
-    const work = await this.ports.open(project, clipReportField(news[0]!.row.title, 120));
-    this.#opened.set(project.project_id, work.work_id);
-    return work;
-  }
 }
+
+/** Where a conversation the system opened for a report comes from (its `origin`): how one left unstarted by a stop is found again. */
+export const REPORT_SURFACE = "assistant-report";
 
 function clipReportField(value: string, max: number): string {
   const chars = [...value];

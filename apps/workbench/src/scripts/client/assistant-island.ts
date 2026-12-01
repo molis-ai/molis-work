@@ -554,7 +554,6 @@ ${ASSISTANT_HEAD_PART}
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       if (curId && !works.some((work) => work.work_id === curId)) { curId = null; remember(); view = null; }
-      // With no work in front the main conversation is: shown as soon as the list says there is one.
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !curId && curEvent && !String(input.value || "").trim() ? aboutEvent(eventOf().subject) : null;
       if (about) { curId = about.work_id; remember(); queueMicrotask(() => { if (curId === about.work_id && !view) reload().then(poll); }); }
@@ -725,8 +724,8 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
           step: globalThis.t.text("workbench.subtask-conversation.phase." + (child.state === "cancelled" ? "stopped" : child.state)) })));
     },
     openSubtask: (key) => { try { const [work, run, child] = JSON.parse(key); if (typeof work === "string") void openSubtask(work, run, child); } catch { /* not a key of this page */ } },
-    /** Back to now (Esc on the line): the main conversation in front, the caret in the input. */
-    toNow: (quiet) => { fresh = false; void switchTo(null).then(() => { if (!quiet) input.focus(); }); },
+    /** Back to now (Esc on the line): no conversation in front (the next words start one), the caret in the input. */
+    toNow: (quiet) => { void switchTo(null).then(() => { if (!quiet) input.focus(); }); },
     /** Where a new work goes, as the page changes what it is about: a project, or null for the person's own space. */
     setProject: (next) => {
       const chosen = next?.id ? next : null;

@@ -385,7 +385,7 @@ export function renderReplyPlaced(placed: { readonly task: string; readonly wher
 }
 
 /**
- * In the main conversation, where a task done for an event on the line waits on the person (WLN-06; user decision 2026-11-15):
+ * In the conversation in front (not one about an event, nor a reply into a thread), where a task done for an event on the line waits on the person (WLN-06; user decision 2026-11-15):
  * the platform writes this row itself, with no model, at once — one per task and decision — with 「去处理」, which opens the
  * event's tab. Once the task no longer waits it folds into a line that says so, with nothing to press.
  */
@@ -425,7 +425,7 @@ export function renderEventCard(card: { readonly id: string; readonly facts: str
 
 /**
  * 信息 with no event in front (specs/work-line §2「这件事的信息」, last sentence): how the place stands — how many wait for the
- * person, are under way, come next and are done — and the tasks handed out from the main conversation, which belong to no event.
+ * person, are under way, come next and are done — and the tasks handed out from conversations of no event, which belong to no event.
  * A count that names a list opens that list; 该你 is the card stack beside it and is not a key.
  */
 export function renderPlaceCard(card: { readonly waiting: number; readonly counts: Readonly<Record<WorkListId, number>>; readonly tasks: string }): string {

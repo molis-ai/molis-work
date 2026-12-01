@@ -1,4 +1,4 @@
-/** Original Work review mounting, shared by the main conversation and its trusted subtask float. */
+/** Original Work review mounting, shared by the conversation in front and its trusted subtask float. */
 export const ASSISTANT_REVIEW_PART = String.raw`  const setReviewWord = (node, words) => {
     if (!node || node.textContent === words) return;
     const text = node.firstChild;

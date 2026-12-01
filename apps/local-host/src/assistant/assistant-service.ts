@@ -37,7 +37,7 @@ import { checkLanding } from "./assistant-landing.js";
 import { reaskMaterial, reaskTask } from "./assistant-reask.js";
 import { readComposerMaterials, sendScope } from "./assistant-composer-materials.js";
 import { assertSameWorkItem, eventServes, lineEventsFor, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
-import { AssistantReportRounds } from "./assistant-task-reports.js";
+import { AssistantReportRounds, REPORT_SURFACE } from "./assistant-task-reports.js";
 import { AssistantMaterialAccess } from "./assistant-attachments.js";
 import { RUNTIME, MAX_TEXT, sessionRef, checkText, assertSendCurrent, type AssistantServicePorts, type AssistantCaller } from "./assistant-service-shared.js";
 import { titleFrom, recoveryView, type CapabilityTitles } from "./assistant-present.js";
@@ -99,7 +99,7 @@ export class AssistantService {
   readonly memory: AssistantMemoryBridge;
   readonly budget: AssistantBudget;
   readonly notices: AssistantNotices;
-  /** Tasks no conversation started, reported in the project's main conversation once they end (`reports_to: "assistant"`). */
+  /** Tasks no conversation started, reported once they end in a conversation opened for the report (`reports_to: "assistant"`). */
   readonly reports: AssistantReportRounds;
   readonly sdkSubtasks: AssistantSdkSubtasks;
   readonly subtaskReports: AssistantSubtaskReports;
@@ -164,7 +164,7 @@ export class AssistantService {
       // A conversation the system opens for the person in the project; titled by what ended, like any conversation by its first words.
       open: async (project, title) => {
         const scopeTitle = await this.ports.projectTitle?.(project.project_id).catch(() => null);
-        return this.store.create({ actor_id: actorId, title, scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+        return this.store.create({ actor_id: actorId, title, scope: { kind: "project", project_id: project.project_id }, origin: { surface: REPORT_SURFACE, title: "后台任务汇报" }, project_ref: project, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
       },
       start: (work, text) => this.hostStarted(() => this.dispatcher.dispatch(work, text, [], null, undefined, "host", undefined, undefined, undefined, { byHost: true, report_only: true })),
       followed: async projectId => new Set((await Promise.all(
@@ -298,6 +298,7 @@ export class AssistantService {
       this.store.requests.finishRequest(this.actorId, input.request_id, result);
       return result;
     } catch (error) {
+      inputHold?.release();
       // The model preflight explicitly rejects before the Runtime can admit any Run.
       const uncertain = handed && !(error instanceof ActionError && error.code === "agent.model_not_configured");
       if (!uncertain) this.store.requests.releaseRequest(this.actorId, input.request_id);

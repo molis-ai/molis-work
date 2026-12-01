@@ -61,18 +61,17 @@ async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind:
 type ReportTurnAdapter = Parameters<typeof stopAndWait>[0] & { readSession(ref: AgentSessionRef): Promise<AgentSessionView> };
 
 /**
- * A round that only reports holds read-only authority, so the two never mix: a report never reaches a round under way (it waits for
- * that round's end), and a person's words never join a report: it is stopped (a bounded wait) and their own round starts.
+ * A round that only reports holds read-only authority, so the two never mix: a report is the first round of a conversation opened
+ * for it (`dispatch` refuses one into a conversation that already has a session), and a person's words never join a report: it is
+ * stopped (a bounded wait) and their own round starts.
  *
  * `reports` reads the round's stored mark. A round the Host starts to report is stored only microtasks after `host.start` returns
  * (its `beforeEffect` has no fence of its own), so no person's words read the latest round before the mark is there. Keep it so:
  * real I/O awaited between that start and `addRound` would open the gap.
  */
-export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean, reportOnly: boolean): Promise<AgentSessionView> {
+export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRef, session: AgentSessionView, reports: (runId: string) => boolean): Promise<AgentSessionView> {
   const running = session.latest_run && !isTerminalAgentPhase(session.latest_run.phase) ? session.latest_run.ref : undefined;
-  if (!running) return session;
-  if (reportOnly) throw assistantErrors.state("这段对话正在回答，汇报等它这一轮结束");
-  if (!reports(running.run_id)) return session;
+  if (!running || !reports(running.run_id)) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
   if (after.latest_run && !isTerminalAgentPhase(after.latest_run.phase)) throw assistantErrors.state("汇报的那一轮还没停下，稍等再发");
@@ -243,6 +242,8 @@ export class AssistantDispatch {
       return replyLocale ? runBackgroundWork(replyLocale, execute) : execute();
     }
     assertStoredCharacter(work.character);
+    // A report is the first round of the conversation opened for it: one someone has spoken in since is theirs, and the report waits.
+    if (intent?.report_only && work.session_id) throw assistantErrors.state("汇报只在为它新开的对话里开始");
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const assertLifetime = intent?.delivery === "after-run" && intent?.target !== "answer" ? undefined : await holdAssistantWorkLifetime(host, work);
@@ -285,7 +286,7 @@ export class AssistantDispatch {
       base = await roundAuthority(); authority = startAuthority();
     }
     assertSendCurrent(stillCurrent);
-    const session = await reportTurn(adapter, sessionRef(work), await adapter.readSession(sessionRef(work)), runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only), Boolean(intent?.report_only));
+    const session = await reportTurn(adapter, sessionRef(work), await adapter.readSession(sessionRef(work)), runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
     if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;

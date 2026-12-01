@@ -34,10 +34,11 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     materials: named.map((skill, index) => ({ material_id: "redo-skill-" + index, kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }), explicit: true, method: { kind: "skill", ref: skill.ref } })) }).then(reload).then(poll, showError);
   async function acceptSent(res, intent) {
       forgetIntent(intent);
+      if (landed?.work_id === res.work.work_id) landed = null;
       const visible = sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
       retainSent(res.work); takeMaterials(intent, visible);
       if (visible && !intent.projectOnce) {
-        if (!intent.work) { handedOver = true; askedIn = res.work.work_id; } fresh = false; curId = res.work.work_id; remember();
+        if (!intent.work) { handedOver = true; askedIn = res.work.work_id; } curId = res.work.work_id; remember();
         if (pendingChar === intent.character) pendingChar = undefined;
         if (nextChar === intent.character) nextChar = undefined;
         await reload();
@@ -65,10 +66,14 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   }
   // After refresh only the old key survived, not its attachment snapshot. Reading it never consumes the current draft.
+  let landed = null;
   async function recoverSend(kept, unsentKey) {
     const check = async () => {
       const result = await api("", "GET", undefined, kept.route.replace(/\/send$/, "/requests/" + encodeURIComponent(kept.id)));
       if (result.state === "sent") recoveredWork(result.result.work);
+      // A lost Send that started a conversation did land there: what is sent next from the same place goes on in it (B10-R3). The
+      // request key is the page's own; the Host's record of it names the conversation, so nothing is guessed from the words.
+      if (result.state === "sent" && !kept.work) landed = { place: kept.target, work_id: result.result.work.work_id };
       if (result.state === "sent") forgetIntent({ body: { request_id: kept.id }, unsentKey });
       return result.state;
     };
@@ -91,6 +96,8 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (character !== undefined && allowsCharacter()) body.character = character ? character.ref : null;
     if (extra.projectOnce && project) {
       body.scope = { kind: "project", project_id: project.id };
+    } else if (!curId && landed?.place === target && works.some(work => work.work_id === landed.work_id)) {
+      body.work_id = landed.work_id;
     } else if (curId) {
       body.work_id = curId;
       body.draft_revision = getWork()?.draft_revision;
@@ -120,7 +127,7 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     const consumed = intent.target === target && intent.route === route;
     const here = () => sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
     // The work a new work's Send made is where the words are now: the composer moves to it without writing them anywhere else.
-    const chooseSent = (work) => { if (!intent.work) { handedOver = true; askedIn = work.work_id; } fresh = false; curId = work.work_id; remember(); };
+    const chooseSent = (work) => { if (!intent.work) { handedOver = true; askedIn = work.work_id; } curId = work.work_id; remember(); };
     // A refused draft save has not submitted anything and must not discard an older uncertain request key.
     if (extra.before) { const revision = await extra.before; if (!again && !extra.projectOnce && typeof revision === "number") intent.body.draft_revision = revision; }
     problem = null; setPanel(true); scrollOwner()?.toLatest();

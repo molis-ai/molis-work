@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 
@@ -20,13 +21,13 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
   throw new Error(`Expected ${what} not reached`);
 }
 
-async function fixture(t: TestContext, line: Array<{ kind: string; id: string }> = []) {
+async function fixture(t: TestContext, line: Array<{ kind: string; id: string }> = [], modelSet = true) {
   const home = await mkdtemp(join(tmpdir(), "molis-conversations-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   t.mock.method(globalThis, "fetch", answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "好的。")));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work.conversations", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+    modelConfiguration: async () => modelSet ? { protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -75,4 +76,18 @@ test("WLN-12 WLN-33: what is said in an event's tab starts one work done for tha
   await assert.rejects(service.send({ text: "为别的事", for_event: { kind: "todo_item", id: "not-on-the-line" }, request_id: "req-event-0003" }, { project_ref: board }), refused("assistant.not_found"));
   await assert.rejects(service.send({ text: "写错了", for_event: { kind: "todo_item" } as never, request_id: "req-event-0005" }, { project_ref: board }), refused("assistant.invalid"));
   assert.equal(store.list("web-user").length, count, "a refused send opens no work");
+});
+
+test("a first Send that fails before any round (no model set up) leaves its conversation as it was, keeping the words, and not on the line", { timeout: 90_000 }, async t => {
+  const { service, store } = await fixture(t, [], false);
+  const board = { project_id: "board", storage_key: "memory:board" };
+  await assert.rejects(service.send({ text: "帮我起草周报", request_id: "req-fail-0001" }, { project_ref: board }),
+    (error: unknown) => error instanceof ActionError && error.code === "assistant.model_missing");
+  const [kept] = store.list("web-user");
+  assert.ok(kept, "the conversation keeps the words");
+  assert.equal(kept.draft, "帮我起草周报");
+  assert.equal(kept.continuation_hold, undefined, "not held for an input that never ran");
+  const view = await service.read(kept.work_id);
+  assert.equal(view.rounds.length, 0);
+  assert.equal(assistantUnderWay(view.work.state), false, `not under way, so not on the line (${view.work.state})`);
 });

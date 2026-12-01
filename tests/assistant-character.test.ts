@@ -58,17 +58,17 @@ function roleCatalog(project: unknown, editor: MemberState): CharacterRoleCatalo
 }
 
 /** Characters' two answers to the Host: the current version of a choice (a turned-off one is refused), and a fixed version (gone once removed). */
-function roleAuthority(state: () => MemberState) {
+function roleAuthority(state: () => MemberState, tools: () => string[] | null = () => null) {
   return {
     resolveCharacter: (choice: CharacterTaskSelection) => {
       if (choice.kind === "personal" && choice.character_id === "editor") return structuredClone(ORIGINAL);
-      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return structuredClone(EDITOR);
+      if (choice.kind === "project" && choice.member_id === "m-editor" && state() === "active") return { ...structuredClone(EDITOR), host_tools: tools() };
       throw new Error("所选角色已停用或不在本项目里");
     },
     characterVersion: (version: AgentFrozenCharacter["version"]) => {
       if (version.kind === "personal") return structuredClone(ORIGINAL);
       if (state() === "removed") throw new Error("角色已移出");
-      return structuredClone(EDITOR);
+      return { ...structuredClone(EDITOR), host_tools: tools() };
     },
   };
 }
@@ -87,12 +87,12 @@ async function fixture(t: import("node:test").TestContext) {
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  let editor: MemberState = "active";
+  let editor: MemberState = "active", editorTools: string[] | null = null;
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
-    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor) }),
+    authority: async work => ({ ...assistantAuthority(local, work, () => new Set()), ...roleAuthority(() => editor, () => editorTools) }),
     characters: async scope => roleCatalog(scope, editor), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
-  return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
+  return { service, store, db, requests, project, set: (state: MemberState) => { editor = state; }, tools: (tools: string[] | null) => { editorTools = tools; }, async close() { service.continuations.close(); db.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
 test("B36F-02 a persisted artifact selection refuses sending and keeps the draft until the person chooses again", { timeout: 60_000 }, async t => {
@@ -294,4 +294,18 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     const again = await service.send({ text: "再短一点", work_id: sent.work.work_id, character: null, request_id: "req-character-main-3" }, { project_ref: project });
     assert.deepEqual([again.work.work_id, again.work.character], [sent.work.work_id, undefined]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("a Character that leaves out the tools a delegated part needs still runs its round, handing nothing out (a project default with no tools)", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  try {
+    // The project member keeps no built-in tools: the Assistant's delegated part (business tools) does not fit under it.
+    f.tools([]);
+    const sent = await f.service.send({ text: "看看这份稿子的结构", request_id: "narrow-character", character: editorRef }, { project_ref: f.project });
+    const view = await until(async () => { const read = await f.service.read(sent.work.work_id); return read.work.state === "completed" && read.rounds.length === 1 ? read : undefined; }, "the round");
+    assert.equal(view.rounds[0]?.character?.title, "严格的编辑");
+    const tools = (f.requests.at(-1)?.tools ?? []).map((tool: { name: string }) => tool.name);
+    assert.equal(tools.includes("dispatch-subagent"), false, "nothing to hand out");
+    assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
+  } finally { await f.close(); }
 });

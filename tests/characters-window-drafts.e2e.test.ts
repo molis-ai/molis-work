@@ -169,12 +169,11 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   // No conversation is set apart (user decision 2026-12-01): the first one, like every new one, offers the project default.
   assert.match(await source(), /项目默认 · 本项目审稿/, "an empty conversation takes the project default");
   assert.equal(await evaluate(`!!document.querySelector("${pick} option[value=inherit]")`), true);
-  // The person may still have this one carried by the Assistant itself.
-  await choose("assistant"); await action("apply");
+  await action("close");
   await waitFor("!document.querySelector('[data-task-role-picker]')");
   await putInput(b, "先和助理对话");
   const first = await send(null, 1);
-  assert.equal(first.rounds[0]?.character, undefined);
+  assert.equal(first.rounds[0]?.character?.title, "本项目审稿", "the first conversation is carried by the project default");
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   await click("[data-assistant-panel-close]");
 

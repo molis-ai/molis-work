@@ -30,7 +30,7 @@ export interface WorkBarHost {
   route(path: string): string;
   /** A press on an event: its conversation in the conversation column and its page in the work area (specs/work-line §4.4). `mark` is its owner's mark as the foot draws it. */
   openEvent(event: { subject: ActionSubject; title: string; mark: string; owner: string }, quiet?: boolean): void;
-  /** Back to now: the main conversation in front and the caret in the one input (`quiet`: without the caret). */
+  /** Back to now: no conversation in front (the next words start one) and the caret in the one input (`quiet`: without the caret). */
   toNow(quiet?: boolean): void;
   openItem(surface: string, id: string, title: string): void;
   openSurface(surface: string): void;
@@ -83,9 +83,9 @@ function hues(): Map<string, string> {
 
 /** What the foot takes back and gives the conversation. */
 export interface WorkBarHandle {
-  /** Which event the conversation column is about (none: the main conversation). `said`: a reply is there to be read. */
+  /** Which event the conversation column is about (none: no event, the conversation in front or a new one). `said`: a reply is there to be read. */
   focus(subject: ActionSubject | null): void;
-  /** The Assistant's works changed (a reply came, the main conversation came to wait or no longer does): the expand key and the stack follow. */
+  /** The Assistant's works changed (a reply came, a conversation came to wait or no longer does): the expand key and the stack follow. */
   conversation(state: { unread: boolean }): void;
   /** The event of this object on the line as last read, as a press on it would open it; null when the line does not show it. */
   /** The event as a press on it would hand it over, with where it stands now (`group`: in the stack, or one of the lists). */
@@ -97,7 +97,7 @@ export interface WorkBarHandle {
   /** 「改」 was pressed: the task's card in the information column's place, with where it can go. */
   place(subject: ActionSubject): void;
   /**
-   * The rows the main conversation shows for tasks that wait on the person (WLN-06): one per task and decision, from when this
+   * The rows the conversation in front shows for tasks that wait on the person (WLN-06): one per task and decision, from when this
    * page first heard it wait (`at`), folded once it no longer waits. Kept for this page only: the table is what says it waits.
    */
   waiting(): { key: string; at: string; settled: boolean; html: string }[];
@@ -537,8 +537,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     },
     closeFloat: () => tasks.close(), parkedChanged: () => cards.sideChanged(), carry: (from, change) => (craft()?.carry ?? ((_from: Element, run: () => unknown) => run()))(from, change),
   });
-  // What waits for the person, in the stack's order: the events (the ones beside now first), the tasks that belong to no event,
-  // then the Assistant's main conversation when it waits for a confirmation and is not the one in front.
+  // What waits for the person, in the stack's order: the events (the ones beside now first, a conversation that waits among them),
+  // then the tasks that belong to no event.
   // POLISH-44: direct answers only when one single-step decision asks with <=2 approve/reject choices, no revise input, and no pending changes list.
   const directOf = (qs: ReturnType<typeof tasks.questions>) => {
     const ask = qs[0];
@@ -714,7 +714,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   // The tab in front and the thing the words go to are the same (POLISH-66): when an event's page comes in front — its owner's
   // tab or the page drawn here — the conversation follows it without opening; when the page of the event talked about gives way
-  // to something that is no event, the words go to the main conversation again. A cover and the Assistant's own stage change nothing.
+  // to something that is no event, the words go to a conversation of no event again (a new one when none is in front). A cover and the Assistant's own stage change nothing.
   const pageKey = (event: WorkLineEvent) => JSON.stringify([event.subject.kind, event.subject.id]);
   const follow = () => {
     const front = host.front?.();

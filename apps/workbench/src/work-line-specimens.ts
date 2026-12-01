@@ -89,7 +89,7 @@ function round(user: string, reply: string): string {
 const p = (key: string) => `<p>${escapeHtml(say(key))}</p>`;
 const button = (variant: "primary" | "secondary", key: string, attrs: Record<string, string> = {}) => renderButton({ variant, size: "sm", label: say(key), attrs });
 
-/** The rounds of a main conversation: work placed in each of the five ways, a task handing back, one that needs the person, one that failed. */
+/** The rounds of a conversation: work placed in each of the five ways, a task handing back, one that needs the person, one that failed. */
 function replies(all = true): string {
   const e = events();
   const placed = round(say("user-ask"), p("assistant-ack")

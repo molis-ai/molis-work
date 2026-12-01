@@ -10,6 +10,7 @@ import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, projectDirectoriesPath, readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const exec = promisify(execFile);
 
@@ -29,7 +30,9 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
     return { status: response.status, body: await response.json() };
   }
   const directories = directoriesWebOf(request);
-  const api = (project: string, plugin: string, suffix = "/state") => `/projects/${project}/api/plugins/${builtinPluginUuid(plugin)}${suffix}`;
+  // "workspace" names no plugin at all: a UUID no plugin has, so the route finds nothing to answer.
+  const NO_PLUGIN = testPluginUuid("coding-companion.workspace");
+  const api = (project: string, plugin: string, suffix = "/state") => `/projects/${project}/api/plugins/${plugin === "workspace" ? NO_PLUGIN : builtinPluginUuid(plugin)}${suffix}`;
   const projects = new Map<string, { id: string; directory: string; workspace: string }>();
   const surfaces = ["coding", "workspace", "git", "diff"];
   const cases: Array<[string, string[]]> = [

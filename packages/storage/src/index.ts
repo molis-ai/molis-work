@@ -25,6 +25,16 @@ export {
   type HomeSqliteOpenOptions,
 } from "./home-sqlite.js";
 export { isPathInsideRoot } from "./path-containment.js";
+export {
+  createLibraryPool,
+  openPartitionLibrary,
+  partitionLibraryFile,
+  type LibraryLease,
+  type LibraryPool,
+  type LibraryPoolOptions,
+  type PartitionLibrary,
+  type PartitionLibraryOpenInput,
+} from "./partition-library.js";
 export { runSqliteUpgrade, upgradeStepsProblem, type SqliteUpgradeResult } from "./sqlite-upgrade.js";
 export { readUpgradeStore, readUpgradeStoreSpace, readUpgradeStoreVersion, upgradeFailedRefusal, upgradeInProgressRefusal, upgradeNoSpaceRefusal, type UpgradeStoreVersion } from "./upgrade-inspection.js";
 export {

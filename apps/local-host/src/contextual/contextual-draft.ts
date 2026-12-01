@@ -61,7 +61,8 @@ async function preparedBy(view: ActionView & { action: { intake: Intake } }, vie
 export interface DraftRequestContext {
   readonly actions: ContextualDirectory;
   readonly ports: DraftPorts;
-  readonly signal?: AbortSignal;
+  /** Ends the draft's wait: drafting sets no clock of its own (SUP-06). */
+  readonly signal: AbortSignal;
 }
 
 /** The draft of one chosen creation entry for what is in hand, with the sentence the person added, if they did. */

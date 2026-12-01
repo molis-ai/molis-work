@@ -12,7 +12,7 @@ import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { format, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, say, sentTextOwner, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
@@ -21,8 +21,10 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 
 installHostUiText();
 
-const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, text_prefix: Object.keys(messages)[0]!.split(".")[0], locale, messages });
-const reader = (owner: string, packs: readonly UiLocalePack[]) => ({ owner, default: packs[0]!.locale, pack: (locale: string) => packs.find((item) => item.locale === locale) ?? null });
+const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, locale, messages });
+// Its keys take the prefix its Manifest declares: here the first segment of its first key, as the Host would have read it from that Manifest.
+const reader = (owner: string, packs: readonly UiLocalePack[]) => ({ owner, textOwner: sentTextOwner(owner, Object.keys(packs[0]!.messages)[0]!.split(".")[0])!,
+  default: packs[0]!.locale, pack: (locale: string) => packs.find((item) => item.locale === locale) ?? null });
 const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeout(() => { try { resolve(read()); } catch (error) { reject(error); } }, 5));
 const SAVE = "workbench.env.save";
 const PROBE = "workbench";

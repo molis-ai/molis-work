@@ -6,14 +6,15 @@ import test from "node:test";
 import { ActionError, defineSubjectContextAction, objectLink, objectLinkAt, objectLinkTemplate, validActionResultView, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
 import { openObject } from "@molis-ai/molis-work-service-mainline";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 // specs/work-line/contract-design.md §7 (platform capability audit 2026-11-14, item 2): one writer of workbench addresses, and
 // one action that says where an object opens. WLN-11's 「打开」 and every later notification, reminder and search hit go through them.
 
 const root = path.resolve(import.meta.dirname, "..");
-const packOf = (file: string) => { const pack = parseLocalePack(readFileSync(path.join(root, file), "utf8"), { file }); assert.ok(pack.ok); return pack.value; };
+const packOf = (file: string) => shippedPack(file);
 
 test("WLN-11 objectLink writes every workbench address: a place, an object by reference, and a result template with its placeholders as written", () => {
   assert.equal(objectLink("p 1", { surface: "pages", id: "d/1", title: "季度 计划" }), "/projects/p%201/?openPlugin=pages&openItem=d%2F1&openTitle=%E5%AD%A3%E5%BA%A6%20%E8%AE%A1%E5%88%92");

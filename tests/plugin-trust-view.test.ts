@@ -188,11 +188,11 @@ test("install preview and installedPluginViews localize manifest name_text and p
         : op),
     };
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(nextContract);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "en", messages: {
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "en", messages: {
       "notes.perm.storage": "Save notes privately",
       "notes.perm.network": "Connect to api.example.com",
     } });
-    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, text_prefix: "notes", locale: "zh", messages: {
+    files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: PACKAGE_PLUGIN_ID, locale: "zh", messages: {
       "notes.perm.storage": "私密保存笔记",
       "notes.perm.network": "连接到 api.example.com",
     } });

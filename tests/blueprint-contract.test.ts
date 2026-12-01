@@ -4,8 +4,10 @@ import { BLUEPRINT_LIMITS, type Blueprint, type BlueprintPart, type BlueprintPro
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
+import { platformTextOwner, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-const packageOptions = { source: "package", owner: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" } as const;
+// The package's words, from its Manifest: keyed `notes.*` (`ui.locales.text_prefix`).
+const packageOptions = { source: "package", owner: pluginTextOwner({ plugin_uuid: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", ui: { locales: { text_prefix: "notes" } } }) } as const;
 const draftOptions = { source: "draft" } as const;
 
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {
@@ -210,9 +212,9 @@ test("SPC-C05: TextRef mode and key ownership come from the caller", () => {
   rejectAt(blueprint, "$.parts[5].proposal.purpose", /本包/);
   connection.purpose = { key: "common.connect" };
   assert.deepEqual(inspectBlueprint(blueprint, packageOptions), []);
-  Reflect.set(blueprint.title, "owner", packageOptions.owner);
+  Reflect.set(blueprint.title, "owner", packageOptions.owner.owner);
   rejectAt(blueprint, "$.title", /不能写 owner/);
-  assert.deepEqual(inspectBlueprint(blueprint, { source: "package", owner: "" }).map(problem => problem.path), ["$"]);
+  assert.deepEqual(inspectBlueprint(blueprint, { source: "package", owner: platformTextOwner("notes") }).map(problem => problem.path), ["$"]);
 
   const draft = fixture(draftOptions).blueprint;
   draft.example_task.input = { key: "notes.example.input" };

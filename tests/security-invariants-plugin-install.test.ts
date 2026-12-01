@@ -16,7 +16,9 @@ import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/m
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
+import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -545,7 +547,7 @@ test("S-reserved-host-prefix a signed package whose text_prefix is one of the pl
       const locales = { default: "en", available: ["en"], text_prefix: prefix };
       const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
       files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
-      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
       manifest.ui = { ...manifest.ui, locales };
     }, { pluginId });
     const results: Record<string, string> = {};
@@ -568,20 +570,22 @@ const keyedPackage = (publisher: ReturnType<typeof newPublisher>, prefix: string
   const locales = { default: "en", available: ["en"], text_prefix: prefix };
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
   files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
-  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
   manifest.ui = { ...manifest.ui, locales };
 }, { pluginId });
 
 test("S-84 S-reserved-host-prefix previewing a package that claims a Host plugin's UUID with another text_prefix is refused, and that plugin's prefix and words are unchanged", async () => {
   const h = await harness(undefined, true);
   try {
-    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", before = textKeyPrefix(todo);
-    assert.notEqual(before, todo, "the Host's Todo plugin has a prefix of its own");
+    // Whose words a key names is read from the Manifest in hand (batch 113 W1-c2): the Host keys Todo's words by Todo's own Manifest, and a
+    // preview has no table to write a prefix into.
+    const todo = todoManifest.plugin_uuid, before = pluginTextOwner(todoManifest);
+    assert.notEqual(before.prefix, todo, "the Host's Todo plugin has a prefix of its own");
     const result = await h.service.preview({ bundle: keyedPackage(newPublisher(), "taken-over", todo) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     assert.equal(result, "plugin.id_namespace_conflict");
-    assert.equal(textKeyPrefix(todo), before, "reading the refused package did not rename the Host plugin's words");
-    assert.deepEqual(tryOwnedTextRef({ key: `${before}.page.title` }, todo), { key: `${before}.page.title`, owner: todo }, "its words are still its own");
-    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, todo), null, "the package's prefix never became the Host plugin's");
+    assert.equal(pluginTextOwnerOfPrefix("taken-over"), null, "reading the refused package indexed none of its words");
+    assert.deepEqual(tryOwnedTextRef({ key: `${before.prefix}.page.title` }, pluginTextOwner(todoManifest)), { key: `${before.prefix}.page.title`, owner: todo }, "its words are still its own");
+    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, pluginTextOwner(todoManifest)), null, "the package's prefix never became the Host plugin's");
     h.nothingWritten();
   } finally { await h.done(); }
 });
@@ -590,10 +594,14 @@ test("S-84 previewing another publisher's package that claims an installed plugi
   const h = await harness(undefined, true);
   try {
     assert.equal(await confirmIn(h.service)(keyedPackage(newPublisher(), "notes", PACKAGE_PLUGIN_ID)), "installed");
-    const before = textKeyPrefix(PACKAGE_PLUGIN_ID);
+    const record = h.projectRecords[0]!;
+    const installedWords = () => pluginTextOwner(new SandboxPackageStore(h.home).load(PACKAGE_PLUGIN_ID, record.publisher_signature, record.version).packaged!.manifest);
+    const before = installedWords();
+    assert.equal(before.prefix, "notes");
     await h.service.preview({ bundle: keyedPackage(newPublisher(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
-    assert.equal(textKeyPrefix(PACKAGE_PLUGIN_ID), before, "a preview names no one's words");
-    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, PACKAGE_PLUGIN_ID), null, "the other package's prefix never became the installed plugin's");
+    assert.deepEqual(installedWords(), before, "a preview names no one's words");
+    assert.equal(pluginTextOwnerOfPrefix("borrowed"), null, "the other package's prefix is indexed for no one");
+    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, installedWords()), null, "the other package's prefix never became the installed plugin's");
   } finally { await h.done(); }
 });
 

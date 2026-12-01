@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderUpdateSettings } from "@molis-ai/molis-work-app-workbench";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -13,6 +13,7 @@ import { installMolisWorkHome, MolisWorkWebServiceManager, RuntimeIntegrationSer
 import { acquireStorageOwner, ensureStorageSpace, heldHomeSqlite, HOME_RESTORE_JOURNAL, personalStorageSpace, runSqliteUpgrade, upgradeNoSpaceRefusal, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { BASELINE_V2, notesDescriptor, notesOf, onStore, openNode, present, seedStore, sha256, upgradeTestHome, useDescriptors, V1, versionOf } from "./fixtures/home-upgrade-home.js";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 
 const BASELINE_V1 = { version: 1, schema: V1, upgrades: [] };
 
@@ -243,9 +244,7 @@ test("UPGR-09 uninstall takes the kept point and the hold with the program, and 
 
 function withWorkbenchText(t: TestContext, locale: "zh" | "en" = "zh") {
   const file = new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url);
-  const pack = parseLocalePack(readFileSync(file, "utf8"), { file: file.pathname });
-  assert.ok(pack.ok);
-  t.after(installTextForTest({ locale, packs: [pack.value] }));
+  t.after(installTextForTest({ locale, packs: [shippedPack(file)] }));
 }
 
 test("UPGR-08 a failed upgrade's card leads to 设置 › 更新 only while there is a version to go back to", async t => {

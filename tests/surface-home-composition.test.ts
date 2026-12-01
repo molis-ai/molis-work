@@ -8,6 +8,7 @@ import { SURFACE_HOME_ORDER_LIMIT, type SurfaceDescription, type SurfaceRequest 
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { readSurfaceValues, startSurfaceRead, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceHomePlugin, type SurfaceHomePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const project = "project-a";
 const person = { actor_id: "local-person", project_id: project, audience: "user" } as const;
@@ -24,7 +25,7 @@ const card = (result: SurfaceDescription, owner: SurfacePlugin) => result.groups
 
 function installation(name: string, order: number, options: Partial<SurfacePlugin> = {}): SurfacePlugin & { home: SurfaceHomePlugin } {
   const scope = options.scope ?? "project";
-  return { plugin_id: ownerId(name), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
+  return { plugin_id: ownerId(name), text_owner: pluginTextOwner({ plugin_uuid: ownerId(name), ui: { locales: { text_prefix: name } } }), install_id: name + "-" + scope, state: "running", slots: [], revision: "release-r1", ...options,
     scope, home: options.home ?? { order, installation_generation: "generation-1", version: "1.0.0", manifest_digest: "digest-" + name, stage_view_id: "stage" } };
 }
 

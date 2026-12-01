@@ -6,9 +6,11 @@ import {
   assertSandboxJson, assertSandboxMatches, assertSandboxSchema, inspectRoleTemplate,
   type RoleTemplateInspectionOptions, type SandboxSchemaFailure,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { platformTextOwner, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const draft = { source: "draft" } as const;
-const pack = { source: "package", owner: "fb449477-ade9-4b56-8de1-4e04587b3059" } as const;
+// The package's words, from its Manifest: keyed `weekly.*` (`ui.locales.text_prefix`).
+const pack = { source: "package", owner: pluginTextOwner({ plugin_uuid: "fb449477-ade9-4b56-8de1-4e04587b3059", ui: { locales: { text_prefix: "weekly" } } }) } as const;
 const draftRole: RoleTemplate = { title: { literal: "Draft role" }, instructions: "" };
 const packageRole: RoleTemplate = { title: { key: "weekly.role.editor" }, instructions: "" };
 const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
@@ -44,8 +46,8 @@ test("SPC-C06: the caller selects the text mode and package owner for every refe
     assertProblem({ ...draftRole, [field]: { key: "weekly.role.editor" } }, `$.${field}`, /不收键/u);
     assertProblem({ ...packageRole, [field]: { key: "notes.role.editor" } }, `$.${field}`, /本包的文字前缀/u, pack);
   }
-  assertProblem(packageRole, "$", /插件 ID/u, { source: "package", owner: "weekly" });
-  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner } }, "$.title", /不能写 owner/u, pack);
+  assertProblem(packageRole, "$", /插件 ID/u, { source: "package", owner: platformTextOwner("weekly") });
+  assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /不能写 owner/u, pack);
 });
 
 test("SPC-C06: TextRef keeps its shared exclusivity, argument and length rules", () => {

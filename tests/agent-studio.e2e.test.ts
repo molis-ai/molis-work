@@ -39,6 +39,7 @@ import {proveAuthoringSync} from './fixtures/authoring-sync-proof.js';
 import { literalStudioExcerpt } from './fixtures/studio-bilingual.js';
 import { pluginTextSlot, pluginTextSlotKey } from '@molis-ai/molis-work-design-system';
 import { readSandboxPackage, SandboxPackageStore } from '@molis-ai/molis-work-app-local-host';
+import { contractTextOwner } from '@molis-ai/molis-work-plugin-sdk/ui';
 
 function studioServer(options: Parameters<typeof handleAgentStudioHttp>[3] & { homeDirectory: string }, token: string, mutations: Map<string, LocalMutationState>, setup?: {
   observe?(request: IncomingMessage, response: import('node:http').ServerResponse): void; locale?: 'zh' | 'en'; page?: boolean; languageControls?: true;
@@ -172,7 +173,7 @@ test('FSS-74 BL-1049 BL-1057 a generated notebook publishes its words and icon, 
   assert.deepEqual(bundle.payload.files.filter(file => file.path.startsWith('locales/')).map(file => file.path).sort(), ['locales/en.json', 'locales/zh.json']);
   const kept = readSandboxPackage(bundle.payload);
   assert.deepEqual(kept.contract.pages[0]?.regions[0]?.title, { literal: literalStudioExcerpt });
-  const field = pluginTextSlotKey(kept.contract.pluginId, pluginTextSlot('field', 'notes.add', 'text', 'label'));
+  const field = pluginTextSlotKey(contractTextOwner(kept.contract), pluginTextSlot('field', 'notes.add', 'text', 'label'));
   assert.equal(kept.localePacks?.pack('en')?.messages[field], 'Note');
   assert.equal(bundle.payload.manifest.ui.views?.find(view => view.slot === 'stage')?.icon, 'book');
   assert.equal(kept.nodes.find(node => node.id === 'account')?.kind, 'connection-need');

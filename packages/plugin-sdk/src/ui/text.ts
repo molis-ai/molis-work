@@ -1,10 +1,10 @@
-import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatMessage, formatNumber } from "./message-format.js";
 import { uiTextErrors } from "./text-errors.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
-import { platformTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
+import { platformTextOwner, projectedTextOwners, textOwnerIndex, type TextOwner } from "./text-owner.js";
 import { textArgs, textRefProblems } from "./text-ref.js";
 
 export { UI_TEXT_UNAVAILABLE };
@@ -153,8 +153,8 @@ export function installUiText(provider: UiTextProvider): () => void {
 }
 
 export interface TextForTest {
-  /** The first pack of an owner is its default language. */
-  readonly packs: readonly UiLocalePack[];
+  /** The first pack of an owner is its default language. A pack the Host projected (`projectedLocalePack`) keys its words by the prefix it carries. */
+  readonly packs: readonly (UiLocalePack | UiProjectedLocalePack)[];
   /** `null` is what code outside a page sees: `t`, `format` and `say` without a `locale` throw `ui.text_no_context`. */
   readonly locale: string | null;
   readonly problem?: UiTextProvider["problem"];
@@ -168,6 +168,10 @@ export interface TextForTest {
 /** For an author's tests and the two-package sample: words and a language in hand. Returns how to take them back. */
 export function installTextForTest(input: TextForTest): () => void {
   const given = new Set((input.owners ?? []).map(({ owner }) => owner));
-  const named = [...new Set(input.packs.map(({ owner }) => owner))].filter((owner) => !given.has(owner)).map(platformTextOwner);
-  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named]).prefixes }));
+  const named = new Map<string, TextOwner>();
+  for (const pack of input.packs) {
+    if (given.has(pack.owner) || named.has(pack.owner)) continue;
+    named.set(pack.owner, "prefix" in pack ? projectedTextOwners([pack]).of(pack.owner)! : platformTextOwner(pack.owner));
+  }
+  return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named.values()]).prefixes }));
 }

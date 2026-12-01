@@ -213,8 +213,9 @@ test("BL623-05 S-84 S-87 a plugin of a publisher taken back cannot be switched o
 
 test("BL623-06 S-84 only the person in a project reaches the three actions: an Agent, MCP, a workflow, a plugin, a call without the entry's credential and one without a project are refused, and nothing is reached", async () => {
   let reached = 0;
+  const controlled: unknown[] = [];
   const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new SandboxPackageStore("/nonexistent"), installInProject: async () => undefined, installed: async () => [],
-    control: async () => { reached += 1; return { state: "disabled" }; } });
+    control: async (...args: unknown[]) => { reached += 1; controlled.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
   actions.registerProvider(pluginInstallProvider(service));
   const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: "project-one", permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
@@ -228,11 +229,14 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
     }
     await assert.rejects(actions.invoke(person(), action, inputs[name]), refused("actions.forbidden"), `${name}: the person's call without the entry's credential`);
     await assert.rejects(actions.invoke(person({ user_action, project_id: null }), action, inputs[name]), refused("actions.project_required"), `${name}: without a project`);
-    await assert.rejects(actions.invoke(person({ user_action }), action, { ...inputs[name], extra: true }), error => error instanceof ActionError, `${name}: an input it does not define`);
   }
   assert.equal(reached, 0, "no refusal got as far as the project");
   await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, inputs.disable);
   assert.equal(reached, 1, "the person with the entry's credential, in a project, does");
+  // W1-b: a field the action does not define is dropped before the handler, so it is the person's plain call and reaches nothing more.
+  await actions.invoke(person({ user_action }), { capability_id: pluginControlActions.disable.capability_id, version: 1 }, { ...inputs.disable, extra: "dropped-field" });
+  assert.equal(reached, 2);
+  assert.doesNotMatch(JSON.stringify(controlled), /dropped-field/u);
 });
 
 test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", mac, async () => {

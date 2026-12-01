@@ -106,7 +106,7 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     assert.deepEqual([noteRow?.capability_id, noteRow?.ok, noteRow?.actor_id, noteRow?.audience], [goalsActions.note.capability_id, true, clientId, "mcp"]);
     assert.deepEqual(host.callLog!.find(forgedNumber), [], "the number the Runtime sent was not used");
     assert.equal(callIdOf(await sdk.callTool({ name: aliases.list, arguments: {} })), undefined, "a read that worked leaves no row and shows no number");
-    const forgedCall = await sdk.callTool({ name: aliases.note, arguments: { ...newInput, actor_id: "forged" } });
+    const forgedCall = await sdk.callTool({ name: aliases.note, arguments: { ...newInput, body: "" } });
     assert.equal(forgedCall.isError, true);
     const refusedText = (forgedCall.content as Array<{ text: string }>)[0]!.text;
     const refusedCallId = /"call_id":"([0-9a-f-]{36})"/.exec(refusedText)?.[1];
@@ -135,8 +135,9 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
     const reported = await call<{ events: Array<{ actor_id: string; payload: { body: string } }>; replayed: boolean }>("molis_work_v1_action_goals.events.report__v1", reportInput);
     assert.equal(reported.events[0]?.actor_id, auditActor); assert.equal(reported.events[0]?.payload.body, "Session 作者保持");
     assert.deepEqual(await call("molis_work_v1_action_goals.events.report__v1", reportInput), { ...reported, replayed: true });
+    // An identity, session, database or project named in the arguments is dropped before Goals sees the call: it is the same note, replayed.
     for (const field of ["actor_id", "audit_actor_id", "runtime_session_id", "database_path", "project_id"]) {
-      assert.equal((await sdk.callTool({ name: aliases.note, arguments: { ...newInput, [field]: "forged" } })).isError, true);
+      assert.deepEqual(await call(aliases.note, { ...newInput, [field]: "forged" }), { ...note, replayed: true }, field);
     }
     const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, permissions: [] };
     const started = new Promise<void>(resolve => { entered = resolve; });
@@ -168,7 +169,9 @@ test("Goals MCP action tools use client grants and the shared Host, and record t
       webBaseUrl: origin }, { homeDirectory: home, runtimeContext: context }, host, origin);
     try {
       assert.ok(JSON.parse(await management.callTool(aliases.list, {})).goals.some((goal: { goal_id: string }) => goal.goal_id === input.goal_id));
-      await assert.rejects(management.callTool(aliases.create, { ...input, database_path: project.database_path, actor_id: "user" }), { code: "actions.input_invalid" });
+      // An identity named in the arguments is dropped before Goals sees the call: the same create is replayed, not made anew under that name.
+      const again = JSON.parse(await management.callTool(aliases.create, { ...input, database_path: project.database_path, actor_id: "user" }));
+      assert.deepEqual([again.goal.goal_id, again.replayed], [input.goal_id, true]);
     } finally { await management.close(); }
   } finally {
     release?.(); await pending?.catch(() => undefined); await sdk.close();

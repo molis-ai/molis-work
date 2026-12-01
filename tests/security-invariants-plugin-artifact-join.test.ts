@@ -40,7 +40,7 @@ function probe(short: string, grants: readonly string[], peer?: () => PluginHost
   const define = (name: string, permissions: readonly string[], concurrent: boolean, operation: "command" | "query" = "command"): ActionDefinition<ProbeInput, boolean> => ({
     capability_id: `${id}.${name}`, version: 1, operation, action: { scope: "project", audiences: ["user"], permissions: [write, ...permissions], subject_kinds: [],
       title: "写一项并发布成果", description: "写一项并发布成果", kind: operation === "query" ? "query" : "operation", ...(concurrent ? { scheduling: "concurrent" as const } : {}),
-      input_schema: { type: "object", additionalProperties: false, required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
+      input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
       output_schema: { type: "boolean" } } });
   // `act` waits and declares what the plugin holds; `serial` declares it but does not wait; `loose` waits but does not declare it; `peek` is a query.
   const act = define("act", grants, true), serial = define("serial", grants, false), loose = define("loose", [], true), peek = define("peek", grants, true, "query");

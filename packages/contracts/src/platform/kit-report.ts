@@ -1,7 +1,23 @@
 // `platform/actions` first: it loads the action modules in the order their own cycle needs (`action-offers` alone cannot be loaded first).
 import { ACTION_REFERENCE_SCHEMA, type ActionAudience, type ActionDefinition, type ActionReference, type ActionSchema } from "./actions.js";
 import { inputSchemaFor } from "./action-input.js";
-import { closedObjectSchema as object } from "./closed-object-schema.js";
+import { objectSchema } from "./object-schema.js";
+/** Closed on purpose (S-kit-catalog, C-02): one undeclared field voids the reporter's whole answer. */
+const object: typeof objectSchema = (properties, required) => ({ ...objectSchema(properties, required), additionalProperties: false }) as never;
+const NESTED: readonly string[] = ["items", "prefixItems", "additionalItems", "oneOf", "anyOf", "allOf", "not"];
+/**
+ * The same closure all the way down, the schemas taken from other contracts included (a Skill's catalog entry, an action reference, a
+ * scene choice): those are open like every other object since W1-b, and one of them left open would carry a body or a credential.
+ */
+function closedThroughout(schema: unknown): ActionSchema {
+  if (Array.isArray(schema)) return schema.map(closedThroughout) as never;
+  if (!schema || typeof schema !== "object") return schema as never;
+  const closed: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(schema)) closed[key] = key === "properties" && value && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).map(([name, child]) => [name, closedThroughout(child)])) : NESTED.includes(key) ? closedThroughout(value) : value;
+  if (closed.properties && closed.additionalProperties === undefined) closed.additionalProperties = false;
+  return closed as ActionSchema;
+}
 import type { ExternalToolId } from "./external-tools.js";
 import type { AgentRoleExecution } from "./plugin-agent.js";
 import type { PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/character-role-scope.js";
@@ -226,9 +242,9 @@ function entrySchema(gathered: boolean): ActionSchema {
     properties: { ...COMMON, ...extra, kind: { const: kind }, ...fields }, required: [...required, "kind", ...Object.keys(fields)] })) };
 }
 /** `KitReportedEntry`, closed: what the dispatcher checks a reporter's answer against. */
-export const KIT_REPORTED_ENTRY_SCHEMA: ActionSchema = entrySchema(false);
+export const KIT_REPORTED_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySchema(false));
 /** `KitEntry`, closed: one entry of `kit.catalog.list@1`'s answer. */
-export const KIT_ENTRY_SCHEMA: ActionSchema = entrySchema(true);
+export const KIT_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySchema(true));
 
 const upgraded = object({ from: id, to: id, at: id });
 /** `{ from, to, at }` of a plugin pack's last upgrade, from the install record. */
@@ -238,12 +254,12 @@ export const KIT_REPORT_INPUT_SCHEMA: ActionSchema = inputSchemaFor<KitReportInp
  * `KitReport`, closed. The dispatcher checks every answer against it: one extra field anywhere (a `body`, say) voids that reporter's
  * whole answer, which the gatherer lists among its issues.
  */
-export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = object({
+export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
   entries: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: KIT_REPORTED_ENTRY_SCHEMA },
   packs: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: object({ source: pluginSource, description: text(KIT_LIMITS.descriptionChars),
     status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true }, upgraded }, ["source", "description", "status"]) },
   scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
-}, ["entries"]);
+}, ["entries"]));
 
 /**
  * One owner's report of its own kit entries in the call's scope. Read-only: it never connects a server, calls a tool or refreshes a

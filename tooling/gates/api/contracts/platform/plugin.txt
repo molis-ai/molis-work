@@ -113,7 +113,6 @@ export declare const ACTION_REFERENCE_SCHEMA: {
         };
     };
     readonly required: readonly ["capability_id", "version"];
-    readonly additionalProperties: false;
 };
 
 export declare const ACTION_SCENE_TARGETS_SCHEMA: {
@@ -208,7 +207,6 @@ export declare const ACTION_SUBJECT_SCHEMA: {
         };
     };
     readonly required: readonly ["kind", "id"];
-    readonly additionalProperties: false;
 };
 
 export declare const ACTION_USAGES_INPUT_SCHEMA: {
@@ -231,11 +229,9 @@ export declare const ACTION_USAGES_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["capability_id", "version"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["action"];
-    readonly additionalProperties: false;
 };
 
 export declare const ACTION_USAGES_INPUT_TYPE = "molis.action-usages.input.v1";
@@ -273,12 +269,10 @@ export declare const ACTION_USAGES_OUTPUT_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const ACTION_USAGES_OUTPUT_TYPE = "molis.action-usages.output.v1";
@@ -310,7 +304,6 @@ export declare const ACTION_USAGE_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const AGENT_PROMPT_LAYERS: readonly AgentPromptLayer[];
@@ -342,7 +335,6 @@ export declare const ARTIFACT_PIN_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const ARTIFACT_PIN_INPUT_TYPE = "molis.artifacts.pin.request.v1";
@@ -363,14 +355,12 @@ export declare const ARTIFACT_PIN_OUTPUT_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         recovered: {
             type: string;
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const ARTIFACT_PIN_OUTPUT_TYPE = "molis.artifacts.pin.v1";
@@ -1186,7 +1176,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         tasks: {
             type: string;
@@ -1207,7 +1196,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     title: {
                         maxLength: number;
@@ -1226,7 +1214,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             };
                         };
                         required: string[];
-                        additionalProperties: boolean;
                     };
                     details: {
                         type: string;
@@ -1241,7 +1228,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                     waiting: {
@@ -1272,7 +1258,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             };
                         };
                         required: string[];
-                        additionalProperties: boolean;
                     };
                     serves: {
                         type: string;
@@ -1290,7 +1275,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["kind", "id"];
-                            readonly additionalProperties: false;
                         };
                     };
                     scope: {
@@ -1322,7 +1306,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["capability_id", "version"];
-                                    readonly additionalProperties: false;
                                 };
                                 input: {
                                     type: string;
@@ -1333,7 +1316,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                     decisions: {
@@ -1377,7 +1359,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                     };
                                                 };
                                                 readonly required: readonly ["kind", "project_id", "plugin_id", "install_id"];
-                                                readonly additionalProperties: false;
                                             }, {
                                                 readonly type: "object";
                                                 readonly properties: {
@@ -1413,7 +1394,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                     };
                                                 };
                                                 readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                                                readonly additionalProperties: false;
                                             }, {
                                                 readonly type: "object";
                                                 readonly properties: {
@@ -1437,7 +1417,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                     };
                                                 };
                                                 readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                                                readonly additionalProperties: false;
                                             }];
                                         };
                                         readonly id: {
@@ -1454,7 +1433,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["owner", "id", "version"];
-                                    readonly additionalProperties: false;
                                 };
                                 ask: {
                                     maxLength: number;
@@ -1483,7 +1461,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                             };
                                         };
                                         required: string[];
-                                        additionalProperties: boolean;
                                     };
                                 };
                                 answers: {
@@ -1512,7 +1489,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                                     };
                                                 };
                                                 readonly required: readonly ["capability_id", "version"];
-                                                readonly additionalProperties: false;
                                             };
                                             input: {
                                                 type: string;
@@ -1523,12 +1499,10 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                             };
                                         };
                                         required: string[];
-                                        additionalProperties: boolean;
                                     };
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                     held_reviews: {
@@ -1551,7 +1525,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                             };
                         };
                         required: string[];
-                        additionalProperties: boolean;
                     };
                     open: {
                         anyOf: ({
@@ -1579,7 +1552,6 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                            readonly additionalProperties: false;
                             readonly anyOf: readonly [{
                                 readonly properties: {
                                     readonly kind: {
@@ -1609,12 +1581,10 @@ export declare const BACKGROUND_TASK_COLLECTION_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
@@ -1655,7 +1625,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "plugin_id", "install_id"];
-                        readonly additionalProperties: false;
                     }, {
                         readonly type: "object";
                         readonly properties: {
@@ -1691,7 +1660,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                        readonly additionalProperties: false;
                     }, {
                         readonly type: "object";
                         readonly properties: {
@@ -1715,7 +1683,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                        readonly additionalProperties: false;
                     }];
                 };
                 readonly id: {
@@ -1732,7 +1699,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                 };
             };
             readonly required: readonly ["owner", "id", "version"];
-            readonly additionalProperties: false;
         };
         ask: {
             maxLength: number;
@@ -1761,7 +1727,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         answers: {
@@ -1790,7 +1755,6 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["capability_id", "version"];
-                        readonly additionalProperties: false;
                     };
                     input: {
                         type: string;
@@ -1801,12 +1765,10 @@ export declare const BACKGROUND_TASK_DECISION_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const BACKGROUND_TASK_DONE_STATES: ReadonlySet<StateRingState>;
@@ -1829,7 +1791,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         title: {
             maxLength: number;
@@ -1848,7 +1809,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         details: {
             type: string;
@@ -1863,7 +1823,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         waiting: {
@@ -1894,7 +1853,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         serves: {
             type: string;
@@ -1912,7 +1870,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         scope: {
@@ -1944,7 +1901,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["capability_id", "version"];
-                        readonly additionalProperties: false;
                     };
                     input: {
                         type: string;
@@ -1955,7 +1911,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         decisions: {
@@ -1999,7 +1954,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["kind", "project_id", "plugin_id", "install_id"];
-                                    readonly additionalProperties: false;
                                 }, {
                                     readonly type: "object";
                                     readonly properties: {
@@ -2035,7 +1989,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"];
-                                    readonly additionalProperties: false;
                                 }, {
                                     readonly type: "object";
                                     readonly properties: {
@@ -2059,7 +2012,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["kind", "project_id", "scope", "provider_id"];
-                                    readonly additionalProperties: false;
                                 }];
                             };
                             readonly id: {
@@ -2076,7 +2028,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["owner", "id", "version"];
-                        readonly additionalProperties: false;
                     };
                     ask: {
                         maxLength: number;
@@ -2105,7 +2056,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                     answers: {
@@ -2134,7 +2084,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                         };
                                     };
                                     readonly required: readonly ["capability_id", "version"];
-                                    readonly additionalProperties: false;
                                 };
                                 input: {
                                     type: string;
@@ -2145,12 +2094,10 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         held_reviews: {
@@ -2173,7 +2120,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         open: {
             anyOf: ({
@@ -2201,7 +2147,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                readonly additionalProperties: false;
                 readonly anyOf: readonly [{
                     readonly properties: {
                         readonly kind: {
@@ -2231,7 +2176,6 @@ export declare const BACKGROUND_TASK_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const BUSINESS_HOST_TOOLS: readonly ["ask-user", "update-todo", "find-tools", "context-remaining", "board-wait", "acknowledge-inputs"];
@@ -2348,7 +2292,6 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         reminders: {
             type: string;
@@ -2385,7 +2328,6 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["kind", "id"];
-                            readonly additionalProperties: false;
                         } | {
                             type: string;
                         })[];
@@ -2399,7 +2341,6 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                             type: string;
                             properties?: undefined;
                             required?: undefined;
-                            additionalProperties?: undefined;
                         } | {
                             type: string;
                             properties: {
@@ -2414,17 +2355,14 @@ export declare const DUE_REMINDER_COLLECTION_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         })[];
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const DUE_REMINDER_SCHEMA: {
@@ -2459,7 +2397,6 @@ export declare const DUE_REMINDER_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             } | {
                 type: string;
             })[];
@@ -2473,7 +2410,6 @@ export declare const DUE_REMINDER_SCHEMA: {
                 type: string;
                 properties?: undefined;
                 required?: undefined;
-                additionalProperties?: undefined;
             } | {
                 type: string;
                 properties: {
@@ -2488,12 +2424,10 @@ export declare const DUE_REMINDER_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             })[];
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const DUE_REMINDER_WINDOW_SCHEMA: {
@@ -2511,7 +2445,6 @@ export declare const DUE_REMINDER_WINDOW_SCHEMA: {
         };
     };
     readonly required: readonly ["from", "to"];
-    readonly additionalProperties: false;
 };
 
 export interface DeliveredIntake {
@@ -2587,11 +2520,9 @@ export declare const FILE_CONTENT_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["subject"];
-    readonly additionalProperties: false;
 };
 
 export declare const FILE_CONTENT_INPUT_TYPE = "molis.files.content.request.v1";
@@ -2614,7 +2545,6 @@ export declare const FILE_CONTENT_OUTPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             maxLength: number;
@@ -2644,7 +2574,6 @@ export declare const FILE_CONTENT_OUTPUT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const FILE_CONTENT_OUTPUT_TYPE = "molis.files.content.v1";
@@ -2666,7 +2595,6 @@ export declare const FILE_ENTRIES_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["cursor", "limit"];
-    readonly additionalProperties: false;
 };
 
 export declare const FILE_ENTRIES_INPUT_TYPE = "molis.files.entries.window.v1";
@@ -2693,7 +2621,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     revision: {
                         maxLength: number;
@@ -2743,14 +2670,12 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         } | {
                             type: string;
                         })[];
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         next_cursor: {
@@ -2763,7 +2688,6 @@ export declare const FILE_ENTRIES_OUTPUT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const FILE_ENTRIES_OUTPUT_TYPE = "molis.files.entries.page.v1";
@@ -2786,7 +2710,6 @@ export declare const FILE_ENTRY_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             maxLength: number;
@@ -2836,14 +2759,12 @@ export declare const FILE_ENTRY_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             } | {
                 type: string;
             })[];
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const FILE_SOURCE_AUDIENCES: readonly ActionAudience[];
@@ -2907,7 +2828,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                         };
                     };
                     readonly required: readonly ["kind", "id"];
-                    readonly additionalProperties: false;
                 };
                 readonly granularity: {
                     readonly enum: readonly ["word", "range", "block", "blocks", "objects", "object"];
@@ -2952,11 +2872,9 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                                     };
                                 };
                                 readonly required: readonly ["kind", "id"];
-                                readonly additionalProperties: false;
                             };
                         };
                         readonly required: readonly ["kind", "text"];
-                        readonly additionalProperties: false;
                     };
                 };
                 readonly heading_path: {
@@ -2991,11 +2909,9 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
                         };
                     };
                     readonly required: readonly ["plugin_id", "kind", "id", "title"];
-                    readonly additionalProperties: false;
                 };
             };
             readonly required: readonly ["object", "granularity", "targets"];
-            readonly additionalProperties: false;
         };
         readonly request_id: {
             readonly maxLength: 200;
@@ -3004,7 +2920,6 @@ export declare const FRAGMENT_OFFERS_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["fragment", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const FRAGMENT_OFFERS_INPUT_TYPE = "molis.fragment-offers.input.v1";
@@ -3043,7 +2958,6 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["capability_id", "version"];
-                        readonly additionalProperties: false;
                     };
                     input: {};
                     summary: {
@@ -3075,17 +2989,14 @@ export declare const FRAGMENT_OFFERS_OUTPUT_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         };
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const FRAGMENT_OFFERS_OUTPUT_TYPE = "molis.fragment-offers.output.v1";
@@ -3504,7 +3415,6 @@ export declare const MISSED_RUN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["surface", "id"];
-                readonly additionalProperties: false;
             }];
         };
         readonly needs: {
@@ -3517,7 +3427,6 @@ export declare const MISSED_RUN_SCHEMA: {
         };
     };
     readonly required: readonly [...string[], "missed_at"];
-    readonly additionalProperties: false;
 };
 
 export interface MaterialSourceContent {
@@ -3560,7 +3469,6 @@ export declare const OPEN_TARGET_SCHEMA: {
         };
     };
     readonly required: readonly ["kind", "surface", "id", "title", "label"];
-    readonly additionalProperties: false;
     readonly anyOf: readonly [{
         readonly properties: {
             readonly kind: {
@@ -3744,7 +3652,6 @@ export declare const PLACEMENT_COPY_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly to_project_id: {
             readonly type: "string";
@@ -3759,7 +3666,6 @@ export declare const PLACEMENT_COPY_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject", "to_project_id", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLACEMENT_COPY_INPUT_TYPE = "molis.placement.copy.input.v1";
@@ -3782,11 +3688,9 @@ export declare const PLACEMENT_EXPORT_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["subject"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLACEMENT_EXPORT_SCHEMA: {
@@ -3805,7 +3709,6 @@ export declare const PLACEMENT_EXPORT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             readonly type: "string";
@@ -3817,7 +3720,6 @@ export declare const PLACEMENT_EXPORT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const PLACEMENT_MOVE_INPUT_SCHEMA: {
@@ -3836,7 +3738,6 @@ export declare const PLACEMENT_MOVE_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly to_project_id: {
             readonly type: "string";
@@ -3846,7 +3747,6 @@ export declare const PLACEMENT_MOVE_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject", "to_project_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLACEMENT_MOVE_INPUT_TYPE = "molis.placement.move.input.v1";
@@ -3876,7 +3776,6 @@ export declare const PLACEMENT_PUT_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["kind", "record", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLACEMENT_RELATION_LIMITS: {
@@ -3908,14 +3807,12 @@ export declare const PLACEMENT_REMOVED_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         removed: {
             type: string;
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const PLACEMENT_REMOVE_INPUT_SCHEMA: {
@@ -3934,7 +3831,6 @@ export declare const PLACEMENT_REMOVE_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly revision: {
             readonly type: "string";
@@ -3943,7 +3839,6 @@ export declare const PLACEMENT_REMOVE_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject", "revision"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLACEMENT_REMOVE_INPUT_TYPE = "molis.placement.remove.input.v1";
@@ -3966,7 +3861,6 @@ export declare const PLACEMENT_RESULT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         project_id: {
             readonly type: "string";
@@ -3981,7 +3875,6 @@ export declare const PLACEMENT_RESULT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const PLATFORM_ID_PREFIX = "system.";
@@ -4088,7 +3981,6 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ("key" | "title" | "summary" | "body" | "created_at" | "notification_id" | "sender_plugin_id" | "sender_name" | "sender_install_id" | "sender_generation" | "open_plugin_id")[];
-    readonly additionalProperties: false;
 };
 
 export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
@@ -4106,7 +3998,6 @@ export declare const PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA: {
         };
     };
     readonly required: readonly ["item_id", "created"];
-    readonly additionalProperties: false;
 };
 
 export declare const PLUGIN_PROJECTS_EXIST_LIMITS: Readonly<{
@@ -6266,7 +6157,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                             };
                             readonly required: readonly ["kind", "id"];
-                            readonly additionalProperties: false;
                         };
                         readonly title: {
                             readonly maxLength: 500;
@@ -6295,7 +6185,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
-                            readonly additionalProperties: false;
                         };
                         readonly detail: {
                             readonly type: "string";
@@ -6303,7 +6192,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                         };
                     };
                     readonly required: readonly ["subject", "title", "next_hint", "status_label", "open"];
-                    readonly additionalProperties: false;
                 }];
             };
             readonly next: {
@@ -6325,7 +6213,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                             };
                             readonly required: readonly ["kind", "id"];
-                            readonly additionalProperties: false;
                         };
                         readonly title: {
                             readonly maxLength: 500;
@@ -6354,7 +6241,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
-                            readonly additionalProperties: false;
                         };
                         readonly detail: {
                             readonly type: "string";
@@ -6362,7 +6248,6 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                         };
                     };
                     readonly required: readonly ["subject", "title", "next_hint", "status_label", "open"];
-                    readonly additionalProperties: false;
                 };
             };
             readonly progress: {
@@ -6408,16 +6293,13 @@ export declare const RESUME_SUMMARY_SCHEMAS: {
                                 };
                             };
                             readonly required: readonly ["id", "title", "status", "next_hint", "pending_decision_count", "updated_at"];
-                            readonly additionalProperties: false;
                         };
                     };
                 };
                 readonly required: readonly ["total", "done", "items"];
-                readonly additionalProperties: false;
             };
         };
         readonly required: readonly ["title", "focus", "next"];
-        readonly additionalProperties: false;
     };
 };
 
@@ -6444,7 +6326,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                 };
             };
             readonly required: readonly ["surface", "title"];
-            readonly additionalProperties: false;
         };
         readonly upcoming: {
             readonly type: "array";
@@ -6488,7 +6369,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
-                            readonly additionalProperties: false;
                         }];
                     };
                     readonly needs: {
@@ -6501,7 +6381,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                     };
                 };
                 readonly required: string[];
-                readonly additionalProperties: false;
             };
         };
         readonly missed: {
@@ -6551,7 +6430,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["surface", "id"];
-                            readonly additionalProperties: false;
                         }];
                     };
                     readonly needs: {
@@ -6564,7 +6442,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
                     };
                 };
                 readonly required: readonly [...string[], "missed_at"];
-                readonly additionalProperties: false;
             };
         };
         readonly expired: {
@@ -6573,7 +6450,6 @@ export declare const RUNS_OVERVIEW_SCHEMA: {
         };
     };
     readonly required: readonly ["source", "upcoming", "missed", "expired"];
-    readonly additionalProperties: false;
 };
 
 export declare const RUNS_UPCOMING_LIMIT = 20;
@@ -6602,7 +6478,6 @@ export declare const RUNS_WINDOW_SCHEMA: {
         };
     };
     readonly required: readonly ["now", "upcoming_until", "expired_after"];
-    readonly additionalProperties: false;
 };
 
 export declare const RUN_DECIDED_SCHEMA: {
@@ -6613,7 +6488,6 @@ export declare const RUN_DECIDED_SCHEMA: {
         };
     };
     readonly required: readonly ["state"];
-    readonly additionalProperties: false;
 };
 
 export declare const RUN_DECISION_INPUT_TYPE = "molis.runs.decision.v1";
@@ -6633,7 +6507,6 @@ export declare const RUN_DECISION_SCHEMA: {
         };
     };
     readonly required: readonly ["run_id", "decision"];
-    readonly additionalProperties: false;
 };
 
 export declare const RUN_MISSED_GRACE_MS: number;
@@ -6772,7 +6645,6 @@ export declare const SCHEDULED_RUN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["surface", "id"];
-                readonly additionalProperties: false;
             }];
         };
         readonly needs: {
@@ -6785,7 +6657,6 @@ export declare const SCHEDULED_RUN_SCHEMA: {
         };
     };
     readonly required: string[];
-    readonly additionalProperties: false;
 };
 
 export declare const SEARCH_ENTRIES_INPUT_SCHEMA: {
@@ -6801,7 +6672,6 @@ export declare const SEARCH_ENTRIES_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["cursor", "limit"];
-    readonly additionalProperties: false;
 };
 
 export declare const SEARCH_ENTRIES_INPUT_TYPE = "molis.search.entries.window.v1";
@@ -6828,7 +6698,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     revision: {
                         maxLength: number;
@@ -6865,14 +6734,12 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
                                 };
                             };
                             required: string[];
-                            additionalProperties: boolean;
                         } | {
                             type: string;
                         })[];
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
         next_cursor: {
@@ -6885,7 +6752,6 @@ export declare const SEARCH_ENTRIES_OUTPUT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SEARCH_ENTRIES_OUTPUT_TYPE = "molis.search.entries.page.v1";
@@ -6908,7 +6774,6 @@ export declare const SEARCH_ENTRY_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             maxLength: number;
@@ -6945,14 +6810,12 @@ export declare const SEARCH_ENTRY_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             } | {
                 type: string;
             })[];
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SEARCH_OPEN_TARGET_SCHEMA: {
@@ -6970,7 +6833,6 @@ export declare const SEARCH_OPEN_TARGET_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SEARCH_SOURCE_AUDIENCES: readonly ActionAudience[];
@@ -7051,7 +6913,6 @@ export declare const SUBJECT_CONTEXT_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
@@ -7079,7 +6940,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         project_id: {
             type: string[];
@@ -7101,7 +6961,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         subject: {
@@ -7117,7 +6976,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             readonly type: "string";
@@ -7136,7 +6994,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
@@ -7158,7 +7015,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         subject: {
@@ -7174,7 +7030,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             readonly type: "string";
@@ -7193,7 +7048,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
@@ -7213,7 +7067,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         attached_to: {
             type: string;
@@ -7231,7 +7084,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
         subject: {
@@ -7247,7 +7099,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         revision: {
             readonly type: "string";
@@ -7266,7 +7117,6 @@ export declare const SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_PROJECT: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_CONTEXT_PAGE_CHARS = 32000;
@@ -7291,7 +7141,6 @@ export declare const SUBJECT_OFFERS_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         readonly request_id: {
             readonly maxLength: 200;
@@ -7300,7 +7149,6 @@ export declare const SUBJECT_OFFERS_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["subject", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const SUBJECT_OFFERS_INPUT_TYPE = "molis.subject-offers.input.v1";
@@ -7339,17 +7187,14 @@ export declare const SUBJECT_OFFERS_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["capability_id", "version"];
-                        readonly additionalProperties: false;
                     };
                     readonly input: {};
                 };
                 readonly required: readonly ["offer_id", "title", "action", "input"];
-                readonly additionalProperties: false;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_OFFERS_OUTPUT_TYPE = "molis.subject-offers.output.v1";
@@ -7383,12 +7228,10 @@ export declare const SUBJECT_OFFER_SCHEMA: {
                 };
             };
             readonly required: readonly ["capability_id", "version"];
-            readonly additionalProperties: false;
         };
         readonly input: {};
     };
     readonly required: readonly ["offer_id", "title", "action", "input"];
-    readonly additionalProperties: false;
 };
 
 export declare const SUBJECT_REFERENCE_TYPE = "molis.subject-reference.v1";
@@ -7403,7 +7246,6 @@ export declare const SUBJECT_STATE_INPUT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_STATE_OUTPUT_SCHEMA: {
@@ -7424,14 +7266,12 @@ export declare const SUBJECT_STATE_OUTPUT_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         state: {
             enum: string[];
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const SUBJECT_STATE_TYPE = "molis.subject-state.v1";
@@ -7891,7 +7731,6 @@ export declare const WORK_EVENT_COLLECTION_SCHEMA: {
                 };
             };
             required: string[];
-            additionalProperties: boolean;
         };
         events: {
             type: string;
@@ -7915,7 +7754,6 @@ export declare const WORK_EVENT_COLLECTION_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     occurred_at: {
                         readonly format: "date-time";
@@ -7986,7 +7824,6 @@ export declare const WORK_EVENT_COLLECTION_SCHEMA: {
                                 };
                             };
                             readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                            readonly additionalProperties: false;
                             readonly anyOf: readonly [{
                                 readonly properties: {
                                     readonly kind: {
@@ -8013,12 +7850,10 @@ export declare const WORK_EVENT_COLLECTION_SCHEMA: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const WORK_EVENT_SCHEMA: {
@@ -8041,7 +7876,6 @@ export declare const WORK_EVENT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
         occurred_at: {
             readonly format: "date-time";
@@ -8112,7 +7946,6 @@ export declare const WORK_EVENT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "surface", "id", "title", "label"];
-                readonly additionalProperties: false;
                 readonly anyOf: readonly [{
                     readonly properties: {
                         readonly kind: {
@@ -8139,7 +7972,6 @@ export declare const WORK_EVENT_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const WORK_EVENT_SOURCE_SCHEMA: {
@@ -8161,7 +7993,6 @@ export declare const WORK_EVENT_SOURCE_SCHEMA: {
         };
     };
     required: string[];
-    additionalProperties: boolean;
 };
 
 export declare const WORK_EVENT_WINDOW_SCHEMA: {
@@ -8184,7 +8015,6 @@ export declare const WORK_EVENT_WINDOW_SCHEMA: {
         };
     };
     readonly required: readonly ["from", "to", "now"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>>;
@@ -8206,7 +8036,6 @@ export declare const WORK_ITEM_CREATE_INPUT_SCHEMA: {
         };
     };
     readonly required: readonly ["name", "request_id"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_CREATE_OUTPUT_SCHEMA: {
@@ -8225,11 +8054,9 @@ export declare const WORK_ITEM_CREATE_OUTPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["subject"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_LIMITS: {
@@ -8260,12 +8087,10 @@ export declare const WORK_ITEM_NEXT_INPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly ["subjects"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_NEXT_OUTPUT_SCHEMA: {
@@ -8290,7 +8115,6 @@ export declare const WORK_ITEM_NEXT_OUTPUT_SCHEMA: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                     readonly next: {
                         readonly anyOf: readonly [{
@@ -8328,28 +8152,23 @@ export declare const WORK_ITEM_NEXT_OUTPUT_SCHEMA: {
                                                     readonly minLength: 1;
                                                 };
                                             };
-                                            readonly additionalProperties: false;
                                         };
                                         readonly input: {
                                             readonly type: "object";
                                         };
                                     };
                                     readonly required: readonly ["action", "input"];
-                                    readonly additionalProperties: false;
                                 };
                             };
                             readonly required: readonly ["text"];
-                            readonly additionalProperties: false;
                         }];
                     };
                 };
                 readonly required: readonly ["subject", "next"];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly ["items"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_NEXT_STEP_SCHEMA: {
@@ -8385,18 +8204,15 @@ export declare const WORK_ITEM_NEXT_STEP_SCHEMA: {
                             readonly minLength: 1;
                         };
                     };
-                    readonly additionalProperties: false;
                 };
                 readonly input: {
                     readonly type: "object";
                 };
             };
             readonly required: readonly ["action", "input"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["text"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_PARTS: {
@@ -8417,7 +8233,6 @@ export declare const WORK_ITEM_PARTS: {
                 };
             };
             readonly required: readonly ["name", "request_id"];
-            readonly additionalProperties: false;
         };
         readonly output_schema: {
             readonly type: "object";
@@ -8435,11 +8250,9 @@ export declare const WORK_ITEM_PARTS: {
                         };
                     };
                     readonly required: readonly ["kind", "id"];
-                    readonly additionalProperties: false;
                 };
             };
             readonly required: readonly ["subject"];
-            readonly additionalProperties: false;
         };
     };
     readonly related: {
@@ -8460,11 +8273,9 @@ export declare const WORK_ITEM_PARTS: {
                         };
                     };
                     readonly required: readonly ["kind", "id"];
-                    readonly additionalProperties: false;
                 };
             };
             readonly required: readonly ["subject"];
-            readonly additionalProperties: false;
         };
         readonly output_schema: {
             readonly type: "object";
@@ -8485,12 +8296,10 @@ export declare const WORK_ITEM_PARTS: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             readonly required: readonly ["subjects"];
-            readonly additionalProperties: false;
         };
     };
     readonly next: {
@@ -8515,12 +8324,10 @@ export declare const WORK_ITEM_PARTS: {
                             };
                         };
                         readonly required: readonly ["kind", "id"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             readonly required: readonly ["subjects"];
-            readonly additionalProperties: false;
         };
         readonly output_schema: {
             readonly type: "object";
@@ -8544,7 +8351,6 @@ export declare const WORK_ITEM_PARTS: {
                                     };
                                 };
                                 readonly required: readonly ["kind", "id"];
-                                readonly additionalProperties: false;
                             };
                             readonly next: {
                                 readonly anyOf: readonly [{
@@ -8582,28 +8388,23 @@ export declare const WORK_ITEM_PARTS: {
                                                             readonly minLength: 1;
                                                         };
                                                     };
-                                                    readonly additionalProperties: false;
                                                 };
                                                 readonly input: {
                                                     readonly type: "object";
                                                 };
                                             };
                                             readonly required: readonly ["action", "input"];
-                                            readonly additionalProperties: false;
                                         };
                                     };
                                     readonly required: readonly ["text"];
-                                    readonly additionalProperties: false;
                                 }];
                             };
                         };
                         readonly required: readonly ["subject", "next"];
-                        readonly additionalProperties: false;
                     };
                 };
             };
             readonly required: readonly ["items"];
-            readonly additionalProperties: false;
         };
     };
 };
@@ -8631,11 +8432,9 @@ export declare const WORK_ITEM_RELATED_INPUT_SCHEMA: {
                 };
             };
             readonly required: readonly ["kind", "id"];
-            readonly additionalProperties: false;
         };
     };
     readonly required: readonly ["subject"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_ITEM_RELATED_OUTPUT_SCHEMA: {
@@ -8657,12 +8456,10 @@ export declare const WORK_ITEM_RELATED_OUTPUT_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["kind", "id"];
-                readonly additionalProperties: false;
             };
         };
     };
     readonly required: readonly ["subjects"];
-    readonly additionalProperties: false;
 };
 
 export declare const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressContinuityRole, {

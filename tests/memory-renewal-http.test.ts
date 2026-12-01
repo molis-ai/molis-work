@@ -21,8 +21,9 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
     expires_at: new Date(START + DAY).toISOString(), operation_id: randomUUID() };
   const post = (value: unknown, authorized = true) => env.request("/api/memory/change", { method: "POST", body: value, authorized });
   assert.notEqual((await post(body, false)).status, 200);
-  for (const injected of [{ actor_id: "other-person" }, { owner: "other-person" }, { person: true }, { namespace: "foreign-plugin" },
-    { session_id: "untrusted-session" }, { expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }, { expected_version: undefined }]) {
+  // Identity fields the body names are dropped before the Service (W1-b): checked below, where they replay the person's own renewal.
+  const identities = [{ actor_id: "other-person" }, { owner: "other-person" }, { person: true }, { namespace: "foreign-plugin" }, { session_id: "untrusted-session" }];
+  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }, { expected_version: undefined }]) {
     const response = await post({ ...body, ...injected, operation_id: randomUUID() });
     assert.notEqual(response.status, 200, JSON.stringify(await response.json()));
   }
@@ -38,6 +39,11 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
   const replayResponse = await post(body), replay = await replayResponse.json() as MemoryChangeResult;
   assert.equal(replayResponse.status, 200, JSON.stringify(replay)); assert.equal(replay.memory!.version, disabled.version + 1);
   assert.equal(replay.memory!.expires_at, body.expires_at); assert.equal(replay.memory!.state, "disabled"); assert.equal(replay.memory!.text, saved.text);
+  for (const injected of identities) {
+    const named = await post({ ...body, ...injected }), result = await named.json() as MemoryChangeResult;
+    assert.equal(named.status, 200, JSON.stringify(result)); assert.deepEqual(result.memory, replay.memory, "the same renewal, the person's own");
+    assert.doesNotMatch(JSON.stringify(result), /other-person|foreign-plugin|untrusted-session/u);
+  }
   assert.equal((await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions.length, 2);
   const changedExpiry = await post({ ...body, expires_at: new Date(START + 2 * DAY).toISOString() }); assert.equal(changedExpiry.status, 409);
   const changedAction = await post({ memory_id: saved.memory_id, expected_version: disabled.version, action: "remove", operation_id: body.operation_id });

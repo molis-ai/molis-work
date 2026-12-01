@@ -1,5 +1,5 @@
 import { inputSchemaFor, type ActionDefinition } from "./actions.js";
-import { closedObjectSchema } from "./closed-object-schema.js";
+import { objectSchema } from "./object-schema.js";
 import type { PluginPackageFile } from "./plugin-package.js";
 
 // Install trust and consent (ac-trust T1, specs/archive/repository-anti-corruption/slices/ac-trust-install.md). Trust says who gave the evidence for
@@ -31,11 +31,11 @@ export const localPackageSignAction: ActionDefinition<LocalPackageSignInput, Loc
     scope: "home",
     subject_kinds: [],
     permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: inputSchemaFor<LocalPackageSignInput>()(closedObjectSchema({
+    input_schema: inputSchemaFor<LocalPackageSignInput>()(objectSchema({
       manifest: { type: "object" },
-      files: { type: "array", items: closedObjectSchema({ path: { type: "string" }, content_base64: { type: "string" } }) },
+      files: { type: "array", items: objectSchema({ path: { type: "string" }, content_base64: { type: "string" } }) },
     })),
-    output_schema: closedObjectSchema({ preview_id: { type: "string", minLength: 1, maxLength: 80 } }),
+    output_schema: objectSchema({ preview_id: { type: "string", minLength: 1, maxLength: 80 } }),
   },
 };
 

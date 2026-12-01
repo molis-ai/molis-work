@@ -62,8 +62,9 @@ test("Manifest gates the project's directories; host scopes them to the call's p
     const theirs = await ofB.invoke(get, {}, control);
     assert.equal(theirs.project_id, b);
     assert.equal(theirs.directories.some(item => own.directories.some(mine => mine.workspace_id === item.workspace_id)), false, "another project's folders are not offered");
-    await assert.rejects(files.invoke(get, { project_id: b } as never, control), { code: "actions.input_invalid" });
-    await assert.rejects(person.invoke(get, { project_id: b } as never), { code: "actions.input_invalid" });
+    // Another project named in the input is dropped before the read: each caller still reads its own project's folders.
+    assert.deepEqual(await files.invoke(get, { project_id: b } as never, control), own);
+    assert.deepEqual(await person.invoke(get, { project_id: b } as never), await person.invoke(get, {}));
     // Reading keeps no browsing choice in the project's database.
     const database = new DatabaseSync(projectA.database_path, { readOnly: true });
     try { assert.deepEqual(database.prepare("SELECT name FROM sqlite_master WHERE name = 'project_browsing_settings'").all(), []); } finally { database.close(); }

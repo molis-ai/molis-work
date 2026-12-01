@@ -1,6 +1,6 @@
 import type { ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import { OBSERVATION_LIMITS } from "./observation-types.js";
 
 export interface ObservationHoldPutInput {
@@ -83,7 +83,7 @@ export const observationHoldActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationHoldPutInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationHoldPutInput>()(objectSchema({
         hold_id: token,
         sample_id: token,
         owner: token,
@@ -94,7 +94,7 @@ export const observationHoldActions = {
         expires_at: nullableToken,
         note: { type: "string", maxLength: OBSERVATION_LIMITS.detail_text },
       }, ["hold_id", "sample_id", "record_ids"])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         hold: { type: "object" },
         held_record_ids: { type: "array", items: token },
         missing_record_ids: { type: "array", items: token },
@@ -116,13 +116,15 @@ export const observationHoldActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationHoldReleaseInput>()(closedObjectSchema({
-        targets: { type: "array", items: closedObjectSchema({ owner: token, sample_id: token, hold_id: token }) },
-        version_series: closedObjectSchema({ owner: token, sample_id_prefix: token, hold_id_prefix: token }),
+      // Closed on purpose (batch 113 W1-b keeps this one refusing): the selectors are optional and narrow together, so a misspelled one
+      // dropped as undeclared would release more holds than asked, and released records fall back into clean-up (C-08).
+      input_schema: inputSchemaFor<ObservationHoldReleaseInput>()({ ...objectSchema({
+        targets: { type: "array", items: objectSchema({ owner: token, sample_id: token, hold_id: token }) },
+        version_series: objectSchema({ owner: token, sample_id_prefix: token, hold_id_prefix: token }),
         hold_id: token,
         sample_id: token,
-      }, [])),
-      output_schema: closedObjectSchema({
+      }, []), additionalProperties: false } as const),
+      output_schema: objectSchema({
         released_hold_ids: { type: "array", items: token },
         released_record_count: { type: "integer", minimum: 0 },
       }),
@@ -143,14 +145,14 @@ export const observationHoldActions = {
       audiences: ["user"],
       permissions: [],
       subject_kinds: [],
-      input_schema: inputSchemaFor<ObservationHoldListInput>()(closedObjectSchema({
+      input_schema: inputSchemaFor<ObservationHoldListInput>()(objectSchema({
         project_id: nullableToken,
         sample_id: token,
         include_expired: { type: "boolean" },
       }, [])),
-      output_schema: closedObjectSchema({
+      output_schema: objectSchema({
         holds: { type: "array" },
-        summary: closedObjectSchema({
+        summary: objectSchema({
           count: { type: "integer", minimum: 0 },
           bytes: { type: "integer", minimum: 0 },
           retention_days: { type: "integer", minimum: 1 },

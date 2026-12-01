@@ -55,7 +55,7 @@ test("publication checks live scene contracts and retains drafts after missing, 
   const actions = bindActionClient(host.homeActionClient(), () => owner);
   const scene: ActionSceneDefinition = { scene_id: "example.review", version: 1, title: "Review", description: "Review original notes", trigger: "Note submitted",
     scope: "home", permissions: [], subject_kinds: ["note"], result_type: "molis.behavior-recommendation.v1",
-    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"], additionalProperties: false },
+    input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
     result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } }, required: ["suggested_behavior_ids"] } };
   let available = true;
   const register = (definition: ActionSceneDefinition, providerId = "example.review") => host.actionRegistry().registerProvider({ provider: { provider_id: providerId, title: "Review", kind: "system" },

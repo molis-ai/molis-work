@@ -100,7 +100,8 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.deepEqual(await bound.invoke(goalsActions.active, active), { ...oldActive, replayed: true });
     const before = await snapshot();
     await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, user_confirmed: false }), { code: "goals.goal.trash_confirmation_required" });
-    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, actor_id: "user" } as never), { code: "actions.input_invalid" });
+    // W1-b: an actor written into the input is dropped, so naming the person stands in for nothing: the confirmation is still missing.
+    await assert.rejects(bound.invoke(goalsActions.trash, { ...trash, user_confirmed: false, actor_id: "user" } as never), { code: "goals.goal.trash_confirmation_required" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.trash, trash), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.active, active), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.trashed, {}), { code: "actions.scope_mismatch" });
@@ -135,8 +136,10 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.deepEqual(rightRestored.restored_relation_ids, [relation.relation_id]);
     assert.equal((await snapshot()).relations.find(r => r.relation_id === relation.relation_id)?.state, "active");
     assert.equal(((await bound.invoke(goalsActions.event, { goal_id: "left", event_id: note.event_id }))?.payload as { body: string }).body, "Preserve this complete history");
-    await assert.rejects(bound.invoke(goalsActions.active, { goal_id: "done", reason: "Finish this Goal", actor_id: caller.actor_id, idempotency_key: "active-done" } as never), { code: "actions.input_invalid" });
-    await bound.invoke(goalsActions.active, { goal_id: "done", reason: "Finish this Goal", idempotency_key: "active-done" });
+    // W1-b: an actor in the input is dropped, so the call is the plain one under the caller's own identity, and its retry replays it.
+    const activated = await bound.invoke(goalsActions.active, { goal_id: "done", reason: "Finish this Goal", actor_id: "forged-actor", idempotency_key: "active-done" } as never);
+    assert.doesNotMatch(JSON.stringify(activated), /forged-actor/u);
+    assert.deepEqual(await bound.invoke(goalsActions.active, { goal_id: "done", reason: "Finish this Goal", idempotency_key: "active-done" }), { ...activated, replayed: true });
     await recordDelivery(bound, "done");
     await acceptDelivery(host, ref, project.project_id, "done");
     const state = await bound.invoke(goalsActions.state, { goal_id: "done" });

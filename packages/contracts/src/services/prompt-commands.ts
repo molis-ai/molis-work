@@ -43,9 +43,9 @@ export type PromptCommandFile = PromptCommand | PromptCommandUnreadable;
 const text = (maxLength: number) => ({ type: "string", maxLength });
 const place = { name: text(PROMPT_COMMAND_LIMITS.name), location: { enum: [...PROMPT_COMMAND_LOCATIONS] }, path: text(400) };
 const commandFile = { oneOf: [
-  { type: "object", required: ["name", "location", "path", "description", "argument_hint", "takes_arguments", "text"], additionalProperties: false,
+  { type: "object", required: ["name", "location", "path", "description", "argument_hint", "takes_arguments", "text"],
     properties: { ...place, description: text(400), argument_hint: { type: ["string", "null"], maxLength: 200 }, takes_arguments: { type: "boolean" }, text: text(PROMPT_COMMAND_LIMITS.bytes) } },
-  { type: "object", required: ["name", "location", "path", "unreadable"], additionalProperties: false,
+  { type: "object", required: ["name", "location", "path", "unreadable"],
     properties: { ...place, unreadable: { enum: ["front-matter", "too-large", "not-text", "link", "unreadable"] } } },
 ] };
 
@@ -54,8 +54,8 @@ export const personalPromptCommandsCapability = {
   capability_id: "commands.personal.list", version: 1, operation: "query",
   action: { title: "我的命令", description: "列出这台电脑上你自己的命令（家目录下 .molis/commands 与 .claude/commands 里的 .md）；只读，命令只是一段提示文字，不带任何权限",
     kind: "query", scope: "project", audiences: ["plugin"], permissions: [PROMPT_COMMANDS_READ_PERMISSION], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-    output_schema: { type: "object", required: ["commands"], additionalProperties: false, properties: { commands: { type: "array", maxItems: PROMPT_COMMAND_LIMITS.files * PROMPT_COMMAND_LOCATIONS.length, items: commandFile } } } },
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", required: ["commands"], properties: { commands: { type: "array", maxItems: PROMPT_COMMAND_LIMITS.files * PROMPT_COMMAND_LOCATIONS.length, items: commandFile } } } },
 } as ActionDefinition<Record<string, never>, { commands: PromptCommandFile[] }>;
 
 /** The project's commands in one of its folders, read by the Host in one call; a folder that is not the current project's is refused. */
@@ -63,6 +63,6 @@ export const projectPromptCommandsCapability = {
   capability_id: "commands.project.list", version: 1, operation: "query",
   action: { title: "项目的命令", description: "列出项目某个已关联工作目录里的命令（.molis/commands 与 .claude/commands 里的 .md）；只读，命令只是一段提示文字，不带任何权限",
     kind: "query", scope: "project", audiences: ["plugin"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
-    input_schema: { type: "object", required: ["workspace_id"], properties: { workspace_id: { type: "string", minLength: 1, title: "工作目录" } }, additionalProperties: false },
-    output_schema: { type: "object", required: ["commands"], additionalProperties: false, properties: { commands: { type: "array", maxItems: PROMPT_COMMAND_LIMITS.files * PROMPT_COMMAND_LOCATIONS.length, items: commandFile } } } },
+    input_schema: { type: "object", required: ["workspace_id"], properties: { workspace_id: { type: "string", minLength: 1, title: "工作目录" } } },
+    output_schema: { type: "object", required: ["commands"], properties: { commands: { type: "array", maxItems: PROMPT_COMMAND_LIMITS.files * PROMPT_COMMAND_LOCATIONS.length, items: commandFile } } } },
 } as ActionDefinition<{ workspace_id: string }, { commands: PromptCommandFile[] }>;

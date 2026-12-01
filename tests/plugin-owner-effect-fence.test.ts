@@ -37,7 +37,7 @@ test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead
     title: "Save own fact", description: "One installation's real SQLite fact", kind: "operation", scope: "project", scheduling: "concurrent",
     // `plugin`: the installation invokes its own action outside every call (PG-028 gives that self-call the plugin audience).
     audiences: ["user", "plugin"], permissions: ["storage:private"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "boolean" },
+    input_schema: { type: "object" }, output_schema: { type: "boolean" },
   } };
   const definition: PluginDefinition = { manifest: {
     plugin_id: "com.example.owner-fence", version: "1.0.0", name: "Owner fence", kind: "app",

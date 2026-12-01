@@ -63,7 +63,7 @@ function probe() {
   const gate = { corrupt: false, entered: deferred(), release: deferred(), done: deferred(), left: undefined as Promise<void> | undefined };
   let services: PluginHostServices | undefined;
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [WRITE], subject_kinds: [], scheduling: "concurrent" as const,
-    input_schema: { type: "object", additionalProperties: false, required: ["target", "name"],
+    input_schema: { type: "object", required: ["target", "name"],
       properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } };
   const define = (operation: string, title: string): ActionDefinition<{ target: Target; name: string }, boolean> => ({
     capability_id: `${ID}.${operation}`, version: 1, operation: "command", action: { ...shape, title, description: title, kind: "operation" } });
@@ -130,7 +130,7 @@ function listener(probeServices: () => PluginHostServices) {
   let services: PluginHostServices | undefined;
   const borrow: ActionDefinition<{ target: Target; name: string }, boolean> = { capability_id: `${LISTENER}.borrow`, version: 1, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], scheduling: "concurrent", title: "用探针的服务写一项",
-      description: "用探针的服务写一项", kind: "operation", input_schema: { type: "object", additionalProperties: false, required: ["target", "name"],
+      description: "用探针的服务写一项", kind: "operation", input_schema: { type: "object", required: ["target", "name"],
         properties: { target: { type: "string", enum: [...TARGETS] }, name: { type: "string" } } }, output_schema: { type: "boolean" } } };
   const manifest: PluginManifest = { plugin_id: LISTENER, version: "1.0.0", name: LISTENER, kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-callerlistener" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

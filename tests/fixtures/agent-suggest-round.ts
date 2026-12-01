@@ -10,7 +10,7 @@ import { ActionError, type ActionView, type ExactActionReference } from "@molis-
 export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
   provider: { provider_id: "fixture.notes", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note in the project", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false },
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
 /** Discoverable by the same caller but not chosen for the round. */
 export const NOTES_DELETE: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.delete",

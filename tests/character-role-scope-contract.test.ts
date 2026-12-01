@@ -56,6 +56,11 @@ function accepts(schema: ActionSchema, ...values: unknown[]): void {
   for (const value of values) assert.equal(validate(value), true, JSON.stringify({ value, errors: validate.errors }));
 }
 
+/** W1-b: a field the schema does not declare is dropped, at any depth; what is kept is the declared value. */
+function drops(schema: ActionSchema, ...pairs: ReadonlyArray<readonly [unknown, unknown]>): void {
+  for (const [value, kept] of pairs) assert.deepEqual(assertActionInput(schema, value), kept, JSON.stringify(value));
+}
+
 function rejects(schema: ActionSchema, ...values: unknown[]): void {
   for (const value of values) {
     assert.throws(() => assertActionInput(schema, value), { code: "actions.input_invalid" }, JSON.stringify(value));
@@ -70,13 +75,13 @@ test("RSC-C01 a fixed role version identifies the original and, for a member, it
     { ...projectVersion, member_version: Number.MAX_SAFE_INTEGER + 1 },
     { ...projectVersion, original: { ...personalVersion, version: Number.MAX_SAFE_INTEGER + 1 } },
     { ...projectVersion, original: projectVersion },
-    { ...projectVersion, project_id: "forged-project" },
     { ...personalVersion, character_id: "" },
     { ...personalVersion, version: 0 },
     { ...personalVersion, version: 1.5 },
     { ...personalVersion, version: "3" },
     { artifact_id: "published-role", version: 3 },
   );
+  drops(CHARACTER_ROLE_VERSION_REF_SCHEMA, [{ ...projectVersion, project_id: "forged-project" }, projectVersion]);
 });
 
 test("RSC-C01 each member section can follow or have its own override", () => {
@@ -91,16 +96,18 @@ test("RSC-C01 each member section can follow or have its own override", () => {
     roleResult(personalRole), roleResult(projectRole), roleResult(workStyleOverride), roleResult(capabilitiesOverride));
   rejects(CHARACTER_ROLE_READ_RESULT_SCHEMA,
     { kind: "role", role: { ...projectRole, sections: { work_style: follow } } },
-    { kind: "role", role: { ...projectRole, sections: { ...projectRole.sections, materials: follow } } },
     { kind: "role", role: { ...projectRole, sections: { work_style: { mode: "copy" }, capabilities: follow } } },
     { kind: "role", role: { ...projectRole, sections: { work_style: { ...override, mode: "follow" }, capabilities: follow } } },
     { kind: "role", role: { ...projectRole, sections: { work_style: { ...override, based_on_original_version: 0 }, capabilities: follow } } },
     { kind: "role", role: { ...projectRole, revision: "" } },
     { kind: "role", role: { ...projectRole, current: personalVersion } },
     { kind: "role", role: { ...personalRole, draft_revision: Number.MAX_SAFE_INTEGER + 1 } },
-    { kind: "role", role: { ...personalRole, owner_actor_id: "forged-owner" } },
-    { kind: "role", role: { ...personalRole, title: "role content" } },
   );
+  // A section, an owner or content the result does not declare is dropped: the role read is the declared one.
+  drops(CHARACTER_ROLE_READ_RESULT_SCHEMA,
+    [{ kind: "role", role: { ...projectRole, sections: { ...projectRole.sections, materials: follow } } }, roleResult(projectRole)],
+    [{ kind: "role", role: { ...personalRole, owner_actor_id: "forged-owner" } }, roleResult(personalRole)],
+    [{ kind: "role", role: { ...personalRole, title: "role content" } }, roleResult(personalRole)]);
 });
 
 test("RSC-C02 defaults and effective selections keep their scope and source", () => {
@@ -117,10 +124,12 @@ test("RSC-C02 defaults and effective selections keep their scope and source", ()
     { layer: "personal", selection: projectRef },
     { layer: "personal", selection: assistant },
     { layer: "project", selection: personalRef },
-    { layer: "project", selection: projectVersion },
-    { layer: "project", selection: { ...projectRef, project_id: "forged-project" } },
-    { layer: "project", selection: null, actor_id: "forged-actor" },
   );
+  // A default names a member, not a version of it, and no project or actor: what else is written is dropped.
+  drops(CHARACTER_DEFAULT_SELECTION_SCHEMA,
+    [{ layer: "project", selection: projectVersion }, { layer: "project", selection: projectRef }],
+    [{ layer: "project", selection: { ...projectRef, project_id: "forged-project" } }, { layer: "project", selection: projectRef }],
+    [{ layer: "project", selection: null, actor_id: "forged-actor" }, { layer: "project", selection: null }]);
 
   const effective = [
     { kind: "role", source: "task", version: projectVersion },
@@ -147,23 +156,26 @@ test("RSC-C03 adoption keeps source identity separate from the role's own origin
   accepts(BLUEPRINT_SOURCE_SCHEMA, packageSource, draftSource);
   rejects(BLUEPRINT_SOURCE_SCHEMA,
     { ...packageSource, draft_id: "other-source" },
-    { ...packageSource, installation_id: "forged-installation" },
     { ...packageSource, version: "" },
     { ...draftSource, revision: Number.MAX_SAFE_INTEGER + 1 },
     { ...draftSource, revision: 0 },
   );
   accepts(BLUEPRINT_PART_ORIGIN_SCHEMA, packageOrigin, draftOrigin);
-  rejects(BLUEPRINT_PART_ORIGIN_SCHEMA, { ...packageOrigin, part_id: "" }, { ...draftOrigin, actor_id: "forged-actor" });
+  // An installation or an actor written beside the source is dropped: the source's identity is its declared fields only.
+  drops(BLUEPRINT_SOURCE_SCHEMA, [{ ...packageSource, installation_id: "forged-installation" }, packageSource]);
+  rejects(BLUEPRINT_PART_ORIGIN_SCHEMA, { ...packageOrigin, part_id: "" });
+  drops(BLUEPRINT_PART_ORIGIN_SCHEMA, [{ ...draftOrigin, actor_id: "forged-actor" }, draftOrigin]);
   accepts(CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA, created, reused);
   rejects(CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
     { ...created, outcome: "updated" },
     { ...created, origin: null },
-    { ...created, origin: { ...packageOrigin, source: { ...packageSource, installation_id: "forged-installation" } } },
-    { ...reused, role: { ...personalRole, origin: { ...draftOrigin, actor_id: "forged-actor" } } },
   );
+  drops(CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
+    [{ ...created, origin: { ...packageOrigin, source: { ...packageSource, installation_id: "forged-installation" } } }, created],
+    [{ ...reused, role: { ...personalRole, origin: { ...draftOrigin, actor_id: "forged-actor" } } }, { ...reused, role: { ...personalRole, origin: draftOrigin } }]);
 });
 
-test("RSC-C03 a read batch accepts 1 to 128 closed role or request queries", () => {
+test("RSC-C03 a read batch accepts 1 to 128 role or request queries", () => {
   const byProjectRole = { by: "role", role: projectRef } satisfies CharacterRoleReadQuery;
   const byPersonalRole = { by: "role", role: personalRef } satisfies CharacterRoleReadQuery;
   const byProjectRequest = { by: "request", layer: "project", request_id: "adoption-1:writer" } satisfies CharacterRoleReadQuery;
@@ -181,15 +193,17 @@ test("RSC-C03 a read batch accepts 1 to 128 closed role or request queries", () 
     byProjectRole,
     { queries: [] },
     { queries: [...fullBatch.queries, byProjectRole] },
-    { queries: [byProjectRole], project_id: "forged-project" },
-    { queries: [{ ...byProjectRole, actor_id: "forged-actor" }] },
-    { queries: [{ ...byProjectRole, role: { ...projectRef, project_id: "forged-project" } }] },
     { queries: [{ ...byProjectRole, request_id: byProjectRequest.request_id }] },
     { queries: [{ ...byProjectRequest, role: projectRef }] },
     { queries: [{ ...byProjectRequest, request_id: "" }] },
-    { queries: [{ ...byProjectRequest, installation_id: "forged-installation" }] },
-    { queries: [{ ...byPersonalRequest, authority: { actor_id: "forged-actor" } }] },
   );
+  // A project, actor, installation or authority written in a query is dropped: the read is in the caller's own scope.
+  drops(CHARACTER_ROLE_READ_INPUT_SCHEMA,
+    [{ queries: [byProjectRole], project_id: "forged-project" }, { queries: [byProjectRole] }],
+    [{ queries: [{ ...byProjectRole, actor_id: "forged-actor" }] }, { queries: [byProjectRole] }],
+    [{ queries: [{ ...byProjectRole, role: { ...projectRef, project_id: "forged-project" } }] }, { queries: [byProjectRole] }],
+    [{ queries: [{ ...byProjectRequest, installation_id: "forged-installation" }] }, { queries: [byProjectRequest] }],
+    [{ queries: [{ ...byPersonalRequest, authority: { actor_id: "forged-actor" } }] }, { queries: [byPersonalRequest] }]);
 });
 
 test("RSC-C03 read results distinguish a missing role from a receipt with no current role", () => {
@@ -213,6 +227,6 @@ test("RSC-C03 read results distinguish a missing role from a receipt with no cur
     { results: [{ kind: "receipt", receipt: created }] },
     { results: [{ ...missing, receipt: created }] },
     { results: [{ ...role, current: null }] },
-    { results: [detached], pending: true },
   );
+  drops(CHARACTER_ROLE_READ_OUTPUT_SCHEMA, [{ results: [detached], pending: true }, { results: [detached] }]);
 });

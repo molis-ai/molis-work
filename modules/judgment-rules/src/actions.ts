@@ -10,14 +10,14 @@ export { FUNCTIONS_PROVIDER_ID, publishedFunctionKey };
 const text = { type: "string" };
 const integer = { type: "integer", minimum: 1 };
 const primitive = { enum: ["choice", "noul", "score"] };
-const empty = { type: "object", properties: {}, additionalProperties: false };
+const empty = { type: "object", properties: {} };
 const summary = { type: "object", properties: { function_key: text, name: text, primitive, version: integer, model: text },
   required: ["function_key", "name", "primitive", "version", "model"] };
 const resultSchema = { type: "object", properties: {
   suggested_behavior_ids: { type: "array", items: text },
   recommended_actions: { type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } },
   status: { enum: ["ok", "needs_review"] }, function_key: text, version: integer, model: text, config_hash: text, primitive,
-  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: text } }, additionalProperties: false },
+  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: text } } },
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "version", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
 
@@ -34,13 +34,13 @@ export const functionsActions = {
   list: define<Record<string, never>, { functions: JudgmentRuleSummary[] }>("functions.list", 1, "已发布判断规则", "列出已发布规则及稳定身份；草稿不在调用目录中。", empty,
     { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
   describe: define<{ function_key: string }, { function: JudgmentRuleDescribe }>("functions.describe", 1, "查看判断合同", "读取指定已发布规则的输入、判断条件和版本。", {
-    type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"], additionalProperties: false,
+    type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"],
   }, { type: "object", properties: { function: { ...summary, properties: { ...summary.properties, instructions: text,
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
   invoke: define<{ function_key: string; input: string }, JudgmentRuleInvokeResult>("functions.invoke", 1, "调用判断规则", "执行已发布规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1, maxLength: 8000 } },
-    required: ["function_key", "input"], additionalProperties: false,
+    required: ["function_key", "input"],
   }, resultSchema, true),
 } as const;
 
@@ -57,9 +57,9 @@ export function publishedFunctionAction(record: JudgmentRuleRecord): ActionDefin
     : record.primitive === "noul" ? { noul: { type: "number" } }
       : { score: { type: "number" }, legend: { type: "array", items: text } };
   const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, reference.version, record.name,
-    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"], additionalProperties: false },
+    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key }, version: { const: record.version },
-      primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value), additionalProperties: false } } }, true);
+      primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);
   const recommendations = record.scene_id !== AGENT_MCP_DESTINATION_ID && (!!record.scene_id || Object.keys(record.scene_map ?? {}).length > 0);
   const choices = record.primitive === "choice" ? (record.criteria as readonly { key: string }[]).map(item => record.scene_map[item.key] ?? item.key)
     : Object.values(record.scene_map ?? {});

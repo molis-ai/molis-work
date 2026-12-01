@@ -110,12 +110,12 @@ export interface FragmentOfferChoice {
 
 const id = { type: "string", minLength: 1 } as const;
 const text = { type: "string", maxLength: 4000 } as const;
-const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string", maxLength: 200 } }, required: ["kind", "id"], additionalProperties: false } as const;
+const OBJECT_REF_SCHEMA = { type: "object", properties: { kind: id, id, version: { type: ["string", "integer"] }, title: { type: "string", maxLength: 200 } }, required: ["kind", "id"] } as const;
 const TARGET_SCHEMA = {
   type: "object",
   properties: { kind: { enum: ["text_range", "block", "object"] }, role: { enum: [...FRAGMENT_ROLES] }, text, truncated: { type: "boolean" },
     ref: OBJECT_REF_SCHEMA },
-  required: ["kind", "text"], additionalProperties: false,
+  required: ["kind", "text"],
 } as const;
 export const FRAGMENT_OFFERS_INPUT_SCHEMA = {
   type: "object",
@@ -128,13 +128,13 @@ export const FRAGMENT_OFFERS_INPUT_SCHEMA = {
         targets: { type: "array", minItems: 1, maxItems: 8, items: TARGET_SCHEMA },
         heading_path: { type: "array", maxItems: 6, items: { type: "string", maxLength: 200 } },
         belongs_to: { type: "object", properties: { plugin_id: { ...id, maxLength: 120 }, kind: { ...id, maxLength: 120 }, id: { ...id, maxLength: 200 }, title: { type: "string", maxLength: 200 } },
-          required: ["plugin_id", "kind", "id", "title"], additionalProperties: false },
+          required: ["plugin_id", "kind", "id", "title"] },
       },
-      required: ["object", "granularity", "targets"], additionalProperties: false,
+      required: ["object", "granularity", "targets"],
     },
     request_id: { ...id, maxLength: 200 },
   },
-  required: ["fragment", "request_id"], additionalProperties: false,
+  required: ["fragment", "request_id"],
 } as const;
 export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
   type: "object",
@@ -149,13 +149,13 @@ export const FRAGMENT_OFFERS_OUTPUT_SCHEMA = {
           input: {},
           summary: { type: "string", maxLength: 600 },
           editable: { type: "array", maxItems: 20, items: id },
-          missing: { type: "array", maxItems: 10, items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1, maxLength: 200 } }, required: ["field", "question"], additionalProperties: false } },
+          missing: { type: "array", maxItems: 10, items: { type: "object", properties: { field: id, question: { type: "string", minLength: 1, maxLength: 200 } }, required: ["field", "question"] } },
         },
-        required: ["offer_id", "title", "action", "input"], additionalProperties: false,
+        required: ["offer_id", "title", "action", "input"],
       },
     },
   },
-  required: ["offers"], additionalProperties: false,
+  required: ["offers"],
 };
 
 export function defineFragmentOffersAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[],

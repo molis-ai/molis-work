@@ -96,10 +96,12 @@ test("an external MCP client reads memory only through the person's grant for me
   assert.deepEqual((await recalled(codex, "周报 风险")).items.map(item => item.scope), ["personal"], "the project switch for external clients holds");
   await asPerson.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...projectPrefs.prefs.consumers, mcp: true } } });
 
-  // Who is asking comes from the connection, never from the arguments; unknown arguments are refused rather than read as a claim.
+  // Who is asking comes from the connection, never from the arguments: claims the arguments name are dropped before the recall (W1-b),
+  // so the answer is the connection's own, the same as without them.
   const forged = await codex.call(RECALL_TOOL, { query: "周报 风险", consumer: "ui", actor_id: "web-user", project_id: "other" });
-  assert.equal(forged.isError, true);
+  assert.equal(forged.isError, false, JSON.stringify(forged));
   const returned = await recalled(codex, "周报 风险");
+  assert.deepEqual((JSON.parse(forged.content[0].text) as MemoryRecallResponse).items.map(item => item.memory_id), returned.items.map(item => item.memory_id));
   assert.equal(returned.items.length, 2);
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items.map(item => item.last_used), [null, null],
     "MEM-30: returning a tool result does not prove an external client sent it to a model");

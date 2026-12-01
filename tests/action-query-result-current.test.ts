@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 
 const query: ActionDefinition = { capability_id: "query.result", version: 1, operation: "query", action: {
   title: "Read", description: "Read bounded content", kind: "query", scope: "project", audiences: ["user"], permissions: ["fixture:read"], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" },
+  input_schema: { type: "object" }, output_schema: { type: "string" },
 } };
 const caller: ActionCallContext = { actor_id: "person", project_id: "project", audience: "user", permissions: ["fixture:read"] };
 
@@ -91,15 +91,25 @@ test("A4-K subject capture rejects mismatched controls, Promise readers and forg
   try {
     await assert.rejects(f.service.invoke({ ...caller, subject_state_capture: { ...capture, reader: { ...capture.reader, provider_id: "" } } }, f.exact(f.state), { subject_id: "one" }), { code: "actions.subject_mismatch" });
     assert.equal(handled, 0);
-    for (const value of ["promise", "mismatch", "forged"]) {
+    for (const value of ["promise", "mismatch"]) {
       mode = value;
       await assert.rejects(f.service.invoke({ ...caller, subject_state_capture: capture }, f.exact(f.state), { subject_id: "one" }));
       assert.equal(accepted, 0, value + " cannot hand out an owner control");
     }
+    // W1-b: output objects are open, so a field the owner adds to its JSON passes through as data. It forges nothing: the control handed out
+    // reads the owner's own synchronous state, never the JSON.
+    mode = "forged";
+    let control: { current(): unknown } | undefined;
+    const answer = await f.service.invoke({ ...caller, subject_state_capture: { ...capture, accept: (staged: { current(): unknown }) => { accepted++; control = staged; } } },
+      f.exact(f.state), { subject_id: "one" }) as { current?: unknown };
+    assert.equal(answer.current, "pretend");
+    assert.equal(accepted, 1);
+    assert.deepEqual(control!.current(), { subject: f.subject, state: "active", execution_session: null });
     mode = "normal";
-    await assert.rejects(f.service.invoke(caller, f.exact(f.state), { subject_id: "one", subject_state_capture: {} }), { code: "actions.input_invalid" });
+    // A capture written into the input is dropped (W1-b): only the caller's own context can ask for one.
+    await f.service.invoke(caller, f.exact(f.state), { subject_id: "one", subject_state_capture: {} });
     await f.service.invoke(caller, f.exact(f.state), { subject_id: "one" });
-    assert.equal(accepted, 0, "ordinary state JSON grants no retained current control");
+    assert.equal(accepted, 1, "ordinary state JSON grants no retained current control");
   } finally { remove(); }
 });
 

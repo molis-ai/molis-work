@@ -229,13 +229,21 @@ test("RAC-2299 Feed promotion truncates the Goal title and its source title by w
   } finally { await f.done(); }
 });
 
-// RAC-2708 (BL-121 ②): the start chain is gone, so the action's input no longer carries start_processing: a caller that still sends it is
-// refused by the action's own closed input schema, not quietly given the old "start processing" behaviour.
-test("RAC-2708 feed.item.promote refuses start_processing after the start chain is gone", async () => {
-  const f = fixture(["Review external input"]);
-  const [item] = f.items;
+// RAC-2708 (BL-121 ②): the start chain is gone, so the action's input no longer carries start_processing. W1-b: a caller that still sends it
+// has it dropped before the handler, and is never quietly given the old "start processing" behaviour: its promotion is the plain one.
+test("RAC-2708 feed.item.promote ignores start_processing after the start chain is gone", async () => {
+  const f = fixture(["Review external input", "Plain promotion"]);
+  const [sent, plain] = f.items;
   try {
-    await assert.rejects(f.person.invoke(feedItemActions.promote, { item_id: item!.item_id, expected_revision: item!.revision, start_processing: true }),
-      { code: "actions.input_invalid" }, "the closed input schema refuses the removed start_processing field");
+    const withField = await f.person.invoke(feedItemActions.promote, { item_id: sent!.item_id, expected_revision: sent!.revision, start_processing: true });
+    const without = await f.person.invoke(feedItemActions.promote, { item_id: plain!.item_id, expected_revision: plain!.revision });
+    // The two promotions differ only in their own item, goal, time and place in the project's event stream; everything else, what was
+    // started included, is the same.
+    const read = async (promoted: typeof without, item: typeof sent) => {
+      const { goal_event_cursor: _cursor, ...state } = await f.person.invoke(goalsActions.state, { goal_id: promoted.goal_id });
+      return JSON.parse(JSON.stringify({ keys: Object.keys(promoted).sort(), created: promoted.created, state }).replaceAll(promoted.goal_id, "G")
+        .replaceAll(item!.item_id, "I").replaceAll(item!.title, "TITLE").replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/gu, "T"));
+    };
+    assert.deepEqual(await read(withField, sent), await read(without, plain), "start_processing changes nothing");
   } finally { await f.done(); }
 });

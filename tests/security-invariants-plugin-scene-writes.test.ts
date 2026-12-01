@@ -16,8 +16,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 // plugin's own project transaction.
 
 const OWNER = "owner", A_WRITE = "attention:write", L_WRITE = "context-ledger:write";
-const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false };
-const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"], additionalProperties: false };
+const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
+const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = { capability_id: "judgments.scene-write", version: 1, operation: "command",
   action: { title: "判断", description: "判断一段文字", kind: "judgment", scope: "project", audiences: ["user", "workflow", "mcp", "agent"], permissions: [],
     subject_kinds: ["feedback"], input_schema: textInput, output_schema: decisionOutput } };

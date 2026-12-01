@@ -12,7 +12,7 @@ import { draftIntake, draftRequest, handleContextualHttp, type DraftModel, type 
 /** W1-7 (context-program §18): drafting a creation entry for what is in hand, or for a sentence, writes nothing and never loses the words. */
 
 const SCHEMA = {
-  type: "object", additionalProperties: false, required: ["title"],
+  type: "object", required: ["title"],
   properties: {
     title: { type: "string", minLength: 1, maxLength: 80, title: "标题" },
     notes: { type: "string", maxLength: 10_000, title: "说明" },
@@ -41,11 +41,10 @@ const material = (over: Record<string, unknown> = {}) => ({ text: PASSAGE, sourc
 test("W1-07: a draft fills words and dates, never a choice, a flag, a reference or a version", async () => {
   const { generate, calls } = fake(() => ({ title: "t" }));
   await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(generate));
-  const asked = JSON.parse(JSON.stringify(calls[0]!.options.structured)) as { schema: { properties: Record<string, Record<string, unknown>>; additionalProperties: boolean } };
+  const asked = JSON.parse(JSON.stringify(calls[0]!.options.structured)) as { schema: { properties: Record<string, Record<string, unknown>> } };
   assert.deepEqual(Object.keys(asked.schema.properties), ["title", "notes", "due_date"], "enum, boolean, *_id, a list of objects and request_id are left to the person or the Host");
   assert.deepEqual(asked.schema.properties.due_date, { type: "string", description: "截止日期（YYYY-MM-DD）" }, "a nullable date reads as plain text with its own hint");
   assert.deepEqual(asked.schema.properties.title, { type: "string", maxLength: 80, description: "标题" });
-  assert.equal(asked.schema.additionalProperties, false);
 
   const skipped = fake(() => ({}));
   await draftIntake({ target: target({ material_field: "notes" }), material: material(), request_id: "r" }, ports(skipped.generate));
@@ -67,7 +66,7 @@ test("W1-07: a draft fills words and dates, never a choice, a flag, a reference 
 const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
 test("RAC-2195 the material placed in a field is cut to the schema's maxLength in whole characters: it stays valid, and no half one is left", async () => {
-  const schema = { type: "object", additionalProperties: false, required: ["notes"], properties: { notes: { type: "string", maxLength: 10_000 } } } as const;
+  const schema = { type: "object", required: ["notes"], properties: { notes: { type: "string", maxLength: 10_000 } } } as const;
   const placed = async (text: string) => (await draftIntake({ target: target({ input_schema: schema, material_field: "notes" }), material: material({ text }), request_id: "r" }, ports())).input.notes as string;
   // The 10000th character is a 🙂: cut in UTF-16 units it would keep only the high half of it.
   const split = await placed("x".repeat(9_999) + "🙂" + "tail");
@@ -77,7 +76,7 @@ test("RAC-2195 the material placed in a field is cut to the schema's maxLength i
   // Exactly the limit, and one character over it: the whole characters that fit are kept.
   assert.equal(await placed("x".repeat(9_999) + "🙂"), "x".repeat(9_999) + "🙂", "exactly the limit in characters: the 🙂 on it stays whole");
   assert.equal(await placed("x".repeat(10_000) + "🙂"), "x".repeat(10_000), "one character more is cut at the limit, in whole characters");
-  const list = { type: "object", additionalProperties: false, required: ["lines"], properties: { lines: { type: "array", items: { type: "string", maxLength: 5 } } } } as const;
+  const list = { type: "object", required: ["lines"], properties: { lines: { type: "array", items: { type: "string", maxLength: 5 } } } } as const;
   const listed = (await draftIntake({ target: target({ input_schema: list, material_field: "lines" }), material: material({ text: "🙂".repeat(6) }), request_id: "r" }, ports())).input.lines as string[];
   assert.deepEqual(listed, ["🙂".repeat(5)], "a list item is cut the same way: five whole characters, ten units");
 });
@@ -224,7 +223,7 @@ const view = (p: ActionView["provider"], capability_id: string, action: Partial<
 } as ActionView);
 const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id: id, item_kind: `${id}_item`, title: id === "todo" ? "待办" : "想法", verb: id === "todo" ? "记成待办" : "记下想法",
   describe: `${id} 装什么`, examples: ["一句话"], ...over });
-const IDEA_SCHEMA = { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string", maxLength: 80 }, body: { type: "string" } } };
+const IDEA_SCHEMA = { type: "object", required: ["title"], properties: { title: { type: "string", maxLength: 80 }, body: { type: "string" } } };
 function directory(options: { todoAvailable?: boolean } = {}): ActionView[] {
   return [
     view(todo, "todo.items.create", { intake: intake("todo", { prepare: { capability_id: "todo.fragment.offers", version: 1 } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }, "command", options.todoAvailable ?? true),

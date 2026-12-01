@@ -19,6 +19,12 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { grantMcpAction, revokeMcpAction, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import type { McpToolResult } from "@molis-ai/molis-work-app-mcp";
 import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/resident-management.js";
+import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { ACCOUNT_CONNECT_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
@@ -99,6 +105,56 @@ test("W3-07-7-01 a stopped resident and a standalone database retain the origina
       { homeDirectory: env.home, actionServiceUrl: "invalid-address", localHost: fallbackHost }), REACHED_THE_PLATFORM);
     assert.deepEqual(fallbackOpened, [env.reference.storage_key, standalone]);
   } finally { await fallbackHost.close(); }
+});
+
+// C-12 (specs/slimming-and-unified-permissions/spec.md §1.3): with the resident gone, the command line falls back to a Host in its own
+// process, and that Host is a second writer of the Home unless it takes the Home's one lock first. Another process holding it refuses the
+// fallback before any project is opened, and the project's library is left as it was.
+test("C-12 W3-07-7-01 the command line's local fallback takes the Home's lock first: another holder refuses it before the project is opened", async t => {
+  const env = await residentManagement(t); await env.stop();
+  const digest = () => createHash("sha256").update(readFileSync(env.project.database_path)).digest("hex"), before = digest();
+  const peer = await storageOwnerProcesses(t).start(join(env.home, "agent-runtime"));
+  assert.equal((await peer.request("acquire")).state, "held");
+  t.mock.method(console, "log", () => undefined);
+  // Without the lock the fallback would open the project in this process and reach the platform (the control below).
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: env.origin }),
+    { code: "storage.owner.busy" });
+  assert.equal(digest(), before, "the project's library is unchanged");
+  await peer.stop();
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: env.origin }),
+    REACHED_THE_PLATFORM, "control: once the lock is free the same fallback reaches the platform");
+});
+
+// C-11 (specs/slimming-and-unified-permissions/spec.md §1.3): an installation's command line reaches its account's Home only through the
+// resident that connected the account. When that resident is gone by the time the review is sent, the command line does not open the
+// account's library in its own process (that would act with no account at all); the plain Home's fallback above is the contrast. The stand-in
+// resident proves this Home on /health, connects the account, then stops listening, so the review finds no one.
+test("C-11 W3-07-7-01 an installation's command line that loses its resident after connecting the account does not fall back to the Home in its own process", async t => {
+  const env = await residentManagement(t); await env.stop();
+  createPersonalNativeSession(env.home);
+  const token = readFileSync(join(env.home, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8").trim();
+  const asked: string[] = [];
+  const resident = createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    asked.push(url.pathname);
+    if (url.pathname === "/health") return sendWebHealth(response, 200, { status: "ok", desktop_tui: true }, token, url.searchParams.get("challenge"));
+    if (url.pathname === ACCOUNT_CONNECT_PATH) {
+      response.writeHead(200, { "content-type": "application/json", connection: "close" });
+      response.end(JSON.stringify({ homeDirectory: env.home, controlToken: token }));
+      resident.close();
+      return;
+    }
+    response.writeHead(500, { connection: "close" }); response.end("{}");
+  });
+  await new Promise<void>(resolve => resident.listen(0, "127.0.0.1", resolve));
+  t.after(() => { if (resident.listening) resident.close(); });
+  const origin = `http://127.0.0.1:${(resident.address() as AddressInfo).port}`;
+  const digest = () => createHash("sha256").update(readFileSync(env.project.database_path)).digest("hex"), before = digest();
+  t.mock.method(console, "log", () => undefined);
+  await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: origin }),
+    { code: "actions.service_unavailable" });
+  assert.deepEqual(asked, ["/health", ACCOUNT_CONNECT_PATH], "the account was connected and nothing else reached the stand-in");
+  assert.equal(digest(), before, "the account's library is unchanged");
 });
 
 test("W3-07-7-01 an online refusal preserves its code and details and never opens a fallback project", async t => {

@@ -13,6 +13,7 @@ import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { prepareGoalReview } from "./fixtures/project-review-entry.js";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
+import { dispatchCliProjectCommand } from "@molis-ai/molis-work-app-cli";
 
 // N-12 / W3-07: the CLI is a management entry. A `molis-work v1` command calls one platform action as the person on this machine
 // (origin management); it does not go through a typed Host capability that calls the action a second time. Its Goals commands were
@@ -193,4 +194,17 @@ test("PEQ-15 H6 the command line's port refuses a Goals action on either path be
     await reviewOnly(resident).invoke(trustedReviewActions.read, { request_key: "k" });
     assert.deepEqual(sent, [[trustedReviewActions.read, { request_key: "k" }]], "a review operation goes through, without caller evidence");
   } finally { await done(); }
+});
+
+// PEQ-15, C-05: the command line answers only the platform's two review commands. The retired decision command `goal-tree-decide` (it let a caller record a
+// Goals decision outside the protected review), the retired Goals commands and any other are unknown; nothing reaches the port, even with the bound project.
+test("PEQ-15 C-05 the command line answers only the two review commands: a retired decision command or any other is unknown and sends nothing", async () => {
+  const sent: unknown[] = [];
+  const port = { project_id: "p-1", invoke: async <Output>(...args: unknown[]) => { sent.push(args); return {} as Output; } };
+  for (const operation of ["goal-tree-decide", "snapshot", "init", "list"])
+    await assert.rejects(dispatchCliProjectCommand(port, [operation], { project_id: "p-1", decision: "approve" }), (error: Error) => error.message.includes(operation), operation);
+  await assert.rejects(dispatchCliProjectCommand(port, [], { project_id: "p-1" }), "no command at all");
+  assert.deepEqual(sent, []);
+  await dispatchCliProjectCommand(port, ["review-request"], { project_id: "p-1", request_key: "k" });
+  assert.deepEqual(sent, [[trustedReviewActions.read, { request_key: "k" }]], "control: a review command goes through");
 });

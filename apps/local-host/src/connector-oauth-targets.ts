@@ -14,7 +14,7 @@ export function oauthRefreshGuard(home: string, connectionId: string): () => voi
   return usable;
 }
 
-/** An account-level reader's current revision, combined with its existing caller control when it has one. */
+/** An account-level reader's check that its connection is still usable, combined with its existing caller control when it has one. */
 export function connectorAccountControl(home: string, connectionId: string,
   caller: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; current?: () => void } = {}): ConnectorCallControl {
   const signal = caller.signal ?? AbortSignal.any([]), accountCurrent = oauthRefreshGuard(home, connectionId);

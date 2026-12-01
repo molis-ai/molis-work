@@ -490,7 +490,7 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
  * One refresh of a connection, as `startSharedRefresh` runs it. Its request is checked before it is sent, never after (a sent refresh is
  * not abandoned: `connector-shared-refresh.ts`). The last check (W5-11 §2.6, N2(a)) comes after the answer and before anything is written:
  * the plugin declaring the service still enabled as the same install, the connection still bound to it, still enabled and connected, and
- * still holding the refresh token this refresh sent. Other changes to the connection meanwhile (a rename, a disable and enable) do not
+ * still holding the refresh token and the protocol configuration this refresh read (no new authorization meanwhile). Other changes to the connection meanwhile (a rename, a disable and enable) do not
  * cost the rotated token (BM-1117): a one-time refresh token dropped here would leave the connection unusable. After `settle` and the last `await`, `outcome` says what may be written: everything to the participants still
  * waiting; only the rotated credentials when every participant cancelled; nothing when one lost its authority.
  */
@@ -514,9 +514,10 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   if (outcome === "discard") throw new ApiOAuthError(LOST_AUTHORITY);
   if (!owner || owner.install_id !== read.owner.install_id) throw new ApiOAuthError("声明这个服务的插件在刷新期间已停用或重装，换到的令牌不保存");
   boundMethod(config, owner);
-  // A disconnect or disable during the network request must win over a token refresh, and so must a new authorization (S-95).
-  configured(home, id);
-  if (secrets.get("oauth") !== sentRefreshToken) throw new ApiOAuthError("连接在刷新期间已重新授权，请重试");
+  // A disconnect or disable during the network request must win over a token refresh, and so must a new authorization (S-95): it replaces
+  // the refresh token, or for a service that does not rotate it, the protocol configuration the refresh read.
+  const now = configured(home, id);
+  if (secrets.get("oauth") !== sentRefreshToken || JSON.stringify(now) !== JSON.stringify(config)) throw new ApiOAuthError("连接在刷新期间已重新授权，请重试");
   secrets.put("access", next);
   if (text(json.refresh_token)) secrets.put("oauth", text(json.refresh_token));
   const nextExpiry = oauthExpiry(method, json, Date.now());

@@ -469,7 +469,7 @@ test("RAC-2538 FI-C-02 a call arriving after both callers left joins the sent re
   } finally { endpoint.releaseAll(); }
 });
 
-test("RAC-2538 FI-C-02 S-95 a shared refresh a caller still awaits writes nothing when the refresh token changes meanwhile", async t => {
+test("RAC-2538 FI-C-02 a shared refresh a caller still awaits writes nothing when the refresh token changes meanwhile", async t => {
   const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();
   try {
     const leaving = new AbortController();
@@ -499,6 +499,23 @@ test("RAC-2538 FI-C-02 S-95 a shared refresh a caller still awaits writes nothin
   } finally { endpoint.releaseAll(); }
 });
 
+// S-95: a new authorization that kept the same refresh token (a service that does not rotate it) still refuses the older refresh.
+test("S-95 BM-1117 a refresh writes nothing when the connection was authorized again with the same refresh token meanwhile", async t => {
+  const f = await connectedNotion(t), endpoint = heldTokenEndpoint();
+  try {
+    const sent = endpoint.next();
+    const call = resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch);
+    await sent;
+    withConnectorProtocols(f.home, store => { const saved = store.get<{ context: Record<string, string> }>(f.id)!; store.save({ ...saved, context: { ...saved.context, workspace_name: "Reauthorized" } }); });
+    const reauthorized = f.protocol();
+    endpoint.requests[0]!.release();
+    await assert.rejects(call, /重新授权/u);
+    assert.equal(f.secrets.get("access"), "expired-access");
+    assert.equal(f.secrets.get("oauth"), "original-refresh");
+    assert.equal(f.protocol(), reauthorized, "the newer authorization's configuration stays");
+  } finally { endpoint.releaseAll(); }
+});
+
 // C-09: a connection still disabled when the answer comes back takes nothing of it.
 test("BM-1117 C-09 a connection left disabled while its refresh is out writes nothing of the answer", async t => {
   const f = await connectedNotion(t), endpoint = heldTokenEndpoint(), saved = f.protocol();
@@ -508,7 +525,7 @@ test("BM-1117 C-09 a connection left disabled while its refresh is out writes no
     await sent;
     withConnectorConnections(f.home, store => store.setEnabled(f.id, false));
     endpoint.requests[0]!.release();
-    await assert.rejects(call);
+    await assert.rejects(call, /断开|停用/u);
     assert.equal(f.secrets.get("access"), "expired-access");
     assert.equal(f.secrets.get("oauth"), "original-refresh");
     assert.equal(f.protocol(), saved);

@@ -102,7 +102,7 @@ test("API OAuth connects, survives host reload, refreshes with its own app and r
 });
 // BM-1117 (113): a disable and enable while the one-time refresh token is out is not the person withdrawing it; losing the rotated
 // token would leave the connection unusable. A new authorization meanwhile still refuses the answer (S-95, tests/notion-oauth.test.ts).
-test("ASC-19 ASC-35 BM-1117: disabling and reenabling during API refresh keeps the rotated token", async () => {
+test("ASC-19 ASC-35: BM-1117 renaming, disabling and reenabling during API refresh keeps the rotated token", async () => {
   const directory = home();
   let release!: () => void, entered!: () => void;
   const waiting = new Promise<void>(resolve => { release = resolve; });
@@ -116,7 +116,7 @@ test("ASC-19 ASC-35 BM-1117: disabling and reenabling during API refresh keeps t
       return json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 });
     });
     await reached;
-    withConnectorConnections(directory, store => { store.setEnabled(first.connection_id, false); store.setEnabled(first.connection_id, true); });
+    withConnectorConnections(directory, store => { store.rename(first.connection_id, "Renamed"); store.setEnabled(first.connection_id, false); store.setEnabled(first.connection_id, true); });
     release();
     assert.equal(await refreshing, "late-access");
     assert.deepEqual([secrets.get("access"), secrets.get("oauth")], ["late-access", "late-refresh"]);

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { createFileSecretStore, homeSqlitePath, openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DatabaseSync } from "node:sqlite";
@@ -156,7 +156,7 @@ test("S-70 RAC-349 GitHub device OAuth has an ordinary secret and no refresh mat
     if (url.endsWith("/login/oauth/access_token")) return json({ access_token: "device-access" });
     return json({ id: 12, login: "octo" });
   }) as typeof fetch;
-  const started = await startDeviceOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN }, remote);
+  const started = await startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN, grant: "device" }, remote);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6_000);
   const finished = await pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, remote);
   assert.equal(finished.status, "authorized");

@@ -15,7 +15,7 @@ import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { rememberVerifiedAccount } from "./connector-observations.js";
 import { connectorProductAuth, connectorBrokerOrigin } from "./connector-product-auth.js";
-import { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthContextValue, oauthEndpointFingerprint, oauthExpiry,
+import { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthContextValue, oauthDeviceRequest, oauthEndpointFingerprint, oauthExpiry,
   oauthKept, oauthSecretRequired, oauthTokenRequest, resolveOAuthSettings, type OAuthRequestDescription, type OAuthResolvedSettings } from "./connector-oauth-declarations.js";
 import { publicOAuthFetch, type OAuthNetwork, type OAuthSendChecks } from "./connector-oauth-send.js";
 import { startSharedRefresh, type SharedRefresh, type SharedRefreshRun } from "./connector-shared-refresh.js";
@@ -174,14 +174,145 @@ export function apiOAuthContext(home: string, id: string): Record<string, string
   const config = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(id), true);
   return config?.protocol === "oauth" ? { ...config.context, auth_method: "oauth" } : undefined;
 }
-export async function startApiOAuth(home: string, input: {
+/** Both grants ask the same of the connection's name and of a client id the person typed. */
+function assertDisplayName(value: string): void {
+  if (!value.trim() || value.length > 100) throw new ApiOAuthError("请填写连接名称（最多 100 字）");
+}
+function assertClientId(value: string): void {
+  if (!value.trim() || value.length > 512 || /[\r\n]/u.test(value)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
+}
+/** A reauthorization names an OAuth connection of this very service; its revision is where a late result must not land on a newer one. */
+function reauthorized(home: string, connectionId: string | undefined, serviceId: string): string | undefined {
+  if (!connectionId) return undefined;
+  const current = withConnectorConnections(home, store => store.require(connectionId, serviceId), "required");
+  if (current.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
+  return current.updated_at;
+}
+
+/** A pending device authorization (RFC 8628): the OAuth configuration of a callback flow plus what polling needs. */
+export interface DeviceConfiguration extends OAuthConfiguration {
+  grant: "device";
+  /** The earliest the service may be asked again; every authorization has its own, and `slow_down` moves only that one. */
+  nextPollAt: number;
+  interval: number;
+}
+export const DEVICE_MAX_INTERVAL_SECONDS = 60, DEVICE_SLOW_DOWN_SECONDS = 5;
+const DEVICE_MIN_INTERVAL_SECONDS = 5, DEVICE_MAX_EXPIRES_SECONDS = 600;
+const USER_CODE = /^[A-Za-z0-9][A-Za-z0-9 -]{0,63}$/u;
+const MAX_ADDRESS_LENGTH = 2048;
+/**
+ * The address the person types the code at: https, no account or port, and exactly the origin the device authorization request went
+ * to. Compared as parsed origins, so a lookalike, a subdomain or another port is not it. A page that fails this ends the authorization.
+ */
+function verificationAddress(raw: unknown, requestUrl: string): string {
+  const value = text(raw);
+  if (value.length > MAX_ADDRESS_LENGTH) throw new ApiOAuthError("授权服务返回的验证地址无效");
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new ApiOAuthError("授权服务返回的验证地址无效");
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash || url.origin !== new URL(requestUrl).origin) {
+    throw new ApiOAuthError("授权服务返回的验证地址不是它声明的服务地址");
+  }
+  return url.href;
+}
+function seconds(value: unknown, fallback: number, least: number, most: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(most, Math.max(least, Math.floor(parsed))) : fallback;
+}
+/** The service's device grant as declared now; a service that declares none cannot be asked for a code. */
+export function deviceMethod(method: PluginOAuthMethodDeclaration, serviceId: string): PluginOAuthMethodDeclaration {
+  if (method.grant !== "device") throw new ApiOAuthError("这个服务没有声明设备授权", serviceId);
+  return method;
+}
+
+/**
+ * The device grant's start (W5-11 §2.5): asks the service for a code, keeps the device code in the vault, hands the page the user code,
+ * the address to type it at and a state. The rest of the authorization is the generic flow's: the Host's timer polls (`pollDeviceOAuth`)
+ * and the token is committed by `commitApiOAuth`, judged against the declaring plugin on every poll (S-101, S-106).
+ */
+async function startDeviceGrant(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string },
+  owner: OAuthServiceOwner, declaredGrant: PluginOAuthMethodDeclaration, fetchImpl?: typeof fetch): Promise<DeviceGrantStart> {
+  const { origin } = input;
+  const setup = { service_id: input.serviceId, method: "oauth" as const, connection_id: input.connectionId };
+  const method = deviceMethod(declaredGrant, input.serviceId);
+  const settings = settingsOf(input.serviceId, method, {}, owner.word);
+  assertDisplayName(input.displayName);
+  const previousRevision = reauthorized(home, input.connectionId, input.serviceId);
+  let clientId = input.clientId?.trim() ?? "";
+  if (input.connectionId && !clientId) {
+    const before = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(input.connectionId!), true);
+    if (before?.protocol === "oauth" && before.serviceId === input.serviceId && before.grant === "device") clientId = before.clientId;
+  }
+  if (!clientId) clientId = connectorProductAuth(input.serviceId, "oauth")?.clientId ?? "";
+  assertClientId(clientId);
+  // The device code is the vault's to keep: a vault this build cannot write is found before the service is asked for one.
+  assertSecretStoreWritable(home);
+  const request = declared(() => oauthDeviceRequest(method, settings, clientId), input.serviceId);
+  const send = sender(fetchImpl, { current: () => checkConnectorSetupSubmission(home, input.setupId, setup) });
+  let started: Json;
+  try {
+    const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal: AbortSignal.timeout(25_000) });
+    started = object(await response.json().catch(() => undefined));
+    if (!response.ok || started.error) throw new ApiOAuthError("授权服务拒绝了设备授权请求");
+  } catch {
+    throw new ApiOAuthError("无法开始设备授权，请检查应用配置或稍后重试", input.serviceId);
+  }
+  // A cancelled preparation cannot be claimed after the service's answer returns.
+  checkConnectorSetupSubmission(home, input.setupId, setup);
+  const deviceCode = text(started.device_code), userCode = text(started.user_code);
+  if (!deviceCode || deviceCode.length > 4096 || !USER_CODE.test(userCode)) throw new ApiOAuthError("授权服务返回的设备码无效", input.serviceId);
+  const verification = verificationAddress(started.verification_uri, request.url);
+  const complete = started.verification_uri_complete === undefined ? undefined : verificationAddress(started.verification_uri_complete, request.url);
+  const interval = seconds(started.interval, DEVICE_MIN_INTERVAL_SECONDS, DEVICE_MIN_INTERVAL_SECONDS, DEVICE_MAX_INTERVAL_SECONDS);
+  const sessionId = randomUUID();
+  const configuration: DeviceConfiguration = { protocol: "oauth", grant: "device", connectionId: input.connectionId ?? randomUUID(), serviceId: input.serviceId, sessionId,
+    clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.displayName.trim(), clientId, redirectUri: "", settings: {},
+    context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
+    plugin: { plugin_id: owner.plugin_id, install_id: owner.install_id, publisher_id: owner.publisher_id }, fingerprint: methodFingerprint(owner),
+    interval: interval * 1000, nextPollAt: Date.now() + interval * 1000 };
+  const secrets = connectorProtocolSecrets(home, sessionId);
+  const state = withConnectorProtocols(home, store => store.begin(origin, configuration));
+  try {
+    secrets.put("client", JSON.stringify({ clientSecret: "" }));
+    secrets.put("device", deviceCode);
+    const authorizationId = beginConnectorAuthorization(home, state, configuration.connectionId, input.serviceId, Date.now(), input.setupId);
+    saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: complete ?? verification, user_code: userCode, device_state: state, origin });
+    return { state, authorization_id: authorizationId, connection_id: configuration.connectionId, user_code: userCode, verification_uri: complete ?? verification,
+      expires_in: seconds(started.expires_in, DEVICE_MAX_EXPIRES_SECONDS, 1, DEVICE_MAX_EXPIRES_SECONDS), interval };
+  } catch (error) {
+    withConnectorProtocols(home, store => store.discard(state));
+    secrets.clear();
+    throw error;
+  }
+}
+
+/** What starting an OAuth authorization takes. The device grant needs no secret, redirect or settings, and its client id may come from the product. */
+export interface ApiOAuthStartInput {
   serviceId: string; displayName: string; clientId: string; clientSecret?: string; settings?: Record<string, string>;
   origin: string; redirectUri?: string; connectionId?: string; setupId?: string; returnTo?: OAuthReturn;
-}, fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
-  const origin = localOrigin(input.origin);
-  checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "oauth", connection_id: input.connectionId });
-  const owner = await owners(input.serviceId);
-  const method = declaredMethod(owner, input.serviceId);
+  /** Which of the service's declared grants to start; the authorization code when left out. */
+  grant?: OAuthGrant;
+}
+/** The authorization code grant's start: where to send the person, and whether the callback must be pasted back by hand. */
+export interface AuthorizationCodeStart { authorization_id: string; connection_id: string; authorization_url: string; redirect_uri: string; manual_callback: boolean }
+/** The device grant's start: the code the person types and where, never the device code. */
+export interface DeviceGrantStart { state: string; authorization_id: string; connection_id: string; user_code: string; verification_uri: string; expires_in: number; interval: number }
+
+export function startApiOAuth(home: string, input: Omit<ApiOAuthStartInput, "clientId" | "grant"> & { clientId?: string; grant: "device" },
+  fetchImpl?: typeof fetch, owners?: OAuthOwners): Promise<DeviceGrantStart>;
+export function startApiOAuth(home: string, input: ApiOAuthStartInput & { grant?: "authorization_code" }, fetchImpl?: typeof fetch, owners?: OAuthOwners): Promise<AuthorizationCodeStart>;
+export async function startApiOAuth(home: string, request: Omit<ApiOAuthStartInput, "clientId"> & { clientId?: string }, fetchImpl?: typeof fetch,
+  owners: OAuthOwners = registryOwners(home)): Promise<AuthorizationCodeStart | DeviceGrantStart> {
+  const origin = localOrigin(request.origin);
+  checkConnectorSetupSubmission(home, request.setupId, { service_id: request.serviceId, method: "oauth", connection_id: request.connectionId });
+  const grant = request.grant ?? "authorization_code";
+  const owner = await owners(request.serviceId, grant);
+  const method = declaredMethod(owner, request.serviceId);
+  if (grant === "device") return startDeviceGrant(home, { ...request, origin }, owner!, method, fetchImpl);
+  let input: ApiOAuthStartInput = { ...request, clientId: request.clientId ?? "" };
   const settingKeys = (method.settings ?? []).map(setting => setting.key);
   let brokerOrigin: string | undefined;
   let clientSource: "product" | "custom" = "custom";
@@ -221,21 +352,16 @@ export async function startApiOAuth(home: string, input: {
   const settings = { ...input.settings };
   // A broker flow's settings are the broker's, checked once it answers.
   const resolved = brokerOrigin ? undefined : settingsOf(input.serviceId, method, settings, owner?.word);
-  if (!input.clientId.trim() || input.clientId.length > 512 || /[\r\n]/u.test(input.clientId)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
+  assertClientId(input.clientId);
   if (resolved && oauthSecretRequired(method, resolved) && !input.clientSecret?.trim()) throw new ApiOAuthError("请填写此应用的 Client Secret");
-  if (!input.displayName.trim() || input.displayName.length > 100) throw new ApiOAuthError("请填写连接名称（最多 100 字）");
+  assertDisplayName(input.displayName);
   // The service's registered alias is for a client the person registered; the broker's own callback sends the browser on to the generic one.
   const redirectUri = input.redirectUri?.trim() || (brokerOrigin ? `${origin}${CALLBACK}` : defaultOAuthCallback(input.serviceId, origin));
   const redirect = new URL(redirectUri);
   const local = redirectUri === `${origin}${CALLBACK}` || isOAuthCallbackAliasFor(input.serviceId, origin, redirectUri);
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
   const connectionId = input.connectionId || randomUUID();
-  let previousRevision: string | undefined;
-  if (input.connectionId) {
-    const current = withConnectorConnections(home, store => store.require(connectionId, input.serviceId), "required");
-    if (current.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
-    previousRevision = current.updated_at;
-  }
+  const previousRevision = reauthorized(home, input.connectionId, input.serviceId);
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
     clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,

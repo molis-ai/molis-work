@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-github";
 import { DatabaseSync } from "node:sqlite";
-import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
+import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth,
   withConnectorConnections, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome, SECRET_STORE_FILE } from "@molis-ai/molis-work-storage";
 
@@ -32,7 +32,7 @@ const USER_URL = "https://api.github.com/user";
 const DEVICE = githubIntegrationManifest.connection_services[0].auth.methods[1];
 const OWNER = { plugin_id: githubIntegrationManifest.plugin_id, install_id: "install-1", publisher_id: githubIntegrationManifest.publisher.publisher_id };
 const ORIGIN = "http://127.0.0.1:19358";
-const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN };
+const START = { serviceId: "github", displayName: "GitHub", clientId: "github-app", origin: ORIGIN, grant: "device" as const };
 const homeOf = (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "molis-github-oauth-")); t.after(() => rmSync(home, { recursive: true, force: true })); return home; };
 
 /** The secrets of one pending authorization: the device code is kept under its own session, never the connection's. */
@@ -95,7 +95,7 @@ const owners = (state: { owner: typeof OWNER | undefined; method: typeof DEVICE 
 
 test("RAC-2540: GitHub connects by the device grant: the page gets a user code and an address, never the device code, and the connection is the generic shape", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   assert.equal(started.user_code, "ABCD-EFGH");
   assert.equal(started.verification_uri, "https://github.com/login/device");
   assert.doesNotMatch(JSON.stringify(started), /private-device-code/);
@@ -128,20 +128,20 @@ test("RAC-2541: a verification address that is not https, carries an account, po
   for (const address of ["http://github.com/login/device", "https://user:pass@github.com/login/device", "https://github.com:8443/login/device", "https://github.com/login/device#x",
     "https://evil.example/login/device", "https://github.com.evil.example/login/device", "https://gist.github.com/login/device", "not a url", "", `https://github.com/login/device?x=${"a".repeat(2100)}`]) {
     remote.options.verification = address;
-    await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, address);
+    await assert.rejects(startApiOAuth(home, START), /验证地址/u, address);
     remote.options.verification = undefined;
   }
   remote.options.complete = `https://github.com/login/device?user_code=${"A".repeat(2100)}`;
-  await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, "the address with the code filled in is bounded too");
+  await assert.rejects(startApiOAuth(home, START), /验证地址/u, "the address with the code filled in is bounded too");
   remote.options.complete = "https://evil.example/login/device?user_code=ABCD-EFGH";
-  await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, "the address with the code filled in is judged as strictly");
+  await assert.rejects(startApiOAuth(home, START), /验证地址/u, "the address with the code filled in is judged as strictly");
   remote.options.complete = undefined;
-  for (const code of ["", "ab\ncd", "<script>", "x".repeat(65)]) { remote.options.userCode = code; await assert.rejects(startDeviceOAuth(home, START), /设备码无效/u, code); }
+  for (const code of ["", "ab\ncd", "<script>", "x".repeat(65)]) { remote.options.userCode = code; await assert.rejects(startApiOAuth(home, START), /设备码无效/u, code); }
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
   assert.equal(remote.of(TOKEN_URL).length, 0);
   // The address with the code filled in is handed over when it passes.
   remote.options.userCode = undefined; remote.options.complete = "https://github.com/login/device?user_code=ABCD-EFGH";
-  assert.equal((await startDeviceOAuth(home, START)).verification_uri, "https://github.com/login/device?user_code=ABCD-EFGH");
+  assert.equal((await startApiOAuth(home, START)).verification_uri, "https://github.com/login/device?user_code=ABCD-EFGH");
 });
 
 test("S-upgrade-too-new-untouched: a vault one version ahead, damaged or holding an entry that is not sealed: the service is not asked for a device code, and the vault is as it was", async t => {
@@ -154,7 +154,7 @@ test("S-upgrade-too-new-untouched: a vault one version ahead, damaged or holding
     const home = homeOf(t), remote = github(t), vault = join(home, "security", "secrets.json");
     mkdirSync(dirname(vault), { recursive: true });
     writeFileSync(vault, contents);
-    await assert.rejects(startDeviceOAuth(home, START), refused);
+    await assert.rejects(startApiOAuth(home, START), refused);
     assert.equal(remote.of(CODE_URL).length, 0, "no device code was asked for, so none waits at the service unshown");
     assert.equal(readFileSync(vault, "utf8"), contents);
     assert.deepEqual(readdirSync(dirname(vault)).filter(name => name.endsWith(".tmp")), [], "and no temporary file");
@@ -164,7 +164,7 @@ test("S-upgrade-too-new-untouched: a vault one version ahead, damaged or holding
 
 test("S-upgrade-too-new-untouched: a poll does not ask for the token once the vault holds an entry that is not sealed: the vault is as it was", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t), vault = join(home, "security", "secrets.json");
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   const file = JSON.parse(readFileSync(vault, "utf8")) as { entries: Record<string, string> };
   writeFileSync(vault, JSON.stringify({ ...file, entries: { ...file.entries, "another-owner:entry": "not-sealed" } }));
   const before = readFileSync(vault, "utf8");
@@ -179,7 +179,7 @@ test("S-upgrade-too-new-untouched: a poll does not ask for the token once the va
 
 test("RAC-2542: each authorization keeps its own interval: early polls send nothing, and slow_down moves only that authorization's", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const first = await startDeviceOAuth(home, START), second = await startDeviceOAuth(home, { ...START, displayName: "Second" });
+  const first = await startApiOAuth(home, START), second = await startApiOAuth(home, { ...START, displayName: "Second" });
   time.advance(6);
   remote.options.polls = [{ error: "slow_down" }];
   assert.deepEqual(await pollDeviceOAuth(home, { origin: ORIGIN, state: first.state }), { status: "pending" });
@@ -198,7 +198,7 @@ test("RAC-2542: each authorization keeps its own interval: early polls send noth
 test("RAC-2543: an authorization that ends without a token writes only its status and keeps no device code", async t => {
   for (const [answer, status] of [[{ error: "expired_token" }, "expired"], [{ error: "access_denied" }, "cancelled"], [{ error: "incorrect_client_credentials" }, "failed"]] as const) {
     const home = homeOf(t), time = clock(t), remote = github(t);
-    const started = await startDeviceOAuth(home, START);
+    const started = await startApiOAuth(home, START);
     const secrets = sessionSecrets(home, started.state);
     assert.equal(secrets.get("device"), "private-device-code");
     time.advance(6); remote.options.polls = [{ ...answer }];
@@ -217,7 +217,7 @@ const connectionState = (home: string, id: string) => JSON.stringify([withConnec
 
 test("RAC-2542: two polls arriving together send one request: the second reads the interval the first set, inside the queue", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   time.advance(6);
   const release = Promise.withResolvers<void>();
   remote.options.tokenPoll = () => release.promise;
@@ -230,7 +230,7 @@ test("RAC-2542: two polls arriving together send one request: the second reads t
 
 test("RAC-2542: a poll cancelled while queued sends nothing and writes no nextPollAt when its turn arrives", { timeout: 10_000 }, async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   const release = Promise.withResolvers<void>(), cancelled = new AbortController();
   remote.options.tokenPoll = () => release.promise;
   time.advance(6);
@@ -283,7 +283,7 @@ test("RAC-2542: a service whose token endpoint hangs holds up only its own autho
   const home = homeOf(t), time = clock(t), remote = github(t);
   let tick: (() => unknown) | undefined;
   registerConnectorDevicePolling(home, { every: (task: { run: () => unknown }) => { tick = task.run; } } as never);
-  const hung = await startDeviceOAuth(home, START), live = await startDeviceOAuth(home, { ...START, displayName: "Live" });
+  const hung = await startApiOAuth(home, START), live = await startApiOAuth(home, { ...START, displayName: "Live" });
   const release = Promise.withResolvers<void>();
   remote.options.tokenPoll = body => (/device_code=private-device-code(&|$)/u.test(body) ? release.promise : undefined);
   remote.options.polls = [tokenAnswer];
@@ -304,7 +304,7 @@ test("RAC-2542: stopping the Host's periodic tasks aborts the polls in flight an
   const home = homeOf(t), time = clock(t), remote = github(t);
   let tick: (() => unknown) | undefined, stop: (() => unknown) | undefined;
   registerConnectorDevicePolling(home, { every: (task: { run: () => unknown; onStop?: () => unknown }) => { tick = task.run; stop = task.onStop; } } as never);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   remote.options.tokenPoll = () => new Promise(() => undefined);
   remote.options.polls = [tokenAnswer];
   time.advance(6);
@@ -330,7 +330,7 @@ test("RAC-2542: stop() waits for a poll that has reached the account request: th
   const home = homeOf(t), time = clock(t), remote = github(t);
   let tick: (() => unknown) | undefined, stop: (() => unknown) | undefined;
   registerConnectorDevicePolling(home, { every: (task: { run: () => unknown; onStop?: () => unknown }) => { tick = task.run; stop = task.onStop; } } as never);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   const release = Promise.withResolvers<void>();
   remote.options.userHold = release.promise; remote.options.polls = [tokenAnswer];
   time.advance(6);
@@ -347,7 +347,7 @@ test("RAC-2542: stop() waits for a poll that has reached the account request: th
 
 test("RAC-2543: a request that cannot be made or answered is tried again after a longer wait, until the service says otherwise", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   const poll = () => pollDeviceOAuth(home, { origin: ORIGIN, state: started.state });
   time.advance(6); remote.options.tokenPoll = () => new Error("offline");
   assert.deepEqual(await poll(), { status: "pending" }, "no connection is not an end");
@@ -364,7 +364,7 @@ test("RAC-2543: a request that cannot be made or answered is tried again after a
   time.advance(6); remote.options.tokenPoll = undefined; remote.options.polls = [tokenAnswer];
   assert.deepEqual(await poll(), { status: "authorized", connection_id: started.connection_id });
   // Only the service's own error code ends it.
-  const second = await startDeviceOAuth(home, { ...START, displayName: "Second" });
+  const second = await startApiOAuth(home, { ...START, displayName: "Second" });
   time.advance(30); remote.options.polls = [{ error: "expired_token" }];
   assert.deepEqual(await pollDeviceOAuth(home, { origin: ORIGIN, state: second.state }), { status: "expired" });
 });
@@ -381,7 +381,7 @@ test("RAC-2541: a device code is stored only after the authorization is recorded
       const value = Reflect.get(target, property); return typeof value === "function" ? value.bind(target) : value;
     } });
   } as never);
-  await assert.rejects(startDeviceOAuth(home, START));
+  await assert.rejects(startApiOAuth(home, START));
   const { sessionId } = JSON.parse(recorded) as { sessionId: string };
   assert.ok(sessionId, "the attempt got as far as recording");
   assert.ok(!connectorProtocolSecrets(home, sessionId).get("device"), "no device code was left under a session nobody can reach");
@@ -390,13 +390,13 @@ test("RAC-2541: a device code is stored only after the authorization is recorded
 
 test("RAC-2544: a reauthorization of a device connection is the same account: another account is refused with nothing changed, and an old-shape connection must be added anew", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const first = await startDeviceOAuth(home, START);
+  const first = await startApiOAuth(home, START);
   time.advance(6); remote.options.polls = [tokenAnswer];
   await pollDeviceOAuth(home, { origin: ORIGIN, state: first.state });
   const connection = first.connection_id;
   // The same account (its login renamed) reauthorizes the connection in place.
   remote.options.user = { id: 12, login: "octo-renamed" };
-  const same = await startDeviceOAuth(home, { ...START, connectionId: connection });
+  const same = await startApiOAuth(home, { ...START, connectionId: connection });
   assert.equal(same.connection_id, connection);
   time.advance(6); remote.options.polls = [{ ...tokenAnswer, access_token: "access-2" }];
   assert.deepEqual(await pollDeviceOAuth(home, { origin: ORIGIN, state: same.state }), { status: "authorized", connection_id: connection });
@@ -405,7 +405,7 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
   // Another account: refused, and the connection, its tokens and its protocol configuration are as they were.
   remote.options.user = { id: 99, login: "someone-else" };
   const before = connectionState(home, connection);
-  const other = await startDeviceOAuth(home, { ...START, connectionId: connection });
+  const other = await startApiOAuth(home, { ...START, connectionId: connection });
   time.advance(6); remote.options.polls = [{ ...tokenAnswer, access_token: "access-3" }];
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: other.state }), /新增一条连接/u);
   assert.equal(connectionState(home, connection), before);
@@ -413,7 +413,7 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
   const old = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Old device", token: "old-device-token", authMethod: "oauth" }));
   const oldBefore = JSON.stringify(withConnectorConnections(home, store => store.require(old.connection_id)));
   remote.options.user = { id: 12, login: "octo" };
-  const again = await startDeviceOAuth(home, { ...START, connectionId: old.connection_id });
+  const again = await startApiOAuth(home, { ...START, connectionId: old.connection_id });
   time.advance(6); remote.options.polls = [tokenAnswer];
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }), /新增一条连接/u);
   assert.equal(JSON.stringify(withConnectorConnections(home, store => store.require(old.connection_id))), oldBefore);
@@ -422,7 +422,7 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
 test("RAC-2544: the declaring plugin and its method are judged before every request and again before the connection is committed", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
   const live = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-  const started = await startDeviceOAuth(home, START, undefined, owners(live));
+  const started = await startApiOAuth(home, START, undefined, owners(live));
   time.advance(6);
   // The plugin is disabled: nothing is sent, and the authorization ends.
   live.owner = undefined;
@@ -432,14 +432,14 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   // Another publisher or install, or another endpoint under the same name, is not the plugin that started it.
   for (const change of [{ owner: { ...OWNER, publisher_id: "io.other" } }, { owner: { ...OWNER, install_id: "install-2" } }, { method: { ...DEVICE, token_url: "https://github.com/login/oauth/other" } }]) {
     const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-    const again = await startDeviceOAuth(home, START, undefined, owners(state));
+    const again = await startApiOAuth(home, START, undefined, owners(state));
     time.advance(6); Object.assign(state, change);
     await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }, undefined, owners(state)), /变更/u);
   }
   assert.equal(remote.of(TOKEN_URL).length, 0);
   // The method changes while the token request is in flight: the token is refused, the account is never read, nothing is committed.
   const state = { owner: OWNER as typeof OWNER | undefined, method: DEVICE };
-  const last = await startDeviceOAuth(home, START, undefined, owners(state));
+  const last = await startApiOAuth(home, START, undefined, owners(state));
   time.advance(6); remote.options.polls = [tokenAnswer];
   const calls: string[] = [];
   const watching: OAuthOwners = async (serviceId, grant) => { calls.push(remote.of(TOKEN_URL).length ? "after-token" : "before-token"); if (calls.length > 2) state.owner = undefined; return owners(state)(serviceId, grant); };
@@ -450,7 +450,7 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
 
 test("RAC-2545: a token is claimed once, and a state the Host never issued, or issued for another origin, reads nothing", async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   time.advance(6); remote.options.polls = [tokenAnswer];
   await pollDeviceOAuth(home, { origin: ORIGIN, state: started.state });
   time.advance(6);
@@ -459,7 +459,7 @@ test("RAC-2545: a token is claimed once, and a state the Host never issued, or i
   assert.equal(withConnectorConnections(home, store => store.list()).length, 1);
   // A state the Host never issued, or issued for another origin, reads nothing.
   await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: "forged" }));
-  const other = await startDeviceOAuth(home, { ...START, displayName: "Other" });
+  const other = await startApiOAuth(home, { ...START, displayName: "Other" });
   await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }));
   assert.equal(remote.of(TOKEN_URL).length, 1);
 });
@@ -473,13 +473,13 @@ test("RAC-2546: GitHub's product client comes from MOLIS_WORK_CONNECTOR_GITHUB_O
   names.forEach(name => delete process.env[name]);
   runWithMolisWorkHome(home, () => createFileSecretStore().put("connector:github:client_id", "saved-app"));
   process.env.MOLIS_WORK_GITHUB_CLIENT_ID = "old-name-app"; process.env.GITHUB_CLIENT_ID = "older-name-app";
-  const input = { serviceId: "github", displayName: "GitHub", origin: ORIGIN };
+  const input = { serviceId: "github", displayName: "GitHub", origin: ORIGIN, grant: "device" as const };
   assert.equal(await deviceLoginReady(), false);
-  await assert.rejects(startDeviceOAuth(home, input), /Client ID/u, "neither the old names nor the saved client make it ready");
+  await assert.rejects(startApiOAuth(home, input), /Client ID/u, "neither the old names nor the saved client make it ready");
   assert.equal(remote.sent.length, 0);
   process.env.MOLIS_WORK_CONNECTOR_GITHUB_OAUTH_CLIENT_ID = "product-app";
   assert.equal(await deviceLoginReady(), true, "a device client needs no secret");
-  await startDeviceOAuth(home, input);
+  await startApiOAuth(home, input);
   assert.match(remote.of(CODE_URL)[0]!.body, /client_id=product-app/u);
 });
 
@@ -499,7 +499,7 @@ test("RAC-2547: a GitHub connection of the dedicated flow's shape is reauth_requ
   assert.equal(new URL(web.authorization_url).origin + new URL(web.authorization_url).pathname, "https://github.com/login/oauth/authorize");
   await assert.rejects(startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "own-app", origin: ORIGIN }, undefined,
     async (_service, grant) => (grant === "device" ? { ...OWNER, method: DEVICE } : undefined)), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no authorization-code method, no web flow");
-  await assert.rejects(startDeviceOAuth(home, START, undefined, async () => undefined), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no device method, no device flow");
+  await assert.rejects(startApiOAuth(home, START, undefined, async () => undefined), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no device method, no device flow");
 });
 
 test("RAC-2548: the verification address is compared as a parsed origin, so spelling does not make a lookalike the same", async t => {
@@ -507,11 +507,11 @@ test("RAC-2548: the verification address is compared as a parsed origin, so spel
   for (const address of ["https://GITHUB.com./login/device", "https://github.com%2eevil.example/login/device", "https://github.com\\@evil.example/login/device", "https://github.com@evil.example/login/device",
     "https://github.com:443@evil.example/login/device", "//evil.example/login/device", "https://github.com.evil.example/login/device", "https://xn--github-9d0c.com/login/device"]) {
     remote.options.verification = address;
-    const outcome = await startDeviceOAuth(home, START).then(started => started.verification_uri, () => "refused");
+    const outcome = await startApiOAuth(home, START).then(started => started.verification_uri, () => "refused");
     assert.ok(outcome === "refused" || new URL(outcome).origin === "https://github.com", `${address} → ${outcome}`);
   }
   remote.options.verification = "https://github.com/login/device";
-  assert.equal((await startDeviceOAuth(home, START)).verification_uri, "https://github.com/login/device");
+  assert.equal((await startApiOAuth(home, START)).verification_uri, "https://github.com/login/device");
 });
 
 test("RAC-2549: the Host, the catalog and the workbench hold no GitHub-only OAuth code, and the Host has no GitHub-only routes or secrets", async () => {
@@ -532,7 +532,7 @@ test("RAC-2549: the Host, the catalog and the workbench hold no GitHub-only OAut
 
 test("F-hc-05 concurrent device OAuth polls deduplicate and never mark a winning authorization failed or clear its secrets", { timeout: 15_000 }, async t => {
   const home = homeOf(t), time = clock(t), remote = github(t);
-  const started = await startDeviceOAuth(home, START);
+  const started = await startApiOAuth(home, START);
   time.advance(6);
   const release = Promise.withResolvers<void>();
   remote.options.tokenPoll = () => release.promise;

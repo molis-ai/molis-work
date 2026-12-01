@@ -203,7 +203,7 @@ test("S-37 a request started by the page has no action reader or canceller but s
     assert.equal(url, "https://github.com/login/device/code");
     return Response.json({ device_code: "fixture-private-device", user_code: "ABCD-EFGH", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 });
   });
-  const started = await home.web.post<Request>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work account" });
+  const started = await home.web.post<Request>("/api/settings/connectors/methods/oauth/start", { grant: "device", service_id: "github", client_id: "fixture-app", display_name: "Work account" });
   const request = { authorization_id: started.authorization_id };
   await assert.rejects(actions.invoke(preparer, connectorManagementActions.authorization, request), { code: "connector.setup.foreign_request" },
     "the page keeps no initiator, so no action caller reads it");

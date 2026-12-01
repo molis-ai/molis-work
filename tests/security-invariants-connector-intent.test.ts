@@ -175,7 +175,7 @@ test("S-37 ASC-34: a held GitHub device result stays private until the same sess
     assert.equal(url, "https://api.github.com/user");
     return Response.json({ id: 12, login: "device-account" });
   });
-  const start = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Intent account", setup_id: request.authorization_id });
+  const start = await home.web.post<{ state: string }>("/api/settings/connectors/methods/oauth/start", { grant: "device", service_id: "github", client_id: "fixture-app", display_name: "Intent account", setup_id: request.authorization_id });
   hold(home.home, "keep-device");
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6_000);
   const result = await home.web.post<{ status: string; awaiting_intent: boolean }>("/api/settings/connectors/methods/device/poll", { state: start.state });

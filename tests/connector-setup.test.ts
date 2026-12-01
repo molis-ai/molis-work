@@ -197,7 +197,7 @@ test("S-37 ASC-35 ASC-36: cancelling a device request after its token poll start
     assert.equal(url, "https://api.github.com/user");
     identities++; return Response.json({ id: 12, login: "work-device" });
   });
-  const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
+  const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/oauth/start", { grant: "device", service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6000);
   const polling = home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state });
   const rejected = assert.rejects(polling, { status: 400 });
@@ -216,7 +216,7 @@ test("S-37 ASC-35 ASC-36: cancelling a device request before its first poll: the
     if (url === "https://github.com/login/device/code") return Response.json({ device_code: "fixture-private-device", user_code: "ABCD-EFGH", verification_uri: "https://github.com/login/device", expires_in: 900, interval: 5 });
     requests++; return Response.json({ access_token: "fixture-late-device" });
   });
-  const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/device/start", { service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
+  const started = await home.web.post<{ state: string }>("/api/settings/connectors/methods/oauth/start", { grant: "device", service_id: "github", client_id: "fixture-app", display_name: "Work", setup_id: request.authorization_id });
   await cancel(home, request.authorization_id);
   const now = Date.now(); t.mock.method(Date, "now", () => now + 6000);
   await assert.rejects(home.web.post("/api/settings/connectors/methods/device/poll", { state: started.state }), { status: 400 });

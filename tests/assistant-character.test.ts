@@ -250,7 +250,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("WLN-40 PWA-158: said to a Character, the words go to its own main conversation; a task it hands to the background is done by it and comes back to it; the Assistant's main conversation is another work", { timeout: 90_000 }, async t => {
+test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; a task it hands to the background is done by it and comes back to it; changing who carries a conversation keeps it the same conversation", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-character-main-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project", storage_key: "memory:project" };
@@ -276,8 +276,8 @@ test("WLN-40 PWA-158: said to a Character, the words go to its own main conversa
     projectTitle: async () => "项目" }, "web-user");
   const editor = editorRef;
   try {
-    const sent = await service.send({ text: "帮我改改周报开头", main: true, character: editor, request_id: "req-character-main-1" }, { project_ref: project });
-    assert.deepEqual([sent.work.main, sent.work.character?.title], [true, "严格的编辑"]);
+    const sent = await service.send({ text: "帮我改改周报开头", character: editor, request_id: "req-character-main-1" }, { project_ref: project });
+    assert.deepEqual([sent.work.character?.title, sent.work.title], ["严格的编辑", "帮我改改周报开头"], "named by its first words, like any conversation");
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view : undefined; }, "the Character's conversation and its task");
     // The task names no role: it is done by the one the person is talking to, and the board of that conversation has it.
     const child = await service.read(done.delegated![0]!.work_id);
@@ -285,13 +285,13 @@ test("WLN-40 PWA-158: said to a Character, the words go to its own main conversa
     assert.deepEqual(child.rounds[0]!.character, { ...editorChoice, version: EDITOR_VERSION }, "the task's round says who carried it");
     assert.ok(JSON.stringify(childRequests[0]).includes("每次回答先列出三处可改进的地方"), "the Character's instructions reach the task's model");
     assert.equal(child.work.delegated_by?.work_id, sent.work.work_id, "it reports back to the Character's conversation");
-    // The Assistant's main conversation of the same project is its own work, with its own draft and nothing of the Character's.
-    const own = await service.send({ text: "今天有什么要办", main: true, request_id: "req-character-main-2" }, { project_ref: project });
+    // Said with no conversation named: a new one, with nothing of the Character's (there is no standing conversation to find).
+    const own = await service.send({ text: "今天有什么要办", request_id: "req-character-main-2" }, { project_ref: project });
     assert.notEqual(own.work.work_id, sent.work.work_id);
     assert.equal(own.work.character, undefined);
     assert.equal((await service.read(own.work.work_id)).delegated?.length ?? 0, 0, "the Character's task is not on the Assistant's board");
-    // Said again to the Character: the same standing conversation.
-    const again = await service.send({ text: "再短一点", main: true, character: editor, request_id: "req-character-main-3" }, { project_ref: project });
-    assert.equal(again.work.work_id, sent.work.work_id);
+    // Handed back to the Assistant in the same conversation (user decision 2026-12-01): still that conversation, carried by the Assistant from this round.
+    const again = await service.send({ text: "再短一点", work_id: sent.work.work_id, character: null, request_id: "req-character-main-3" }, { project_ref: project });
+    assert.deepEqual([again.work.work_id, again.work.character], [sent.work.work_id, undefined]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

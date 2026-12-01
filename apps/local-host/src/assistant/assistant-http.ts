@@ -118,10 +118,13 @@ const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ 
  */
 function watchTaskReports(ports: AssistantHttpPorts, tableOf: (projectId: string) => ReturnType<ReturnType<typeof personTaskTable>>, rounds: AssistantReportRounds): AssistantTaskReports {
   const host = ports.localHost;
-  const reports = new AssistantTaskReports({ changes: onAttentionChangeOf, reportsTo: projectId => rounds.reportsTo(projectId), report: report => rounds.report(report),
+  const openNow = (projectId: string) => host.projects().find(one => one.project_id === projectId && one.state !== "closing");
+  const reports = new AssistantTaskReports({ changes: onAttentionChangeOf,
+    // Told in the project it ended in, while that project is open: one closing in between waits until it is open again.
+    report: async report => { const reference = openNow(report.project_id); return reference ? rounds.report(report, reference) : "later"; },
     table: async projectId => {
       // Checked and entered in the same turn: a project closing is not read, and reading never reopens one.
-      const reference = host.projects().find(one => one.project_id === projectId && one.state !== "closing");
+      const reference = openNow(projectId);
       const read = reference && await host.withProject(reference, () => runBackgroundWorkIn(ports.homeDirectory, () => tableOf(projectId)));
       return read ?? { tasks: [], issues: [] };
     } });

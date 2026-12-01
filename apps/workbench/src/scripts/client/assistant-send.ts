@@ -18,7 +18,6 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
   };
   const sendTarget = () => curId || JSON.stringify([project?.id, nextScope, nextExec, nextMode, nextChar, curEvent, activeWorkItem()?.id || null]);
   const retainSent = (work) => {
-    nameMain(work);
     const index = works.findIndex(row => row.work_id === work.work_id);
     const cached = works[index];
     if (cached && (cached.draft_revision > work.draft_revision || writing.has(work.work_id))) work = { ...work, draft: cached.draft, draft_revision: cached.draft_revision };
@@ -90,7 +89,6 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
     if (character !== undefined && allowsCharacter()) body.character = character ? character.ref : null;
     if (extra.projectOnce && project) {
       body.scope = { kind: "project", project_id: project.id };
-      body.main = true;
     } else if (curId) {
       body.work_id = curId;
       body.draft_revision = getWork()?.draft_revision;
@@ -104,8 +102,6 @@ export const ASSISTANT_SEND_CLIENT_SCRIPT = String.raw`
       if (session) body.executor_session_id = session; else if (nextMode) body.mode = nextMode;
     } else {
       body.scope = nextScope === "project" && project ? { kind: "project", project_id: project.id } : { kind: "personal" };
-      // Said with no work in front: the main conversation with this counterpart (specs/work-line §3.2), unless ＋ began a separate work.
-      if (startsMain() && !extra.named) body.main = true;
       if (body.scope.kind === "project" && activeWorkItem()) body.work_item_id = activeWorkItem().id;
     }
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).

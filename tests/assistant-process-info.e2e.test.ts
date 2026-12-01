@@ -461,9 +461,8 @@ test("Memory receipts in a real failed Work show a pending candidate and no chan
   await waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive === 'project-settings' && Boolean(document.querySelector('[data-memory-list]'))");
   // Reopen the same real Work from the existing bar after visiting Memory, then use its original failed round's result card.
   // The unified composer (UIC-05) names the open work as its receiver; an empty ⌘↵ opens that work without sending anything.
-  // What was said at 「现在」 went to the project's main conversation (WLN-06); on the input it is named by whom the words go to
-  // (「助理」, POLISH-11), not by its stored title — the conversation's own head says 「主对话」.
-  const receiverName = retry.work.main ? "助理" : retry.work.title;
+  // What was said with no conversation in front started one (user decision 2026-12-01); on the input it is named by its title.
+  const receiverName = retry.work.title;
   await waitFor(`document.querySelector('[data-assistant-composer] [data-composer-receiver]')?.textContent.includes(${JSON.stringify(receiverName)})`);
   await click("[data-assistant-composer] .mw-composer__input");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

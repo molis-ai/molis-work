@@ -391,7 +391,7 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 | 现有提示词 | 位置 | 归类 | 处理 |
 | --- | --- | --- | --- |
 | `assistant-base` | `apps/local-host/prompts` | ② 角色（含 ③ 内容） | 保留身份、依据与信任、执行与纠正、撤销、表达；「项目资料用法」「服务接入」「board-wait」三段搬成平台 Skill |
-| `assistant-main`、`assistant-delegated`、`assistant-thread` | 同上 | ② 角色 | 保留 |
+| `assistant-delegated`、`assistant-thread`（`assistant-main` 已于 2026-12-01 删，并进 `assistant-work`） | 同上 | ② 角色 | 保留 |
 | `assistant-work` | 同上 | ② 角色 | 保留分工规则；「长期内容放哪里」的方法如果变长再拆成 Skill |
 | `assistant-compaction`、`coding-compaction` | `apps/local-host/prompts`、`plugins/native/coding/prompts` | ① 系统运转 | 合成一份平台基础正文，角色只补保留清单 |
 | `assistant-ending-review`、`coding-ending-review` | 同上 | ① 系统运转 | 合成一份平台基础正文，角色只补字段 |

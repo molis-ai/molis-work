@@ -18,8 +18,8 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 
 installHostUiText();
 
-// Batch 37-2 (specs/work-mainline §4–§11, assistant-main-contract-design, S-work-line-person-doors):
-// proves per-item Assistant main conversation, all 18 person-only mainline HTTP doors (including
+// Batch 37-2 (specs/work-mainline §4–§11, S-work-line-person-doors):
+// proves Assistant conversations that belong to a work item, all 18 person-only mainline HTTP doors (including
 // generated-home-page refusal), Goals-absent full workflow, Goals-present conversion + live source
 // titles, and item-scoped attention projection.
 
@@ -130,14 +130,14 @@ async function assistantFixture(t: TestContext) {
   return { service, store, items, requests, done };
 }
 
-test("MLN-16: per-item Assistant standing main conversation isolates by work_item_id, injects item context, rejects invalid/forged/personal ids, and keeps history after item removal", { timeout: 90_000 }, async (t) => {
+test("MLN-16: an Assistant conversation started in a work item belongs to it, gets its context, rejects invalid/forged/personal ids, and keeps its history after the item is removed", { timeout: 90_000 }, async (t) => {
   const { service, store, items, requests, done } = await assistantFixture(t);
   const projectRef = { project_id: "proj-1", storage_key: "memory:proj-1" };
 
-  // Whole-project main vs item-a main vs item-b main are three distinct standing works.
-  const whole = await service.send({ text: "看整个项目进展", main: true, request_id: "req-mln16-whole" }, { project_ref: projectRef });
-  const a1 = await service.send({ text: "先核对首版发布项", main: true, work_item_id: "item-a", request_id: "req-mln16-a1" }, { project_ref: projectRef });
-  const b1 = await service.send({ text: "整理客户方案要点", main: true, work_item_id: "item-b", request_id: "req-mln16-b1" }, { project_ref: projectRef });
+  // The item only says where a new conversation belongs (user decision 2026-12-01): the whole project, item-a and item-b.
+  const whole = await service.send({ text: "看整个项目进展", request_id: "req-mln16-whole" }, { project_ref: projectRef });
+  const a1 = await service.send({ text: "先核对首版发布项", work_item_id: "item-a", request_id: "req-mln16-a1" }, { project_ref: projectRef });
+  const b1 = await service.send({ text: "整理客户方案要点", work_item_id: "item-b", request_id: "req-mln16-b1" }, { project_ref: projectRef });
   assert.equal(whole.work.work_item_id, undefined);
   assert.equal(a1.work.work_item_id, "item-a");
   assert.equal(b1.work.work_item_id, "item-b");
@@ -152,11 +152,14 @@ test("MLN-16: per-item Assistant standing main conversation isolates by work_ite
   assert.match(itemAPrompt, /首版发布清单/, "round prompt receives verified work item title");
   assert.match(itemAPrompt, /note:n1/, "round prompt receives held object reference");
 
-  // Second send in item-a reuses the exact same standing work.
-  const a2 = await service.send({ text: "补一条回滚步骤", main: true, work_item_id: "item-a", request_id: "req-mln16-a2" }, { project_ref: projectRef });
-  assert.equal(a2.work.work_id, a1.work.work_id);
-  assert.equal(a2.work.work_item_id, "item-a");
+  // Said in that conversation it goes on, still in item-a; said with no conversation named it is a new one in item-a.
+  const a2 = await service.send({ text: "补一条回滚步骤", work_id: a1.work.work_id, request_id: "req-mln16-a2" }, { project_ref: projectRef });
+  assert.deepEqual([a2.work.work_id, a2.work.work_item_id], [a1.work.work_id, "item-a"]);
   await done(a1.work.work_id, 2);
+  const a3 = await service.send({ text: "另起：发布后回访", work_item_id: "item-a", request_id: "req-mln16-a3" }, { project_ref: projectRef });
+  assert.notEqual(a3.work.work_id, a1.work.work_id);
+  assert.equal(a3.work.work_item_id, "item-a");
+  await done(a3.work.work_id, 1);
 
   // Mutating work_item_id on an existing work_id is refused.
   await assert.rejects(
@@ -166,7 +169,7 @@ test("MLN-16: per-item Assistant standing main conversation isolates by work_ite
 
   // Personal scope cannot attach a project work_item_id.
   await assert.rejects(
-    service.send({ text: "个人空间发事项", main: true, scope: { kind: "personal" }, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
+    service.send({ text: "个人空间发事项", scope: { kind: "personal" }, work_item_id: "item-a", request_id: "req-mln16-personal" }, {}),
     (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid",
   );
 
@@ -174,7 +177,7 @@ test("MLN-16: per-item Assistant standing main conversation isolates by work_ite
   const beforeCount = store.list("web-user").length;
   for (const badId of ["item-other", "does-not-exist"]) {
     await assert.rejects(
-      service.send({ text: "越权事项", main: true, work_item_id: badId, request_id: `req-mln16-${badId}` }, { project_ref: projectRef }),
+      service.send({ text: "越权事项", work_item_id: badId, request_id: `req-mln16-${badId}` }, { project_ref: projectRef }),
       (error: unknown) => error instanceof ActionError && (error.code === "assistant.not_found" || error.code === "mainline.not_found"),
     );
   }

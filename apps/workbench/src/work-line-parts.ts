@@ -208,15 +208,6 @@ export function renderStackCard(card: StackCardView): string {
 }
 
 /**
- * The stack's card for the Assistant's main conversation while it waits for the person's confirmation (第九节「等你的有哪几种」;
- * user decision 2026-11-21, scheme A): an amber dot, 助理在等你确认, what it asks in one line, and 打开 ›, which opens that
- * conversation. The answer is given there, where the confirmation card is: the stack offers none.
- */
-export function renderStackMain(card: { readonly ask: string; readonly more: number }): string {
-  return stackNote({ id: "main", title: uiText.text("workbench.work-line.assistant-waits-confirm"), ask: card.ask, more: card.more, open: "data-work-stack-main" });
-}
-
-/**
  * The stack's last card of this place: the objects that want a look and are not already a card of the stack (第九节「等你的有哪几种」,
  * the bell's objects; user 2026-11-17 第 19 条). One card for all of them, with how many, and 打开 ›, which opens their list —
  * each object's own short form on a card comes with the owners' declarations (53-2).
@@ -237,7 +228,7 @@ export function renderStackOtherItems(card: { readonly n: number; readonly more:
   });
 }
 
-function stackNote(card: { readonly id: "main" | "look" | "other-items"; readonly title: string; readonly ask: string; readonly more: number; readonly open: string; readonly openLabel?: string }): string {
+function stackNote(card: { readonly id: "look" | "other-items"; readonly title: string; readonly ask: string; readonly more: number; readonly open: string; readonly openLabel?: string }): string {
   const said = plainLine(card.ask);
   const more = card.more > 0
     ? `<button type="button" class="work-stack-more" data-work-stack-next>${uiText("workbench.work-line.your-turn-more", { n: card.more })}${icon("chevron-right")}</button>`

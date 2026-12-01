@@ -53,8 +53,7 @@ test("UIV-12 UIV-17 UIC-06 UIC-09 RC-03: the Assistant's composer names its rece
   assert.deepEqual(await sent(), [], "Shift+Enter sends nothing");
   assert.doesNotMatch(await evaluate<string>("document.querySelector('[data-assistant-composer]').textContent"), /回车已改为换行/, "the one-time tip is gone");
 
-  // ⌘↵ sends; said at 「现在」, the words open the main conversation and it becomes the receiver (36A-3: its tag carries no
-  // cross — there is no separate work to step out of).
+  // ⌘↵ sends; said with no conversation in front, the words start one and it becomes the receiver (user decision 2026-12-01).
   await key(CTRL);
   await waitFor("window.__sent.length === 1", 10_000);
   assert.equal((await sent())[0].text, "第一行\n第二行");

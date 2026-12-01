@@ -10,14 +10,16 @@ import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/as
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 // Batch 97 (specs/post-anticorruption-roadmap/reference/batches/97.md), as the person sees it: two Images generations
-// no conversation started end together in one project; its main conversation gets one round that only reports, listing both, and
-// the person is told of each once. Another project's end goes to that project's own main conversation.
+// no conversation started end together in one project; the system opens one conversation there whose one round only reports,
+// listing both, and the person is told of each once (user decision 2026-12-01). Another project's end is reported in that project.
 
-async function mainConversation(browser: SendBrowser, projectId: string) {
-  const sent = await browser.evaluate<{ work: { work_id: string } }>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
-    body: JSON.stringify({ text: '你好', request_id: crypto.randomUUID(), main: true, scope: { kind: 'project', project_id: ${JSON.stringify(projectId)} } }) }).then(r => r.json())`);
-  await waitWork(browser, sent.work.work_id, view => view.work.state === "completed");
-  return sent.work.work_id;
+/** The conversations kept in a project, oldest first, once there are `n` of them (here, only those the system opened to report). */
+async function conversations(browser: SendBrowser, projectId: string, n: number): Promise<string[]> {
+  const list = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}, { headers: molisWorkControlHeaders() }).then(r => r.json())
+    .then(body => body.works.filter(work => work.scope?.project_id === ${JSON.stringify(projectId)}))`;
+  await browser.waitFor(`${list}.then(works => works.length === ${n})`, 60_000);
+  const works = await browser.evaluate<Array<{ work_id: string; created_at: string }>>(list);
+  return works.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(work => work.work_id);
 }
 
 /** Images enabled in the project and started there, so its library in the partition exists (batch 108: each partition keeps its own). */
@@ -39,56 +41,56 @@ function endImages(home: string, projectId: string, jobs: Array<{ id: string; pr
   attentionChanged(projectId);
 }
 
-test("RRC-01 RRC-02 WRB-01 WRB-02 WRB-04: two generations ending together in a project are one report round in its main conversation, each told once; another project's is its own", { timeout: 180_000 }, async t => {
+test("RRC-01 RRC-02 WRB-01 WRB-02 WRB-04: two generations ending together in a project are one report round in a conversation opened for it, each told once; another project's is its own", { timeout: 180_000 }, async t => {
   const browser = await sendBrowser(t); if (!browser) return;
   const { projectId, homeDirectory, web } = browser;
   assert.ok(projectId, "the journey has a project");
-  // Exercise both orders: an existing main conversation must notice a newly added provider.
-  const main = await mainConversation(browser, projectId);
   await withImages(browser, projectId);
   const other = (await createProject(web, "另一个项目")).project_id;
   await withImages(browser, other);
-  const otherMain = await mainConversation(browser, other);
 
   endImages(homeDirectory, projectId, [{ id: "img-a", prompt: "海边的灯塔", status: "succeeded" }, { id: "img-b", prompt: "雪山日出", status: "failed" }]);
   endImages(homeDirectory, other, [{ id: "img-c", prompt: "城市夜景", status: "succeeded" }]);
 
-  const reported = await waitWork(browser, main, view => view.rounds.length === 2 && view.work.state === "completed");
-  const round = reported.rounds[1]!;
+  const [main] = await conversations(browser, projectId, 1) as [string];
+  const reported = await waitWork(browser, main, view => view.rounds.length === 1 && view.work.state === "completed");
+  const round = reported.rounds[0]!;
   assert.equal(round.written_by, "host", "the Host wrote it, not the person");
   const said = round.turns?.find(turn => turn.kind === "user")?.text ?? "";
   assert.match(said, /2 项后台任务[\s\S]*「海边的灯塔」已经办完[\s\S]*「雪山日出」没有办成[\s\S]*只汇报/u, "one round lists both results");
   assert.doesNotMatch(said, /城市夜景/u, "the other project's end is not in it");
-  const otherReport = await waitWork(browser, otherMain, view => view.rounds.length === 2 && view.work.state === "completed");
-  assert.match(otherReport.rounds[1]!.turns?.find(turn => turn.kind === "user")?.text ?? "", /^（Molis 转告）后台任务「城市夜景」已经办完/u, "its own round, told as one always was");
+  const [otherMain] = await conversations(browser, other, 1) as [string];
+  const otherReport = await waitWork(browser, otherMain, view => view.rounds.length === 1 && view.work.state === "completed");
+  assert.match(otherReport.rounds[0]!.turns?.find(turn => turn.kind === "user")?.text ?? "", /^（Molis 转告）后台任务「城市夜景」已经办完/u, "its own round, told as one always was");
 
   // Each task told once, by its own notice (kept by the task's key; the page's list hides those of the conversation in front).
   const kept = new DatabaseSync(join(homeDirectory, "assistant", "assistant.db"), { readOnly: true });
   try {
     const told = kept.prepare("SELECT work_id FROM assistant_notices WHERE dedupe LIKE 'task-report-%' ORDER BY work_id").all().map(row => String(row.work_id));
     assert.deepEqual(told, [main, main, otherMain].sort());
-    // RRC-01 RRC-02 on the real path: the round the Host started to report is stored with its mark; the person's own first round is not.
+    // RRC-01 RRC-02 on the real path: the round the Host started to report is stored with its mark.
     const marks = (workId: string) => kept.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
       .map(row => (JSON.parse(String(row.body)) as { report_only?: unknown }).report_only ?? null);
-    assert.deepEqual(marks(main), [null, true], "the report's round carries report_only, the person's does not");
-    assert.deepEqual(marks(otherMain), [null, true]);
+    assert.deepEqual(marks(main), [true], "the report's round carries report_only");
+    assert.deepEqual(marks(otherMain), [true]);
   } finally { kept.close(); }
-  // What the person sees in the main conversation: the forwarded results as the Host's words, then one reply.
+  // What the person sees in that conversation: the forwarded results as the Host's words, then one reply.
   await openWork(browser, main);
   const host = "[...document.querySelectorAll('[data-assistant-thread] .assistant-msg--host')]";
   await browser.waitFor(`${host}.some(node => node.textContent.includes('海边的灯塔') && node.textContent.includes('雪山日出'))`, 20_000);
   assert.equal(await browser.evaluate<number>(`${host}.filter(node => node.textContent.includes('海边的灯塔') || node.textContent.includes('雪山日出')).length`), 1, "both in one forwarded message, not two");
-  assert.ok(await browser.evaluate<number>("document.querySelectorAll('[data-assistant-thread] .assistant-msg--assistant').length") >= 2, "the report has its reply under it");
+  assert.ok(await browser.evaluate<number>("document.querySelectorAll('[data-assistant-thread] .assistant-msg--assistant').length") >= 1, "the report has its reply under it");
   if (shouldSaveReviewScreenshots()) {
     const output = reviewEvidenceUrl("batch-97/"); await mkdir(output, { recursive: true });
     const { data } = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
     await writeFile(new URL("report-two-tasks-1440.png", output), Buffer.from(data, "base64"));
   }
 
-  // What was told is not told again: a later end in the project gets a round of its own that lists only it.
+  // What was told is not told again: a later end in the project gets a conversation of its own that lists only it.
   endImages(homeDirectory, projectId, [{ id: "img-d", prompt: "森林小屋", status: "succeeded" }]);
-  const later = await waitWork(browser, main, view => view.rounds.length === 3 && view.work.state === "completed");
-  const laterSaid = later.rounds[2]!.turns?.find(turn => turn.kind === "user")?.text ?? "";
+  const laterId = (await conversations(browser, projectId, 2))[1]!;
+  const later = await waitWork(browser, laterId, view => view.rounds.length === 1 && view.work.state === "completed");
+  const laterSaid = later.rounds[0]!.turns?.find(turn => turn.kind === "user")?.text ?? "";
   assert.match(laterSaid, /^（Molis 转告）后台任务「森林小屋」已经办完/u, "only the new end, told as one");
   assert.doesNotMatch(laterSaid, /海边的灯塔|雪山日出/u, "the two told before are not told again");
 });

@@ -17,9 +17,9 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 
 const pad = (value: number) => String(value).padStart(2, "0");
 const today = () => { const at = new Date(); return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`; };
-/** Whom the conversation is with: the name in its one line — an event's, a Character's, or 助理 for the main conversation. */
+/** Whom the conversation is with: the name in its one line — an event's, a work's, a Character's, or 新工作 for a new conversation. */
 const ABOUT = "document.querySelector('[data-assistant-head-title]')?.textContent";
-const TODO = "给王总回电话", MAIN = "助理";
+const TODO = "给王总回电话", NEW = "新工作";
 
 test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records both answers in its original queue", { timeout: 120_000 }, async t => {
   const ids = ["file-to-approve", "file-to-reject"], agentSession = "quote-agent-session";
@@ -126,17 +126,18 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
 });
 /** A press by script: a row of a list is pressed whether or not the conversation is open (the lists are drawn either way). */
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;
-/** The page in front, at the top: its tab, and the key that closes it (which goes back to the main conversation, WLN-07). */
+/** The page in front, at the top: its tab, and the key that closes it (which goes back to a new conversation, WLN-07). */
 const PAGE = "[...document.querySelectorAll('.tab-item.is-active')].find(tab => tab.getClientRects().length)";
 const CLOSE_PAGE = `${PAGE}.querySelector('[data-tab-close]').click()`;
 /** Back with the Assistant: 「给谁」 → 助理 (WLN-03: the receiver, the conversation's line and the placeholder are one thing). */
 const TAG = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')", SEND_TO = "document.querySelector('[data-assistant-send-to]')";
-async function toMain(evaluate: <T>(expression: string) => Promise<T>, waitFor: (expression: string, timeout?: number) => Promise<void>): Promise<void> {
+async function toAssistant(evaluate: <T>(expression: string) => Promise<T>, waitFor: (expression: string, timeout?: number) => Promise<void>): Promise<void> {
   await evaluate(`${TAG}.click()`);
   await waitFor(`${SEND_TO}?.matches(':popover-open')`, 15_000);
   await evaluate(`[...${SEND_TO}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === '助理').click()`);
-  await waitFor(`${ABOUT} === '助理'`, 10_000);
+  await waitFor(`${ABOUT} === NEW_TITLE`, 10_000);
 }
+const NEW_TITLE = `'${NEW}'`;
 /** 在办, the one way in to the tasks (POLISH-69): its tab in the information column. */
 const INPUT = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
 const type = (words: string) => `(() => { const input = ${INPUT}; input.focus(); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`;
@@ -249,23 +250,23 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   await writeFile(new URL("event-tab-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
 
-  // WLN-13: words half written here stay here; the main conversation's box is its own.
+  // WLN-13: words half written here stay here; a new conversation's box is its own.
   await evaluate(type("先问预算"));
-  await toMain(evaluate, waitFor);
+  await toAssistant(evaluate, waitFor);
   await waitFor(`${INPUT}.value === ''`);
   assert.equal(await evaluate(`${EVENT}.hasAttribute('aria-current')`), false, "back with the Assistant no row is marked");
   assert.doesNotMatch(String(await evaluate(`${INPUT}.placeholder`)), /给王总回电话/u);
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话' && ${INPUT}.value === '先问预算'`);
 
-  // WLN-12: sent here, the words start a work done for this event — not the main conversation, not another work.
+  // WLN-12: sent here, the words start a work done for this event — not a conversation of its own, not another work.
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
   await waitFor("window.__sent.length > 0");
-  const [sent] = await evaluate<Array<{ text: string; main?: boolean; for_event?: unknown; scope?: unknown; work_id?: string }>>("window.__sent");
-  assert.deepEqual([sent!.text, sent!.for_event, sent!.main, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, undefined, { kind: "project", project_id: projectId }]);
+  const [sent] = await evaluate<Array<{ text: string; for_event?: unknown; scope?: unknown; work_id?: string }>>("window.__sent");
+  assert.deepEqual([sent!.text, sent!.for_event, sent!.work_id, sent!.scope], ["先问预算", subject, undefined, { kind: "project", project_id: projectId }]);
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.works)`;
   await waitFor(`${works}.then(list => list.some(work => (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
-  const made = (await evaluate<Array<{ work_id: string; main?: boolean; serves?: unknown }>>(works)).filter(work => !work.main);
+  const made = await evaluate<Array<{ work_id: string; serves?: unknown }>>(works);
   assert.deepEqual(made.map(work => work.serves), [[subject]], "one work, done for the event");
   await waitFor(`${ABOUT} === '给王总回电话'`);
   // The line now shows the event with a task behind it (the work serves it), and it is still the focused one.
@@ -308,7 +309,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor(`${works}.then(list => list.some(work => work.work_id === ${JSON.stringify(made[0]!.work_id)} && (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
   await waitFor(`/为哪个事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
   // One step from the card to the event; the card's back key is one press back to the list.
-  await toMain(evaluate, waitFor);
+  await toAssistant(evaluate, waitFor);
   await evaluate(openRow);
   await waitFor(`Boolean(${CARD})`);
   await evaluate(press("[data-work-task-float] [data-task-event]"));
@@ -340,11 +341,11 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate("document.querySelector('[data-acceptance-column]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
   await waitFor("document.querySelector('[data-acceptance-column]').hidden");
 
-  // WLN-07: closing the event's page goes back to the main conversation.
+  // WLN-07: closing the event's page goes back to a new conversation with the Assistant.
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话' && (${PAGE}?.textContent ?? '').includes('给王总回电话')`, 15_000);
   await evaluate(CLOSE_PAGE);
-  await waitFor(`${ABOUT} === '助理'`);
+  await waitFor(`${ABOUT} === ${NEW_TITLE}`);
   assert.equal(await evaluate(`${EVENT}.hasAttribute('aria-current')`), false);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 
@@ -386,8 +387,8 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor(`${ABOUT} === '给王总回电话' && document.querySelector('[data-work-line] [data-work-event][aria-current]')?.dataset.workEvent === ${JSON.stringify(from)}`);
   await waitFor(`(${PAGE}?.textContent ?? '').includes('给王总回电话')`, 15_000);
   await evaluate(CLOSE_PAGE);
-  await waitFor(`${ABOUT} === '助理'`);
-  assert.equal(await evaluate("document.querySelectorAll('[data-work-line] [data-work-event][aria-current]').length"), 0, "closing its page goes back to the main conversation");
+  await waitFor(`${ABOUT} === ${NEW_TITLE}`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-work-line] [data-work-event][aria-current]').length"), 0, "closing its page goes back to a new conversation");
 
   // The card route answers only for an event that is on the person's line.
   const refused = await evaluate<{ status: number; code?: string }>(`fetch(${JSON.stringify(`/projects/${projectId}/api/mainline/event/surfaces`)}, { method: 'POST', headers: { 'content-type': 'application/json', ...(globalThis.molisWorkControlHeaders?.() || {}) },
@@ -425,7 +426,7 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
 });
 
 // WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. This Home
-// has no model, so no round begins and nothing delegates by itself: the page's read of the main conversation is given the round
+// has no model, so no round begins and nothing delegates by itself: the page's read of the conversation is given the round
 // and one task it handed out — the work started for the event, with where the Host says it stands now — and everything after
 // that read is the product's own.
 test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
@@ -443,7 +444,7 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
       if (!window.__handed || !/\\/api\\/assistant\\/(works\\/[^/]+|send$)/.test(url.pathname)) return response;
       // Every way the page gets the conversation: a read, the wait that follows it, the answer to a Send.
       const body = await response.clone().json(), view = body.view && body.view.work ? body.view : body;
-      if (!view.work || !view.work.main || !Array.isArray(view.rounds)) return response;
+      if (!view.work || view.work.work_id === window.__handed || (view.work.serves || []).length || !Array.isArray(view.rounds)) return response;
       // (No model here: the words were kept as a draft and no round began. The reply that handed the task out is given too.)
       if (!view.rounds.length) view.rounds = [{ run_id: 'run-handed', text: '顺便订会议室', materials: [], context: null, started_at: view.work.created_at, phase: 'completed', turns: [], activity: [], awaiting_input: [] }];
       const child = (await real(url.pathname.replace(/\\/api\\/assistant\\/.*$/, '/api/assistant/works/' + encodeURIComponent(window.__handed))).then(read => read.json())).work, serves = child.serves || [];
@@ -457,22 +458,26 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]').click()";
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.works)`;
 
-  // A task done for the todo's event (the words said in its tab), then words in the main conversation.
+  // A task done for the todo's event (the words said in its tab), then words in a new conversation.
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await evaluate(type("先问预算")); await evaluate(send);
   await waitFor(`${works}.then(list => list.some(work => (work.serves || []).some(one => one.id === ${JSON.stringify(item.id)})))`, 15_000);
-  const task = (await evaluate<Array<{ work_id: string; main?: boolean }>>(works)).find(work => !work.main)!.work_id;
-  await toMain(evaluate, waitFor);
+  const task = (await evaluate<Array<{ work_id: string }>>(works))[0]!.work_id;
+  await toAssistant(evaluate, waitFor);
   await waitFor(`${INPUT}.value === ''`);
   await evaluate(`window.__handed = ${JSON.stringify(task)}`);
   await evaluate(type("顺便订会议室")); await evaluate(send);
-  // The answer to the Send is not a read of the work; coming back to the conversation is.
-  await waitFor(`${works}.then(list => list.some(work => work.main))`, 15_000);
+  // The answer to the Send is not a read of the work; coming back to the conversation (from the list of works) is.
+  await waitFor(`${works}.then(list => list.some(work => work.work_id !== ${JSON.stringify(task)}))`, 15_000);
+  const talk = (await evaluate<Array<{ work_id: string }>>(works)).find(work => work.work_id !== task)!.work_id;
   await evaluate(press(PRESS));
   await waitFor(`${ABOUT} === '给王总回电话'`);
-  await toMain(evaluate, waitFor);
+  await evaluate("document.querySelector('[data-assistant-works-toggle]').click()");
+  await waitFor(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]')`, 15_000);
+  await evaluate(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]').click()`);
+  await waitFor(`${ABOUT} === '顺便订会议室'`, 15_000);
 
   // The row stands under that reply: done for the event, by the event's name on the line.
   const ROW = `document.querySelector(${JSON.stringify(`[data-assistant-thread] [data-placed-task="${task}"]`)})`, WHERE = `${ROW}?.querySelector('.work-reply-placed-where')?.textContent`;
@@ -500,8 +505,8 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
 });
 
 // WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
-// and is sent as a stable reference to start its main conversation.
-test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the line's events; a Character chosen there is whom the conversation is with, with a draft of its own, and the next Send is its main conversation's", { timeout: 150_000 }, async t => {
+// and is sent as a stable reference to start a new conversation with it.
+test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the line's events; a Character chosen there is whom the conversation is with, with a draft of its own, and the next Send starts a conversation with it", { timeout: 150_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null);
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
@@ -555,20 +560,20 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   await open();
   assert.deepEqual((await evaluate<string[]>(rows)).slice(0, 2), ["false:助理", "true:严格的编辑"]);
   await pick("助理");
-  await waitFor(`${ABOUT} === '助理' && ${INPUT}.value === ''`);
+  await waitFor(`${ABOUT} === ${NEW_TITLE} && ${INPUT}.value === ''`);
   await evaluate(type("今天有什么要办"));
   await open(); await pick("严格的编辑");
   await waitFor(`${ABOUT} === '严格的编辑' && ${INPUT}.value === '帮我改改周报开头'`);
   await open(); await pick("助理");
-  await waitFor(`${ABOUT} === '助理' && ${INPUT}.value === '今天有什么要办'`);
+  await waitFor(`${ABOUT} === ${NEW_TITLE} && ${INPUT}.value === '今天有什么要办'`);
 
-  // The Send to the Character is its main conversation's: main, with that Character, no work named and no event.
+  // The Send to the Character starts a conversation with it: that Character, no work named and no event.
   await open(); await pick("严格的编辑");
   await waitFor(`${ABOUT} === '严格的编辑' && ${INPUT}.value === '帮我改改周报开头'`);
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
   await waitFor("window.__sent.length > 0");
   const [sent] = await evaluate<Array<{ text: string; main?: boolean; character?: unknown; work_id?: string; for_event?: unknown }>>("window.__sent");
-  assert.deepEqual([sent!.text, sent!.main, sent!.character, sent!.work_id, sent!.for_event], ["帮我改改周报开头", true, editor, undefined, undefined]);
+  assert.deepEqual([sent!.text, sent!.main, sent!.character, sent!.work_id, sent!.for_event], ["帮我改改周报开头", undefined, editor, undefined, undefined]);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 });
 

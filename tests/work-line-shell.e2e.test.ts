@@ -184,7 +184,7 @@ test("WLN-04 WLN-06 POLISH-34: the input takes the next request at once while th
   await waitFor(`(() => { const behind = Number(/\\d+/u.exec(document.querySelector('[data-work-stack] .work-stack-more')?.textContent ?? '')?.[0] ?? 0); return behind + 1 === ${count}; })()`, 10_000);
   assert.deepEqual(await evaluate<unknown[]>(SHOWN), shown, "the conversation is not opened for it, nor turned to it");
   assert.equal(await evaluate(`document.activeElement === ${INPUT} && ${INPUT}.value === '还没写完的一句'`), true, "the keyboard stays where the person was writing");
-  // WLN-06 (user decision 2026-11-15): the main conversation has the platform's own row, at once and with no round of the model,
+  // WLN-06 (user decisions 2026-11-15, 2026-12-01): the conversation in front has the platform's own row, at once and with no round of the model,
   // with 「去处理」; one for the task and its decision. No longer waiting, it folds and offers nothing to press; waiting again, the
   // same row opens again, and 「去处理」 turns the conversation to the event.
   const ROWS = "[...document.querySelectorAll('[data-assistant-thread] .work-reply-waiting')]", ROW = `${ROWS}[0]`;

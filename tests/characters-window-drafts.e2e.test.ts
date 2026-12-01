@@ -171,9 +171,8 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   await action("close");
   await waitFor("!document.querySelector('[data-task-role-picker]')");
   await putInput(b, "先和助理对话");
-  const main = await send(null, 1);
-  assert.equal(main.work.main, true);
-  assert.equal(main.rounds[0]?.character, undefined);
+  const first = await send(null, 1);
+  assert.equal(first.rounds[0]?.character, undefined);
   await click("[data-assistant-more]"); await click("[data-assistant-new]");
   await click("[data-assistant-panel-close]");
 
@@ -214,7 +213,7 @@ test("B36F-04 the task role picker uses the shared editor and sets defaults in p
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "选角前已输入的草稿");
   assert.deepEqual(characters.service.roles.catalog(b.projectId!, characters.service.list()).defaults.project, { kind: "project", member_id: member.current.member_id });
 
-  const work = await send(main.work.work_id, 1);
+  const work = await send(first.work.work_id, 1);
   assert.equal(work.rounds[0]?.character?.title, "本次新角色");
   // The work's own 谁来做 row is in the conversation's details (更多 › 详情, 36A-3).
   await click("[data-assistant-more]"); await click("[data-info-details-open]");

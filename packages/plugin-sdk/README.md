@@ -390,7 +390,7 @@ FI-C-02：轮询集成的 `health(control)` 与 `sync(input, control)` 必须透
 
 ### 子任务浮窗对话
 
-`/ui` 的 `renderSubtaskConversation` 画现有任务浮窗的内部；`/subtask-conversation` 的 `createSubtaskConversation(root, options)` 挂接读取、父子导航、具名动作和统一输入。外壳仍拥有任务卡及浮窗位置，组件只收到子任务根节点，主对话和底部输入保持独立。`open(target)` / `refresh()` 只读；`close()` 释放订阅和输入实例并保留阅读位置，`destroy()` 释放此组件全部监听。样式由宿主现有工作台样式提供。
+`/ui` 的 `renderSubtaskConversation` 画现有任务浮窗的内部；`/subtask-conversation` 的 `createSubtaskConversation(root, options)` 挂接读取、父子导航、具名动作和统一输入。外壳仍拥有任务卡及浮窗位置，组件只收到子任务根节点，对话栏和底部输入保持独立。`open(target)` / `refresh()` 只读；`close()` 释放订阅和输入实例并保留阅读位置，`destroy()` 释放此组件全部监听。样式由宿主现有工作台样式提供。
 
 `source.read` 给稳定的逻辑 `target`、不透明的精确执行 `binding`、原消息稳定 id、权限和原 owner 的控制引用；`subscribe` 就绪后才首读，重连时再次通知失效。临时读取失败保留同目标内容；`denied` 撤下消息、过程和操作。`source.composer(view)` 为每个逻辑目标复用稳定的 `draft.adapter`，发送绑定点击时的已读执行，浮窗输入固定 `placement: "local"`。`source.act(view, action, requestId, signal)` 只在独立动作区被点击时调用；owner 必须核对当前权限、原执行代次并在执行前登记请求，不把这些字符串视为授权。
 

@@ -70,7 +70,7 @@ function project(state:BuilderSavedState,projectId:string,itemId:string,options:
  options.authorize?.();assertBuilderIdle(state.builds);options.assertIdle?.(projectId,itemId);
  const ids=new Set([...state.builds.map(b=>b.id),...state.releases.map(r=>r.buildId)]);
  const files=Object.fromEntries([...ids].map(id=>[id,capture(options,projectId,state.builds.find(b=>b.id===id),state.releases.filter(r=>r.buildId===id))]));
- const value=validateBuilderPortable({format:/* @version format.builder.portable */ 1,builds:state.builds.map(portableBuilderBuild),releases:state.releases.map(portableBuilderRelease),files});
+ const value=validateBuilderPortable({format:1,builds:state.builds.map(portableBuilderBuild),releases:state.releases.map(portableBuilderRelease),files});
  options.authorize?.();return verifyReleases(value,options);
 }
 function immutableReleases(value:BuilderPortableState,local:BuilderSavedState,projectId:string,options:BuilderReplicationOptions){

@@ -43,11 +43,11 @@ export const codingAgentManifest: AgentManifest = {
   // A named child role brings the tools it declares, as far as its parent holds them (the user's "just give the tools"):
   // a parent that leaves one out of its dispatch list no longer fails the dispatch, and a child never exceeds its parent.
   subagents: { parent_role_ids: ["coordinator", "writers"], roles: [
-    { role_id: "coding-reader", version: /* @version role.coding-reader */ 3, name: "代码调查", parent_role_ids: ["coordinator"], execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] },
+    { role_id: "coding-reader", version: 3, name: "代码调查", parent_role_ids: ["coordinator"], execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] },
     // The independent reviewer may run checks such as tests in the main workspace; each command is a Host review and it has no file-writing tool.
     // It may read and wait on a background command its parent started (a long test run, say), without asking again and again.
-    { role_id: "coding-reviewer", version: /* @version role.coding-reviewer */ 3, name: "独立评审", parent_role_ids: ["coordinator"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
-    { role_id: "coding-builder", version: /* @version role.coding-builder */ 3, name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
+    { role_id: "coding-reviewer", version: 3, name: "独立评审", parent_role_ids: ["coordinator"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
+    { role_id: "coding-builder", version: 3, name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
   compaction: { prompt_id: "coding-compaction", above_tokens: 12_000, window_ratio: 0.4 },
@@ -59,13 +59,13 @@ export const codingAgentManifest: AgentManifest = {
   // claim on its own input ledger and shows the round each supplement's id only when it lists the tool (receipts 3e-0b).
   roles: [
     {
-      role_id: CODING_PLANNER_ROLE, version: /* @version role.planner */ 2, name: "规划者", execution: "read-only",
+      role_id: CODING_PLANNER_ROLE, version: 2, name: "规划者", execution: "read-only",
       prompts: ["coding-base", "coding-planner"],
       host_tools: ["context-remaining", "find-tools", "list-mcp-resources", "read-mcp-resource", "ask-user", "acknowledge-inputs", "read-file", "list", "search", "find-symbol"],
     },
     {
       role_id: CODING_READER_ROLE,
-      version: /* @version role.coding.main-reader */ 2,
+      version: 2,
       name: "阅读者",
       execution: "read-only",
       prompts: ["coding-base", "coding-reader"],
@@ -74,7 +74,7 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_REVIEWER_ROLE,
-      version: /* @version role.reviewer */ 2,
+      version: 2,
       name: "评审者",
       // Reviewing is reading with a different question in mind, so it stays
       // read-only: a reviewer that could edit would be fixing, not reviewing.
@@ -84,7 +84,7 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_COORDINATOR_ROLE,
-      version: /* @version role.coordinator */ 2,
+      version: 2,
       name: "协作",
       // It holds run-command only so its independent reviewer can be given it: a subagent gets no tool its parent lacks.
       execution: "workspace-write",
@@ -97,7 +97,7 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_WRITERS_ROLE,
-      version: /* @version role.writers */ 2,
+      version: 2,
       name: "并行写入",
       // Parallel writers work in their own worktrees; the parent itself only
       // reads and reports; integration is a separate reviewed Host operation.
@@ -108,7 +108,7 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_BUILDER_ROLE,
-      version: /* @version role.builder */ 2,
+      version: 2,
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
       // approval, so it stays unavailable until one does.
@@ -119,7 +119,7 @@ export const codingAgentManifest: AgentManifest = {
     },
     {
       role_id: CODING_WRITER_ROLE,
-      version: /* @version role.writer */ 2,
+      version: 2,
       name: "改写者",
       // File-only work does not request command permission.
       execution: "text-edit",
@@ -128,75 +128,75 @@ export const codingAgentManifest: AgentManifest = {
     },
   ],
   prompts: [
-    { prompt_id: "coding-planner", version: /* @version prompt.coding-planner */ 4 },
-    { prompt_id: "coding-compaction", version: /* @version prompt.coding-compaction */ 2 },
-    { prompt_id: "coding-ending-review", version: /* @version prompt.coding-ending-review */ 3 },
+    { prompt_id: "coding-planner", version: 4 },
+    { prompt_id: "coding-compaction", version: 2 },
+    { prompt_id: "coding-ending-review", version: 3 },
     // The product's own constraints, shared by every role. Its own layer so a
     // role's wording cannot quietly replace it.
-    { prompt_id: "coding-base", version: /* @version prompt.coding-base */ 2, layer: "base" },
-    { prompt_id: "coding-reader", version: /* @version prompt.coding-reader */ 3 },
-    { prompt_id: "coding-writer", version: /* @version prompt.coding-writer */ 2 },
-    { prompt_id: "coding-reviewer", version: /* @version prompt.coding-reviewer */ 3 },
-    { prompt_id: "coding-builder", version: /* @version prompt.coding-builder */ 3 },
-    { prompt_id: "coding-background", version: /* @version prompt.coding-background */ 2 },
-    { prompt_id: "coding-coordinator", version: /* @version prompt.coding-coordinator */ 2 },
-    { prompt_id: "coding-writers", version: /* @version prompt.coding-writers */ 2 },
+    { prompt_id: "coding-base", version: 2, layer: "base" },
+    { prompt_id: "coding-reader", version: 3 },
+    { prompt_id: "coding-writer", version: 2 },
+    { prompt_id: "coding-reviewer", version: 3 },
+    { prompt_id: "coding-builder", version: 3 },
+    { prompt_id: "coding-background", version: 2 },
+    { prompt_id: "coding-coordinator", version: 2 },
+    { prompt_id: "coding-writers", version: 2 },
   ],
 };
 
 /** The prompt bodies this package ships. The Host composes a role from these. */
 export const codingPrompts: readonly AgentPromptText[] = [
   {
-    prompt_id: "coding-planner", version: /* @version prompt.coding-planner */ 4,
+    prompt_id: "coding-planner", version: 4,
     ...promptBody("coding-planner"),
   },
   {
-    prompt_id: "coding-compaction", version: /* @version prompt.coding-compaction */ 2,
+    prompt_id: "coding-compaction", version: 2,
     ...promptBody("coding-compaction"),
   },
   {
-    prompt_id: "coding-ending-review", version: /* @version prompt.coding-ending-review */ 3,
+    prompt_id: "coding-ending-review", version: 3,
     ...promptBody("coding-ending-review"),
   },
   {
     prompt_id: "coding-base",
-    version: /* @version prompt.coding-base */ 2,
+    version: 2,
     layer: "base",
     ...promptBody("coding-base"),
   },
   {
     prompt_id: "coding-reader",
-    version: /* @version prompt.coding-reader */ 3,
+    version: 3,
     ...promptBody("coding-reader"),
   },
   {
     prompt_id: "coding-writer",
-    version: /* @version prompt.coding-writer */ 2,
+    version: 2,
     ...promptBody("coding-writer"),
   },
   {
     prompt_id: "coding-reviewer",
-    version: /* @version prompt.coding-reviewer */ 3,
+    version: 3,
     ...promptBody("coding-reviewer"),
   },
   {
     prompt_id: "coding-builder",
-    version: /* @version prompt.coding-builder */ 3,
+    version: 3,
     ...promptBody("coding-builder"),
   },
   {
     // Only for a role that holds the background command tools; the builder prompt is shared with a child that does not.
     prompt_id: "coding-background",
-    version: /* @version prompt.coding-background */ 2,
+    version: 2,
     ...promptBody("coding-background"),
   },
   {
-    prompt_id: "coding-coordinator", version: /* @version prompt.coding-coordinator */ 2,
+    prompt_id: "coding-coordinator", version: 2,
     ...promptBody("coding-coordinator"),
   },
   {
     prompt_id: "coding-writers",
-    version: /* @version prompt.coding-writers */ 2,
+    version: 2,
     ...promptBody("coding-writers"),
   },
 ];

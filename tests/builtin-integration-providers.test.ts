@@ -328,8 +328,6 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   // Disjoint document_source drivers coexist and resolve by source; duplicate document_source or managed_environment keys throw.
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
-      schema_version: 1,
-      host_api_version: 1,
       plugin_id: pluginId,
       version: "1.0.0",
       name: pluginId,

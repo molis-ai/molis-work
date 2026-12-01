@@ -16,7 +16,7 @@ export type { DueEntryOwner, DueEntryRecord, DueEntrySource, DueExpiredRecord };
  * uninstalling and with the partition.
  */
 export const DUE_REGISTRY_STORE = "due-registry";
-export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: /* @version database.due_registry_baseline */ 1, schema: `
+export const DUE_REGISTRY_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE due_entries (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,

@@ -30,7 +30,7 @@ export const ASSISTANT_STORE_NAME = "assistant";
  * (repository-anti-corruption §4.1), the relations the Assistant keeps in the context ledger included.
  * The current executor is `{ kind: "plugin", plugin_id, ... }`; other stored versions are refused, never translated on read.
  */
-export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: /* @version database.assistant_store_baseline */ 1, upgrades: [], schema: `
+export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, upgrades: [], schema: `
 CREATE TABLE assistant_works (
   work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
   archived INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL

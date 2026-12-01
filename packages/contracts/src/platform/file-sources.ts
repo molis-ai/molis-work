@@ -11,10 +11,10 @@ import { ARTIFACT_SUBJECT_KIND, artifactSubjectId, type ArtifactVersionRecord } 
  * A source that declares no content action is previewed through the plugin's subject reader (`<plugin>.subject.read`).
  * A plugin turned off leaves the directory, and its files leave the panel with it.
  */
-export const FILE_ENTRIES_INPUT_TYPE = /* @version type.molis.files.entries.window "molis.files.entries.window.v{version}" */ "molis.files.entries.window.v1";
-export const FILE_ENTRIES_OUTPUT_TYPE = /* @version type.molis.files.entries.page "molis.files.entries.page.v{version}" */ "molis.files.entries.page.v1";
-export const FILE_CONTENT_INPUT_TYPE = /* @version type.molis.files.content.request "molis.files.content.request.v{version}" */ "molis.files.content.request.v1";
-export const FILE_CONTENT_OUTPUT_TYPE = /* @version type.molis.files.content "molis.files.content.v{version}" */ "molis.files.content.v1";
+export const FILE_ENTRIES_INPUT_TYPE = "molis.files.entries.window.v1";
+export const FILE_ENTRIES_OUTPUT_TYPE = "molis.files.entries.page.v1";
+export const FILE_CONTENT_INPUT_TYPE = "molis.files.content.request.v1";
+export const FILE_CONTENT_OUTPUT_TYPE = "molis.files.content.v1";
 export const FILE_ENTRIES_PAGE_LIMIT = 500;
 /** One preview at most; larger files are shown as too large with the way to open them in their plugin. */
 export const FILE_CONTENT_MAX_BYTES = 8 * 1024 * 1024;
@@ -140,9 +140,9 @@ export function fileContentOf(input: { subject: ActionSubject; revision: string;
  * A 成果 type's preview (specs/artifact-positioning A4): its owner turns one version into the file the 成果库 and the
  * side panel show. The Host passes the version it read; the owner only converts its own payload and reads no store.
  */
-export const ARTIFACT_PREVIEW_INPUT_TYPE = /* @version type.molis.artifacts.preview.request "molis.artifacts.preview.request.v{version}" */ "molis.artifacts.preview.request.v1";
+export const ARTIFACT_PREVIEW_INPUT_TYPE = "molis.artifacts.preview.request.v1";
 /** The same shape as a side panel file, under its own type: a preview is not a side panel file source. */
-export const ARTIFACT_PREVIEW_OUTPUT_TYPE = /* @version type.molis.artifacts.preview "molis.artifacts.preview.v{version}" */ "molis.artifacts.preview.v1";
+export const ARTIFACT_PREVIEW_OUTPUT_TYPE = "molis.artifacts.preview.v1";
 export interface ArtifactPreviewInput { artifact: ArtifactVersionRecord }
 
 export function defineArtifactPreviewAction(capabilityId: string, version: number, typeTitle: string, permissions: readonly string[]): ActionDefinition<ArtifactPreviewInput, FileContent> {

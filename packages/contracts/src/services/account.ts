@@ -7,9 +7,9 @@ export type { Subscription, PlanVersion, SeatPool, Assignment, AuditEvent } from
 export type { TenantCreationPolicyView, TenantView, PlatformTenantView, Membership, Invitation, OwnershipTransfer } from "./account-dto.js";
 
 export const servicesAccountContract = {
-  contractId: /* @version contract.io.molis.work.service.account "io.molis.work.service.account.v{version}" */ "io.molis.work.service.account.v1",
+  contractId: "io.molis.work.service.account.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.account */ 1,
+  schemaVersion: 1,
   maturity: "partial", ssot: "docs/horizontal/account.md",
 } as const satisfies ContractDescriptor;
 

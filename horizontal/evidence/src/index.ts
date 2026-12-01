@@ -12,7 +12,7 @@ export { EVIDENCE_COLLECT_PERMISSION, type EvidenceHolder, type EvidenceHoldReco
  * names only its own holder key. Plugins reach it through `services.evidence` (Feed's source holds since batch 109).
  */
 export const EVIDENCE_STORE = "evidence";
-export const EVIDENCE_BASELINE: SqliteBaseline = { version: /* @version database.evidence_baseline */ 1, schema: `
+export const EVIDENCE_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE evidence_holds (
   content_ref TEXT NOT NULL CHECK (length(content_ref) BETWEEN 1 AND 200),
   partition_id TEXT NOT NULL,

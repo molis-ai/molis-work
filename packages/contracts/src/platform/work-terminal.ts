@@ -13,8 +13,8 @@ export const WORK_TERMINAL_READ_PERMISSION = "work_terminals:read";
 export const WORK_TERMINAL_WRITE_PERMISSION = "work_terminals:write";
 export const WORK_TERMINAL_PERMISSIONS: readonly string[] = [WORK_TERMINAL_READ_PERMISSION, WORK_TERMINAL_WRITE_PERMISSION];
 
-export const WORK_TERMINAL_PROMPT_INPUT_TYPE = /* @version type.molis.work-terminal.prompt.query "molis.work-terminal.prompt.query.v{version}" */ "molis.work-terminal.prompt.query.v1";
-export const WORK_TERMINAL_PROMPT_OUTPUT_TYPE = /* @version type.molis.work-terminal.prompt.view "molis.work-terminal.prompt.view.v{version}" */ "molis.work-terminal.prompt.view.v1";
+export const WORK_TERMINAL_PROMPT_INPUT_TYPE = "molis.work-terminal.prompt.query.v1";
+export const WORK_TERMINAL_PROMPT_OUTPUT_TYPE = "molis.work-terminal.prompt.view.v1";
 
 /**
  * One kind of object a plugin lets the person open a platform work terminal on (PEQ-17). The plugin needs no terminal,
@@ -175,7 +175,7 @@ function platformTerminalAction<Input, Output>(
 /** The platform's object work-terminal actions: the person's page only, working for any plugin that declares `work_terminals`. */
 export const workTerminalActions = {
   list: platformTerminalAction<WorkTerminalListInput, WorkTerminalListResult>(
-    "work_terminals.list", /* @version action.work_terminals.list */ 1, "query",
+    "work_terminals.list", 1, "query",
     "读取对象的工作终端", "列出本人在这个对象上打开过的工作终端与它们是否在运行，以及该对象是否只读",
     [WORK_TERMINAL_READ_PERMISSION],
     inputSchemaFor<WorkTerminalListInput>()({
@@ -186,7 +186,7 @@ export const workTerminalActions = {
       required: ["panels", "read_only"] },
   ),
   open: platformTerminalAction<WorkTerminalOpenInput, WorkTerminalOpenResult>(
-    "work_terminals.open", /* @version action.work_terminals.open */ 1, "command",
+    "work_terminals.open", 1, "command",
     "打开对象的工作终端", "在项目已关联的工作目录里为已声明的对象打开终端：runtime 是平台认识的编程 Agent（可用 resume_session_id 接着原会话），或给出 command 与参数；同一 key 在运行时直接接上，停了就用原程序重开",
     [WORK_TERMINAL_WRITE_PERMISSION],
     inputSchemaFor<WorkTerminalOpenInput>()({
@@ -203,7 +203,7 @@ export const workTerminalActions = {
       required: ["panel_id", "key", "started"] },
   ),
   close: platformTerminalAction<WorkTerminalCloseInput, { closed: true }>(
-    "work_terminals.close", /* @version action.work_terminals.close */ 1, "command",
+    "work_terminals.close", 1, "command",
     "关闭对象的工作终端", "结束这个对象上的一个工作终端并忘掉它",
     [WORK_TERMINAL_WRITE_PERMISSION],
     inputSchemaFor<WorkTerminalCloseInput>()({
@@ -213,7 +213,7 @@ export const workTerminalActions = {
     { type: "object", properties: { closed: { const: true } }, required: ["closed"] },
   ),
   prompt: platformTerminalAction<WorkTerminalPromptActionInput, WorkTerminalPromptActionResult>(
-    "work_terminals.prompt", /* @version action.work_terminals.prompt */ 1, "query",
+    "work_terminals.prompt", 1, "query",
     "读取工作终端的推进提示词", "结合对象主人的推进指令与平台项目指引生成提示词；页面读到的关联原文只作为不可信数据附上",
     [WORK_TERMINAL_READ_PERMISSION],
     inputSchemaFor<WorkTerminalPromptActionInput>()({

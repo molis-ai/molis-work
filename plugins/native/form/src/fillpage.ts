@@ -6,7 +6,7 @@ function localized(key: string, fallback: string): string {
 }
 
 /** What an exported fill page writes and `form.answers.import` reads back. */
-export const FORM_ANSWER_FORMAT = /* @version type.molis.form.answer "molis.form.answer.v{version}" */ "molis.form.answer.v1";
+export const FORM_ANSWER_FORMAT = "molis.form.answer.v1";
 export const FORM_ANSWER_LIMIT = 4000;
 
 /** JSON that can sit inside a <script> element without ending it. */

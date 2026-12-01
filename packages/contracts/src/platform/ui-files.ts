@@ -7,12 +7,12 @@ import type { TextRef, UiMessage } from "./ui-text.js";
 
 /** The current format of each file. A parser refuses any other value. */
 export const UI_FORMAT_VERSIONS = {
-  spec: /* @version format.ui.spec */ 1,
-  skin: /* @version format.ui.skin */ 1,
-  font: /* @version format.ui.font */ 1,
-  locale: /* @version format.ui.locale */ 1,
-  languages: /* @version format.ui.languages */ 1,
-  registry: /* @version format.ui.registry */ 1,
+  spec: 1,
+  skin: 1,
+  font: 1,
+  locale: 1,
+  languages: 1,
+  registry: 1,
 } as const;
 
 /** Selected language metadata, as validated from the platform's registered resource. */

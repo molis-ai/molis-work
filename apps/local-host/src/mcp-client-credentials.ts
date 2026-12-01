@@ -6,7 +6,7 @@ import { atomicWriteFileSync, resolveHomeDirectory } from "@molis-ai/molis-work-
 import { actionGatewayHomeId } from "./action-gateway-identity.js";
 
 export const MCP_CLIENT_CREDENTIAL_DIRECTORY = "config/mcp-client-credentials";
-const CREDENTIAL_VERSION = /* @version format.mcp.client.credential */ 1;
+const CREDENTIAL_VERSION = 1;
 const PROOF_TTL_MS = 60_000;
 interface ClientCredential { schema_version: number; home_id: string; client_id: string; key_id: string; secret: string }
 interface ClientProof { client_id: string; key_id: string; home_id: string; instance_id: string | null; expires_at: number }

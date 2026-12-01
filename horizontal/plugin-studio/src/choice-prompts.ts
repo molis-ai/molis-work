@@ -14,13 +14,13 @@ const promptBody = (id: string) => readLocalizedMarkdown(new URL("../prompts/", 
  * The legal candidates, the design state and the rule that only a legal candidate counts stay in code.
  */
 export const BUILDER_CHOOSE_CAPABILITY = defineInstructionPrompt({
-  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'choose.capability', version: /* @version prompt.choose.capability */ 2, title: '选能力',
+  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'choose.capability', version: 2, title: '选能力',
   purpose: '一项功能有几个都说得通的平台能力时，请判断服务选出最适合的一个；候选和设计状态由创作台给出，只有合法候选算数',
   used_by: ['插件创作台 · 设计'],
   ...promptBody("choose.capability"),
 });
 export const BUILDER_CHOOSE_COMPONENT = defineInstructionPrompt({
-  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'choose.component', version: /* @version prompt.choose.component */ 2, title: '选组件',
+  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'choose.component', version: 2, title: '选组件',
   purpose: '一个部件有几个都说得通的组件时，请判断服务按整页布局和相邻部件选出一个；候选和设计状态由创作台给出，只有合法候选算数',
   used_by: ['插件创作台 · 界面'],
   ...promptBody("choose.component"),
@@ -29,7 +29,7 @@ export const BUILDER_CHOICE_INSTRUCTIONS = [BUILDER_CHOOSE_CAPABILITY, BUILDER_C
 
 /** What the image service is asked to draw for a proposal: the product's screen, in the product's plain style. */
 export const BUILDER_MOCKUP = defineInstructionPrompt({
-  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'mockup.generate', version: /* @version prompt.mockup.generate */ 1, title: '生成方案效果图',
+  owner_id: BUILDER_PLUGIN_ID, prompt_id: 'mockup.generate', version: 1, title: '生成方案效果图',
   purpose: '根据设计方案的标题、说明、页面部件与使用路径，为生图服务生成插件界面效果图的风格与构图要求',
   used_by: ['插件创作台 · 设计'],
   ...promptBody("mockup.generate"),

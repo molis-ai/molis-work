@@ -18,7 +18,7 @@ function definition(name: string, key: string, options: {
   const action = (operation: string) => ({ capability_id: `${plugin_id}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
   return {
-    manifest: { schema_version: 1, host_api_version: 1, kind: "app", plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
+    manifest: { kind: "app", plugin_id, name, version: options.next ? "2.0.0" : "1.0.0",
       publisher: { publisher_id: "admission", signature: "settings-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "index.js" }],
       permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [], ...(options.link ? { links: [{ kind: options.link, role: "output" as const }] } : {}) },

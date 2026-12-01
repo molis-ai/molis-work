@@ -13,27 +13,25 @@ export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoami
 export { readResearchLibrary, type ResearchLibraryEntry } from "./research-library.js";
 
 export const githubIntegrationManifest = {
-  schema_version: /* @version manifest.schema */ 1,
   plugin_id: "io.molis.work.integration.github",
   // 1.2.0: the account check moved to the connector action `connectors.account.read`.
   // 1.3.0: declares its connection service and its Feed source (`connection_services`, `integrations`).
   // 1.4.0: declares its OAuth flow as data (W5-11).
-  version: /* @version plugin.integration-github */ "1.5.0",
+  version: "1.5.0",
   name: "GitHub",
   kind: "integration",
   publisher: {
     publisher_id: "io.adeptify",
     signature: "adeptify-official-signature-v1",
   },
-  host_api_version: /* @version host.api */ 1,
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:github.com", reason: "读取 GitHub 账号信息与未读通知", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
   ],
   capabilities: {
-    provides: [/* @version type.connector.driver.github "connector.driver.github.v{version}" */ "connector.driver.github.v1", /* @version type.signal.adapter.github "signal.adapter.github.v{version}" */ "signal.adapter.github.v1"],
-    consumes: [/* @version type.connector.host "connector.host.v{version}" */ "connector.host.v1", /* @version type.listener.host "listener.host.v{version}" */ "listener.host.v1", /* @version type.signals.command "signals.command.v{version}" */ "signals.command.v1"],
+    provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
+    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"] } },

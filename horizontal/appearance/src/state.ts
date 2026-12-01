@@ -6,7 +6,7 @@ import { isRecord, parseSyncDocumentValue } from "@molis-ai/molis-work-plugin-sd
 import { entryAt, readVersionedFile, sqliteVersionRefusal, type VersionedFile, type VersionedFileRead } from "@molis-ai/molis-work-storage";
 
 export const APPEARANCE_STATE_PATH = join("interface", "state.json");
-export const APPEARANCE_STATE_VERSION = /* @version format.ui.appearance-state */ 1;
+export const APPEARANCE_STATE_VERSION = 1;
 
 export interface AppearanceApplication {
   readonly actor_id: string;

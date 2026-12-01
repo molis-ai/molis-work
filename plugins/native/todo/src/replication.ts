@@ -64,7 +64,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
       if (!item) return null;
       const changes = db.prepare("SELECT * FROM todo_changes WHERE item_id=? ORDER BY revision_after,at,change_id").all(id) as Row[];
       const requests = db.prepare("SELECT * FROM todo_requests WHERE item_id=? ORDER BY request_id").all(id) as Row[];
-      const value = { format: /* @version format.todo.portable */ 1, spaceId: context.spaceId, item, changes, requests };
+      const value = { format: 1, spaceId: context.spaceId, item, changes, requests };
       validate(value, id, context.spaceId);
       size(value);
       return value;
@@ -103,7 +103,7 @@ export function todoCollection(projectId: string): PluginSyncCollectionDefinitio
 function validate(value: unknown, id: string, spaceId: string): { item: Row; changes: Row[]; requests: Row[] } {
   const wire = object(value);
   exact(wire, ["format", "spaceId", "item", "changes", "requests"]);
-  if (wire.format !== /* @version format.todo.portable */ 1 || wire.spaceId !== spaceId) invalid("同步空间不匹配", "scope");
+  if (wire.format !== 1 || wire.spaceId !== spaceId) invalid("同步空间不匹配", "scope");
   const item = object(wire.item) as Row;
   exact(item, itemColumns);
   if (item.id !== id || typeof item.title !== "string" || !item.title.trim() || exceedsCharacters(item.title, 200) ||
@@ -183,6 +183,6 @@ function invalid(message = "待办同步数据不合法", code: Parameters<typeo
 }
 
 export const todoSync: PluginSyncDeclaration = {
-  protocol_version: /* @version sync.protocol */ 1,
-  collections: [{ id: "todo_items", title: "待办与修改历史", schema_version: /* @version sync.collection.todo.todo_items */ 1, requires: [], tracking: todoTracking }],
+  protocol_version: 1,
+  collections: [{ id: "todo_items", title: "待办与修改历史", schema_version: 1, requires: [], tracking: todoTracking }],
 };

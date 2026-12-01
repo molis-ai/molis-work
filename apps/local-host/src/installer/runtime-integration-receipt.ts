@@ -4,7 +4,7 @@ import { isOwnedIntegrationOwner, isSupportedRuntimeId } from "./runtime-integra
 import type { IntegrationReceipt } from "./runtime-integration-contract.js";
 
 const RECEIPT_KEYS = ["schema_version", "owner", "runtime_id", "config_path", "config_entry_fingerprint", "connected_at"] as const;
-const CURRENT = /* @version format.runtime.integration.receipt */ 1;
+const CURRENT = 1;
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 
 /** The current receipt and nothing else: Molis Work's own owner, a Runtime it supports, and exactly the fields it writes. */
@@ -19,7 +19,7 @@ function parseReceipt(value: unknown): IntegrationReceipt {
 
 /** `runtime-integrations/<runtime>.json` (upgrade-chain-design §2.6), verified by the Host's upgrade round under the Home's lock. */
 export const RUNTIME_INTEGRATION_RECEIPT_FILE: VersionedFile<IntegrationReceipt> = {
-  version: /* @version format.runtime.integration.receipt */ 1,
+  version: 1,
   field: "schema_version",
   upgrades: [],
   parse: parseReceipt,

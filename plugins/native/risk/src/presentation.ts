@@ -6,8 +6,8 @@ import { RISK_KIND } from "./identity.js";
 import { riskSeverity, type RiskRecord } from "./model.js";
 import type { RiskStore } from "./store.js";
 
-const values = definePresentationValuesAction("risk.presentation.values", /* @version action.risk.presentation.values */ 1, [RISK_KIND], "风险显示字段", [...RISK_READ]);
-const overview = definePresentationOverviewAction("risk.presentation.overview", /* @version action.risk.presentation.overview */ 1, "风险首页概况", [...RISK_READ]);
+const values = definePresentationValuesAction("risk.presentation.values", 1, [RISK_KIND], "风险显示字段", [...RISK_READ]);
+const overview = definePresentationOverviewAction("risk.presentation.overview", 1, "风险首页概况", [...RISK_READ]);
 export const riskPresentationActions = [values, overview];
 
 /** How a risk shows in rows, cards and the home page (batch 15 presentation): its status on the state ring, its seriousness in words. */

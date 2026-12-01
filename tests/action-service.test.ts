@@ -48,7 +48,7 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
     action: { ...write.definition.action, title: "读取笔记", kind: "query", permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
-  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "测试笔记",
+  const plugin = definePlugin({ manifest: { plugin_id: id, version: "1.0.0", name: "测试笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "notes:write", reason: "保存笔记" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition] },
@@ -383,7 +383,7 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     return row ? { ...JSON.parse(row.binding), revision: row.revision } as ActionSceneBinding : null;
   };
   const configurable = { ...scene, configuration_permissions: ["notes:write"] };
-  const plugin = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: "com.example.configurable", version: "1.0.0", name: "配置位置插件",
+  const plugin = definePlugin({ manifest: { plugin_id: "com.example.configurable", version: "1.0.0", name: "配置位置插件",
     kind: "app", publisher: { publisher_id: "example", signature: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["notes:write", "notes:activate"].map(permission => ({ permission, reason: "配置原业务规则" })), capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, actions: [], action_scenes: [configurable] }, async start() { return { kind: "app", action_scenes: [{ ...configurable,

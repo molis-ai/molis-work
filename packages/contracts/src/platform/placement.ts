@@ -11,10 +11,10 @@ import type { PlacementRelationDeclaration, PlacementRelationRole, PlacementRela
  * store and rules; the system only calls these declared actions, with the person's own authority, in the object's
  * current project, and records the move or copy in its own ledger.
  */
-export const PLACEMENT_MOVE_INPUT_TYPE = /* @version type.molis.placement.move.input "molis.placement.move.input.v{version}" */ "molis.placement.move.input.v1";
-export const PLACEMENT_MOVE_OUTPUT_TYPE = /* @version type.molis.placement.move.output "molis.placement.move.output.v{version}" */ "molis.placement.move.output.v1";
-export const PLACEMENT_COPY_INPUT_TYPE = /* @version type.molis.placement.copy.input "molis.placement.copy.input.v{version}" */ "molis.placement.copy.input.v1";
-export const PLACEMENT_COPY_OUTPUT_TYPE = /* @version type.molis.placement.copy.output "molis.placement.copy.output.v{version}" */ "molis.placement.copy.output.v1";
+export const PLACEMENT_MOVE_INPUT_TYPE = "molis.placement.move.input.v1";
+export const PLACEMENT_MOVE_OUTPUT_TYPE = "molis.placement.move.output.v1";
+export const PLACEMENT_COPY_INPUT_TYPE = "molis.placement.copy.input.v1";
+export const PLACEMENT_COPY_OUTPUT_TYPE = "molis.placement.copy.output.v1";
 /** The personal space is an ordinary project partition with this reserved identity. */
 export const PERSONAL_SPACE_PROJECT_ID = "personal";
 
@@ -65,12 +65,12 @@ export function defineObjectCopyAction(capabilityId: string, version: number, ki
  * (a folder, a Goal, a pinned version) is the plugin's `put` to let go. Export and put are the push's own two action types (`push` in the
  * Manifest, §7.1): batch 111 pushes through the same actions, so a plugin declares each once. Remove is a move's alone.
  */
-export const PUSH_EXPORT_INPUT_TYPE = /* @version type.molis.push.export.input "molis.push.export.input.v{version}" */ "molis.push.export.input.v1";
-export const PUSH_EXPORT_OUTPUT_TYPE = /* @version type.molis.push.export.output "molis.push.export.output.v{version}" */ "molis.push.export.output.v1";
-export const PUSH_PUT_INPUT_TYPE = /* @version type.molis.push.put.input "molis.push.put.input.v{version}" */ "molis.push.put.input.v1";
-export const PUSH_PUT_OUTPUT_TYPE = /* @version type.molis.push.put.output "molis.push.put.output.v{version}" */ "molis.push.put.output.v1";
-export const PLACEMENT_REMOVE_INPUT_TYPE = /* @version type.molis.placement.remove.input "molis.placement.remove.input.v{version}" */ "molis.placement.remove.input.v1";
-export const PLACEMENT_REMOVE_OUTPUT_TYPE = /* @version type.molis.placement.remove.output "molis.placement.remove.output.v{version}" */ "molis.placement.remove.output.v1";
+export const PUSH_EXPORT_INPUT_TYPE = "molis.push.export.input.v1";
+export const PUSH_EXPORT_OUTPUT_TYPE = "molis.push.export.output.v1";
+export const PUSH_PUT_INPUT_TYPE = "molis.push.put.input.v1";
+export const PUSH_PUT_OUTPUT_TYPE = "molis.push.put.output.v1";
+export const PLACEMENT_REMOVE_INPUT_TYPE = "molis.placement.remove.input.v1";
+export const PLACEMENT_REMOVE_OUTPUT_TYPE = "molis.placement.remove.output.v1";
 
 export type PlacementRecord = Record<string, unknown>;
 export interface PlacementExportInput { subject: ActionSubject }
@@ -167,7 +167,7 @@ export function isPlacementRelation(action: { placement_relation?: PlacementRela
  * The type names of a part in the platform's shape (`definePlacementRelationAction`), so placement can tell a part it may call with that
  * shape from a relation kept in another (a background task's `serves`, which the mainline service calls itself).
  */
-export const PLACEMENT_RELATION_TYPE = /* @version type.molis.placement.relation "molis.placement.relation.v{version}" */ "molis.placement.relation.v1";
+export const PLACEMENT_RELATION_TYPE = "molis.placement.relation.v1";
 export const placementRelationType = (role: PlacementRelationRole, side: "input" | "output") => `${PLACEMENT_RELATION_TYPE}.${role}.${side}`;
 export function isPlacementRelationPart(action: { input_type?: string; output_type?: string }, role: PlacementRelationRole): boolean {
   return action.input_type === placementRelationType(role, "input") && action.output_type === placementRelationType(role, "output");

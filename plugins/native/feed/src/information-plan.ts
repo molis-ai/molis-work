@@ -34,7 +34,7 @@ export interface FeedInformationPlan {
  * actions and took Feed's shapes; Feed owns those shapes, so the plan is Feed's. Inbox is read through its public action.
  */
 export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformationPlan> = {
-  capability_id: "feed.information.plan", version: /* @version action.feed.information.plan */ 1, operation: "query", action: {
+  capability_id: "feed.information.plan", version: 1, operation: "query", action: {
     title: "起草信息处理方案", description: "根据当前项目的 Feed 与 Inbox 提出筛选或写作方案；不会执行方案中的操作",
     kind: "query", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],

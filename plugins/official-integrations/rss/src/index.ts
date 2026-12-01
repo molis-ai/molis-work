@@ -16,24 +16,22 @@ export function rssSourcePresentation({ cursor }: SourcePresentationInput): Sour
 }
 
 export const rssIntegrationManifest = {
-  schema_version: /* @version manifest.schema */ 1,
   plugin_id: "io.molis.work.integration.rss",
-  version: /* @version plugin.integration-rss */ "1.0.0",
+  version: "1.0.0",
   name: "RSS",
   name_text: { key: "rss.directory.name" },
   summary: "读取你订阅的公开 RSS 与 Atom 源更新。",
   summary_text: { key: "rss.directory.summary" },
   kind: "integration",
   publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
-  host_api_version: /* @version host.api */ 1,
   source_presentations: ["rss-http"],
   entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
   permissions: [
     { permission: "network:rss", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },
   ],
   capabilities: {
-    provides: [/* @version type.connector.driver.rss "connector.driver.rss.v{version}" */ "connector.driver.rss.v1", /* @version type.signal.adapter.rss "signal.adapter.rss.v{version}" */ "signal.adapter.rss.v1"],
-    consumes: [/* @version type.connector.host "connector.host.v{version}" */ "connector.host.v1", /* @version type.listener.host "listener.host.v{version}" */ "listener.host.v1", /* @version type.signals.command "signals.command.v{version}" */ "signals.command.v1"],
+    provides: ["connector.driver.rss.v1", "signal.adapter.rss.v1"],
+    consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"] } },

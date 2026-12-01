@@ -11,9 +11,9 @@ import { decodePreferenceSetting, encodePreferenceSetting, preferenceSettingSche
 export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", project: "memory.project_preferences" } as const;
 const actions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "memory.preferences.read", version: /* @version action.memory.preferences.read */ 1,
+  read: { capability_id: "memory.preferences.read", version: 1,
     title: "读取记忆偏好", description: "本人查看当前记忆偏好和各层选择", permissions: [MEMORY_CONFIGURE_PERMISSION] },
-  write: { capability_id: "memory.preferences.write", version: /* @version action.memory.preferences.write */ 1,
+  write: { capability_id: "memory.preferences.write", version: 1,
     title: "修改记忆偏好", description: "本人采用或恢复已查看的记忆设置", permissions: [MEMORY_CONFIGURE_PERMISSION] },
 });
 const declaration: SettingsDeclaration = {

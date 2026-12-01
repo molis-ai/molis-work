@@ -5,7 +5,7 @@ import path from "node:path";
 
 /** The desktop reads this file too (`apps/desktop/adapters/tauri/src/web_service.rs`, `read_build_time`): a new version of it changes both. */
 export interface MolisWorkBuildManifest {
-  schema_version: /* @version format.build.manifest */ 1;
+  schema_version: 1;
   source_digest: string;
   created_at: string;
 }
@@ -76,7 +76,7 @@ export async function computeBuildSourceDigest(packageRoot: string): Promise<str
 
 export async function writeMolisWorkBuildManifest(packageRoot: string): Promise<MolisWorkBuildManifest> {
   const manifest: MolisWorkBuildManifest = {
-    schema_version: /* @version format.build.manifest */ 1,
+    schema_version: 1,
     source_digest: await computeBuildSourceDigest(packageRoot),
     created_at: new Date().toISOString(),
   };

@@ -11,7 +11,7 @@ import { RUN_DIRECTORY } from "./host-presence.js";
  * again after a restart. One instant per owner in `run/expired-seen.json`; a missing or unreadable file means nothing was told yet.
  */
 const FILE = "expired-seen.json";
-const SCHEMA_VERSION = /* @version format.home.run.expired-seen */ 1;
+const SCHEMA_VERSION = 1;
 /** Marks are dropped only past this many owners, oldest first: an owner's rows may outlive any age, so a mark is never dropped for age alone. */
 const OWNERS_KEPT = 1_000;
 

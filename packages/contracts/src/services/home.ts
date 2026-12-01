@@ -11,14 +11,14 @@ import type { SandboxSchema } from "../platform/plugin-sandbox.js";
 
 /** The homepage service's public contract (specs/scene-and-page-contract/spec.md §6): the basic homepage, generated page versions, approval, and runtime isolation. */
 export const servicesHomeContract = {
-  contractId: /* @version contract.io.molis.work.service.home "io.molis.work.service.home.v{version}" */ "io.molis.work.service.home.v1",
+  contractId: "io.molis.work.service.home.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.home */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/scene-and-page-contract/spec.md",
 } as const satisfies ContractDescriptor;
 
-export const HOME_PAGE_CONTENT_TYPE = /* @version type.molis.home-page "molis.home-page.v{version}" */ "molis.home-page.v1";
+export const HOME_PAGE_CONTENT_TYPE = "molis.home-page.v1";
 export const HOME_PAGE_SUBJECT_KIND = "home-page" as const;
 export const HOME_PAGE_LIMITS = { files: 64, fileBytes: 1024 * 1024, totalBytes: 4 * 1024 * 1024 } as const;
 export const HOME_PAGE_RETENTION = { maxPagesPerProject: 20, maxVersionsPerPage: 20 } as const;
@@ -218,15 +218,15 @@ export const homePageActions: {
   diff: ActionDefinition<HomePageDiffInput, HomePageDiffResult>;
   readFiles: ActionDefinition<HomePageRef, HomePageFilesResult>;
 } = {
-  read: homeAction("home.read", /* @version action.home.read */ 1, "读取项目主页", "读取首页选择、版本或指定请求的原回执", "query", ["user", "plugin", "agent"], readInput, readResult),
-  saveDraft: homeAction("home.pages.drafts.save", /* @version action.home.pages.drafts.save */ 1, "保存首页草稿", "新建或追加页面草稿版本，保存不改变当前首页", "command", ["user", "agent"], saveInput, saveResult),
-  preview: homeAction("home.pages.preview", /* @version action.home.pages.preview */ 1, "试用首页草稿", "为固定的草稿版本打开只读动作的试用页面", "command", person, inputSchemaFor<HomePagePreviewInput>()(objectSchema({ ...pageRef, include_files: { const: true } }, ["page_id", "version"])),
+  read: homeAction("home.read", 1, "读取项目主页", "读取首页选择、版本或指定请求的原回执", "query", ["user", "plugin", "agent"], readInput, readResult),
+  saveDraft: homeAction("home.pages.drafts.save", 1, "保存首页草稿", "新建或追加页面草稿版本，保存不改变当前首页", "command", ["user", "agent"], saveInput, saveResult),
+  preview: homeAction("home.pages.preview", 1, "试用首页草稿", "为固定的草稿版本打开只读动作的试用页面", "command", person, inputSchemaFor<HomePagePreviewInput>()(objectSchema({ ...pageRef, include_files: { const: true } }, ["page_id", "version"])),
     objectSchema({ page: pageRefSchema, page_session_id: token, loaded: objectSchema({ version: pageVersion, files: fileList(sourceFile) }) }, ["page", "page_session_id"])),
-  adopt: homeAction("home.pages.adopt", /* @version action.home.pages.adopt */ 1, "采用生成首页", "确认固定页面版本与批准的动作，再设为项目主页", "command", person, approveInput, approvalReply("adopt")),
-  restore: homeAction("home.pages.restore", /* @version action.home.pages.restore */ 1, "恢复首页版本", "由本人再次批准后恢复指定页面版本", "command", person, approveInput, approvalReply("restore")),
-  select: homeAction("home.select", /* @version action.home.select */ 1, "切回基础首页", "按所见的选择修订切回项目的基础首页", "command", person, selectInput, selectResult),
-  diff: homeAction("home.pages.diff", /* @version action.home.pages.diff */ 1, "比较首页版本", "比较两个固定版本的文件、入口和动作集合", "query", person, diffInput, diffResult),
-  readFiles: homeAction("home.pages.files.read", /* @version action.home.pages.files.read */ 1, "读取首页版本文件", "读取一个固定版本的文件清单和完整正文", "query", person, pageRefSchema,
+  adopt: homeAction("home.pages.adopt", 1, "采用生成首页", "确认固定页面版本与批准的动作，再设为项目主页", "command", person, approveInput, approvalReply("adopt")),
+  restore: homeAction("home.pages.restore", 1, "恢复首页版本", "由本人再次批准后恢复指定页面版本", "command", person, approveInput, approvalReply("restore")),
+  select: homeAction("home.select", 1, "切回基础首页", "按所见的选择修订切回项目的基础首页", "command", person, selectInput, selectResult),
+  diff: homeAction("home.pages.diff", 1, "比较首页版本", "比较两个固定版本的文件、入口和动作集合", "query", person, diffInput, diffResult),
+  readFiles: homeAction("home.pages.files.read", 1, "读取首页版本文件", "读取一个固定版本的文件清单和完整正文", "query", person, pageRefSchema,
     objectSchema({ version: pageVersion, files: fileList(sourceFile) })),
 };
 

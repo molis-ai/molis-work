@@ -20,7 +20,7 @@ import { CharacterRoles } from "./roles.js";
  * tables (role-service-design §2). Clean Homes start at the current baseline; 1 → 2 only creates the role tables, empty, and is run by
  * the upgrade process, not on open.
  */
-export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: /* @version database.characters_store_baseline */ 1, schema: (`CREATE TABLE character_drafts (
+export const CHARACTERS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: (`CREATE TABLE character_drafts (
   character_id TEXT PRIMARY KEY,
   owner_actor_id TEXT NOT NULL,
   revision INTEGER NOT NULL,

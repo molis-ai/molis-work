@@ -9,8 +9,8 @@ import { ACTION_SUBJECT_SCHEMA } from "./action-subjects.js";
  * overdue lists are not reminders. The Plugin keeps no timer: the Host asks, about once a minute, which reminders fall
  * due in a window. Read from the person's Home, so every reminder of theirs is included, each saying its project.
  */
-export const DUE_REMINDERS_INPUT_TYPE = /* @version type.molis.reminders.window "molis.reminders.window.v{version}" */ "molis.reminders.window.v1";
-export const DUE_REMINDERS_OUTPUT_TYPE = /* @version type.molis.reminders.due "molis.reminders.due.v{version}" */ "molis.reminders.due.v1";
+export const DUE_REMINDERS_INPUT_TYPE = "molis.reminders.window.v1";
+export const DUE_REMINDERS_OUTPUT_TYPE = "molis.reminders.due.v1";
 export interface DueReminderWindow { from: string; to: string }
 export interface DueReminder {
   /** Stable for this occurrence: the same reminder at a new time is a new id (the Host tells each id once). */

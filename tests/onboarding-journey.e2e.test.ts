@@ -217,12 +217,30 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor("document.querySelectorAll('.ob-right .mw-file-group').length === 2");
   assert.equal(await evaluate("document.activeElement?.id"), "cx-browser-text", "typing is not interrupted by the list redrawing");
   await assertLayoutClean(evaluate, "sources, two groups");
+  // BL-onboarding-journey-flaky: a save that failed leaves its line on screen; the person types on, that typing is saved, and then
+  // the press on the group's remove leaves the field. The field's change must not redraw the page under the pressed button.
+  await evaluate(`(() => { const send = window.fetch; let fail = true; window.savedTyping = 0;
+    window.fetch = (url, init) => { if (!String(url).endsWith('/selection')) return send(url, init);
+      if (fail) { fail = false; return Promise.resolve(new Response(JSON.stringify({ error: { code: 'e2e.failed', message: 'e2e' } }), { status: 500, headers: { 'content-type': 'application/json' } })); }
+      return send(url, init).then(response => { window.savedTyping += 1; return response; }); }; })()`);
+  await journey.command("Input.insertText", { text: "接着补一句。" }, journey.sessionId);
+  await waitFor("!!document.querySelector('.cx-error')?.textContent.trim() && document.activeElement?.id === 'cx-browser-text'");
+  await journey.command("Input.insertText", { text: "再补一句。" }, journey.sessionId);
+  // The typing is saved 400 ms later; the field is left only after that, as a person who reads before pressing does.
+  await waitFor("window.savedTyping === 1");
   await click(".ob-right .mw-file-group[data-group=browser] .mw-file-group__x");
   await waitFor("document.querySelectorAll('.ob-right .mw-file-group').length === 1");
+  assert.equal(await evaluate("document.querySelector('.ob-right .mw-file-group')?.dataset.group"), "directory", "only the folder is left");
+  assert.equal(await evaluate("document.getElementById('cx-browser-text')?.value ?? ''"), "", "the removed text is not shown again");
 
   // Confirm the scope: the next step is the model, and the file list is the step behind it.
   await click("[data-action=prepare]");
   await waitFor(`${obView("model")} && !!document.querySelector('[data-action=model-back]')`);
+  // What is taken on is the folder alone: the removed page text is neither chosen nor kept in the saved selection.
+  const journeyId = new URL(await evaluate<string>("location.href")).searchParams.get("journey")!;
+  const taken = withContextJourneys(journey.homeDirectory, store => store.get(journeyId)).sources;
+  assert.deepEqual(taken.filter(s => s.selected).map(s => s.kind), ["directory"]);
+  assert.equal(taken.find(s => s.kind === "browser")?.text, undefined, "the removed page text is not kept");
   assert.equal(await evaluate("(document.querySelector('.ob-right')?.textContent || '').includes('首版功能范围')"), false, "the model step does not list the files");
   await click("[data-action=model-back]");
   await waitFor(obView("preview"));

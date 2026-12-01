@@ -19,9 +19,9 @@ export interface SettingsDeclaration {
   write: Pick<ActionReference, "capability_id" | "version">;
 }
 
-export const SETTINGS_READ_INPUT_TYPE = /* @version type.molis.settings.read.request "molis.settings.read.request.v{version}" */ "molis.settings.read.request.v1";
-export const SETTINGS_WRITE_INPUT_TYPE = /* @version type.molis.settings.write.request "molis.settings.write.request.v{version}" */ "molis.settings.write.request.v1";
-export const SETTINGS_READ_OUTPUT_TYPE = /* @version type.molis.settings.values "molis.settings.values.v{version}" */ "molis.settings.values.v1";
+export const SETTINGS_READ_INPUT_TYPE = "molis.settings.read.request.v1";
+export const SETTINGS_WRITE_INPUT_TYPE = "molis.settings.write.request.v1";
+export const SETTINGS_READ_OUTPUT_TYPE = "molis.settings.values.v1";
 
 export interface SettingsReadInput { keys: string[] }
 

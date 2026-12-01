@@ -28,7 +28,7 @@ function textPackage(publisher = newPublisher(), change?: (manifest: SandboxPack
   const files: PackageFiles = { ...base.files, "agent/role.md": BODY, [METHOD_BODY]: "逐条核对可验证的事实。" };
   files[SANDBOX_PACKAGE_FILES.prompts] = JSON.stringify([{ id: "summary", title: "摘要", purpose: "一句话说明", body: "概括材料。" }]);
   change?.(manifest, files);
-  const payload: PluginPackagePayload = { schema_version: 1, manifest, files: Object.entries({ ...files, "manifest.json": JSON.stringify(manifest) })
+  const payload: PluginPackagePayload = { manifest, files: Object.entries({ ...files, "manifest.json": JSON.stringify(manifest) })
     .filter((row): row is [string, string] => row[1] !== undefined).map(([path, text]) => ({ path, content_base64: Buffer.from(text).toString("base64") })).sort((a, b) => a.path.localeCompare(b.path, "en")) };
   return { publisher, payload };
 }

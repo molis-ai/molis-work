@@ -9,7 +9,7 @@ export const ONBOARDING_STATE_RELATIVE_PATH = path.join("config", "onboarding.js
 
 export type FirstRunJourneyState = "pending" | "completed" | "dismissed";
 
-const ONBOARDING_SCHEMA_VERSION = /* @version format.home.onboarding */ 1;
+const ONBOARDING_SCHEMA_VERSION = 1;
 const ONBOARDING_UPGRADES: readonly VersionedFileStep[] = [];
 
 export interface MolisWorkOnboardingState {

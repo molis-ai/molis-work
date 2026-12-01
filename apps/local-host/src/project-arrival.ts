@@ -19,7 +19,7 @@ interface ProjectArrivalRecord {
   description: string | null;
 }
 
-const PROJECT_ARRIVAL_SCHEMA_VERSION = /* @version format.project.arrival */ 1;
+const PROJECT_ARRIVAL_SCHEMA_VERSION = 1;
 const PROJECT_ARRIVAL_UPGRADES: readonly VersionedFileStep[] = [];
 
 interface ProjectArrivalState {

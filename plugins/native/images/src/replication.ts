@@ -20,7 +20,7 @@ export function imagesCollection(files:PluginOwnerFilesReader,partition:string):
   canUpload(key:string){const {projectId,id}=parsePortableImageKey(key);return context.canUploadProject(projectId)&&local(projectId,id)?.status!=='running';},
   read(key:string){const {projectId,id}=parsePortableImageKey(key),row=local(projectId,id);if(!row)return null;
    if(row.status==='running')throw imagesErrors.sync_busy('图片仍在本机生成');
-   const wire={format:/* @version format.images.portable */ 1,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},record:Object.fromEntries(columns.map(c=>[c,row[c]])),images:(JSON.parse(String(row.images_json)) as GeneratedImage[]).map(image=>readPortableImage(files,image))};return validateImageValue(wire,context.spaceId,projectId,id);
+   const wire={format:1,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},record:Object.fromEntries(columns.map(c=>[c,row[c]])),images:(JSON.parse(String(row.images_json)) as GeneratedImage[]).map(image=>readPortableImage(files,image))};return validateImageValue(wire,context.spaceId,projectId,id);
   },
   apply(key:string,value:unknown){const {projectId,id}=parsePortableImageKey(key),row=local(projectId,id);context.project(projectId);if(row?.status==='running')throw imagesErrors.sync_busy('本机正在生成，暂不能覆盖或删除');
    // A synced generation is never running here, and the device that ran it reported its end: it has no row in this partition's overview.
@@ -36,4 +36,4 @@ export function imagesCollection(files:PluginOwnerFilesReader,partition:string):
  }};
 }
 
-export const imagesSync:PluginSyncDeclaration={protocol_version:/* @version sync.protocol */ 1,collections:[{id:'saved_images',title:'图片与生成历史',schema_version: /* @version sync.collection.images.saved_images */ 1,requires:[],tracking:imagesTracking}]};
+export const imagesSync:PluginSyncDeclaration={protocol_version:1,collections:[{id:'saved_images',title:'图片与生成历史',schema_version: 1,requires:[],tracking:imagesTracking}]};

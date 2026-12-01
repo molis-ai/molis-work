@@ -9,8 +9,8 @@ import { gitErrors } from "./errors.js";
 
 export type { GitOperationResult, GitResultOutcome };
 
-export const GIT_RESULT_TYPE = /* @version type.git.result "git.result.v{version}" */ "git.result.v1";
-export const GIT_RESULT_SCHEMA_VERSION = /* @version type.git.result */ 1;
+export const GIT_RESULT_TYPE = "git.result.v1";
+export const GIT_RESULT_SCHEMA_VERSION = 1;
 
 const GIT_RESULT_OUTCOMES: readonly GitResultOutcome[] = ["succeeded", "failed", "denied", "cancelled", "expired", "reconcile", "conflict"];
 const isRecord = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value);

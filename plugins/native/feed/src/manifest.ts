@@ -26,10 +26,8 @@ export const FEED_PROJECT_PLUGIN_ID = "feed";
  * except `functions:manage` (RAC-1038).
  */
 export const feedManifest: PluginManifest = {
-  schema_version: /* @version manifest.schema */ 1,
-  host_api_version: /* @version host.api */ 1,
   plugin_id: FEED_PLUGIN_ID,
-  version: /* @version product.release */ "0.1.0",
+  version: "0.1.0",
   name: "Feed",
   summary: "订阅来源，读消息，留下值得留的。", summary_text: { key: "feed.directory.summary" },
   kind: "native",
@@ -42,7 +40,7 @@ export const feedManifest: PluginManifest = {
   actions: localizeManifestActions(FEED_ACTIONS, ACTION_TEXT),
   demo_seed: { capability_id: feedDemoSeedAction.capability_id, version: feedDemoSeedAction.version },
   artifacts: { produces: [{ artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID, schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: "捕获的消息", title_text: { key: "feed.artifacts.type-title" }, searchable_fields: ["source_label", "tags"],
-    preview: { capability_id: "feed.artifacts.preview", version: /* @version action.feed.artifacts.preview */ 1 } }], consumes: [] },
+    preview: { capability_id: "feed.artifacts.preview", version: 1 } }], consumes: [] },
   requires: [],
   // Enabling Feed enables Inbox with it, so the attention entries it adds have somewhere to show (V9).
   dependencies: [{ plugin_id: "io.molis.work.inbox", enable_with: true, reason: "Feed 把值得处理的消息放进收件箱", reason_text: { key: "feed.dependency.inbox.reason" } }],
@@ -83,7 +81,7 @@ export const feedManifest: PluginManifest = {
     { route_id: "feed.item.action", method: "POST", path: "/items/:item_id/:action", permission: "feed:write" },
   ],
   // The Home says when a connection changed (never which account); the kept job then looks at each account source again.
-  events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: /* @version event.host.connection.changed */ 1 }] },
+  events: { publishes: [], subscribes: [{ event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1 }] },
   background: { jobs: [feedWakeJob, feedReconcileJob], wakeups: [{ action: { capability_id: WAKE.capability_id, version: WAKE.version }, reason: WAKE.action.title }] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
     help: {

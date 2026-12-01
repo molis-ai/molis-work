@@ -147,7 +147,7 @@ const link = { label: "查看项目说明", href_template: "/projects/{project_i
 /** Read, add and change a project's guidance. The project and who acts come from the call context, never from the input. */
 export const projectGuidanceActions = {
   read: {
-    capability_id: "projects.guidance.read", version: /* @version action.projects.guidance.read */ 1, operation: "query",
+    capability_id: "projects.guidance.read", version: 1, operation: "query",
     action: { title: "读取项目长期说明", description: "读取已确认的长期说明、停用项、完整修订和当前 Runtime Prompt 前缀", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
       input_schema: object({}), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
@@ -155,7 +155,7 @@ export const projectGuidanceActions = {
         virtual_document: text, runtime_prompt_prefix: text }) },
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
-    capability_id: "projects.guidance.add", version: /* @version action.projects.guidance.add */ 1, operation: "command",
+    capability_id: "projects.guidance.add", version: 1, operation: "command",
     action: { title: "新增项目长期说明", description: "先向用户展示精确分类和原文，说明长期保存原因并获得明确同意，再保存说明。同类同文的已有说明直接返回；重试保留相同 idempotency_key",
       kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
@@ -164,7 +164,7 @@ export const projectGuidanceActions = {
       result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
   update: {
-    capability_id: "projects.guidance.update", version: /* @version action.projects.guidance.update */ 1, operation: "command",
+    capability_id: "projects.guidance.update", version: 1, operation: "command",
     action: { title: "修改项目长期说明", description: "用户明确同意精确变更后编辑、停用或恢复说明，保留修订历史。edit 必须提供 kind 和 content；重试保留原幂等键",
       kind: "operation", scope: "project", effect: "write", audiences: ["user", "agent", "mcp", "workflow"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],

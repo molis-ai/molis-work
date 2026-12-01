@@ -15,7 +15,7 @@ const TRUSTED_REPLY_LANGUAGE_PROMPTS = new WeakSet<AgentPromptText>();
 
 /** What a round is told about the language to reply in. */
 export function replyLanguagePrompt(locale: WebLocale): AgentPromptText {
-  const prompt: AgentPromptText = { prompt_id: "reply-language", version: /* @version prompt.reply-language */ 2, body: REPLY_WORDS.get(locale) ?? REPLY_WORDS.get(DEFAULT_WEB_LOCALE)! };
+  const prompt: AgentPromptText = { prompt_id: "reply-language", version: 2, body: REPLY_WORDS.get(locale) ?? REPLY_WORDS.get(DEFAULT_WEB_LOCALE)! };
   TRUSTED_REPLY_LANGUAGE_PROMPTS.add(prompt);
   return prompt;
 }

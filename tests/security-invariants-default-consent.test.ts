@@ -25,7 +25,7 @@ const SIGNATURE = "probe-wordcount";
 const filesSignature = SNAPSHOT_SOURCE.signature;
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[]): PluginDefinition {
-  const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: PROBE, version: "1.0.0", name: "字数", kind: "app",
+  const manifest: PluginManifest = { plugin_id: PROBE, version: "1.0.0", name: "字数", kind: "app",
     publisher: { publisher_id: "molis", signature: SIGNATURE }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "读绑来的快照" }], capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] }, ui: { contributions: [] },

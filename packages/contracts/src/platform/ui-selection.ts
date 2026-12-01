@@ -99,21 +99,21 @@ const view = { type: "object", properties: {
 const person = { scope: "home", audiences: ["user"], subject_kinds: [] } as const;
 const writes = { ...person, kind: "operation", effect: "write", permissions: [APPEARANCE_WRITE_PERMISSION] } as const;
 const undo: ActionDefinition<UiAppearanceUndoInput, UiAppearanceReceipt> = {
-  capability_id: "appearance.selection.undo", version: /* @version action.appearance.selection.undo */ 1, operation: "command",
+  capability_id: "appearance.selection.undo", version: 1, operation: "command",
   action: { ...writes, title: "撤销外观变更", description: "还原本次应用前的外观。之后已有其他变更时请重新选择。",
     input_schema: inputSchemaFor<UiAppearanceUndoInput>()({ type: "object", properties: { expected_revision: positiveRevision, applied_request_id: requestId },
       required: ["expected_revision", "applied_request_id"] }),
     output_schema: receipt },
 };
 const get: ActionDefinition<UiAppearanceGetInput, UiAppearanceView> = {
-  capability_id: "appearance.selection.get", version: /* @version action.appearance.selection.get */ 1, operation: "query",
+  capability_id: "appearance.selection.get", version: 1, operation: "query",
   action: { ...person, kind: "query", effect: "read", permissions: [APPEARANCE_READ_PERMISSION],
     title: "查看当前外观", description: "读取这个 Home 的外观及可选内置方案，也可查看本人的一次应用结果。",
     input_schema: inputSchemaFor<UiAppearanceGetInput>()({ type: "object", properties: { request_id: requestId } }),
     output_schema: view },
 };
 const apply: ActionDefinition<UiAppearanceApplyInput, UiAppearanceReceipt> = {
-  capability_id: "appearance.selection.apply", version: /* @version action.appearance.selection.apply */ 1, operation: "command",
+  capability_id: "appearance.selection.apply", version: 1, operation: "command",
   action: { ...writes, title: "应用外观", description: "应用准确版本的皮肤和字体，或恢复内置外观。",
     input_schema: inputSchemaFor<UiAppearanceApplyInput>()({ type: "object", properties: { expected_revision: revision, request_id: requestId, choice },
       required: ["expected_revision", "request_id", "choice"] }),

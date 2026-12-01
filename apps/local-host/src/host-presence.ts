@@ -13,7 +13,7 @@ import { repeatingFailure } from "./host-log.js";
 export const RUN_DIRECTORY = "run";
 export const RUN_HOME_STORE = { path: RUN_DIRECTORY } as const;
 const PRESENCE_FILE = "presence.json";
-const PRESENCE_SCHEMA_VERSION = /* @version format.home.run.presence */ 1;
+const PRESENCE_SCHEMA_VERSION = 1;
 /** How often the Host says it is alive; a heartbeat that comes more than `SLEEP_AFTER_MS` after the last means the computer slept. */
 export const PRESENCE_HEARTBEAT_MS = 60_000;
 export const PRESENCE_SLEEP_AFTER_MS = 3 * 60_000;

@@ -93,7 +93,7 @@ function capture(input:ProjectCopyPreviewInput){
  }
  input.authorize();
  const ordered=[...entries.values()].sort((a,b)=>compareCodeUnits(JSON.stringify([a.ownerId,a.asset.key]),JSON.stringify([b.ownerId,b.asset.key]))),refs=[...dependencies.values()].sort((a,b)=>compareCodeUnits(referenceKey(a),referenceKey(b))),blocked=[...blockers.values()].sort((a,b)=>compareCodeUnits(referenceKey(a.reference),referenceKey(b.reference)));
- const fingerprint=createHash('sha256').update(canonical({format:/* @version format.placement.copy-preview */ 1,sourceSpaceId:input.sourceSpaceId,projects,owners:[...byOwner.values()].map(s=>({id:s.ownerId,kinds:[...s.owner.kinds].sort()})).sort((a,b)=>compareCodeUnits(a.id,b.id)),entries:ordered,dependencies:refs,blockers:blocked})).digest('hex');
+ const fingerprint=createHash('sha256').update(canonical({format:1,sourceSpaceId:input.sourceSpaceId,projects,owners:[...byOwner.values()].map(s=>({id:s.ownerId,kinds:[...s.owner.kinds].sort()})).sort((a,b)=>compareCodeUnits(a.id,b.id)),entries:ordered,dependencies:refs,blockers:blocked})).digest('hex');
  return {entries:ordered,view:{sourceSpaceId:input.sourceSpaceId,fingerprint,projectIds:projects,assetCount:ordered.length,savedBytes,dependencies:refs,blockers:blocked}};
 }
 

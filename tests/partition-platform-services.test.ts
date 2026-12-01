@@ -472,8 +472,6 @@ test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk
 
 test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overview_projection.title_text, market, dependencies and push", () => {
   const base = (extra: Record<string, unknown> = {}) => ({
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: TODO_PLUGIN,
     version: "1.0.0",
     name: "Sample Todo",
@@ -612,7 +610,7 @@ function evidenceProbe() {
       permissions: [...permissions], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" } } });
   // A command declaring `evidence:collect`, a query declaring it, and a command declaring something else (S-98's two refusals).
   const actions = { command: action("command"), query: action("query", "query"), undeclared: action("undeclared", "command", ["storage:private"]) };
-  const manifest: PluginManifest = { schema_version: 1, host_api_version: 1, plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
+  const manifest: PluginManifest = { plugin_id: EVIDENCE_PROBE, version: "1.0.0", name: "evidenceprobe", kind: "app",
     publisher: { publisher_id: "example", signature: "example-evidenceprobe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", "evidence:collect"].map(permission => ({ permission, reason: "Evidence probe" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: Object.values(actions) };

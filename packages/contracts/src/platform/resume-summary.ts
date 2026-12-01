@@ -7,8 +7,8 @@ import type { ActionDefinition } from "./actions.js";
  * answer it; the project connection tool gathers every one in the project and shows them by plugin. It is not an overview of the
  * project and derives no lifecycle facts: each plugin says, from its own records, what it would look at first and what comes next.
  */
-export const RESUME_SUMMARY_INPUT_TYPE = /* @version type.molis.resume-summary.query "molis.resume-summary.query.v{version}" */ "molis.resume-summary.query.v1";
-export const RESUME_SUMMARY_OUTPUT_TYPE = /* @version type.molis.resume-summary.view "molis.resume-summary.view.v{version}" */ "molis.resume-summary.view.v1";
+export const RESUME_SUMMARY_INPUT_TYPE = "molis.resume-summary.query.v1";
+export const RESUME_SUMMARY_OUTPUT_TYPE = "molis.resume-summary.view.v1";
 
 /** One of the plugin's objects, as the summary names it. `open` has the shape of a subject context's `open`. */
 export interface ResumeItem {

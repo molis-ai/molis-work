@@ -51,7 +51,7 @@ const commandFile = { oneOf: [
 
 /** The person's own commands on this computer, read by the Host from `~/.molis/commands` and `~/.claude/commands`; only `.md` files, no links. */
 export const personalPromptCommandsCapability = {
-  capability_id: "commands.personal.list", version: /* @version action.commands.personal.list */ 1, operation: "query",
+  capability_id: "commands.personal.list", version: 1, operation: "query",
   action: { title: "我的命令", description: "列出这台电脑上你自己的命令（家目录下 .molis/commands 与 .claude/commands 里的 .md）；只读，命令只是一段提示文字，不带任何权限",
     kind: "query", scope: "project", audiences: ["plugin"], permissions: [PROMPT_COMMANDS_READ_PERMISSION], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
@@ -60,7 +60,7 @@ export const personalPromptCommandsCapability = {
 
 /** The project's commands in one of its folders, read by the Host in one call; a folder that is not the current project's is refused. */
 export const projectPromptCommandsCapability = {
-  capability_id: "commands.project.list", version: /* @version action.commands.project.list */ 1, operation: "query",
+  capability_id: "commands.project.list", version: 1, operation: "query",
   action: { title: "项目的命令", description: "列出项目某个已关联工作目录里的命令（.molis/commands 与 .claude/commands 里的 .md）；只读，命令只是一段提示文字，不带任何权限",
     kind: "query", scope: "project", audiences: ["plugin"], permissions: ["workspace:read"], subject_kinds: ["workspace"],
     input_schema: { type: "object", required: ["workspace_id"], properties: { workspace_id: { type: "string", minLength: 1, title: "工作目录" } } },

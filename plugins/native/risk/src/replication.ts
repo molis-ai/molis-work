@@ -13,8 +13,8 @@ const tracking: PluginSyncCollectionDefinition["tracking"] = [{ table: "risk_ite
   key: [{ scope: "projectId" }, { literal: "risk" }, { column: "risk_id" }],
   revision: { table: "risk_editor_versions", key: [{ column: "risk_id", rowColumn: "risk_id" }], column: "revision", rowColumn: "revision" } }];
 
-export const riskSync: PluginSyncDeclaration = { protocol_version: /* @version sync.protocol */ 1, collections: [
-  { id: collection, title: "项目风险", schema_version: /* @version sync.collection.risk.risks */ 1, requires: [], tracking },
+export const riskSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
+  { id: collection, title: "项目风险", schema_version: 1, requires: [], tracking },
 ] };
 
 function requireValue(value: unknown): asserts value {

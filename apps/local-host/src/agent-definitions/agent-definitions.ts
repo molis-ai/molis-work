@@ -31,7 +31,7 @@ export const AGENT_DEFINITIONS_STORE = "agent-definitions";
 export const PROMPT_USES_KEPT = 200;
 
 /** The current schema covers prompt definitions, Skill settings and activity, and the prompt override sync journal. */
-export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: /* @version database.agent_definitions_baseline */ 1, schema: `
+export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE prompt_overrides (
   key TEXT PRIMARY KEY, revision INTEGER NOT NULL, base_version INTEGER NOT NULL, body TEXT NOT NULL, updated_at TEXT NOT NULL, actor_id TEXT NOT NULL, default_ref TEXT
 );
@@ -231,7 +231,7 @@ export class AgentDefinitions {
   recordSignedUse(material: SignedAgentMaterial, caller: string): void {
     const ref = material.default_ref;
     this.uses.record({ key: keyOf(ref.source.plugin_id, sandboxPromptId(ref.entry_id)), source_ref: ref,
-      version: /* @version format.sandbox.agent-prompt */ 1, user_revision: material.user_revision, caller, at: this.now().toISOString() });
+      version: 1, user_revision: material.user_revision, caller, at: this.now().toISOString() });
   }
 
   roles(): AgentRoleView[] {

@@ -34,7 +34,7 @@ export const webSearchErrors = defineErrorCodes("connector.web_search", {
 
 const builtin: WebSearchSourceView = { source_id: WEB_SEARCH_BUILTIN_SOURCE, kind: "builtin", title: "AnySearch", state: "ready", is_default: false };
 /** The one search's in-memory evidence tables (the same opaque-blob tables research keeps); nothing is written to the Home. */
-const SEARCH_RUN_BASELINE: SqliteBaseline = { version: /* @version database.web_search_run_baseline */ 1, schema: LOCAL_OPAQUE_BLOB_SCHEMA_SQL };
+const SEARCH_RUN_BASELINE: SqliteBaseline = { version: 1, schema: LOCAL_OPAQUE_BLOB_SCHEMA_SQL };
 
 /** The services that declare a web search, with their titles as the directory gives them in the reader's language. */
 async function searchServices(home: string): Promise<Map<string, string>> {
@@ -184,7 +184,7 @@ async function anySearch(home: string, query: string, count: number, call: { sig
     const selectors = [{ kind: "provider" as const, value: "anysearch" }, { kind: "channel" as const, value: "web" as const },
       { kind: "source_definition" as const, namespace: "app" as const, value: "anysearch" }];
     const result = await runtime.intelligenceCollect.executeExact({
-      schema: /* @version type.search-intent "search-intent-v{version}" */ "search-intent-v1", operationId: crypto.randomUUID(), goal: "按人的问题做一次公开网页搜索",
+      schema: "search-intent-v1", operationId: crypto.randomUUID(), goal: "按人的问题做一次公开网页搜索",
       taskProfile: "market_opportunity_research", mode: "exact", input: { kind: "query", query: query.slice(0, 2000) }, sourcePolicy: { required: selectors, allowed: selectors },
       budget: { maxProviderCalls: 1, maxFetchExtractCalls: count, maxModelInputTokens: 0, maxModelOutputTokens: 0, maxMaterials: count, maxBytes: 1_048_576, maxConcurrency: 1, deadlineMs: 30_000 },
       partialPolicy: "allow_partial", resultProfile: "materials_v1",

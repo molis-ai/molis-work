@@ -5,7 +5,7 @@ import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
 import type { SkillWorkshop } from "./skill-workshop.js";
 
 /** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
-const skillsKitReport = defineKitReportAction("skills.kit.report", /* @version action.skills.kit.report */ 1, "技能的能力包条目", [SKILLS_READ_PERMISSION]);
+const skillsKitReport = defineKitReportAction("skills.kit.report", 1, "技能的能力包条目", [SKILLS_READ_PERMISSION]);
 
 /** Drafts, known answers, replays, versions and copies (batch 42); adopting a draft is the install provider's, as saving was. */
 const { adopt: _adopt, ...workshopActions } = skillDraftActions;

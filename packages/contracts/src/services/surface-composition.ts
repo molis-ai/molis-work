@@ -15,9 +15,9 @@ import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/con
 
 /** The composition service's public contract (specs/shared-sources-and-surfaces §6): the two actions are declared, the provider registers them with batch 15's service. */
 export const servicesSurfaceCompositionContract = {
-  contractId: /* @version contract.io.molis.work.service.surface-composition "io.molis.work.service.surface-composition.v{version}" */ "io.molis.work.service.surface-composition.v1",
+  contractId: "io.molis.work.service.surface-composition.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.surface-composition */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/shared-sources-and-surfaces/spec.md",
 } as const satisfies ContractDescriptor;
@@ -282,7 +282,7 @@ export const surfaceCompositionActions = {
   /** Deterministic in the first slice: no model is called. Concurrent because it waits for each owner's values action. */
   compose: {
     capability_id: "surfaces.compose",
-    version: /* @version action.surfaces.compose */ 1,
+    version: 1,
     operation: "query",
     action: { title: "组合操作面", description: "按调用方、位置和对象排出该显示哪些东西、各用什么形态、显示哪些字段、带哪些操作；不含对象字段的值或预备输入（首页上插件在概况里交的开头几句话照原样带上）；不调用模型",
       kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
@@ -291,7 +291,7 @@ export const surfaceCompositionActions = {
   /** The person's own layout, so only the person corrects it. Committed from the corrections revision the description gave. */
   correct: {
     capability_id: "surfaces.correct",
-    version: /* @version action.surfaces.correct */ 1,
+    version: 1,
     operation: "command",
     action: { title: "纠正操作面", description: "记住你在这个位置换的形态、移走或固定的东西，下次先照这个排；只影响你自己",
       kind: "operation", scope: "project", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],

@@ -136,7 +136,7 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   const id = "com.example.quality-source", permission = "quality:read";
   const entries = defineSearchEntriesAction("quality.entries", 1, [{ kind: "quality_piece", title: "资料", surface: "quality" }], "资料", [permission]);
   const reader = defineSubjectContextAction("quality.read", 1, "quality_piece", "资料", [permission]);
-  const definition = definePlugin({ manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "来源探针", kind: "app",
+  const definition = definePlugin({ manifest: { plugin_id: id, version: "1.0.0", name: "来源探针", kind: "app",
     publisher: { publisher_id: "example", signature: "quality-source" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [

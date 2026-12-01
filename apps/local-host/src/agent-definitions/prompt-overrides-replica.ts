@@ -4,7 +4,7 @@ import { personalConfigRecord, personalConfigJournal, personalConfigReplica, typ
 import type { AgentDefinitions } from './agent-definitions.js';
 
 const namespace = 'personal_prompt_overrides';
-const formatVersion = /* @version format.agent-definitions.prompt-overrides */ 1;
+const formatVersion = 1;
 export const promptConfigJournal = personalConfigJournal(namespace, 'prompt_overrides', row => `${row}.key`);
 const invalid = () => new ActionError('actions.input_invalid', '提示词改写的同步内容无效');
 

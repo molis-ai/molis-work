@@ -15,7 +15,7 @@ import { homeIdentity, INSTALLED_PLUGIN_UPGRADE_FILE, isInstalledPluginUpgradeRu
 import { INSTALLED_LIBRARIES_HOME_STORE, checkInstalledLibraryEdition, installedHomeLibraryName, installedLibrarySnapshots, matchesScopedLibrary } from "./installed-plugin-libraries.js";
 import { SandboxPackageStore, sandboxEditionKey } from "./sandbox-package-store.js";
 
-const VERSION = /* @version format.home.upgrade.installed_plugin */ 1;
+const VERSION = 1;
 const SHA256 = /^[a-f0-9]{64}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const RUN_PREFIX = "installed-plugin-";

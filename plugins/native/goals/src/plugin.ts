@@ -29,7 +29,7 @@ import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
 
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: /* @version action.artifacts.read */ 1 } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
 /** The platform's materials service: a reference read back (head), and what fixed versions stand for. */
 const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, version: materialsActions.read.version, provider_id: MATERIALS_PROVIDER_ID } as const;
 const READ_PINNED = { capability_id: materialsActions.pinned.capability_id, version: materialsActions.pinned.version } as const;

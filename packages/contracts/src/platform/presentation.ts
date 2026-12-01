@@ -30,8 +30,8 @@ export type PresentationHeldIn = "project" | "personal";
 
 // ---- values: what the owner gives, each time it is asked ------------------------------------------------------------------------
 
-export const PRESENTATION_VALUES_INPUT_TYPE = /* @version type.molis.presentation.values.request "molis.presentation.values.request.v{version}" */ "molis.presentation.values.request.v1";
-export const PRESENTATION_VALUES_OUTPUT_TYPE = /* @version type.molis.presentation.values "molis.presentation.values.v{version}" */ "molis.presentation.values.v1";
+export const PRESENTATION_VALUES_INPUT_TYPE = "molis.presentation.values.request.v1";
+export const PRESENTATION_VALUES_OUTPUT_TYPE = "molis.presentation.values.v1";
 
 /**
  * `forbidden`: the caller may not read it now; `deleted`: it is gone; `stale`: the owner cannot read it this moment and gives the last
@@ -93,7 +93,7 @@ export function bindPresentationValuesHandler(definition: ActionDefinition<Prese
 
 // ---- overview: the plugin as a whole --------------------------------------------------------------------------------------------
 
-export const PRESENTATION_OVERVIEW_OUTPUT_TYPE = /* @version type.molis.presentation.overview "molis.presentation.overview.v{version}" */ "molis.presentation.overview.v1";
+export const PRESENTATION_OVERVIEW_OUTPUT_TYPE = "molis.presentation.overview.v1";
 
 /** `summary` has no owner: the service binds the action's provider from the directory. `start` picks among the declaration's `start`. */
 export interface PresentationOverview {

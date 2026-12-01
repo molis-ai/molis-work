@@ -677,7 +677,9 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     // The name is kept by input. Redrawing here after an error would replace the form before it can submit again.
     if(!(el instanceof HTMLElement)||!app.contains(el)||el.id==='cx-blank-name')return;
     // Only what changes the selection is saved; leaving the name field, say, must not touch it (a journey already read refuses).
-    let changed=false;
+    // Redraw for this change or its own failure only. An earlier failure still on screen must not redraw here: a field's
+    // change fires as the press that leaves it lands, and a redraw then replaces the pressed button, so its click never comes.
+    let changed=false, failed=false;
     try {
       if(el.dataset.draftsTaker!==undefined){draftsPicked=el.dataset.draftsTaker;void save();return;}if(el.dataset.documentsTaker!==undefined){documentsPicked=el.dataset.documentsTaker;return;}if(el.dataset.take!==undefined){takePicked=el.checked?el.dataset.take:'';document.querySelectorAll('[data-take]').forEach(box=>{if(box!==el)box.checked=false;});return;}if(el.dataset.draft){if(el.checked)draftPicked.add(el.dataset.draft);else draftPicked.delete(el.dataset.draft);render();return;}
       if(el.id==='cx-project-title'||el.id==='cx-summary-editor'){preserveEdits();await saveDraft();return;}
@@ -691,7 +693,7 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
         s.excluded=[...excluded];changed=true;
       } else if(el.dataset.upload){ await acceptUpload(el); changed=true; }
       if(changed)await save();
-    }catch(e){error=keepFailure(e);}finally{busy=false;counting=null;if(changed||error)render(el.id);}
+    }catch(e){error=keepFailure(e);failed=true;}finally{busy=false;counting=null;if(changed||failed)render(el.id);}
   });
   root.addEventListener('invalid',showMissingBlankName,true);
   root.addEventListener('submit',submitBlankName);

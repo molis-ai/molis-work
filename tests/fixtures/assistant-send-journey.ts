@@ -2,14 +2,15 @@ import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser } from "./goal-browser.js";
-import { issueModel } from "./issue-model.js";
+import { issueModel, type IssueModelBehavior } from "./issue-model.js";
 import { CURRENT_WORK, OPEN_DETAILS } from "./assistant-current-work.js";
 
 export type SendBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
-export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"]) {
+/** `behavior`: the model's script, kept by reference, so a test may hold later Assistant calls (`behavior.held`) after its setup has run. */
+export async function sendBrowser(t: TestContext, modelAvailable = true, projectPlugins: readonly string[] = ["pages"], behavior: IssueModelBehavior = {}) {
   let model!: Awaited<ReturnType<typeof issueModel>> | null;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
-    prepareHome: async homeDirectory => { model = modelAvailable ? await issueModel(t, homeDirectory, { replyText: "收到本次发送。" }) : null; },
+    prepareHome: async homeDirectory => { model = modelAvailable ? await issueModel(t, homeDirectory, Object.assign(behavior, { replyText: behavior.replyText ?? "收到本次发送。" })) : null; },
     // Results here are Pages documents; since batch 107 a project shows Pages only when it turned it on (and Todo, since batch 108).
     projectPlugins,
   });

@@ -220,9 +220,9 @@ export class ContinuityService {
       validate();
       const providerPluginId = bound.roles["states.read"]?.plugin_id;
       const sections = items.length && providerPluginId
-        ? [{ plugin_id: providerPluginId, section_id: "work_progress", schema_version: /* @version format.asset.bundle */ 1, title: "工作进展接续摘要", items }]
+        ? [{ plugin_id: providerPluginId, section_id: "work_progress", schema_version: 1, title: "工作进展接续摘要", items }]
         : [];
-      return {format:"molis-work-assets",version:/* @version format.asset.bundle */1,source_project_id:projectId,title:scope.title,sections,
+      return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections,
         artifacts:artifacts.map(a => ({artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
           owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,plugin_version:a.producer_plugin_version,binding_signature:a.producer_binding_signature},
           content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${encodeURIComponent(a.artifact_id)}/${a.version}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},

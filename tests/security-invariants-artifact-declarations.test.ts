@@ -32,7 +32,7 @@ const PRODUCER = "com.example.notes", OTHER = "com.example.other";
 /** An installed app Plugin of another publisher, declaring `types` and link `kinds`. */
 function plugin(id: string, version: string, types: string[], kinds: string[] = []): PluginDefinition {
   const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
-  return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version, name: id, kind: "app",
+  return { manifest: { plugin_id: id, version, name: id, kind: "app",
     publisher: { publisher_id: "example", signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
     artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [],

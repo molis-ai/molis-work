@@ -22,7 +22,7 @@ import { activationPartition } from "./activation-partition.js";
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-const ATTACHMENTS_BASELINE: SqliteBaseline = { version: /* @version database.conversation_attachments_baseline */ 1, schema: `
+const ATTACHMENTS_BASELINE: SqliteBaseline = { version: 1, schema: `
   CREATE TABLE attachments (
     plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
     title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,

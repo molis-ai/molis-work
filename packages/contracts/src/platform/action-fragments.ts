@@ -9,8 +9,8 @@ import type { SurfacePlace } from "../services/contextual.js";
  * statically (so a judgment can only pick among declared keys) and prepares each one's complete input on request.
  * Preparing never writes; the chosen action runs only when the person clicks it.
  */
-export const FRAGMENT_OFFERS_INPUT_TYPE = /* @version type.molis.fragment-offers.input "molis.fragment-offers.input.v{version}" */ "molis.fragment-offers.input.v1";
-export const FRAGMENT_OFFERS_OUTPUT_TYPE = /* @version type.molis.fragment-offers.output "molis.fragment-offers.output.v{version}" */ "molis.fragment-offers.output.v1";
+export const FRAGMENT_OFFERS_INPUT_TYPE = "molis.fragment-offers.input.v1";
+export const FRAGMENT_OFFERS_OUTPUT_TYPE = "molis.fragment-offers.output.v1";
 
 /**
  * Declared in `subject_kinds` by a fragment offers query whose choices fit a fragment of any object (search it, note

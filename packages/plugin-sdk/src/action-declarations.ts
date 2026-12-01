@@ -310,7 +310,7 @@ function workflowContentProblems(key: string, version: unknown, operation: unkno
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
-    || w.protocol !== /* @version protocol.workflow-content */ 1 || !["list", "read", "receive", "create"].includes(String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
+    || w.protocol !== 1 || !["list", "read", "receive", "create"].includes(String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
     return [`能力 ${key} 的工作流内容合同无效`];
   }
   const role = w.role as WorkflowContentStation["role"];
@@ -356,13 +356,13 @@ function sceneProblems(s: unknown, seen: Set<string>, ruleKeys: Set<string>): st
 function sceneContractProblems(s: Record<string, unknown>): string[] {
   const problems: string[] = [];
   if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`消费场景 ${s.scene_id} 的事件合同无效`);
-  if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== /* @version type.molis.behavior-recommendation "molis.behavior-recommendation.v{version}" */ "molis.behavior-recommendation.v1")) {
+  if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== "molis.behavior-recommendation.v1")) {
     problems.push(`消费场景 ${s.scene_id} 的推荐来源合同无效`);
   }
   if (s.recommendation_labels !== undefined) {
     const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
     const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
-    if (!isRecord(s.recommendation_labels) || s.result_type !== /* @version type.molis.behavior-recommendation "molis.behavior-recommendation.v{version}" */ "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
+    if (!isRecord(s.recommendation_labels) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
       || Object.entries(s.recommendation_labels).some(([label, value]) => !keys.includes(label) || !isText(value))) {
       problems.push(`消费场景 ${s.scene_id} 的推荐名称必须对应结果合同中的选项`);
     }

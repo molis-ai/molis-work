@@ -4,8 +4,8 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 
-const FOLDER_READ: ActionReference = { capability_id: "projects.workspace.files.read", version: /* @version action.projects.workspace.files.read */ 1 };
-const MATERIALS_OPEN: ActionReference = { capability_id: "materials.open", version: /* @version action.materials.open */ 1 };
+const FOLDER_READ: ActionReference = { capability_id: "projects.workspace.files.read", version: 1 };
+const MATERIALS_OPEN: ActionReference = { capability_id: "materials.open", version: 1 };
 
 type Entry = Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number];
 

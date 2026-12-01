@@ -16,8 +16,8 @@ export const MEMORY_SESSION_SCENE_SCHEMA = { anyOf: [{ const: "assistant" }, { t
 export const isMemorySessionScene = (value: unknown): value is MemoryScene => value === "assistant" || isPluginSceneName(value);
 
 /** Typed action-role protocol for reading a plugin session's runtime binding (`memory-session-binding`, PEQ-09). */
-export const MEMORY_SESSION_BINDING_INPUT_TYPE = /* @version type.molis.memory.session-binding.request "molis.memory.session-binding.v{version}.request" */ "molis.memory.session-binding.v1.request";
-export const MEMORY_SESSION_BINDING_OUTPUT_TYPE = /* @version type.molis.memory.session-binding.result "molis.memory.session-binding.v{version}.result" */ "molis.memory.session-binding.v1.result";
+export const MEMORY_SESSION_BINDING_INPUT_TYPE = "molis.memory.session-binding.v1.request";
+export const MEMORY_SESSION_BINDING_OUTPUT_TYPE = "molis.memory.session-binding.v1.result";
 
 export function isMemorySessionBindingAction(view: {
   readonly operation: string;

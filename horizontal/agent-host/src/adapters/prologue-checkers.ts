@@ -14,8 +14,8 @@ import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-own
  * that registered the wait: its own check (its plugin instance, its Character), its actions through the action service,
  * its directory. What the round could not do now is refused, and the SDK stops looking and holds the step for a person.
  */
-export const ACTION_QUERY_CHECKER = { id: "molis.action-query", version: /* @version checker.molis.action-query "{version}" */ "1" } as const;
-const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: /* @version checker.molis.file-present "{version}" */ "1" } as const;
+export const ACTION_QUERY_CHECKER = { id: "molis.action-query", version: "1" } as const;
+const FILE_PRESENT_CHECKER = { id: "molis.file-present", version: "1" } as const;
 
 const REFUSED = agentErrors.collaboration_check_refused("").code;
 const NOT_READ = agentErrors.collaboration_check_not_read("").code;

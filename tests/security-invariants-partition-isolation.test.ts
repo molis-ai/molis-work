@@ -161,7 +161,7 @@ test("UPP-21 a use waiting for an instance that is stopped while it starts gets 
 
 function partitionNotes(): PluginDefinition {
   return {
-    manifest: { schema_version: 1, host_api_version: 1, plugin_id: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
+    manifest: { plugin_id: PLUGIN, version: "1.0.0", name: "Partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: "partition-notes" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
@@ -689,7 +689,7 @@ function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): Plugi
   const action = (operation: string) => ({ capability_id: `${SIGNED}.settings.${operation}`, version: 1, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: action("write") });
   return {
-    manifest: { schema_version: 1, host_api_version: 1, plugin_id: SIGNED, version, name: "Signed partition notes", kind: "app",
+    manifest: { plugin_id: SIGNED, version, name: "Signed partition notes", kind: "app",
       publisher: { publisher_id: "example", signature: SIGNED_KEY }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
@@ -933,7 +933,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   };
   const projDef: PluginDefinition = {
     manifest: {
-      schema_version: 1, host_api_version: 1, plugin_id: "com.example.pitems", version: "1.0.0", name: "PItems", kind: "app",
+      plugin_id: "com.example.pitems", version: "1.0.0", name: "PItems", kind: "app",
       publisher: { publisher_id: "example", signature: "pitems-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [
         { permission: "storage:private", reason: "private" },
@@ -991,7 +991,7 @@ test("UPP-06 S-82 S-147 per-partition plugin declaring settings_entries starts i
     });
     return {
       manifest: {
-        schema_version: 1, host_api_version: 1, kind: "app", plugin_id: pluginId, name: pluginId, version,
+        kind: "app", plugin_id: pluginId, name: pluginId, version,
         publisher: { publisher_id: "example", signature: `sig-${pluginId}` },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
         permissions: [
@@ -1255,7 +1255,7 @@ test("UPP-34 V11 AP-03 AP-17 AP-06 AP-10 AP-11 Host partitionChanged arms synced
   const thirdPartyDecl: PartitionPluginDatabaseDeclaration = { store_name: "dormant-tasks", version: 1, schema: `CREATE TABLE items (id TEXT PRIMARY KEY);\n${OVERVIEW_TABLE_SQL}`,
     read_permission: "dormant:read", write_permission: "dormant:write" };
   const thirdPartyManifest: PluginManifest = {
-    schema_version: 1, host_api_version: 1, plugin_id: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
+    plugin_id: thirdPartyId, version: "1.0.0", name: "Dormant Tasks", kind: "app",
     publisher: { publisher_id: "third", signature: "third-sig" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [{ permission: "storage:private", reason: "db" }, { permission: "dormant:read", reason: "r" }, { permission: "dormant:write", reason: "w" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

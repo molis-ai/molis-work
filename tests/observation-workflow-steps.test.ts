@@ -15,7 +15,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 
 const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", version: 1, operation: "command", action: { title: "建工单", description: "A workflow step target",
   kind: "operation", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"], additionalProperties: false },
+  input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
 
 test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one run, each in the call that made it and joined to the action it ran", { timeout: 120_000 }, async t => {

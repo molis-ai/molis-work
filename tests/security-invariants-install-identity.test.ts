@@ -173,7 +173,7 @@ test("RAC-394 RAC-399 S-75 identity refusals precede consents and retained or di
 function actionable(id: string, signature: string, calls: string[]) {
   const action: ActionDefinition<Record<string, never>, string> = { capability_id: `${id}.read`, version: 1, operation: "query",
     action: { title: "Read identity", description: "Read the running installation", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+      input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const plugin: PluginDefinition = { manifest: { ...manifest(id, signature), actions: [action] },
     async start() { calls.push(`start:${id}`); return { kind: "app", actions: [{ ...action, handle: () => { calls.push(`handle:${id}`); return id; } }] }; } };
   return { plugin, action };

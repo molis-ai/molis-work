@@ -52,13 +52,11 @@ test("Pages 导入预览只转换，选择的文档才落库并可重开编辑",
     assert.equal(store.list().length, 0);
     const chosen = prepared.documents[1];
     const expectedBody = JSON.parse(JSON.stringify(chosen.body));
-    await assert.rejects(post(store, "/api/pages/import", {
-      files: FILES, selected_keys: [chosen.key], request_id: randomUUID(), folder_id: folder.id,
-      body: bodyOf("客户端伪造正文不应落库"),
-    }), { code: "actions.input_invalid" });
     assert.equal(store.list().length, 0);
+    // A body the client writes beside the files is dropped (W1-b): the document is read from the file, never from the request.
     const result = await post(store, "/api/pages/import", {
       files: FILES, selected_keys: [chosen.key], request_id: randomUUID(), folder_id: folder.id,
+      body: bodyOf("客户端伪造正文不应落库"),
     });
     assert.equal(result?.status, 200);
     const documents = (result.body as { documents: PagesRecord[] }).documents;

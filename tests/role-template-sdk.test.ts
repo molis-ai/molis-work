@@ -119,7 +119,7 @@ test("the shared sandbox validators bound JSON and use the caller's error adapte
   const fail: SandboxSchemaFailure = (kind, reason) => assert.fail(`${kind} ${reason}`);
   const schema: unknown = {
     type: "object", properties: { choices: { type: "array", maxItems: 1, items: { type: "integer" } } },
-    required: ["choices"], additionalProperties: false,
+    required: ["choices"],
   };
   assertSandboxSchema(schema, fail);
   assertSandboxJson({ choices: [2] }, fail);

@@ -47,7 +47,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   const declared = [...(options.terminal === false ? [] : [TERMINAL]), ...(options.ownerFiles ? [files.read, files.write] : [])];
   const define = (where: Where, suffix: string, operation: "command" | "query", audiences: ActionDefinition["action"]["audiences"], permissions: string[]): ActionDefinition =>
     ({ capability_id: `${name}.${where}-${suffix}`, version: 1, operation, action: { title: `${where} ${suffix}`, description: "启动终端探针", kind: operation === "query" ? "query" : "operation",
-      scope: where, audiences, permissions, ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), subject_kinds: [], input_schema: { type: "object", additionalProperties: false } } });
+      scope: where, audiences, permissions, ...(operation === "command" ? { scheduling: "concurrent" as const } : {}), subject_kinds: [], input_schema: { type: "object" } } });
   const actionsOf = (where: Where) => ({ run: define(where, "run", "command", ["user"], declared), undeclared: define(where, "undeclared", "command", ["user"], []),
     query: define(where, "query", "query", ["user"], declared), others: define(where, "others", "command", ["agent", "workflow", "mcp", "plugin"], declared) });
   const actions = Object.fromEntries(halves.map(where => [where, actionsOf(where)])) as Record<Where, ReturnType<typeof actionsOf>>;

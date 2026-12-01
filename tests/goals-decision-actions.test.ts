@@ -60,20 +60,26 @@ test("user decisions share the action path without granting user authority to mo
     await assert.rejects(client.invoke(caller, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, actor_kind: "runtime" }, goalsActions.decide, payload), { code: "goals.event_decision.untrusted_actor" });
     await assert.rejects(client.invoke({ ...trusted, user_action: { ...provenance, source: "runtime_dialogue" } }, goalsActions.decide, payload), { code: "goals.event_decision.runtime_dialogue_not_user" });
+    // W1-b: none of these is the caller's to give. Each is dropped before the handler, so a direct call is answered as the plain one (only
+    // the protected entry decides), and a prepared request carries the plain payload for the person to approve.
+    const answer = (call: Promise<unknown>) => call.then(() => "ok", (error: { code?: string }) => error.code);
+    const direct = await answer(client.invoke(trusted, goalsActions.decide, payload));
+    assert.notEqual(direct, "ok");
     for (const extra of [{ authority: provenance }, { actor_id: "another-user" }, { user_confirmed: true }, { user_action: provenance }]) {
-      await assert.rejects(client.invoke(trusted, goalsActions.decide, { ...payload, ...extra }), { code: "actions.input_invalid" });
-      await assert.rejects(web.prepare(goalsActions.decide, { ...payload, ...extra }), { code: "actions.input_invalid" });
+      assert.equal(await answer(client.invoke(trusted, goalsActions.decide, { ...payload, ...extra })), direct, JSON.stringify(extra));
+      assert.doesNotMatch(JSON.stringify(await web.prepare(goalsActions.decide, { ...payload, ...extra })), /another-user|user_confirmed|"authority"/u, JSON.stringify(extra));
     }
     await assert.rejects(client.invoke({ ...trusted, project_id: "other-board" }, goalsActions.decide, payload), { code: "actions.scope_mismatch" });
+    assert.equal(await cursor(), before, "no direct or prepared call appends a decision");
     const command = await mcp.prepare(goalsActions.decide, payload);
-    for (const authority of [{ ...provenance, actor_id: LOCAL_PERSON_ACTOR_ID }, { ...provenance, actor_kind: "runtime" }, { ...provenance, authority_source: "web" }]) {
-      const claimed = { ...command, authority };
-      await assert.rejects(mcp.submit(claimed), { code: "actions.input_invalid" });
-    }
-    assert.equal(await cursor(), before, "rejected authority never appends a decision");
-
-    const { record, result } = await mcp.submit<GoalEventDecisionResult>(command);
+    // W1-b: an authority beside the approved command is not the caller's to give. It is dropped before the handler, so the decision is
+    // recorded under the protected entry's own authority (the person, from the management entry), whatever the claim said.
+    const [first, ...others] = [{ ...provenance, actor_id: LOCAL_PERSON_ACTOR_ID }, { ...provenance, actor_kind: "runtime" }, { ...provenance, authority_source: "web" }]
+      .map(authority => ({ ...command, authority }));
+    const { record, result } = await mcp.submit<GoalEventDecisionResult>(first!);
     assert.ok(result);
+    assert.doesNotMatch(JSON.stringify(record), /untrusted|"runtime"|authority_source/u);
+    for (const claimed of others) assert.deepEqual(await mcp.submit(claimed), { record, replayed: true });
     assert.equal(record.actor_id, LOCAL_PERSON_ACTOR_ID);
     assert.equal(record.source.entry.source, "management");
     assert.match(record.source.entry.message_ref, /^management:/u);

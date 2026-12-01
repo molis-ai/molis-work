@@ -41,12 +41,12 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     assert.ok(available.includes(tool("pages.create", 1)));
     assert.equal(available.includes(tool("pages.create", 2)), false);
     assert.equal((await a.callTool({ name: tool("pages.create", 2), arguments: { title: "Old binding" } })).isError, true);
-    const { document } = await call(a, "pages.create", { title: "External", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } }, 1);
+    // A project named in the arguments is dropped before the handler (W1-b): the document is made in A, the connection's own project, never in B.
+    const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } }, 1);
     assert.deepEqual((await call(reader, "pages.get", { id: document.id })).document.body, document.body);
     assert.deepEqual((await call(b, "pages.list", {})).documents, []);
     assert.equal((await b.callTool({ name: tool("pages.get"), arguments: { id: document.id } })).isError, true);
     assert.equal((await reader.callTool({ name: tool("pages.create", 1), arguments: { title: "Denied" } })).isError, true);
-    assert.equal((await a.callTool({ name: tool("pages.create", 1), arguments: { title: "Spoof", project_id: "b" } })).isError, true);
     assert.deepEqual((await call(a, "pages.list", {})).documents.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
     assert.deepEqual((await call(b, "pages.list", {})).documents, []);
     // W3-09-3: an AI source (here MCP) sends the version it read whenever it changes, asks about or publishes an existing document.

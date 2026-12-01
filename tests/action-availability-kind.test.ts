@@ -7,7 +7,7 @@ import { actionHttpStatus, bindOwnerPluginAction } from "@molis-ai/molis-work-pl
 
 const action: ActionDefinition<Record<string, never>, null> = { capability_id: "example.availability.save", version: 1, operation: "command", action: {
   title: "Save", description: "A write guarded by its owner", kind: "operation", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "null" },
+  input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", permissions: [] };
 const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "当前环境不能发出成果", kind: "conflict" };

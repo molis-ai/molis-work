@@ -441,3 +441,16 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **SDK 新增：** `mintPluginUuid`、`mintAssetUuid`，并转出 `isPluginUuid`、`isAssetUuid`。
   - **以后哪里会用：** 第 113 批后续步骤把 Manifest、内置常量、授权、分区库和路由换到 `plugin_uuid` 上，那时再按各自的 PR 记录调用方影响。
   - **快照：** API 快照新增四份，`contracts/platform/plugin.txt` 与 `plugin-sdk/index.txt` 随之刷新。
+- **第 113 批 W1-b：对象 schema 一律开放，删 `additionalProperties: false` 与 `closedObjectSchema`**（[合同与身份设计](../../specs/slimming-and-unified-permissions/contract-identity-design.md)第 4 节，总规范 `D-03`）：只放宽，不升版本。
+  - **对调用方：** 动作的输入输出、Manifest 声明里的对象都不再拒绝多出来的字段。已声明字段的类型与必填照查。
+    - **输入：** 动作服务在校验和调用处理器之前，只在一处丢掉输入里没声明的字段（`packages/kernel` 的 `withoutUndeclared`），所以处理器拿不到调用方夹带的身份或主人字段（`C-05`）。元组输入（draft-07 的 `items` 列表加 `additionalItems`，2020-12 的 `prefixItems` 加 `items`）逐位处理。只由 `oneOf`、`anyOf` 或 `allOf` 分支说明的列表（例如 Coding 的回答值可以是文字、数字或一组选项），按它满足的那一个分支去字段；满足的分支不止一个时说不清按哪个，原样保留。诊断调用记录与工作记录采集两个出口看到的也是丢过之后的输入；诊断调用记录（`logs/action-calls.jsonl`）一行里另列 `undeclared_fields`，只记被丢掉的字段名、不记值。场景触发的事件同样处理。
+    - **输出：** 只查已声明字段，多出来的字段原样交给调用方，不丢也不拒。现有页面读着一些答复里没写进 schema 的字段，例如 Feed 定时设置的 `source.schedule`。
+    - **`oneOf` 与 `anyOf`：** 以前靠封闭对象区分的分支（例如「新建」和「带版本的修改」、「普通材料」和「固定版本的材料」，只差有没有某几个字段），现在由内核在编译时补上：一个对象分支要求只有兄弟分支声明的字段不出现。所以分支照旧互斥；没有任何分支声明的字段仍然只是被忽略。外层对象自己声明的字段是共有的，不算某个兄弟分支的：只收紧它们的分支（例如会话清除预览的「两个数里至少一个大于零」）照旧可以同时满足。丢字段时，也只保留值实际满足的那个分支声明的字段。
+    - **`assertActionInput`：** 按动作服务的方式核对，即先丢未声明字段再校验，并返回处理器会拿到的值。
+    - **有意原样带过一层字段的对象**（交给路由或下一跳自己校验，例如 Coding 会话的设置）：写 `additionalProperties: true`，这一层整个交给处理器，不丢字段。
+    - **给模型的结构化答复 schema：** 一并开放。现有调用都是 `mode: "local"`，由 Prologue 在本机核对，不受影响。今后谁要用 `mode: "native"`（OpenAI 兼容线路带 `strict: true`），需要在那一处自己把对象写封闭。
+  - **对插件作者：** SDK 的 `objectSchema` 不再写 `additionalProperties: false`。沙箱合同、示例数据、委托与采纳声明、创作台生成的 schema 都不再要求对象封闭；沙箱运行器交给插件代码的输入同样只留声明过的字段（例子的输入也一样），结果仍按 schema 校验；作者自己写了 `additionalProperties: false` 照常生效，平台不拦也不要求。
+  - **合同包内部：** `platform/closed-object-schema.ts` 改名 `platform/object-schema.ts`，帮手改名 `objectSchema`，不进公开子路径。
+  - **留下的封闭合同：** 能力包上报（`platform/kit-report.ts`）。上报者的答复多一个字段就整份作废，这样正文、凭据、端点或路径到不了能力包页面（`S-kit-catalog`，`C-02`）。它在自己文件里写封闭，并且一直封到底：从别的合同借来的 schema（Skill 目录条目、动作引用、场景选择）在这里也按封闭核对，因为那些现在是开放的，留一个开着就能夹带正文或凭据。别处不跟。
+  - **工作记录清理与释放留存仍然拒绝多出的字段**（`observation.cleanup.preview` / `observation.cleanup.apply` 的范围、`observation.holds.release` 的输入，`C-08`）：缩小范围的字段都可选、缺省就是「全部」，写错的字段若被丢掉，就会删掉或放掉比想要的更多的记录。它们在自己的合同里写封闭。
+  - **快照：** API 快照随本窗口重生成。

@@ -31,7 +31,7 @@ async function fromIndex(f: Awaited<ReturnType<typeof serveHomeRuntime>>, projec
   return { plugins: row.plugins, revision: row.revision };
 }
 
-test("SPC-C08 public membership actions and HTTP use the same observation and refuse stale or forged changes", async t => {
+test("SPC-C08 public membership actions and HTTP use the same observation, refuse stale changes and drop a forged identity or project", async t => {
   const opened: string[] = [];
   const f = await serveHomeRuntime(t, { onRuntimeOpen: reference => { opened.push(reference.project_id); } });
   const project = await f.project("Membership A"), other = await f.project("Membership B");
@@ -52,10 +52,8 @@ test("SPC-C08 public membership actions and HTTP use the same observation and re
     await assert.rejects(client.invoke(forbidden, setMembership, input));
   }
   await assert.rejects(client.invoke({ ...caller, project_id: other.project_id }, setMembership, input), { code: "actions.scope_mismatch" });
-  await assert.rejects(client.invoke(caller, setMembership, { ...input, actor_id: "forged", project_id: other.project_id }), { code: "actions.input_invalid" });
   const post = (method: string, body: object) => f.request(settingsPath(project.project_id), { method, body });
   for (const body of [{ plugin_id: "schedule" },
-    { plugin_id: "schedule", expected_revision: observed.revision, project_id: other.project_id, actor_id: "forged" },
     // The wire shape is the action input schema now: a non-string id is refused there, not by a second field list in the transport.
     { plugin_id: 7, expected_revision: observed.revision },
     // `enabled` is the transport's own value (POST/DELETE); like the old envelope, a client value is refused.
@@ -67,14 +65,16 @@ test("SPC-C08 public membership actions and HTTP use the same observation and re
   assert.deepEqual(await read(), observed);
   assert.deepEqual(membershipEvents(f.home, project.project_id), []);
 
-  const disabled = await actions.invoke(setMembership, input);
+  // An identity or another project named in the input is dropped before the change: it is the caller's own change of this project
+  // (the events below name the caller, and the other project is untouched).
+  const disabled = await actions.invoke(setMembership, { ...input, actor_id: "forged", project_id: other.project_id } as never);
   assert.equal(disabled.plugins.includes("schedule"), false);
   assert.notEqual(disabled.revision, observed.revision);
   assert.deepEqual(await fromIndex(f, project.project_id), disabled);
   const stale = await post("DELETE", { plugin_id: "schedule", expected_revision: observed.revision });
   assert.equal(stale.status, 409, "even an already-reached target requires the current revision");
   assert.equal((await stale.json()).code, "actions.conflict");
-  const enabled = await post("POST", { plugin_id: "schedule", expected_revision: disabled.revision });
+  const enabled = await post("POST", { plugin_id: "schedule", expected_revision: disabled.revision, project_id: other.project_id, actor_id: "forged" });
   assert.equal(enabled.status, 200, await enabled.clone().text());
   const current = await read();
   assert.deepEqual(await enabled.json(), { project_id: project.project_id, ...current });

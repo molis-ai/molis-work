@@ -55,7 +55,7 @@ test("same public provider replacement during Form model wait cannot commit to t
 
 const definition: ActionDefinition = { capability_id: "fixture.effect", version: 1, operation: "command", action: {
   title: "Effect", description: "A deferred business commit", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" },
+  input_schema: { type: "object" }, output_schema: { type: "integer" },
 } };
 
 test("beforeEffect is dispatcher-owned, expires with its invocation, and rechecks registration after awaited authority", async () => {

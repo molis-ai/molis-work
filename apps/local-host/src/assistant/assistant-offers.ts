@@ -249,8 +249,9 @@ export class AssistantOffers {
             discover: () => actions.discover(),
             ...(actions.discoverOne ? { discoverOne: actions.discoverOne } : {}),
             check: (view, prepared) => {
-              assertActionInput(view.action.input_schema, prepared);
+              const kept = assertActionInput(view.action.input_schema, prepared);
               checked = view;
+              return kept;
             },
             invoke: (reference, prepared) => actions.invoke(reference, prepared),
           };
@@ -286,7 +287,7 @@ export class AssistantOffers {
         return {
           discover: () => client.discover(),
           ...(client.discoverOne ? { discoverOne: client.discoverOne } : {}),
-          check: (view, prepared) => assertActionInput(view.action.input_schema, prepared),
+          check: (view, prepared) => { assertActionInput(view.action.input_schema, prepared); },
           invoke: async (reference, prepared) => {
             await validate?.();
             return client.invoke(reference, prepared, decision?.signal, undefined, review);

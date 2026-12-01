@@ -1399,8 +1399,8 @@ test('RAC-2930 a wrapped list returns to detail for an explicit projection befor
     assert.equal(build.design!.parts.find(part => part.id === 'notes')!.intent, 'collection');
     assert.equal(build.design!.parts.find(part => part.id === 'notes')!.read!.outputPath, 'items');
     assert.deepEqual(build.design!.contract.operations[0]!.output, { type: 'object', properties: {
-      items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'], additionalProperties: false } },
-    }, required: ['items'], additionalProperties: false });
+      items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' } }, required: ['id', 'text'] } },
+    }, required: ['items'] });
     assert.deepEqual(build.design!.acceptance[0]!.steps.map(step => step.action), ['fill', 'submit', 'expect']);
     assert.deepEqual(h.requests.filter(request => request.role === 'coder').map(request => request.operationIds), [['notes.add'], ['notes.list']]);
     assert.equal(h.requests.filter(request => /^(?:acceptance|repair)\//.test(request.promptVersion)).length, 0, 'no backend acceptance-repair run');

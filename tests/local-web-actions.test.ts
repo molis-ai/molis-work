@@ -278,7 +278,7 @@ test("a Runtime plugin registered under its plugin_id gets its local-user grants
   const { host, personal } = await serveHomeRuntime(t);
   const space = await personal(["todo"]), { reference } = space, pluginId = TODO_PLUGIN_ID;
   const pluginRead = todoManifest.actions!.find(definition => definition.capability_id === "todo.items.list")!;
-  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } };
+  const shape = { scope: "project" as const, audiences: ["user" as const], permissions: ["todo:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } };
   const hostRead: ActionDefinition<Record<string, never>, string> = { capability_id: "shared.host-read", version: 1, operation: "query", action: { ...shape, title: "宿主读取", description: "宿主另外登记的、同名提供方的动作", kind: "query" } };
   await bindLocalWebActions(host, reference, []).discover(); // the partition's Todo starts
   // What the Host assembles by hand for the same plugin (Shelf has such providers), under the same id and with no installation behind it.
@@ -388,7 +388,7 @@ test("S-15 with todo:write revoked from its installation, Todo's web route refus
   let handled = 0;
   const hostWrite: ActionDefinition<Record<string, never>, string> = { capability_id: "hostowned.write", version: 1, operation: "query", action: { title: "宿主写入",
     description: "宿主自己登记、要成果写入权限的动作", kind: "query", scope: "project", audiences: ["user"], permissions: ["artifact:write"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } } };
+    input_schema: { type: "object" }, output_schema: { type: "string" } } };
   const withdraw = host.actionRegistry(reference).registerProvider({ provider: { provider_id: "host-owned", plugin_id: "com.example.host-owned", title: "宿主", kind: "plugin", project_id: reference.project_id },
     definitions: [hostWrite], handlers: [{ ...hostWrite, handle: () => { handled += 1; return "host"; } }] });
   try {
@@ -449,7 +449,7 @@ test("RAC-339-REVIEW-02 external MCP providers hold only mcp:external and remain
     let handled = 0;
     const tool: ActionDefinition = { capability_id: `review.${scope}.mcp`, version: 1, operation: "query", action: {
       title: "外部工具", description: "提供方权限验证", kind: "query", scope, audiences: ["user"], permissions: ["mcp:external"], subject_kinds: [],
-      input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "boolean" },
+      input_schema: { type: "object", properties: {} }, output_schema: { type: "boolean" },
     } };
     const extra = { ...tool, capability_id: `${tool.capability_id}.extra`, action: { ...tool.action, permissions: ["mcp:external", "artifact:write"] } };
     const registry = scope === "home" ? host.actionRegistry() : host.actionRegistry(reference);

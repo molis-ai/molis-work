@@ -62,20 +62,20 @@ const token = { ...id, pattern: "^[a-zA-Z0-9_-]+$" };
 const instant = { ...id, format: "date-time" } as const;
 const runId = { ...id, maxLength: 300 } as const;
 export const RUNS_WINDOW_SCHEMA = { type: "object", properties: { now: instant, upcoming_until: instant, expired_after: { anyOf: [{ type: "null" }, instant] } },
-  required: ["now", "upcoming_until", "expired_after"], additionalProperties: false } as const;
+  required: ["now", "upcoming_until", "expired_after"] } as const;
 const RUN_PROPERTIES = { run_id: runId, title: { ...id, maxLength: 300 }, due_at: instant, project_id: { type: ["string", "null"], maxLength: 120 },
-  open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"], additionalProperties: false }] },
+  open: { anyOf: [{ type: "null" }, { type: "object", properties: { surface: token, id }, required: ["surface", "id"] }] },
   needs: { type: "array", maxItems: 2, uniqueItems: true, items: { enum: ["network", "model"] } } } as const;
 const RUN_REQUIRED = ["run_id", "title", "due_at", "project_id", "open", "needs"];
-export const SCHEDULED_RUN_SCHEMA = { type: "object", properties: RUN_PROPERTIES, required: RUN_REQUIRED, additionalProperties: false } as const;
-export const MISSED_RUN_SCHEMA = { type: "object", properties: { ...RUN_PROPERTIES, missed_at: instant }, required: [...RUN_REQUIRED, "missed_at"], additionalProperties: false } as const;
+export const SCHEDULED_RUN_SCHEMA = { type: "object", properties: RUN_PROPERTIES, required: RUN_REQUIRED } as const;
+export const MISSED_RUN_SCHEMA = { type: "object", properties: { ...RUN_PROPERTIES, missed_at: instant }, required: [...RUN_REQUIRED, "missed_at"] } as const;
 export const RUNS_OVERVIEW_SCHEMA = { type: "object", properties: {
-  source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"], additionalProperties: false },
+  source: { type: "object", properties: { surface: token, title: id }, required: ["surface", "title"] },
   upcoming: { type: "array", maxItems: RUNS_UPCOMING_LIMIT, items: SCHEDULED_RUN_SCHEMA },
   missed: { type: "array", maxItems: RUNS_MISSED_LIMIT, items: MISSED_RUN_SCHEMA }, expired: { type: "integer", minimum: 0 } },
-  required: ["source", "upcoming", "missed", "expired"], additionalProperties: false } as const;
-export const RUN_DECISION_SCHEMA = { type: "object", properties: { run_id: runId, decision: { enum: ["run_now", "skip"] } }, required: ["run_id", "decision"], additionalProperties: false } as const;
-export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum: ["started", "skipped", "gone"] } }, required: ["state"], additionalProperties: false } as const;
+  required: ["source", "upcoming", "missed", "expired"] } as const;
+export const RUN_DECISION_SCHEMA = { type: "object", properties: { run_id: runId, decision: { enum: ["run_now", "skip"] } }, required: ["run_id", "decision"] } as const;
+export const RUN_DECIDED_SCHEMA = { type: "object", properties: { state: { enum: ["started", "skipped", "gone"] } }, required: ["state"] } as const;
 
 /** Where an owner lives: a project Plugin's own instance (`project`), or the Home (`home`: a Home-level Plugin or the Host). */
 export type RunsOwnerScope = "project" | "home";

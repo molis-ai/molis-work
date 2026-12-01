@@ -44,7 +44,8 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     const contract = await actions.invoke(goalsActions.contract, { goal_id });
     assert.deepEqual(contract, await host.withProject(ref, r => withGoalsWords(() => goalApplicationOf(r).goalQueries.readGoalContract(project_id, goal_id))));
     const checkReadBoundary = async <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => {
-      await assert.rejects(actions.invoke(action, { ...input, actor_id: "forged" } as never), { code: "actions.input_invalid" });
+      // An identity named in the input is dropped before the read: the answer is the caller's own, as without it.
+      assert.deepEqual(await actions.invoke(action, { ...input, actor_id: "forged" } as never), await actions.invoke(action, input));
       await assert.rejects(host.actionClient(ref).invoke({ actor_id: "reader", audience: "mcp", project_id: ref.project_id, permissions: [] }, action, input), { code: "actions.forbidden" });
     };
     await checkReadBoundary(goalsActions.snapshot, {});
@@ -62,7 +63,8 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(document.timeline.items[0]?.event_id, noteIds.at(-1));
     assert.deepEqual(document.transfer, { available: false, kind: null });
     await assert.rejects(actions.invoke(goalsActions.document, { goal_id: "MISSING" }));
-    await assert.rejects(actions.invoke(goalsActions.document, { goal_id, project_id: "foreign" } as never), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the read: the document is the one of the caller's own project.
+    assert.deepEqual(await actions.invoke(goalsActions.document, { goal_id, project_id: "foreign" } as never), document);
     await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "mcp", project_id: "foreign", permissions: ["goals:read"] },
       goalsActions.document, { goal_id }), { code: "actions.scope_mismatch" });
     const { goal: codingGoal } = await actions.invoke(goalPluginActions.contract, { goal_id });
@@ -111,7 +113,8 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
     await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }));
     await assert.rejects(actions.invoke(goalsActions.events, { goal_id, limit: 101 }), { code: "actions.input_invalid" });
-    await assert.rejects(actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the read: the state is the one of the caller's own project.
+    assert.deepEqual(await actions.invoke(goalsActions.state, { goal_id, project_id: "foreign" } as never), await actions.invoke(goalsActions.state, { goal_id }));
     await assert.rejects(host.actionClient(ref).invoke({ actor_id: "query-reader", audience: "user", project_id: "foreign", permissions: ["goals:read"] }, goalsActions.state, { goal_id }), { code: "actions.scope_mismatch" });
     denied = goalsActions.state.capability_id;
     await assert.rejects(actions.invoke(goalsActions.state, { goal_id }), { code: "actions.plugin_disabled" });

@@ -252,7 +252,7 @@ test("subtask original requests deliver once, continue the same child and surviv
 test("business subagent's first run binds its own action session and keeps writes under review", { timeout: 60_000 }, async () => {
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
-  const action: ActionView = { capability_id: "fixture.save", version: 1, operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"], additionalProperties: false } },
+  const action: ActionView = { capability_id: "fixture.save", version: 1, operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
   const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
     actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };

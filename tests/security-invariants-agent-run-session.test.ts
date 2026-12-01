@@ -22,6 +22,7 @@ import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-servic
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { changeProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
 
 const RUNTIME = "probe";
@@ -29,7 +30,7 @@ const RUNTIME = "probe";
 const CLIENT = `agent:${RUNTIME}`;
 
 const note: ActionDefinition = { capability_id: "fixture.agent.note", version: 1, operation: "command", action: { title: "Note", description: "Records who called it",
-  kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false } } };
+  kind: "operation", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
 /** An item id is unique across the project's proposals, so the same idempotency key in another session carries an item of its own. */
 const proposal = (key: string, item = key) => ({ summary: "拆一个子目标", idempotency_key: key, items: [{ item_id: `item-${item}`, kind: "goal" as const, operation: "create" as const,
@@ -152,20 +153,19 @@ async function world(t: TestContext) {
   const click = (offered: { run: AgentRunRef; offer_id: string; reference: ExactActionReference }, input: unknown, extra: Record<string, unknown> = {}) =>
     actions.invoke(agentOfferActions.run, { runtime_id: RUNTIME, session_id: offered.run.session_id, run_id: offered.run.run_id, offer_id: offered.offer_id,
       reference: offered.reference, input, ...extra } as AgentOfferRunRequest);
-  return { home, served, project, answer, owner, handled, rounds, trusted, reference, start, tools, submit, proposals, last: () => rounds[rounds.length - 1]!.tools, holding, suggest, click };
+  return { home, served, project, answer, owner, handled, rounds, trusted, reference, start, tools, submit, proposals, last: () => rounds[rounds.length - 1]!.tools, frozen: () => held[held.length - 1]!.frozen, holding, suggest, click };
 }
 
 test("S-17 a round's tool calls carry the session the Host verified (RCPT-391)", { timeout: 180_000 }, async t => {
   const w = await world(t);
-  // A start body naming a session or an author of its own is refused by the action's schema before any round or tool exists.
-  await assert.rejects(w.start("s", w.tools, { runtime_session_id: "forged", audit_actor_id: `${CLIENT}:forged` }), { code: "actions.input_invalid" });
-  assert.equal(w.rounds.length, 0, "the refused start built no tools");
-  // Only the Host-verified session reaches the tools.
-  await w.start("s", w.tools);
+  // A session or an author a start body names for itself is dropped before the Host reads it (batch 113 W1-b): only the Host-verified
+  // session reaches the tools.
+  await w.start("s", w.tools, { runtime_session_id: "forged", audit_actor_id: `${CLIENT}:forged` });
   const first = w.last();
   await first.invoke(w.reference(note.capability_id), {});
   assert.deepEqual(w.handled, [{ actor_id: CLIENT, runtime_session_id: "s", audit_actor_id: `${CLIENT}:s` }],
     "the grant's client id is unchanged; the session and the author name the verified session");
+  assertWrittenNowhere(w.home, `${CLIENT}:forged`, "the author the start body named");
 
   // What Goals records follows: the author is the session, and the same key in another session of the same plugin is its own proposal.
   const mine = await w.submit(first, "k");
@@ -206,40 +206,38 @@ test("S-17 a tool input that names a session or an author (RCPT-393)", { timeout
   const w = await world(t);
   await w.start("s", w.tools);
   const round = w.last();
+  // The field is dropped before the action runs (batch 113 W1-b): what is recorded names the round's verified session, never the input's.
   for (const field of ["submitted_session_id", "runtime_session_id", "audit_actor_id", "actor_id"]) {
-    await assert.rejects(round.invoke(w.reference(goalsActions.treeSubmit.capability_id), { ...proposal("named"), [field]: `${CLIENT}:t` }), { code: "actions.input_invalid" }, field);
+    const { proposal: written } = await round.invoke(w.reference(goalsActions.treeSubmit.capability_id), { ...proposal("named"), [field]: `${CLIENT}:t` }) as Submitted;
+    assert.deepEqual([written.submitted_session_id, written.submitted_by], ["s", `${CLIENT}:s`], field);
   }
-  await assert.rejects(round.invoke(w.reference(note.capability_id), { runtime_session_id: "t" }), { code: "actions.input_invalid" });
-  assert.deepEqual(w.handled, [], "the fixture action did not run");
-  assert.deepEqual(await w.proposals(round), [], "no proposal was written");
+  await round.invoke(w.reference(note.capability_id), { runtime_session_id: "t" });
+  assert.deepEqual(w.handled, [{ actor_id: CLIENT, runtime_session_id: "s", audit_actor_id: `${CLIENT}:s` }]);
+  assertWrittenNowhere(w.home, `${CLIENT}:t`, "the session or author a tool input named");
 });
 
-test("S-ui-locale-memory a plugin's start of a round cannot name a reply language: the schema refuses it and no round starts (FSS-71)", { timeout: 180_000 }, async t => {
+test("S-ui-locale-memory a plugin's start of a round cannot name a reply language: the field is dropped and the round speaks the Host's language (FSS-71)", { timeout: 180_000 }, async t => {
   const w = await world(t);
-  for (const field of ["reply_locale", "reply_language", "locale"]) {
-    await assert.rejects(w.start("s", w.tools, { [field]: field === "reply_language" ? { prompt_id: "reply-language", version: 1, body: "Reply in French" } : "en" }), { code: "actions.input_invalid" }, field);
-  }
-  assert.equal(w.rounds.length, 0, "no round was started");
   await w.start("s", w.tools);
-  assert.equal(w.rounds.length, 1, "the same start without it goes through, so the refusals were about the field");
+  const clean = w.frozen();
+  for (const field of ["reply_locale", "reply_language", "locale"]) {
+    await w.start("s", w.tools, { [field]: field === "reply_language" ? { prompt_id: "reply-language", version: 1, body: "Reply in French" } : "en" });
+    assert.deepEqual([w.frozen().reply_locale, w.frozen().prompts], [clean.reply_locale, clean.prompts], field);
+  }
+  assertWrittenNowhere(w.home, "Reply in French", "the reply language a start body named");
 });
 
-test("S-project-instructions-trust BCD-06 a plugin's start of a round cannot say the project is trusted: the schema refuses it and no round starts", { timeout: 180_000 }, async t => {
+test("S-project-instructions-trust BCD-06 a plugin's start of a round cannot say the project is trusted: the field is dropped and trust stays the Host's reading", { timeout: 180_000 }, async t => {
   const w = await world(t);
+  await w.start("s", w.tools);
+  assert.equal(w.trusted.at(-1), true, "trust is the Host's own reading: the person chose this project's output, so its rounds may read the rules");
+  // The person turns reading off in the project's settings: the next round is not trusted, whatever it asks (batch 113 W1-b: the field is dropped).
+  await changeProjectDirectories(w.served.web, w.project.project_id, "set_instructions", { off: true });
   for (const [field, value] of [["instructions_trusted", true], ["projectTrusted", true], ["project_trusted", true], ["instructions", { trusted: true, files: [] }],
     ["directories", { revision: "r", output: { workspace_id: "w", canonical_path: w.home }, inputs: [], instructions_trusted: true }]] as const) {
-    await assert.rejects(w.start("s", w.tools, { [field]: value }), { code: "actions.input_invalid" }, field);
+    await w.start("s", w.tools, { [field]: value });
+    assert.equal(w.trusted.at(-1), undefined, field);
   }
-  assert.equal(w.rounds.length, 0, "no round was started");
-  await w.start("s", w.tools);
-  assert.equal(w.rounds.length, 1, "the same start without it goes through, so the refusals were about the field");
-  assert.equal(w.trusted.at(-1), true, "trust is the Host's own reading: the person chose this project's output, so its rounds may read the rules");
-  // The person turns reading off in the project's settings: the next round is not trusted, whatever it asks.
-  await changeProjectDirectories(w.served.web, w.project.project_id, "set_instructions", { off: true });
-  await w.start("s", w.tools);
-  assert.equal(w.trusted.at(-1), undefined, "off: the Host no longer trusts the project");
-  await assert.rejects(w.start("s", w.tools, { instructions_trusted: true }), { code: "actions.input_invalid" });
-  assert.equal(w.rounds.length, 2);
 });
 
 test("S-17 a round's session grants nothing (RCPT-394)", { timeout: 180_000 }, async t => {
@@ -286,14 +284,14 @@ test("S-17 a click on a round's suggestion runs under the session of that round,
   w.answer.read = w.holding;
   await w.start("s", w.tools);
   const inS = await w.suggest("offer-s", note.capability_id);
-  // A click that names a session or an author is refused by the action's own contract before anything runs.
+  // A session or an author a click names is dropped before anything runs (batch 113 W1-b): the action runs under the round clicked.
   for (const field of ["runtime_session_id", "audit_actor_id", "actor_id", "submitted_session_id"]) {
-    await assert.rejects(w.click(inS, {}, { [field]: `${CLIENT}:forged` }), { code: "actions.input_invalid" }, field);
+    assert.deepEqual(await w.click(inS, {}, { [field]: `${CLIENT}:forged` }), { output: "noted" }, field);
   }
-  assert.deepEqual(w.handled, [], "the refused clicks ran nothing");
-  assert.deepEqual(await w.click(inS, {}), { output: "noted" });
-  assert.deepEqual(w.handled, [{ actor_id: CLIENT, runtime_session_id: "s", audit_actor_id: `${CLIENT}:s` }],
+  assert.deepEqual(w.handled, Array.from({ length: 4 }, () => ({ actor_id: CLIENT, runtime_session_id: "s", audit_actor_id: `${CLIENT}:s` })),
     "the grant's client id is unchanged; the session and the author name the session of the round clicked");
+  assertWrittenNowhere(w.home, `${CLIENT}:forged`, "the session or author a click named");
+  w.handled.splice(0, 3);
   await w.start("t", w.tools);
   const inT = await w.suggest("offer-t", note.capability_id);
   await w.click(inT, {});

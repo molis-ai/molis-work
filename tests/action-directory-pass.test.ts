@@ -8,7 +8,7 @@ const provider = { provider_id: "notes", title: "笔记", kind: "system" as cons
 const action = (n: number): ActionDefinition => ({
   capability_id: `notes.read-${n}`, version: 1, operation: "query",
   action: { title: `读取 ${n}`, description: "读取笔记", kind: "query", scope: "project", audiences: ["user"], permissions: [],
-    subject_kinds: [], input_schema: { type: "object", additionalProperties: false } },
+    subject_kinds: [], input_schema: { type: "object" } },
 });
 
 // VUX-35 VUX-36 VUX-37: a project page asks the directory many times; each directory asked every action's provider its own state,

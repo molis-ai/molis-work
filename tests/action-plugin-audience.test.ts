@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionEffect, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const input = { type: "object", properties: {}, additionalProperties: false };
+const input = { type: "object", properties: {} };
 const action = (capability_id: string, kind: "query" | "operation", extra: Partial<ActionDefinition["action"]> = {}, audiences: ActionDefinition["action"]["audiences"] = ["user", "agent", "mcp"]): ActionDefinition => ({
   capability_id, version: 1, operation: kind === "query" ? "query" : "command",
   action: { title: capability_id, description: capability_id, kind, scope: "project", audiences, permissions: [], subject_kinds: [], input_schema: input, ...extra },

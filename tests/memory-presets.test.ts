@@ -136,8 +136,11 @@ test("manual recall is explicit only at the protected memory HTTP entry and not 
   await actions.invoke(memoryActions.savePrefs, { scope: "personal", preset: "manual" });
   const task = await actions.invoke(memoryActions.recall, { query: "周报", scopes: ["personal"] });
   assert.equal(task.state, "off"); assert.equal(task.items.length, 0);
-  await assert.rejects(actions.invoke(memoryActions.recall, { query: "周报", readMode: "explicit" } as never));
-  await assert.rejects(actions.invoke(memoryActions.recall, { query: "周报", memory_read_mode: "explicit" } as never));
+  // A read mode is the preset's, never the caller's: one named in the input is dropped (W1-b), and the recall stays off.
+  for (const extra of [{ readMode: "explicit" }, { memory_read_mode: "explicit" }]) {
+    const recalled = await actions.invoke(memoryActions.recall, { query: "周报", scopes: ["personal"], ...extra } as never);
+    assert.deepEqual([recalled.state, recalled.items.length], ["off", 0], JSON.stringify(extra));
+  }
   await actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { mcp: true } } as never });
   const mcp = bindActionClient(web.host.homeActionClient(), () => ({ actor_id: "runtime:codex", project_id: null, audience: "mcp" as const, permissions: [...MEMORY_PERMISSIONS] }));
   assert.equal((await mcp.invoke(memoryActions.recall, { query: "周报", scopes: ["personal"] })).state, "off");

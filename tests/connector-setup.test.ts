@@ -8,6 +8,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { createFileSecretStore, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome, serveTestHost, type TestHome } from "./fixtures/test-home.js";
+import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 const caller: ActionCallContext = { actor_id: "assistant:setup", runtime_session_id: "setup-session", audience: "agent", project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE] };
 type Prepared = { authorization_id: string; status: string; url: string; possible_duplicates: Array<{ connection_id: string }> };
@@ -79,7 +80,12 @@ test("ASC-03 ASC-07 ASC-08 ASC-19 ASC-37: prepare before any project, reuse this
   assert.match(html, new RegExp(`data-setup-id="${first.authorization_id}"`));
   assert.match(html, /type="password"/);
   assert.doesNotMatch(html, /fixture-personal-setup/);
-  await assert.rejects(home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work", token: "fixture-forbidden-secret" }), { code: "actions.input_invalid" });
+  // W1-b: a token written into the action's input is not in its contract, so it is dropped before the handler (C-02 holds: the secret only
+  // ever enters through the protected form). The call is the same as one without it, and the token is written nowhere.
+  const setupCode = (input: Record<string, unknown>) => home.host.homeActionClient().invoke(caller, connectorSetupAction, input).then(() => "ok", (error: { code?: string }) => error.code);
+  const setupInput = { service_id: "github", method: "token", display_name: "Work" };
+  assert.equal(await setupCode({ ...setupInput, token: "fixture-forbidden-secret" }), await setupCode(setupInput));
+  assertWrittenNowhere(home.home, "fixture-forbidden-secret");
   await assert.rejects(prepare(home, "github", "token", { ...caller, permissions: [CONNECTOR_MANAGEMENT_READ] }), { code: "actions.forbidden" });
   await assert.rejects(home.web.post("/api/settings/connectors/connections", { service_id: "asana", display_name: "Wrong service", token: "fixture-work-setup", setup_id: first.authorization_id }), { status: 400 });
   assert.equal((await status(home, first.authorization_id)).status, "prepared");

@@ -23,11 +23,11 @@ export function sceneConfigurationActions(scene: ActionSceneDefinition) {
     },
   });
   const input = inputSchemaFor<SceneConfigurationInput>()({ type: "object", properties: { binding_id: id, expected_revision: { type: ["string", "null"] }, judgment: pinnedReference },
-    required: ["binding_id", "expected_revision", "judgment"], additionalProperties: false });
-  const result = { type: "object", properties: { ok: { const: true } }, required: ["ok"], additionalProperties: false };
+    required: ["binding_id", "expected_revision", "judgment"] });
+  const result = { type: "object", properties: { ok: { const: true } }, required: ["ok"] };
   return {
     targets: define<{ judgment?: ActionReference & { provider_id: string } }, { targets: readonly ActionSceneTarget[] }>("targets", "读取使用位置", scene.configuration_permissions ?? [],
-      inputSchemaFor<{ judgment?: ActionReference & { provider_id: string } }>()({ type: "object", properties: { judgment: pinnedReference }, additionalProperties: false }), ACTION_SCENE_TARGETS_SCHEMA),
+      inputSchemaFor<{ judgment?: ActionReference & { provider_id: string } }>()({ type: "object", properties: { judgment: pinnedReference } }), ACTION_SCENE_TARGETS_SCHEMA),
     enable: define<SceneConfigurationInput, { ok: true }>("enable", "启用判断", [...scene.configuration_permissions ?? [], ...scene.permissions], input, result, true),
     disable: define<SceneConfigurationInput, { ok: true }>("disable", "停用判断", scene.configuration_permissions ?? [], input, result, true),
   };

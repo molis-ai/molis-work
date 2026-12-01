@@ -49,9 +49,15 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     assert.deepEqual((await receipts("INPUT-GOAL")).map(item => item.source_ref), ["feed-item:item-1", "feed-item:item-2"]);
     assert.equal((await receipts("OTHER-GOAL")).length, 1);
 
-    // The caller's identity, project and authority come from its context, never from the input.
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, actor_id: "forged" } as never), { code: "actions.input_invalid" });
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, project_id: "foreign" } as never), { code: "actions.input_invalid" });
+    // The caller's identity, project and authority come from its context, never from the input: a claimed actor or project is
+    // dropped before Goals sees the call, so the same source replays the caller's receipt and a new one is written as the caller's.
+    for (const claim of [{ actor_id: "forged" }, { project_id: "foreign" }])
+      assert.deepEqual(await bound.invoke(goalsActions.inputsConfirm, { ...input, ...claim } as never), { binding: first.binding, replayed: true });
+    const claimed = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-claimed" }, actor_id: "forged", project_id: "foreign" } as never);
+    assert.equal(claimed.binding.state, "confirmed");
+    const claimedReceipt = (await receipts("INPUT-GOAL")).find(item => item.binding_id === claimed.binding.binding_id);
+    assert.equal(claimedReceipt?.created_by, "web-user");
+    assert.doesNotMatch(JSON.stringify(await receipts("INPUT-GOAL")), /forged|foreign/);
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "pages_document", id: "doc" } } as never), { code: "actions.input_invalid" });
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, goal_id: "MISSING" }), { code: "goals.not_found" });
     await assert.rejects(actions.invoke({ ...caller, project_id: "foreign" }, goalsActions.inputsConfirm, input), { code: "actions.scope_mismatch" });
@@ -133,10 +139,11 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "OTHER-GOAL", binding_id: proposed.binding_id }), { code: "goals.not_found" });
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: "no-such-binding" }), { code: "goals.not_found" });
     await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "MISSING", binding_id: proposed.binding_id }), { code: "goals.not_found" });
-    await assert.rejects(asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id, actor_id: "forged" } as never), { code: "actions.input_invalid" });
 
     // The person accepts it: the receipt is confirmed, with the digest and the proposer's own words kept, and it is the same receipt.
-    const accepted = await asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id });
+    // An actor claimed in the input is dropped before Goals sees the call: the acceptance is the person's own, and the claim is kept nowhere.
+    const accepted = await asPerson.invoke(goalsActions.inputsAccept, { goal_id: "ACCEPT-GOAL", binding_id: proposed.binding_id, actor_id: "forged" } as never);
+    assert.doesNotMatch(JSON.stringify([accepted, await receipts("ACCEPT-GOAL")]), /forged/);
     assert.deepEqual([accepted.replayed, accepted.binding.binding_id, accepted.binding.state, accepted.binding.snapshot_digest, accepted.binding.source],
       [false, proposed.binding_id, "confirmed", digest, { kind: "feed_item", id: "item-a" }]);
     const [receipt] = await receipts("ACCEPT-GOAL");

@@ -54,11 +54,11 @@ export interface PresentationValues { items: PresentationValueItem[] }
 
 const SUBJECTS = { type: "array", items: ACTION_SUBJECT_SCHEMA, minItems: 1, maxItems: PRESENTATION_LIMITS.values_subjects } as const;
 const FIELD_KEYS = { type: "array", items: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.field_key }, maxItems: PRESENTATION_LIMITS.fields } as const;
-export const PRESENTATION_VALUES_INPUT_SCHEMA = { type: "object", properties: { subjects: SUBJECTS, fields: FIELD_KEYS }, required: ["subjects", "fields"], additionalProperties: false } as const;
-const VALUE_ITEM = { type: "object", additionalProperties: false, required: ["subject", "revision", "state"], properties: {
+export const PRESENTATION_VALUES_INPUT_SCHEMA = { type: "object", properties: { subjects: SUBJECTS, fields: FIELD_KEYS }, required: ["subjects", "fields"] } as const;
+const VALUE_ITEM = { type: "object", required: ["subject", "revision", "state"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.revision }, state: { type: "string", enum: PRESENTATION_VALUE_STATES },
   values: { type: "object" }, read_at: { type: "string", format: "date-time" } } } as const;
-export const PRESENTATION_VALUES_OUTPUT_SCHEMA = { type: "object", additionalProperties: false, required: ["items"],
+export const PRESENTATION_VALUES_OUTPUT_SCHEMA = { type: "object", required: ["items"],
   properties: { items: { type: "array", maxItems: PRESENTATION_LIMITS.values_subjects, items: VALUE_ITEM } } } as const;
 
 /** Who may read the values unless the owner narrows it: the composition service and a page ask as the caller, an external Agent reads the text form. */
@@ -142,25 +142,25 @@ export interface PresentationOutlineNode {
   progress?: { done: number; total: number };
 }
 
-const ACTION_TARGET = { type: "object", additionalProperties: false, required: ["capability_id", "version"], properties: {
+const ACTION_TARGET = { type: "object", required: ["capability_id", "version"], properties: {
   capability_id: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.capability_id }, version: { type: "integer", minimum: 1 } } } as const;
-const OUTLINE_PROGRESS = { type: "object", additionalProperties: false, required: ["done", "total"], properties: {
+const OUTLINE_PROGRESS = { type: "object", required: ["done", "total"], properties: {
   done: { type: "integer", minimum: 0, maximum: 9999 }, total: { type: "integer", minimum: 1, maximum: 9999 } } } as const;
-export const PRESENTATION_OUTLINE_NODE_SCHEMA = { type: "object", additionalProperties: false, required: ["subject", "depth"], properties: {
+export const PRESENTATION_OUTLINE_NODE_SCHEMA = { type: "object", required: ["subject", "depth"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, depth: { enum: [0, 1] }, progress: OUTLINE_PROGRESS } } as const;
-const PRESENTATION_OUTLINE_SCHEMA = { type: "object", additionalProperties: false, required: ["title", "nodes"], properties: {
+const PRESENTATION_OUTLINE_SCHEMA = { type: "object", required: ["title", "nodes"], properties: {
   title: TEXT_REF_SCHEMA, nodes: { type: "array", maxItems: PRESENTATION_LIMITS.outline_nodes, items: PRESENTATION_OUTLINE_NODE_SCHEMA } } } as const;
-const LEDE_SENTENCE = { type: "object", additionalProperties: false, required: ["text"], properties: {
+const LEDE_SENTENCE = { type: "object", required: ["text"], properties: {
   text: { type: "string", minLength: 1, maxLength: PRESENTATION_LIMITS.lede_sentence, pattern: "\\S" },
   sources: { type: "array", maxItems: PRESENTATION_LIMITS.lede_sources, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: 200 } },
   mark: { enum: ["yours", "changed", "gap"] } } } as const;
 export const PRESENTATION_LEDE_SENTENCES_SCHEMA = { type: "array", maxItems: PRESENTATION_LIMITS.lede_sentences, items: LEDE_SENTENCE } as const;
-const PRESENTATION_LEDE_SCHEMA = { type: "object", additionalProperties: false, required: ["label", "sentences"], properties: {
+const PRESENTATION_LEDE_SCHEMA = { type: "object", required: ["label", "sentences"], properties: {
   label: TEXT_REF_SCHEMA, as_of: { type: "string", format: "date-time" }, sentences: PRESENTATION_LEDE_SENTENCES_SCHEMA,
-  invite: { type: "object", additionalProperties: false, required: ["text", "action"], properties: { text: TEXT_REF_SCHEMA, action: TEXT_REF_SCHEMA } } } } as const;
+  invite: { type: "object", required: ["text", "action"], properties: { text: TEXT_REF_SCHEMA, action: TEXT_REF_SCHEMA } } } } as const;
 /** Fixed by the platform: the action a declaration's `overview` names carries exactly these two schemas (SSC-18). */
-export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: {}, additionalProperties: false } as const;
-export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", additionalProperties: false, required: ["summary", "subjects", "start"], properties: {
+export const PRESENTATION_OVERVIEW_INPUT_SCHEMA = { type: "object", properties: {} } as const;
+export const PRESENTATION_OVERVIEW_OUTPUT_SCHEMA = { type: "object", required: ["summary", "subjects", "start"], properties: {
   summary: TEXT_REF_SCHEMA,
   subjects: { type: "array", maxItems: PRESENTATION_LIMITS.overview_subjects, items: ACTION_SUBJECT_SCHEMA },
   start: { type: "array", maxItems: PRESENTATION_LIMITS.overview_start, items: ACTION_TARGET },

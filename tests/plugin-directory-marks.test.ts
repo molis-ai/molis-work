@@ -42,19 +42,13 @@ test("RAC-711 a running plugin gets the marks only when it is the built-in itsel
   assert.deepEqual([impostor!.id, impostor!.chosen, "companions" in impostor!], [feed.manifest.plugin_id, false, false]);
 });
 
-test("RAC-710 forged marks are refused: honest changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {
+test("RAC-710 forged marks are dropped: changes still bring companions and take plugins out, and a platform part is no plugin to remove", { timeout: 60_000 }, async t => {
   const { origin, request, project } = await serveHomeRuntime(t), here = await project("页面改过的标记");
   const plugins = `/api/settings/projects/${encodeURIComponent(here.project_id)}/plugins`;
   const revision = () => projectPluginRevisionAt(origin, here.project_id);
-  const change = async (method: "POST" | "DELETE", plugin_id: string, forged: object) => {
-    const expected_revision = await revision();
-    const body = { plugin_id, expected_revision };
-    const refused = await request(plugins, { method, body: { ...body, ...forged } });
-    assert.equal(refused.status, 400);
-    assert.equal((await refused.json()).code, "actions.input_invalid");
-    assert.equal(await revision(), expected_revision, "the false marks cannot change membership");
-    return request(plugins, { method, body });
-  };
+  // The page's marks are dropped before the change (W1-b): the Host decides companions and membership from the registration alone.
+  const change = async (method: "POST" | "DELETE", plugin_id: string, forged: object) =>
+    request(plugins, { method, body: { plugin_id, expected_revision: await revision(), ...forged } });
 
   // The page claims Feed is personal and brings nothing along; the Host adds Inbox with it, as its registration says.
   const added = await change("POST", "feed", { personal: true, companions: [] });

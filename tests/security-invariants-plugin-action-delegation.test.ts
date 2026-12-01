@@ -28,7 +28,7 @@ function delegateProbe(name: string, options: { declare?: boolean; consumes?: re
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory", description: "Reach another action as the original caller", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["user", "agent", "mcp", "workflow"], permissions: ["storage:private"], subject_kinds: [],
-    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } }, additionalProperties: false },
+    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
   const behavior: { handle?(context: PluginStartContext, caller: ActionExecutionContext): Promise<unknown> } = {};
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
@@ -401,7 +401,7 @@ function routeProbe(name: string, consumes: readonly string[] = []) {
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action as the person on the page", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
-    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } }, additionalProperties: false },
+    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -487,7 +487,7 @@ function pageProbe(name: string, delegate: boolean, consumes: readonly string[] 
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", scope: "project", scheduling: "concurrent",
     audiences: ["user"], permissions: ["storage:private"], subject_kinds: [],
-    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } }, additionalProperties: false },
+    input_schema: { type: "object", properties: { op: { type: "string" }, reference: { type: "object" }, input: { type: "object" } } },
   } };
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `delegate-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -571,18 +571,21 @@ test("WBR-06 S-43 from the page's action gateway, a page opened in one project i
 });
 
 const TYPED: ActionDefinition = { ...OPEN, capability_id: "delegate.typed", action: { ...OPEN.action, title: "delegate.typed",
-  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } } };
 
 test("W5-01-DELEGATE-09 S-43 check refuses an input the target's schema rejects with the code invoke gives, and runs and logs nothing either way", async t => {
   const s = await setup(t); s.offer([TYPED]);
   const inputs: unknown[] = [];
   s.probe.behavior.handle = async context => { await context.services!.actions!.directory!.check(ref(TYPED), inputs.at(-1)); return "checked"; };
-  for (const bad of [{}, { title: 3 }, { title: "A title", extra: true }]) {
+  for (const bad of [{}, { title: 3 }]) {
     inputs.push(bad);
     await assert.rejects(s.run({ op: "invoke" }), { code: "actions.input_invalid" });
   }
-  inputs.push({ title: "A title" });
-  assert.equal(await s.run({ op: "invoke" }), "checked");
+  // A field the schema does not declare is dropped before the check, as invoke drops it (batch 113 W1-b).
+  for (const good of [{ title: "A title" }, { title: "A title", extra: true }]) {
+    inputs.push(good);
+    assert.equal(await s.run({ op: "invoke" }), "checked");
+  }
   assert.deepEqual(s.ran, []);
   assert.equal(s.log().some(row => row.capability_id === TYPED.capability_id), false);
   s.probe.behavior.handle = undefined;

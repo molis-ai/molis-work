@@ -117,10 +117,14 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal((await decide(approved)).status, 409, "one decision cannot stage twice");
     assert.equal((await request(api("git", "/results"), "POST", { workspace_id: ws, review_id: approved }, false)).status, 403);
     leftProject(await request(api("git", "/results", projects[1]), "POST", { workspace_id: ws, review_id: approved }));
+    // W1-b: outcome fields are not the caller's to give, so they are dropped before the handler and the result kept is the Host's own record.
     const forgedResult = await saveResult(approved, { outcome: "failed", summary: "forged", result: { outcome: "denied" } });
-    refused(forgedResult, "actions.input_invalid", "the unified input contract rejects caller-supplied outcome fields");
+    assert.equal(forgedResult.status, 200, JSON.stringify(forgedResult));
+    assert.equal(forgedResult.body.result.outcome, "succeeded");
+    assert.doesNotMatch(JSON.stringify(forgedResult.body), /forged|denied/u);
     const savedResult = await saveResult(approved);
     assert.equal(savedResult.status, 200, JSON.stringify(savedResult));
+    assert.deepEqual(savedResult.body, forgedResult.body, "the same fixed version as a call without them");
     assert.equal(savedResult.body.result.outcome, "succeeded"); assert.equal(savedResult.body.result.review.review_id, approved);
     assert.deepEqual(savedResult.body.result.review.paths, ["note"]); assert.equal(savedResult.body.result.review.decided_by, "web-user");
     assert.deepEqual((await saveResult(approved)).body, savedResult.body, "retry reuses the fixed version");

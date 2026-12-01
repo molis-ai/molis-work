@@ -17,7 +17,7 @@ import { managementGoals } from "./goal-management-caller.js";
 const origin: ActionDefinition = { capability_id: "fixture.typed.progress", version: 1, operation: "command", action: {
   title: "Record through the declared Host capability", description: "A real installed consumer of the existing Goal note action",
   kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["goals:write"], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: goalsActions.note.action.output_schema,
+  input_schema: { type: "object" }, output_schema: goalsActions.note.action.output_schema,
 } };
 const peer: ActionDefinition = { ...origin, capability_id: "fixture.typed.peer", operation: "query", action: {
   ...origin.action, title: "Independently granted peer", kind: "query", output_schema: { type: "boolean" },
@@ -113,7 +113,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
       capability_id: "fixture.typed.effect-tail", version: 1, operation: "command",
       action: { title: "Tail", description: "Actual Host owner effect", kind: "operation",
         scope: "project", audiences: ["plugin"], scheduling: "concurrent",
-        permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" } },
+        permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } },
     };
     let held = true, allowed = true, returnsPromise = false, effects = 0;
     let captured: HostCapabilityInvocation | undefined;

@@ -26,7 +26,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
     capability_id: `${name}.${suffix}`, version: 1, operation,
     action: { title: suffix, description: "Ask the Host's local tools service", kind: operation === "query" ? "query" : "operation", scope: "home", audiences: ["user"],
       permissions: [PLUGIN_LOCAL_TOOLS_PERMISSION], subject_kinds: [], scheduling: "concurrent",
-      input_schema: { type: "object", additionalProperties: false, properties: { path: { type: "string" } } } },
+      input_schema: { type: "object", properties: { path: { type: "string" } } } },
   });
   const find = action("find", "query"), check = action("check", "query"), refresh = action("refresh", "command");
   const client = (): PluginLocalToolsClient => contexts.at(-1)?.services?.localTools ?? assert.fail("no local tools service");

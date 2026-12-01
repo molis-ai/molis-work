@@ -403,9 +403,10 @@ test("权限服务 C-03：凭据名单只拦 AI、插件与外部工具；本人
   const { open } = permissionLibrary(t), service = open();
   const paths = ["/Users/someone/.ssh/id_ed25519", "/repo/.env"];
   for (const path of paths) {
-    const read = (subject: PermissionSubject) => ask(p1, subject, capability.dirRead("d1"), "read", { resourcePath: path });
+    const read = (subject: PermissionSubject): PermissionCheckRequest => ask(p1, subject, capability.dirRead("d1"), "read", { resourcePath: path });
     assert.equal(service.check(read({ kind: "human" }), { directHuman: true }).verdict, "allow", `本人亲手选 ${path} 可读`);
-    for (const subject of [plugin, { kind: "assistant" }, { kind: "mcp", serverId: "github" }, { kind: "mcp_client", clientId: "c1" }] satisfies PermissionSubject[]) {
+    const outsiders: readonly PermissionSubject[] = [plugin, { kind: "assistant" }, { kind: "mcp", serverId: "github" }, { kind: "mcp_client", clientId: "c1" }];
+    for (const subject of outsiders) {
       await service.recordGrant({ scope: p1, subjectKey: subjectKeyOf(subject), capability: capability.dirRead("d1"), origin: "explicit_grant" });
       assert.deepEqual(service.check(read(subject), { enabled: true }), { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" },
         `${subject.kind} 读 ${path} 被拒，长期授权也不能越过`);

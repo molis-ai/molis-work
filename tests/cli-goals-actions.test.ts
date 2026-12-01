@@ -204,9 +204,12 @@ test("PEQ-15 H6 the command line's port refuses a Goals action on either path be
 test("PEQ-15 C-05 the command line answers only the two review commands: a retired decision command or any other is unknown and sends nothing", async () => {
   const sent: unknown[] = [];
   const port = { project_id: "p-1", invoke: async <Output>(...args: unknown[]) => { sent.push(args); return {} as Output; } };
+  const unknown = (operation: string) => (error: unknown) => error instanceof Error && error.message.includes(operation);
   for (const operation of ["goal-tree-decide", "snapshot", "init", "list"])
-    await assert.rejects(dispatchCliProjectCommand(port, [operation], { project_id: "p-1", decision: "approve" }), (error: Error) => error.message.includes(operation), operation);
-  await assert.rejects(dispatchCliProjectCommand(port, [], { project_id: "p-1" }), "no command at all");
+    await assert.rejects(dispatchCliProjectCommand(port, [operation], { project_id: "p-1", decision: "approve" }), unknown(operation), operation);
+  // No command at all is refused the same way, with nothing named: the message the retired command got, without its name.
+  const named = await dispatchCliProjectCommand(port, ["goal-tree-decide"], { project_id: "p-1" }).then(() => "", (error: Error) => error.message);
+  await assert.rejects(dispatchCliProjectCommand(port, [], { project_id: "p-1" }), { message: named.replace("goal-tree-decide", "") }, "no command at all");
   assert.deepEqual(sent, []);
   await dispatchCliProjectCommand(port, ["review-request"], { project_id: "p-1", request_key: "k" });
   assert.deepEqual(sent, [[trustedReviewActions.read, { request_key: "k" }]], "control: a review command goes through");

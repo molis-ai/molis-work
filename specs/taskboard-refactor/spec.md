@@ -170,7 +170,7 @@ Work 还需要的四项（R 线已对照代码答复，12-01 晚）：按一轮�
 | `board-open`、`board-plan`、`board-revise` | 给 | 不给，这一轮只出计划 | 给，只能在自己那一格下面拆格 | 不给 |
 | `board-report` | 给 | 不给 | 给，只能报自己那一格 | 不给 |
 | `board-wait` | 持有格时给 | 不给 | 不给 | 不给 |
-| `dispatch-subagent` | 给 | 不给 | 不给，子任务不能再派 | 不给 |
+| `dispatch-subagent` | Coding 和助理给；插件的业务 Agent 按插件自己的角色声明，不默认给 | 不给 | 不给，子任务不能再派 | 不给 |
 | `session-send` | 给 | 不给 | 给 | 不给 |
 | `session-inject` | 不给 | 不给 | 不给 | 不给 |
 

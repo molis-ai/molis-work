@@ -358,6 +358,12 @@ test("S-97 J2A-01: a provider event without its ids, real times or an object pay
       await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid" });
     });
   }
+  await t.test("no result at all", async t => {
+    const f = await hostRig(t), account = f.connect();
+    f.bind(account.connection_id);
+    withPoll(f, async () => null as unknown as ConnectorPullReceipt["result"]);
+    await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid" });
+  });
   const f = await hostRig(t), account = f.connect();
   f.bind(account.connection_id);
   withPoll(f, async () => ({ ok: true, mode: "live", events: [good], cursor_after: null }));

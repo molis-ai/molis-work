@@ -119,9 +119,9 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
   };
 }
 
-/** The pending call, or the signal's reason as soon as it is aborted. */
 /** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
 function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+  if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("来源没有返回可用的结果，这次拉取没有采用");
   if (!result.ok) return;
   const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
   const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -131,6 +131,7 @@ function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
   }
 }
 
+/** The pending call, or the signal's reason as soon as it is aborted. */
 function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   pending.catch(() => undefined);
   if (signal.aborted) return Promise.reject(signal.reason);

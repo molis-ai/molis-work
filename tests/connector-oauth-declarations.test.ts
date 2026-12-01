@@ -23,6 +23,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { catalogOAuthMethod, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -134,6 +135,27 @@ test("RAC-1081 each declaration error fails the whole Manifest before anything i
   }
   refused("slack", method({ identity: { url: "{service}/me", query: { team: "{ context.team }" }, account_id: [[], ["identity:/id"]], label: ["identity:/id"] } }), /查询参数/u);
   refused("slack", method({ identity: { url: "{service}/me", account_id: [[], ["identity:/id"]], label: ["identity:/id"] }, scopes: ["{setting.Scope}"] }), /scopes/u);
+});
+
+// L5-05 (specs/slimming-and-unified-permissions/spec.md §5.7.2, physical and DoS floors): a setting's `pattern` comes from a plugin's Manifest
+// and is compiled into a regular expression the Host runs on what a person types. One that could backtrack without end, or that is longer
+// than any real one, is refused both where the Manifest is read and where a value is checked; so is a value far longer than any setting.
+// Each value below matches its pattern, so a refusal here is the safety check's and not a mismatch.
+test("L5-05 an OAuth setting pattern that could backtrack without end, or is far longer than any real one, is refused when declared and when a value is checked", () => {
+  const unsafe: Array<[pattern: string, matching: string]> = [
+    ["(a+)+", "aaaa"], ["(a*)*b", "aab"], ["(a|aa)+", "aaaa"], ["(.*a){12}", "a".repeat(12)], ["(?=a)a", "a"], ["(a)\\1", "aa"],
+    [`[a-z]${"|x".repeat(50_000)}`, "a"],
+  ];
+  for (const [pattern, matching] of unsafe) {
+    const label = pattern.slice(0, 24);
+    assert.equal(new RegExp(`^(?:${pattern})$`, "u").test(matching), true, `${label}: the value would match if the pattern were run`);
+    refused("outlook", method({ settings: [{ key: "tenant", label: "租户", use: "path", pattern }] }), /pattern/u);
+    assert.equal(oauthSettingValueFault({ use: "path", pattern }, matching, undefined), "pattern", label);
+  }
+  assert.equal(oauthSettingValueFault({ use: "path", pattern: "[a-z]+" }, "a".repeat(1_000_000), undefined), "pattern", "a value far past any setting");
+  // Control: the same setting with a plain pattern is a valid declaration and its value passes.
+  assert.ok(parsePluginManifest(manifest("outlook", method({ settings: [{ key: "tenant", label: "租户", use: "path", pattern: "[a-z]+" }] }))));
+  assert.equal(oauthSettingValueFault({ use: "path", pattern: "[a-z]+" }, "common", undefined), undefined);
 });
 
 test("RAC-1081 a GraphQL body is a fixed JSON value: its braces are not placeholders", () => {

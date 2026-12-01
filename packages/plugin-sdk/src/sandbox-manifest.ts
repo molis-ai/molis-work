@@ -125,7 +125,7 @@ export interface SandboxManifestInput {
   /** A studio release already has a build identity and integer action version; distributed packages use their publisher identity. */
   actionIdentity?: { buildId: string; version: number };
   /** Validated wire text declarations, projected once by the public SDK. */
-  textDeclarations?: Pick<SandboxPackageManifest, 'plugin_id' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
+  textDeclarations?: Pick<SandboxPackageManifest, 'plugin_uuid' | 'agent' | 'methods' | 'name_text' | 'summary' | 'summary_text'>;
   stageTitleText?: TextRef;
   /** Optional localized permission reasons keyed by permission name; defaults to `contract.permission_reasons`. */
   permissionReasons?: Readonly<Record<string, TextRef>>;

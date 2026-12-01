@@ -4,7 +4,7 @@ import { inputSchemaFor, type InferActionInput } from "../platform/action-input.
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
 import { objectSchema } from "../platform/object-schema.js";
 import { PLUGIN_UUID_PATTERN } from "../platform/plugin-identity.js";
-import { TEXT_REF_LIMITS, TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "../platform/ui-text.js";
 import { parseCharacterImportSnapshot, type CharacterImportSnapshot } from "./character-import.js";
 import {
   CHARACTER_ROLE_READ_INPUT_SCHEMA, CHARACTER_ROLE_READ_OUTPUT_SCHEMA, CHARACTER_ROLE_SCHEMAS, CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,

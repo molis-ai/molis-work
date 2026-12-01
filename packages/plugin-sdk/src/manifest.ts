@@ -48,7 +48,7 @@ const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
   const publisher = record(manifest.publisher, "publisher");
-  if (!text(manifest.plugin_uuid) || !(isPluginUuid(manifest.plugin_uuid) || manifest.plugin_uuid.startsWith(PLATFORM_ID_PREFIX))
+  if (!text(manifest.plugin_uuid) || !(manifest.plugin_uuid.startsWith(PLATFORM_ID_PREFIX) || isPluginUuid(manifest.plugin_uuid))
     || !text(manifest.version) || !SEMVER.test(manifest.version)
     || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {

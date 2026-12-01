@@ -178,7 +178,7 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
  * pass `null` for the 成果库, whose personal versions belong to the Home's person, not to the recording actor.
  */
 function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
-  manifest: Pick<PluginManifest, "plugin_id" | "publisher">, actor: string | null): boolean {
+  manifest: Pick<PluginManifest, "plugin_uuid" | "publisher">, actor: string | null): boolean {
   return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.publisher.signature
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }

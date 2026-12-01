@@ -50,7 +50,7 @@ export type DirectoryView = Omit<UiViewDeclaration, "title_text"> & UiViewIntake
 export type PluginDirectory = readonly PluginDirectoryEntry[];
 
 export type DirectoryWordResolver = (reference: Extract<OwnedTextRef, { key: string }>, original: string) => string;
-export type DirectoryWordSource = Pick<PluginManifest, "plugin_id" | "name" | "name_text" | "summary" | "summary_text">
+export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
   & { readonly ui: Pick<PluginManifest["ui"], "views">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly image_generation?: PluginManifest["image_generation"]; readonly dependencies?: PluginManifest["dependencies"] };
 

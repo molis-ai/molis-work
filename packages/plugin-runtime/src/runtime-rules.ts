@@ -66,10 +66,10 @@ export function installIdentity(manifest: PluginManifest): string {
 }
 
 export function definitionKey(manifest: PluginManifest | PluginInstanceRecord): string {
-  const signature = "publisher" in manifest
-    ? manifest.publisher.signature
-    : manifest.publisher_signature;
-  return `${manifest.plugin_uuid}\u0000${manifest.version}\u0000${signature}`;
+  const [id, signature] = "publisher" in manifest
+    ? [manifest.plugin_uuid, manifest.publisher.signature]
+    : [manifest.plugin_id, manifest.publisher_signature];
+  return `${id}\u0000${manifest.version}\u0000${signature}`;
 }
 
 export function normalizeErrorCode(value: string): string {

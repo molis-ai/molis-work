@@ -296,7 +296,7 @@ export async function homeScheduledRuns(source: HomeOverviewSource, partitions: 
 }
 
 /** The same, from rows already read: each owner is a (partition, plugin), named by its Manifest. */
-export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_id" | "name">>,
+export function scheduledRunsOf(rows: readonly OverviewIndexRow[], manifests: ReadonlyMap<string, Pick<PluginManifest, "plugin_uuid" | "name">>,
   window: { readonly now: Date; readonly until: Date }, bounds: (owner: HomeRunsOwner) => RunsExpiryBounds): HomeScheduledRuns {
   const now = window.now.getTime(), until = window.until.getTime(), listedAfter = now - RUN_MISSED_KEPT_MS;
   const owners = new Map<string, HomeRunsOwner>(), upcoming: HomeRun[] = [], missed: HomeRun[] = [], expired = new Map<HomeRunsOwner, number>();

@@ -61,7 +61,7 @@ function defaultScope(manifest: Pick<PluginManifest, "databases" | "runtime">): 
 }
 
 function fallbackDataSections(
-  manifest: Pick<PluginManifest, "plugin_id" | "name" | "databases" | "owner_files" | "runtime">,
+  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files" | "runtime">,
   files: readonly string[],
 ): PluginDataSectionDeclaration[] {
   // A partition's own library is that project's data, exported with the project like its main library's.
@@ -78,7 +78,7 @@ function fallbackDataSections(
 
 /** Derive a plugin's portable data sections once from its Manifest declarations (`sync.collections` and `databases`). */
 export function pluginDataSectionsFromManifest(
-  manifest: Pick<PluginManifest, "plugin_id" | "name" | "databases" | "sync" | "owner_files" | "runtime">,
+  manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "sync" | "owner_files" | "runtime">,
 ): PluginDataSectionDeclaration[] {
   const files = (manifest.owner_files?.entries ?? []).map(entry => entry.name);
   const collections = manifest.sync?.collections ?? [];

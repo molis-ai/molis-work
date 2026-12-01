@@ -14,7 +14,7 @@ import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/direc
  * (S-person-settings-private): a secret, a connection or a path never follows the person through sync.
  */
 /** The Manifest fields these checks read; a caller hands the whole Manifest or just these. */
-export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_id">
+export type PartitionDeclarationFields = Pick<PluginManifest, "plugin_uuid">
   & Partial<Pick<PluginManifest, "databases" | "overview_projection" | "market" | "dependencies" | "person_settings" | "actions" | "push">>
   & { readonly ui?: Pick<PluginManifest["ui"], "locales"> };
 

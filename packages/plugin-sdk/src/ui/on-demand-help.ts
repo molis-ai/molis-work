@@ -186,7 +186,7 @@ function inspectHelpObject(help: unknown, owner: string, path: string, allowStri
 }
 
 /** Validates `manifest.ui.help` (VUX-55): every plugin declares help through its own language keys. */
-export function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_id" | "ui">): string[] {
+export function uiHelpDeclarationProblems(manifest: Pick<PluginManifest, "plugin_uuid" | "ui">): string[] {
   const help = manifest.ui?.help;
   if (help === undefined) return [];
   return inspectHelpObject(help, manifest.plugin_uuid, "ui.help", false, Boolean(manifest.ui?.locales));

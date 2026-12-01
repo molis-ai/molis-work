@@ -40,8 +40,8 @@ export function runningPluginDirectory(source: DirectorySource): PluginDirectory
   });
 }
 
-function hostedPart(manifest: { readonly plugin_id: string; readonly publisher: { readonly signature: string } }): boolean {
-  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_id && surface.manifest.publisher.signature === manifest.publisher.signature);
+function hostedPart(manifest: { readonly plugin_uuid: string; readonly publisher: { readonly signature: string } }): boolean {
+  return HOSTED_SURFACES.some(surface => surface.manifest.plugin_uuid === manifest.plugin_uuid && surface.manifest.publisher.signature === manifest.publisher.signature);
 }
 
 function builtinMarks(builtin: PluginRegistration): Pick<PluginDirectoryEntry, "home" | "companions" | "requires"> {

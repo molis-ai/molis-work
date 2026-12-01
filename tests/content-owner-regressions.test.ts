@@ -27,7 +27,7 @@ async function owners(t: TestContext, completion?: Completion) {
   const pages = openPagesStore(home, project), forms = openFormStore(home, project), datasets = openDatasetStore(home, project), ppt = openPptStore(home, project);
   t.after(async () => { pages.close(); forms.close(); datasets.close(); ppt.close(); await rm(home, { recursive: true, force: true }); });
   const modelAvailability = () => completion ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "No test model" };
-  const provider = (manifest: Pick<typeof pagesManifest, "plugin_id" | "name">) => ({ provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" as const, project_id: project });
+  const provider = (manifest: Pick<typeof pagesManifest, "plugin_uuid" | "name">) => ({ provider_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin" as const, project_id: project });
   service.registerProvider({ provider: provider(pagesManifest), definitions: pagesManifest.actions!, handlers: [
     ...createPagesActionHandlers({ ...ownPagesStores(run => run(pages)), modelAvailability, ...(completion ? { complete: async (prompt, options) => ({ text: await completion(prompt, options), validateResult: () => {} }) } : {}), prepareImport: async () => { throw new Error("Import is not used by this fixture"); } }),
     ...createPagesContentHandlers(bindActionClient(service, () => caller)),

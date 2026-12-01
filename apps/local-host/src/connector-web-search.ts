@@ -1,3 +1,5 @@
+import { SearchError, type SearchProviderExecutionRequest } from "@adeptify/search-evidence-layer";
+import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_MAX_RESULTS, type WebSearchQueryResponse, type WebSearchResult, type WebSearchSettingsView,
@@ -5,14 +7,13 @@ import {
 } from "@molis-ai/molis-work-contracts/services/web-search";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { applySqliteBaseline, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, openSqliteConnection, runWithMolisWorkHome, type EvidenceContentStore, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { webSearchDriver } from "./builtin-drivers.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { listConnectorConnectionViews, readConnectorConnectionView } from "./connector-connection-views.js";
 import { resolveApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
-import { createSearchEvidenceRuntime } from "./search-evidence-runtime.js";
+import { ANYSEARCH_TRANSPORT_PROFILE_ID, createAnySearchTransport } from "./anysearch-transport.js";
 import { readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
 import { SEARCH_AUTH_REFUSED, rememberConnectorCheck } from "./connector-observations.js";
 
@@ -33,8 +34,7 @@ export const webSearchErrors = defineErrorCodes("connector.web_search", {
 });
 
 const builtin: WebSearchSourceView = { source_id: WEB_SEARCH_BUILTIN_SOURCE, kind: "builtin", title: "AnySearch", state: "ready", is_default: false };
-/** The one search's in-memory evidence tables (the same opaque-blob tables research keeps); nothing is written to the Home. */
-const SEARCH_RUN_BASELINE: SqliteBaseline = { version: 1, schema: LOCAL_OPAQUE_BLOB_SCHEMA_SQL };
+const ANYSEARCH_PROVIDER = createAnySearchProvider();
 
 /** The services that declare a web search, with their titles as the directory gives them in the reader's language. */
 async function searchServices(home: string): Promise<Map<string, string>> {
@@ -99,7 +99,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
   if (!source) throw webSearchErrors.source_unusable("默认的网页搜索来源已经不在了：去设置的「网页搜索」换一个，不会自动改用别的来源");
   if (source.state !== "ready") throw webSearchErrors.source_unusable(`默认的网页搜索来源 ${source.title} 现在用不了：去服务连接修好，或在「网页搜索」换一个；不会自动改用别的来源`);
   if (source.kind !== "builtin") return connectedSearch(home, source, query, count, call);
-  return finishSearch(home, source, await anySearch(home, query, count, call), call);
+  return finishSearch(home, source, await anySearch(query, count, call), call);
 }
 
 async function finishSearch(home: string, source: WebSearchSourceView, results: WebSearchResult[], call: SearchCall, current?: () => void): Promise<WebSearchQueryResponse> {
@@ -160,45 +160,28 @@ async function connectedSearch(home: string, source: WebSearchSourceView, query:
   });
 }
 
-/** Bodies of one search, held only while it runs: nothing is written to the Home. */
-function memoryContent(): EvidenceContentStore {
-  const bodies = new Map<string, string>();
-  return {
-    write(markdown) { const contentRef = `mem:${bodies.size + 1}`; bodies.set(contentRef, markdown); return { contentRef }; },
-    read(contentRef) { const body = bodies.get(contentRef); if (body === undefined) throw new Error("content_missing"); return body; },
-    has: contentRef => bodies.has(contentRef),
-    sealingStatus: () => "ready",
-    inspect: refs => ({ referenced: refs.length, available: refs.filter(ref => bodies.has(ref)).length, missing: refs.filter(ref => !bodies.has(ref)).length, keyAvailable: true }),
-    delete: contentRef => bodies.delete(contentRef),
-  } as EvidenceContentStore;
-}
-
-/** The built-in source: one AnySearch query through the same SEL route Feed and research use, in a runtime that lives for this search. */
-async function anySearch(home: string, query: string, count: number, call: { signal: AbortSignal; beforeEffect(): Promise<void> }): Promise<WebSearchResult[]> {
-  const db = openSqliteConnection(":memory:");
-  applySqliteBaseline(db, ":memory:", SEARCH_RUN_BASELINE);
-  const content = memoryContent();
-  const runtime = runWithMolisWorkHome(home, () => createSearchEvidenceRuntime({ db, content, assertCurrent: () => call.signal.throwIfAborted(),
-    beforeDispatch: async () => { await call.beforeEffect(); call.signal.throwIfAborted(); } }));
+/**
+ * The built-in source: one AnySearch `search` call through the one AnySearch transport (`anysearch-transport.ts`, S-10), read with the
+ * search layer's own AnySearch adapter. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
+ */
+async function anySearch(query: string, count: number, call: { signal: AbortSignal; beforeEffect(): Promise<void> }): Promise<WebSearchResult[]> {
+  const transport = createAnySearchTransport({ beforeDispatch: async () => { await call.beforeEffect(); call.signal.throwIfAborted(); },
+    assertCurrent: () => call.signal.throwIfAborted() });
+  const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal: call.signal,
+    binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
+      transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
+    request: { providerId: request.providerId, operation: request.operation, body: request.body } });
   try {
-    const selectors = [{ kind: "provider" as const, value: "anysearch" }, { kind: "channel" as const, value: "web" as const },
-      { kind: "source_definition" as const, namespace: "app" as const, value: "anysearch" }];
-    const result = await runtime.intelligenceCollect.executeExact({
-      schema: "search-intent-v1", operationId: crypto.randomUUID(), goal: "按人的问题做一次公开网页搜索",
-      taskProfile: "market_opportunity_research", mode: "exact", input: { kind: "query", query: query.slice(0, 2000) }, sourcePolicy: { required: selectors, allowed: selectors },
-      budget: { maxProviderCalls: 1, maxFetchExtractCalls: count, maxModelInputTokens: 0, maxModelOutputTokens: 0, maxMaterials: count, maxBytes: 1_048_576, maxConcurrency: 1, deadlineMs: 30_000 },
-      partialPolicy: "allow_partial", resultProfile: "materials_v1",
-    }, { signal: call.signal });
+    const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query: query.slice(0, 2000) }, limit: count, signal: call.signal }, { execute });
     call.signal.throwIfAborted();
-    if (!result.materials.length && result.outcome !== "completed") throw webSearchErrors.provider("AnySearch 这次没有返回结果，稍后再试");
-    return result.materials.slice(0, count).map(item => {
-      let body = "";
-      try { body = content.read(item.contentRef); } catch { body = ""; }
-      return { title: item.title, url: item.canonicalUrl, snippet: snippetOf(body, query) };
-    });
+    return candidates.slice(0, count).map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
+  } catch (error) {
+    call.signal.throwIfAborted();
+    if (error instanceof SearchError && error.code === "rate_limited") throw webSearchErrors.rate_limited("AnySearch 说查得太快了，稍后再试");
+    if (error instanceof ActionError) throw error;
+    throw webSearchErrors.provider("AnySearch 这次没有返回结果，稍后再试");
   } finally {
-    await runtime.shutdown().catch(() => undefined);
-    db.close();
+    await transport.shutdown?.().catch(() => undefined);
   }
 }
 

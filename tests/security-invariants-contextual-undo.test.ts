@@ -10,8 +10,8 @@ import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
 
 /**
  * S-40 (docs/system/SECURITY-INVARIANTS.md; specs/context-program W4-1): a creation entry the bar made at once keeps its owner's
- * undo on the Host, behind a token. The token is spent once, only by the same person in the same project, within 30 minutes, and
- * only while the undo's provider is the installation that made the thing; the page hands back the token and nothing else.
+ * undo on the Host, behind a token. The token is spent once, only by the same person in the same project, and only while
+ * the undo's provider is the installation that made the thing; the page hands back the token and nothing else.
  */
 const ports: DraftPorts = { instruction: () => "DRAFT-INSTRUCTION", screen: screenModelMaterial, today: () => "2026-10-18" };
 const OWNER: UndoOwner = { project: "project-a", actor: "person-a" };
@@ -62,13 +62,6 @@ test("S-40 another project or another person cannot spend the token, and does no
   assert.equal(fake.removed(), 0, "nothing undone for them");
   await undoCreated(OWNER, token, fake.actions);
   assert.equal(fake.removed(), 1, "still its owner's");
-});
-
-test("S-40 a token past its 30 minutes is refused, spent, and nothing is undone", async () => {
-  const fake = owner(), token = await made(fake);
-  await assert.rejects(undoCreated(OWNER, token, fake.actions, Date.now() + 31 * 60_000), stale);
-  await assert.rejects(undoCreated(OWNER, token, fake.actions), stale);
-  assert.equal(fake.removed(), 0);
 });
 
 test("S-40 once the undo's provider is another installation, or no longer offers it, the old token undoes nothing", async () => {

@@ -10,11 +10,11 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
  * Drafting a creation entry's input (quick-create §5, context-program §6): the destination's own input schema is the form,
  * the passage or sentence is the material, and one structured model request fills the text and date fields. It opens no Agent
  * round, carries no tool, and writes no record. Nothing here can lose the person's words: whatever a model does, the draft
- * keeps them, and a model that is absent, slow or wrong only means the draft is what needs no model.
+ * keeps them, and a model that is absent, failing or wrong only means the draft is what needs no model.
  */
 
 export interface DraftModel {
-  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured" | "timeoutMs" | "maxOutputTokens">> & Pick<HostTextRequestOptions, "signal">):
+  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">> & Pick<HostTextRequestOptions, "signal">):
   Promise<{ readonly structured?: unknown; readonly configuredModel?: string }>;
 }
 
@@ -26,7 +26,6 @@ export interface DraftPorts {
   readonly screen: DraftScreen;
   /** The person's date, `YYYY-MM-DD`: “下周三前” means something only against it. */
   today(): string;
-  readonly timeoutMs?: number;
 }
 
 export interface DraftInput {
@@ -40,7 +39,6 @@ export interface DraftInput {
 
 type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
 
-const DRAFT_TIMEOUT_MS = 25_000;
 const present = (value: unknown): boolean => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && value.length === 0);
 
 /** What needs no model: the provider's computed input, else the material placed in its field, and the request's name. */
@@ -81,7 +79,9 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
   const { data, notes } = draftData(input.target, input.material, ports.today(), ports.screen);
   let returned: unknown, model: string | undefined;
   try {
-    const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: ports.timeoutMs ?? DRAFT_TIMEOUT_MS, maxOutputTokens: 1_200,
+    // No drafting clock and no drafting cap on the reply (SUP-06): the wait ends when the model answers or the person moves on
+    // (the signal), within the same Host model call every other text request makes.
+    const result = await ports.generate(data, { system: ports.instruction(),
       structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, ...(signal ? { signal } : {}) });
     returned = result.structured; model = result.configuredModel;
   } catch (error) {

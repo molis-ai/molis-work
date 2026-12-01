@@ -669,3 +669,32 @@ test("S-53 S-git-plugin-command-scope ⑤ a Git that cannot say where it keeps s
   // Nothing outside the repository is read now, yet a system or global file Git would read could appear unseen: every run checks again.
   assert.ok(first > 0 && await old.cost(() => client.run(old.diff)) === first, "every run checks again when a configuration file could appear unseen");
 });
+
+test("S-53 asking where Git keeps its configuration fails without a temporary directory: that run is refused, nothing is left unhandled, and the next run asks again", async t => {
+  const v = await vetFixture(t);
+  const temp = path.join(v.root, "gone-tmp");
+  await mkdir(temp);
+  const install = createVcsInstall({
+    plugin_id: "io.molis.work.git", install_id: "vet-2", project_id: "p1", programs: ["git"], tempRoot: temp, environment: { ...cleanEnv, HOME: v.home },
+    directories: { async workspace() { return { path: v.repo, output: true }; } }, process: spawnVcsProcess, assertInstall: () => {},
+  });
+  t.after(() => install.dispose());
+  const unhandled: unknown[] = [];
+  const onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  t.after(() => { process.off("unhandledRejection", onUnhandled); });
+  const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+    check: () => {}, beforeEffect: async () => {}, open: () => true };
+  const client = createVcsReadClient(install, () => bound);
+  // The program is found while the directory is there; where Git keeps its configuration is first asked by the first run, after it is gone.
+  assert.equal(await client.available("git"), true);
+  await rm(temp, { recursive: true });
+  const before = (await readdir(v.root)).length;
+  await assert.rejects(() => client.run(v.diff));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(unhandled, [], "no rejection left unhandled");
+  assert.equal((await readdir(v.root)).length, before, "nothing made in its place");
+  await mkdir(temp);
+  const again = await client.run(v.diff);
+  assert.equal(again.exit_code, 0, again.stderr);
+});

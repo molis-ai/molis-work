@@ -495,8 +495,10 @@ class VcsExecutor {
     if (!this.locations) {
       const asking = this.askConfigLocations();
       this.locations = asking;
-      // A question that could not be asked (a deadline, a missing program) is asked again next time; a Git that answered keeps its answer.
-      void asking.then(({ asked }) => { if (!asked && this.locations === asking) this.locations = undefined; });
+      // A question that could not be asked (a deadline, a missing program, no temporary directory) is asked again next time; a Git that
+      // answered keeps its answer. A failure still reaches the run that awaited it (`inspect`); this branch only forgets it.
+      const forget = () => { if (this.locations === asking) this.locations = undefined; };
+      void asking.then(({ asked }) => { if (!asked) forget(); }, forget);
     }
     return this.locations;
   }

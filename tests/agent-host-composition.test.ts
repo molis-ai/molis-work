@@ -206,11 +206,11 @@ test("an Agent round carries the number of the call that started it: its tool ca
   await grantGoalsMcp(served, project, "agent:probe", [ping]);
   const action = { capability_id: ping.capability_id, version: 1, provider_id: "fixture.agent" };
   const start: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: home, realpath_verified: true }, action_tools: [action] };
-  // A request body that names a number of its own is refused by the action's schema: the round's number is never the plugin's to give.
-  await assert.rejects(client.invoke(agentHostCapabilities.startRun, ["probe", { ...start, call_id: "forged" } as AgentStartInput]), { code: "actions.input_invalid" });
-  assert.equal(request, undefined, "the refused start reached no Runtime");
+  // A number written into the request body is dropped before the handler (W1-b): the round's number is never the plugin's to give.
   const started = newCallId();
-  await withCallId(started, () => client.invoke(agentHostCapabilities.startRun, ["probe", start]));
+  await withCallId(started, () => client.invoke(agentHostCapabilities.startRun, ["probe", { ...start, call_id: "forged" } as AgentStartInput]));
+  assert.equal((request as { call_id?: unknown } | undefined)?.call_id, undefined, "the Runtime is never given the written number");
+  assert.notEqual(execution?.call_id, "forged");
   assert.equal(request?.role?.actions?.tools.length, 1, "the round was offered the tool");
   // The Runtime calls its tools later, in its own loop, outside the call that started the round.
   await tools!.invoke(action, {});

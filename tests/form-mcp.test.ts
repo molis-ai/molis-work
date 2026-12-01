@@ -67,9 +67,13 @@ test("Form standard MCP preserves submissions and publications across tool proce
   form = (await call(writer,"questions.add",{id,prompt:"原始题目",expected_version:form.version})).form;
   assert.equal((await call(reader,"get",{id})).form.questions[0].title,"原始题目");
   assert.deepEqual((await call(other(),"list")).forms,[]);
-  for (const [client,name,args] of [[other(),"get",{id}],[reader,"submit",{id,answers:{}}],[writer,"create",{project_id:b.project_id}]] as const) {
+  for (const [client,name,args] of [[other(),"get",{id}],[reader,"submit",{id,answers:{}}]] as const) {
     assert.equal((await answer(client,name,args)).isError,true);
   }
+  // A project named in the arguments is dropped before the handler (W1-b): the form is made in the writer's own project, never in B.
+  const scoped = (await call(writer,"create",{title:"本项目",project_id:b.project_id})).form;
+  assert.ok((await call(reader,"list")).forms.some((one:{id:string}) => one.id === scoped.id)); assert.deepEqual((await call(other(),"list")).forms,[]);
+  await call(writer,"delete",{id:scoped.id,expected_version:scoped.version});
   // An external tool's answer is taken only while the form is collecting: a draft refuses it and saves nothing.
   await refused(writer,"submit",{id,expected_version:form.version,answers:{[form.questions[0].id]:"草稿阶段"},request_id:"draft-submission"},/还没有开始收集答卷/u);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,0);

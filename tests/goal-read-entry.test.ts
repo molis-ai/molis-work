@@ -68,8 +68,10 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
     assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set__v1", active)), { ...mcpSelected, replayed: true });
     assert.deepEqual(await snapshot(), afterMcp);
     await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, reason: "different reason" }));
-    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, legacy_note: "unregistered field" }));
-    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, project_id: "foreign" }));
+    // Undeclared fields are dropped before the handler (W1-b): what is left is the same request, so it replays rather than selecting anew.
+    for (const extra of [{ legacy_note: "unregistered field" }, { project_id: "foreign" }]) {
+      assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, ...extra })), { ...mcpSelected, replayed: true });
+    }
     assert.deepEqual(await snapshot(), afterMcp);
     const publicState = await managementGoals(host.actionClient(reference), projectId).invoke(goalsActions.state, { goal_id: "working" });
     const mcpState = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id: "working" })) as GoalEventStateView;

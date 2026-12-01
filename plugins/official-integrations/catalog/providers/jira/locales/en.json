@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "4714ab28-e190-42f8-ac23-ce576136ddd7",
+  "text_prefix": "jira",
   "locale": "en",
   "messages": {
     "jira.connection.auth-help": "Enter the Atlassian site, email and API token in site|email|token format. Leave https:// off the Cloud site.",

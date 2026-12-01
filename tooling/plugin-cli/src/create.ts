@@ -50,7 +50,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
   const owner = textKeyPrefix(input.plugin_id);
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
-    plugin_id: input.plugin_id, version: "2.0.0",
+    plugin_uuid: input.plugin_id, version: "2.0.0",
     name: "Local Plugin Sample", name_text: { key: owner + ".main.title" }, kind: "integration",
     publisher: { publisher_id: input.publisher_id, signature: input.binding_signature },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
@@ -66,7 +66,7 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
   // Exclusive directory creation: never overwrite a developer's existing project, even an empty one.
   await mkdir(directory);
   await mkdir(join(directory, "locales"));
-  // A key starts with the last segment of the plugin_id, so the sample's keys follow the id it was made with.
+  // With no ui.locales.text_prefix a key starts with the plugin_uuid itself, so the sample's keys follow the UUID it was made with.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
     owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([name, text]) => [`${owner}.${name}`, text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {

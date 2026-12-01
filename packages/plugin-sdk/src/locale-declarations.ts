@@ -2,7 +2,7 @@ import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
-import { keyOwnerProblem } from "./ui/text-keys.js";
+import { keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
 
 // Checks of `ui.locales` (specs/font-and-skin-system/a-section-contract.md §6.1). A tag is also a file name, `locales/<tag>.json`,
 // so the shape check is what keeps a declared language inside the package. The files themselves are read by the platform, not here.
@@ -29,10 +29,11 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 
 function localeListProblems(declared: unknown): string[] {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales 必须为对象"];
-  const { default: defaultLocale, available, ...rest } = declared as { default?: unknown; available?: unknown };
-  const stray = Object.keys(rest)[0];
+  const { default: defaultLocale, available, text_prefix, ...rest } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
+  const stray = Object.keys(rest)[0], prefixProblem = text_prefix === undefined ? null : textPrefixProblem(text_prefix);
   return [
-    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available，不认识 ${stray.slice(0, 40)}`]),
+    ...(stray === undefined ? [] : [`ui.locales 只能写 default、available、text_prefix，不认识 ${stray.slice(0, 40)}`]),
+    ...(prefixProblem === null ? [] : [`ui.locales.${prefixProblem}`]),
     ...(Array.isArray(available) ? [...availableProblems(available), ...defaultProblems(defaultLocale, available)] : ["ui.locales.available 必须为数组"]),
   ];
 }
@@ -43,7 +44,8 @@ export function localeDeclarationProblems(manifest: PluginManifest): string[] {
 }
 
 function ownerLocaleProblems(owner: string, locales: unknown): string[] {
-  const ownerProblem = keyOwnerProblem(owner);
+  const declared = isRecord(locales) && typeof locales.text_prefix === "string" && textPrefixProblem(locales.text_prefix) === null ? locales.text_prefix : undefined;
+  const ownerProblem = declared === undefined ? keyOwnerProblem(owner) : null;
   return [...(ownerProblem === null ? [] : [`ui.locales 写不了键：${ownerProblem}`]), ...localeListProblems(locales)];
 }
 

@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "3367eca3-492e-40a1-960b-4a4282116ad9",
+  "text_prefix": "deepseek-search",
   "locale": "en",
   "messages": {
     "deepseek-search.connection.auth-help": "Use an API key from the DeepSeek platform (the same key as for its models). Each successful search is charged to your balance; with no balance, searches are refused. Connecting only reads the balance to check the key, at no charge.",

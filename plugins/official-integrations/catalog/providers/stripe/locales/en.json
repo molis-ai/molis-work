@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "4848c7e1-507f-4622-9885-a525bdb07220",
+  "text_prefix": "stripe",
   "locale": "en",
   "messages": {
     "stripe.connection.auth-help": "Use a Stripe secret key. The integration only reads account and events. Don’t commit the key to Git.",

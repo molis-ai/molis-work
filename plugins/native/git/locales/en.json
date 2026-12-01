@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "920e5488-c8d1-41dc-a336-5bcfd3581a69",
+  "text_prefix": "git",
   "locale": "en",
   "messages": {
     "git.action.stage": "Stage",

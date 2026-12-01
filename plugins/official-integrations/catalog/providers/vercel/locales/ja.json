@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "0662db99-b6a7-4465-82d1-ed746055e453",
+  "text_prefix": "vercel",
   "locale": "ja",
   "messages": {
     "vercel.connection.auth-help": "Vercel アカウントトークンを入力してください。デプロイ一覧のみを読み取り専用で取得します。",

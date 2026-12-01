@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "e13d1e0b-e5de-4316-bf55-485216f244a2",
+  "text_prefix": "asana",
   "locale": "zh",
   "messages": {
     "asana.connection.auth-help": "Asana PAT。拉指派给当前用户且未完成的任务。",

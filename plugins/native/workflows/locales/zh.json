@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
+  "text_prefix": "workflows",
   "locale": "zh",
   "messages": {
     "workflows.action.check-first": "先到{place}核对，确认没有生效再重新执行。",

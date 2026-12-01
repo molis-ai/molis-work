@@ -56,7 +56,7 @@ export const pptManifest: PluginManifest = {
       compare: { capability_id: "ppt.artifacts.compare", version: 1 } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "ppt" },
     help: {
       default_topic: "page",
       topics: [{

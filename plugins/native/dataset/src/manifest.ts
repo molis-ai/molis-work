@@ -58,7 +58,7 @@ export const datasetManifest: PluginManifest = {
       compare: { capability_id: "dataset.artifacts.compare", version: 1 } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "dataset" },
     help: {
       default_topic: "page",
       topics: [{

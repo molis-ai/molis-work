@@ -21,6 +21,6 @@
   "artifacts": { "produces": [], "consumes": [] },
   "ui": {
     "contributions": ["settings.integration.rss"],
-    "locales": { "default": "zh", "available": ["zh", "en", "ja"] }
+    "locales": { "default": "zh", "available": ["zh", "en", "ja"], "text_prefix": "rss" }
   }
 }

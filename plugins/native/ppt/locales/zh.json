@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "a1be8c16-c50b-45ea-9235-3bc9a4df9e89",
+  "text_prefix": "ppt",
   "locale": "zh",
   "messages": {
     "ppt.action.delete": "删除",

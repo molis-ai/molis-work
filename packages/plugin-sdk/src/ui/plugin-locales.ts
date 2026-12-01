@@ -2,6 +2,7 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiFileProblem, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectLocaleSet, parseLocalePack, type LocaleSetProblem } from "./locale-pack.js";
 import { directoryPackProblems, type DirectoryWordManifest } from "./directory-words.js";
+import { declareTextPrefix } from "./text-keys.js";
 
 // A plugin's language files, one set of rules whoever supplies the bytes (specs/font-and-skin-system/a-section-contract.md §6.2): a package's files, a project
 // directory in development. A plugin's code cannot read them itself: a built-in plugin is one module and a sandbox package only holds the files of its format, so
@@ -44,7 +45,8 @@ function readLocaleFile(manifest: PluginLocaleManifest, locale: string, read: Pl
   if (!parsed.ok) return { pack: null, problems: parsed.problems.map((problem) => fileProblem(problem, locale)) };
   const problems = [
     ...(parsed.value.locale === locale ? [] : [blocked("ui.locale_file_mismatch", `文件名是 ${locale}，文件里写的 locale 是 ${parsed.value.locale}`, `把 locale 改成 ${locale}`)]),
-    ...(parsed.value.owner === manifest.plugin_uuid ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_id 是 ${manifest.plugin_uuid}`, `把 owner 改成 ${manifest.plugin_uuid}`)]),
+    ...(parsed.value.owner === manifest.plugin_uuid ? [] : [blocked("ui.locale_owner", `owner 是 ${parsed.value.owner}，Manifest 的 plugin_uuid 是 ${manifest.plugin_uuid}`, `把 owner 改成 ${manifest.plugin_uuid}`)]),
+    ...(parsed.value.text_prefix === manifest.ui?.locales?.text_prefix ? [] : [blocked("ui.locale_owner", `text_prefix 是 ${parsed.value.text_prefix ?? "（没写）"}，Manifest 的 ui.locales.text_prefix 是 ${manifest.ui?.locales?.text_prefix ?? "（没写）"}`, "两处写同一个，或者都不写")]),
     ...directoryPackProblems(manifest, parsed.value, file),
   ];
   return { pack: problems.length > 0 ? null : parsed.value, problems };
@@ -77,7 +79,7 @@ export function refuseLocaleProblems(problems: readonly LocaleSetProblem[]): voi
 
 /** The running side of a plugin's languages. A word's language may never be asked for, so its file is not read until it is. */
 export interface PluginLocaleReader {
-  /** The owner of the words: the plugin_id, from the Manifest and never from a file. */
+  /** The owner of the words: the plugin_uuid, from the Manifest and never from a file. */
   readonly owner: string;
   readonly default: string;
   readonly available: readonly string[];
@@ -91,6 +93,8 @@ export interface PluginLocaleReader {
 export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead): PluginLocaleReader | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) return null;
+  // The Manifest's prefix is the one its words are keyed by; a bad or second prefix is the Manifest parser's to refuse, and reading words never throws.
+  try { declareTextPrefix(manifest.plugin_uuid, declared.text_prefix); } catch { /* refused where the Manifest is checked */ }
   const loaded = new Map<string, UiLocalePack | null>();
   const found: LocaleSetProblem[] = [];
   return {

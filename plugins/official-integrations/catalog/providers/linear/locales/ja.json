@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
+  "text_prefix": "linear",
   "locale": "ja",
   "messages": {
     "linear.connection.auth-help": "Linear Personal API key を入力してください。現在のアカウント情報と最近の Issue のみを読み取り専用で取得します。",

@@ -41,7 +41,7 @@ export const gmailIntegrationManifest = {
     consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
   },
   artifacts: { produces: [], consumes: [] },
-  ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"] } },
+  ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
   connection_services: [{
     service_id: "gmail",
     title: "Gmail",

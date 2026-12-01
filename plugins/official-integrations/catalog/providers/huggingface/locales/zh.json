@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "f1e01d7d-e0dc-4b3a-8ce4-6e3b0bdc7679",
+  "text_prefix": "huggingface",
   "locale": "zh",
   "messages": {
     "huggingface.connection.auth-help": "Hugging Face access token。通过 whoami 验证账号后读取你的模型列表。",

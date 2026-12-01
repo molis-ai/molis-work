@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "9be7b865-e8f0-45b5-9a69-56d79237ad94",
+  "text_prefix": "images",
   "locale": "zh",
   "messages": {
     "images.account.anonymous": "不需要密钥的本机服务",

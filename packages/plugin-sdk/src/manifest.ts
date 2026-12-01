@@ -27,6 +27,7 @@ import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
 import { imageGenerationDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
 import { localeDeclarationProblems } from "./locale-declarations.js";
+import { declareTextPrefix, textPrefixProblem } from "./ui/text-keys.js";
 import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
 import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
@@ -242,6 +243,11 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
 
 function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): void {
   const problems: Array<string | PluginDeclarationProblem> = [];
+  // The prefix of the plugin's keys comes first: every check below that binds a text reference reads it (batch 113 W1-c, user 2026-12-01).
+  const textPrefix = isRecord(parsed.ui?.locales) ? (parsed.ui.locales as { text_prefix?: unknown }).text_prefix : undefined;
+  if (typeof textPrefix === "string" && textPrefixProblem(textPrefix) === null) {
+    try { declareTextPrefix(parsed.plugin_uuid, textPrefix); } catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
+  }
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {

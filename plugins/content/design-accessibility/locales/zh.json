@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "ab5074d0-0b24-4126-88f0-451866f53709",
+  "text_prefix": "design-accessibility",
   "locale": "zh",
   "messages": {
     "design-accessibility.directory.name": "设计与无障碍",

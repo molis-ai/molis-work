@@ -130,7 +130,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
       consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [`settings.integration.${connectorId}`], locales: languages },
+    ui: { contributions: [`settings.integration.${connectorId}`], locales: { ...languages, text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],
     ...(integrations.length > 0 ? { integrations } : {}),
   };

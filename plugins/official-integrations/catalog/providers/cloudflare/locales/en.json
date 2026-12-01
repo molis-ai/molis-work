@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "721b0957-0220-4f6a-84ad-dcf67e5d34df",
+  "text_prefix": "cloudflare",
   "locale": "en",
   "messages": {
     "cloudflare.connection.auth-help": "Use a Cloudflare API Token. The identity check calls /user/tokens/verify. Do not use the Global API Key email header. Listing domains also requires Zone.Read.",

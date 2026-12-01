@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "3979422d-6ed6-45c1-9c65-6ab98eeb183b",
+  "text_prefix": "figma",
   "locale": "zh",
   "messages": {
     "figma.connection.auth-help": "使用 Figma Personal Access Token 验证账号。需要读取设计内容时，请连接官方 MCP。",

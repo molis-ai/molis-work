@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891",
+  "text_prefix": "goals",
   "locale": "zh",
   "messages": {
     "goals.action-presentation.waiting": "等待中",

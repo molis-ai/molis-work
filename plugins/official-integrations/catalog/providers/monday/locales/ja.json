@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "6fb37d2d-b903-4e2d-aa83-c9140b2c4500",
+  "text_prefix": "monday",
   "locale": "ja",
   "messages": {
     "monday.connection.auth-help": "monday.com の個人 API token を入力してください。Authorization ヘッダーに Bearer を付けずそのまま送信されます。",

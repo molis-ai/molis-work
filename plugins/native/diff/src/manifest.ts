@@ -118,7 +118,7 @@ export const diffManifest: PluginManifest = {
     ],
   },
   routes: [{ route_id: "diff.state", method: "GET", path: "/state" }],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "diff" },
     help: {
       default_topic: "page",
       topics: [{

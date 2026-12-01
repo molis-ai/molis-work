@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "a8bdf260-16a6-4356-abdb-39646f4a5e3a",
+  "text_prefix": "teams",
   "locale": "zh",
   "messages": {
     "teams.connection.auth-help": "使用 Microsoft Graph 令牌，需要 Chat.Read。",

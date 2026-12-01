@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "9bc53ba6-3b72-4ca1-879f-6d53a723ad11",
+  "text_prefix": "box",
   "locale": "ja",
   "messages": {
     "box.connection.auth-help": "Box 開発者トークンまたは OAuth アクセストークンを入力してください。",

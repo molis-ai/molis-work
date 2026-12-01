@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "878a410b-41a8-495b-8366-727dc5ad7432",
+  "text_prefix": "slack",
   "locale": "ja",
   "messages": {
     "slack.connection.auth-help": "channels:read または groups:read 権限を持つ Slack Bot User OAuth Token を入力してください。",

@@ -50,7 +50,7 @@ export const imagesManifest: PluginManifest = {
   ], PERMISSION_REASONS),
   capabilities: { provides: [], consumes: [] },
   artifacts: { produces: [], consumes: [] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {
       default_topic: "page",
       topics: [{

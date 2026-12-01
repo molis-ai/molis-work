@@ -197,7 +197,7 @@ const PATTERNS = [
   { check: checkMigratedGoalsCommandOwnership, file: GOALS_PLUGIN, pattern: /actions\.invoke\(definition,\s*input,\s*request\.execution\)/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_FACTORIES, pattern: /surfaceRenderers<[^>]+>\(mount, GOALS_PROPOSAL_UI_CONTRIBUTION_ID, GOALS_PROPOSAL_UI_SURFACES\)/u },
   // PR1c: actual stage owner, its drawing forwarded as ports, the stage render, and the page's native factories.
-  { check: checkProposalUiOwnershipInTree, file: STAGES, pattern: /const pluginId = BUILTIN_PLUGIN_CATALOG\.find\(entry => entry\.project_plugin_id === projectPluginId\)\?\.manifest\.plugin_id \?\? projectPluginId;/u },
+  { check: checkProposalUiOwnershipInTree, file: STAGES, pattern: /const pluginId = BUILTIN_PLUGIN_CATALOG\.find\(entry => entry\.project_plugin_id === projectPluginId\)\?\.manifest\.plugin_uuid \?\? projectPluginId;/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_STAGE, pattern: /const \{ drawing \} = model;/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_STAGE, pattern: /const ports = goalsPagePorts\(model\);\s*const page = createGoalsPage\(ports\);/u },
   { check: checkProposalUiOwnershipInTree, file: GOALS_PAGE, pattern: /const factories = createGoalsRendererFactories\(ports\.mount\);/u },

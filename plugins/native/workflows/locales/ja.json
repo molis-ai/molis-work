@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "738c293f-f4f6-4752-9526-2580d65c2ae4",
+  "text_prefix": "workflows",
   "locale": "ja",
   "messages": {
     "workflows.action.check-first": "先に{place}で確認し、反映されていない場合のみ再実行してください。",

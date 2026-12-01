@@ -24,6 +24,6 @@
   "artifacts": { "produces": [], "consumes": [] },
   "ui": {
     "contributions": ["settings.integration.catalog"],
-    "locales": { "default": "zh", "available": ["zh", "en", "ja"] }
+    "locales": { "default": "zh", "available": ["zh", "en", "ja"], "text_prefix": "catalog" }
   }
 }

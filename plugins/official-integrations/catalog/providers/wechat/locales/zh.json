@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "92d1dc47-57fd-4fb0-99f6-8203adc62a06",
+  "text_prefix": "wechat",
   "locale": "zh",
   "messages": {
     "wechat.connection.auth-help": "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",

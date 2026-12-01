@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "2c190cf4-acdf-4090-b805-ddfbc6327da3",
+  "text_prefix": "dataset",
   "locale": "en",
   "messages": {
     "dataset.action.delete": "Delete",

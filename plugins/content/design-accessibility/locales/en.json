@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "ab5074d0-0b24-4126-88f0-451866f53709",
+  "text_prefix": "design-accessibility",
   "locale": "en",
   "messages": {
     "design-accessibility.directory.name": "Design and accessibility",

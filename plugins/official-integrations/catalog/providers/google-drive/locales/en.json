@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "edecb1ed-0d50-4b19-934e-6c615cb09397",
+  "text_prefix": "google-drive",
   "locale": "en",
   "messages": {
     "google-drive.connection.auth-help": "Use drive.metadata.readonly to list files. Importing Google Docs content requires drive.readonly or drive.file.",

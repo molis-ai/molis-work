@@ -42,7 +42,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
     assert.equal((await call('/v1/policy','invalid')).status,401);
     assert.equal((await call('/v1/policy','wrong-app')).status,403);
     const space=personalStorageSpace('http://127.0.0.1:8787','work','alice');
-    const selection={plugin_id:pagesManifest.plugin_id,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
+    const selection={plugin_id:pagesManifest.plugin_uuid,publisher_id:pagesManifest.publisher.publisher_id,publisher_signature:pagesManifest.publisher.signature,collection_id:'documents',schema_version:pagesManifest.sync.collections[0].schema_version};
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[],unexpected:true},'PUT')).status,400);
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:0,selections:[selection,{...selection,schema_version:selection.schema_version+1}]},'PUT')).status,400);
     const homes=[join(root,'a'),join(root,'b')];homes.forEach(h=>{ensureStorageSpace(h,space);prepareSyncTestHome(h);});

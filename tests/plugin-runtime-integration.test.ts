@@ -158,9 +158,9 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       });
       assert.equal(first.created_count, 1);
       const initialSignal = signals.query.list(DEMO_PROJECT_ID, SOURCE_ID)[0]!;
-      assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_id);
+      assert.equal(initialSignal.adapter.plugin_id, githubIntegrationManifest.plugin_uuid);
       assert.equal(initialSignal.adapter.version, githubIntegrationManifest.version);
-      assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_id);
+      assert.equal(initialSignal.provenance.provider_plugin_id, githubIntegrationManifest.plugin_uuid);
 
       await runtime.reportCrash(installId, "provider_process_crashed");
       assert.equal(runtime.get(installId).state, "crashed");

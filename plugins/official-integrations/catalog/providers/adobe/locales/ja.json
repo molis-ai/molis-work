@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "c5b11601-93ec-42d1-beb8-81e810e673de",
+  "text_prefix": "adobe",
   "locale": "ja",
   "messages": {
     "adobe.connection.auth-help": "Adobe IMS の公式 UserInfo 呼び出しには client_id が必要です。api-key|access-token の形式で入力してください。トークンだけでも通る場合がありますが、通常は 401 になります。",

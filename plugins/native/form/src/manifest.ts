@@ -61,7 +61,7 @@ export const formManifest: PluginManifest = {
       compare: { capability_id: "form.artifacts.compare", version: 1 } }],
     consumes: [],
   },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
     help: {
       default_topic: "page",
       topics: [{

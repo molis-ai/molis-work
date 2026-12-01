@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "f6cd2458-347f-4775-9232-5d21bd60ab63",
+  "text_prefix": "tavily",
   "locale": "zh",
   "messages": {
     "tavily.connection.auth-help": "在 Tavily 控制台复制 API Key（tvly- 开头）。连接时只读用量核对密钥，不算查询。",

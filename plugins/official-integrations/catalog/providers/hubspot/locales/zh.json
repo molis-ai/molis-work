@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "b1f17fcb-e49d-4073-a765-274619d52eba",
+  "text_prefix": "hubspot",
   "locale": "zh",
   "messages": {
     "hubspot.connection.auth-help": "新建连接建议用 HubSpot Service Key，赋予 crm.objects.contacts.read；已有 Private App Token 仍可使用。",

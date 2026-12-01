@@ -41,7 +41,7 @@ export const jellyManifest: PluginManifest = {
   databases: { partition: JELLY_DATABASE },
   overview_projection: { kinds: ["event"], rolling_window: true },
   sync: jellySync,
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "jelly" },
     help: {
       default_topic: "page",
       topics: [{

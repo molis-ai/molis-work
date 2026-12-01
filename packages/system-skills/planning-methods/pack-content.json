@@ -12,6 +12,7 @@
   },
   "locales": {
     "default": "zh",
+    "text_prefix": "planning-methods",
     "available": [
       "zh",
       "en",

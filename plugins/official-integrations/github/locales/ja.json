@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "07f1ab23-3499-4e60-b804-8c6150d9c277",
+  "text_prefix": "github",
   "locale": "ja",
   "messages": {
     "github.connection.inbound": "Feed で未読通知を取得",

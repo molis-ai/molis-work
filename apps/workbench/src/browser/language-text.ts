@@ -1,5 +1,5 @@
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createTextReader, format, installUiText, refuseSharedTextPrefix, say, t, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, declareTextPrefix, format, installUiText, refuseSharedTextPrefix, say, t, textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createProducedLog, mergeLocaleText } from "./locale-switch.js";
 
 declare global {
@@ -13,7 +13,8 @@ export function installLanguageText(initial: string, initialPacks: readonly UiLo
   let prefixes = new Map<string, string>();
   const select = (next: string, projection: readonly UiLocalePack[], intl?: typeof initialIntl) => {
     const owners = new Map<string, string>();
-    for (const { owner } of projection) {
+    for (const { owner, text_prefix } of projection) {
+      declareTextPrefix(owner, text_prefix);
       const prefix = textKeyPrefix(owner);
       refuseSharedTextPrefix(owners.get(prefix), owner);
       owners.set(prefix, owner);

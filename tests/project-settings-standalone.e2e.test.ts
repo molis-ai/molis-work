@@ -39,7 +39,7 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
         try {
           const owner = projectReplicationOwner(fixture, { spaceId: ensureStorageSpace(homeDirectory).spaceId, authorize: () => {}, excludedProjectIds: [] });
           const value = owner.read(project.project_id)!;
-          owner.apply(project.project_id, { ...value, plugins: ["goals", githubIntegrationManifest.plugin_id, "missing.example.plugin", "missing." + "x".repeat(180), "pages"].sort() });
+          owner.apply(project.project_id, { ...value, plugins: ["goals", githubIntegrationManifest.plugin_uuid, "missing.example.plugin", "missing." + "x".repeat(180), "pages"].sort() });
         } finally { fixture.close(); }
         assert.ok(catalog.projectPluginRequirements(project.project_id).some(plugin => plugin.plugin_id === "missing.example.plugin" && !plugin.installed));
       });
@@ -54,7 +54,7 @@ test("PCSYNC-20 missing plugin hints inspect actual local installations without 
   await click(PROJECT_SETTINGS);
   await waitFor("!!document.querySelector('[data-project-missing-plugins]') && !document.body.dataset.navigationPending");
   const hint = await evaluate<string>("document.querySelector('[data-project-missing-plugins]').textContent");
-  assert.match(hint, /missing\.example\.plugin/);assert.doesNotMatch(hint, new RegExp(githubIntegrationManifest.plugin_id));
+  assert.match(hint, /missing\.example\.plugin/);assert.doesNotMatch(hint, new RegExp(githubIntegrationManifest.plugin_uuid));
   assert.doesNotMatch(hint, /pages/);assert.equal(starts, 0);
   await mkdir(".impeccable/qa/review", { recursive: true });
   for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {

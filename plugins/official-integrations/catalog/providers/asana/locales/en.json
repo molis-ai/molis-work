@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "e13d1e0b-e5de-4316-bf55-485216f244a2",
+  "text_prefix": "asana",
   "locale": "en",
   "messages": {
     "asana.connection.auth-help": "Use an Asana PAT to retrieve incomplete tasks assigned to the current user.",

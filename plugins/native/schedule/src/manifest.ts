@@ -77,7 +77,7 @@ export const scheduleManifest: PluginManifest = {
   databases: { project: SCHEDULE_PROJECT_DATABASE },
   // Its upcoming and missed runs, as rows of the platform's summary table in the partition's main database (V17).
   overview_projection: { kinds: ["scheduled_run"] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",
       topics: [{

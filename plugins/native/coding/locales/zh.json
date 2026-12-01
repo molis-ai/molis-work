@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
+  "text_prefix": "coding",
   "locale": "zh",
   "messages": {
     "coding.actions.gone": "原能力、版本或授权不可用；引用保留，请明确移除或恢复来源。",

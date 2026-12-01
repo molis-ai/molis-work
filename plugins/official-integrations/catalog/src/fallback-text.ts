@@ -3,7 +3,7 @@ import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createTextReader, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const CATALOG_OWNER = "bbf17499-9103-410e-a91d-7f34b49bffb7";
-const CATALOG_LOCALES = { default: "zh", available: ["zh", "en", "ja"] } as const;
+const CATALOG_LOCALES = { default: "zh", available: ["zh", "en", "ja"], text_prefix: "catalog" } as const;
 
 let cachedReader: PluginLocaleReader | null | undefined;
 const cachedTextReaders = new Map<string, ReturnType<typeof createTextReader> | null>();

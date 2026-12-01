@@ -29,7 +29,7 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   const planSchema = codingManifest.process_items.produces.find(type => type.artifact_type_id === CODING_PLAN_TYPE).schema_version;
   const publish = version => app.processItems.commands.registerVersion({ project_id: project.project_id,
     artifact_id: id, version, artifact_type_id: CODING_PLAN_TYPE, schema_version: planSchema, actor_id: 'plugin:coding',
-    producer: { plugin_id: codingManifest.plugin_id, plugin_version: codingManifest.version, binding_signature: codingManifest.publisher.signature },
+    producer: { plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version, binding_signature: codingManifest.publisher.signature },
     content: { kind: 'inline', payload: { text: version === 1 ? text : 'A later complete plan' } },
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
   publish(1);

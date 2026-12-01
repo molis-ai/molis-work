@@ -66,7 +66,7 @@ export const inboxManifest: PluginManifest = {
   databases: { project: INBOX_PROJECT_DATABASE },
   capabilities: { provides: [], consumes: ["feed.briefs.read", "feed.items.content"] },
   artifacts: { produces: [], consumes: [] },
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "inbox" },
     help: {
       default_topic: "page",
       topics: [{

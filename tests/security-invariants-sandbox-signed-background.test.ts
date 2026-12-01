@@ -268,7 +268,7 @@ test('RAC2872 RAC2874 a real signed launcher carries a controlled model result i
     return {text:'controlled model answer',validateResult(){if(version!==revision)throw new ActionError('actions.configuration_changed','Controlled producer configuration changed')}};
   }};
   t.mock.method(PluginHostExecutor.prototype,'start',function(this:PluginHostExecutor,definition,context){
-    if(definition.manifest.plugin_id===BACKGROUND_ID&&!wrapped.has(definition)){
+    if(definition.manifest.plugin_uuid===BACKGROUND_ID&&!wrapped.has(definition)){
       wrapped.add(definition);const original=definition.start;
       t.mock.method(definition,'start',given=>original({...given,services:{...given.services,model:createPluginModelClient(definition.manifest,port,{
         install_id:given.install_id,installation_generation:given.installation_generation,assertActive:()=>given.requireGrant('storage:private'),requireGrant:permission=>given.requireGrant(permission)})}}));

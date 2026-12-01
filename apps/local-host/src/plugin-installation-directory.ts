@@ -66,7 +66,7 @@ export async function installedPluginManifestFor<Reference>(install_id: string, 
 
 /**
  * `homeDirectory` is given to a Home activation only (`projectId` null): it is what `projects()` reads, the projects of that Home in which
- * this plugin (`manifest.plugin_id`, never an argument) is installed or kept. A project activation is refused that call.
+ * this plugin (`manifest.plugin_uuid`, never an argument) is installed or kept. A project activation is refused that call.
  */
 export function pluginInstallationsFor(manifest: PluginManifest, context: PluginStartContext, projectId: string | null,
   source: InstallationDirectoryClient | undefined, assertActive: () => void, homeDirectory?: string): PluginInstallationClient | undefined {

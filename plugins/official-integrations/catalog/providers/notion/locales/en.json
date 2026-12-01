@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "75e55aa9-bc35-4d63-bdbd-cf188edf985b",
+  "text_prefix": "notion",
   "locale": "en",
   "messages": {
     "notion.connection.auth-help": "Use a Notion internal integration token. Share each page you want to read with the integration.",

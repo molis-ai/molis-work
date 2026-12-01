@@ -1,6 +1,7 @@
 {
   "format_version": 1,
   "owner": "a5800eba-d0ac-4438-9cd8-d206aee04a44",
+  "text_prefix": "x",
   "locale": "en",
   "messages": {
     "x.connection.auth-help": "Don’t paste an App-Only Bearer from the developer dashboard: /users/me returns 403. Use an OAuth 2.0 User Access Token (PKCE) or another user-context token with tweet.read and users.read. The public API charges by plan and your developer account needs the appropriate API access.",

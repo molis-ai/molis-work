@@ -12,6 +12,7 @@
   },
   "locales": {
     "default": "zh",
+    "text_prefix": "design-accessibility",
     "available": [
       "zh",
       "en",

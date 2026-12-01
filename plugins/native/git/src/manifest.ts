@@ -129,7 +129,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.operations", method: "GET", path: "/operations" },
     { route_id: "git.prepare-operation", method: "POST", path: "/operations" },
   ],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "git" },
     help: {
       default_topic: "page",
       topics: [{

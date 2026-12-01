@@ -19,7 +19,7 @@
     "consumes": ["connector.host.v1", "listener.host.v1", "signals.command.v1"]
   },
   "artifacts": { "produces": [], "consumes": [] },
-  "ui": { "contributions": ["settings.integration.github"], "locales": { "default": "zh", "available": ["zh", "en", "ja"] } },
+  "ui": { "contributions": ["settings.integration.github"], "locales": { "default": "zh", "available": ["zh", "en", "ja"], "text_prefix": "github" } },
   "connection_services": [
     {
       "service_id": "github",

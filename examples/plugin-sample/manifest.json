@@ -87,6 +87,7 @@
     ],
     "locales": {
       "default": "en",
+      "text_prefix": "notes",
       "available": [
         "en",
         "zh",

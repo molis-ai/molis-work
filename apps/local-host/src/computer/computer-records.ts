@@ -32,7 +32,7 @@ interface ComputerStep {
   readonly point?: { readonly x: number; readonly y: number };
 }
 
-const COMPUTER_RECORD_VERSION = /* @version format.computer.record */ 1;
+const COMPUTER_RECORD_VERSION = 1;
 const COMPUTER_RECORD_UPGRADES: readonly VersionedFileStep[] = [];
 export const COMPUTER_RECORD_ID = /^[a-z0-9-]{8,80}$/u;
 

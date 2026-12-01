@@ -7,8 +7,8 @@ import { shelfErrors, type ShelfStore } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
-  read: { capability_id: "shelf.preferences.read", version: /* @version action.shelf.preferences.read */ 1, title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
-  write: { capability_id: "shelf.preferences.write", version: /* @version action.shelf.preferences.write */ 1, title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
+  read: { capability_id: "shelf.preferences.read", version: 1, title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
+  write: { capability_id: "shelf.preferences.write", version: 1, title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
 });
 export const shelfPreferences = {
   read: { ...rawShelfPreferences.read, action: { ...rawShelfPreferences.read.action,

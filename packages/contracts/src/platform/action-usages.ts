@@ -6,8 +6,8 @@ import { ACTION_REFERENCE_SCHEMA } from "./action-offers.js";
  * Where an action is actually used. Each owner of saved references (workflow steps, Character scopes,
  * client grants…) answers for its own records; the Host finds these reporters by type, never by a list.
  */
-export const ACTION_USAGES_INPUT_TYPE = /* @version type.molis.action-usages.input "molis.action-usages.input.v{version}" */ "molis.action-usages.input.v1";
-export const ACTION_USAGES_OUTPUT_TYPE = /* @version type.molis.action-usages.output "molis.action-usages.output.v{version}" */ "molis.action-usages.output.v1";
+export const ACTION_USAGES_INPUT_TYPE = "molis.action-usages.input.v1";
+export const ACTION_USAGES_OUTPUT_TYPE = "molis.action-usages.output.v1";
 export interface ActionUsagesInput { action: ActionReference }
 export interface ActionUsage {
   /** Stable within the reporter, e.g. a workflow and step. */

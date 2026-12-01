@@ -2,9 +2,9 @@ import type { ContractDescriptor } from "./package.js";
 import type { StateRingFamily } from "./ui-state-rings.js";
 
 export const stateVocabularyContract = {
-  contractId: /* @version contract.io.molis.work.platform.state-vocabulary "io.molis.work.platform.state-vocabulary.v{version}" */ "io.molis.work.platform.state-vocabulary.v1",
+  contractId: "io.molis.work.platform.state-vocabulary.v1",
   kind: "platform",
-  schemaVersion: /* @version contract.io.molis.work.platform.state-vocabulary */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/state-machine-platform/spec.md",
 } as const satisfies ContractDescriptor;

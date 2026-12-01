@@ -61,7 +61,7 @@ export class ImagesStore {
       if(JSON.stringify(job)!==JSON.stringify(retained.job))throw imagesErrors.request_conflict("图片记录已更新，原件已保留。");
 
       if (!this.sync) throw imagesErrors.invalid("个人空间同步服务未提供");
-      this.sync.retain("saved_images",this.db,JSON.stringify([job.project_id,'image',job.id]),{format:/* @version format.images.portable */ 1,spaceId:retained.spaceId,project:{id:job.project_id,title:job.project_id},record:Object.fromEntries(portableColumns.map(key=>[key,job[key]])),images:retained.images});
+      this.sync.retain("saved_images",this.db,JSON.stringify([job.project_id,'image',job.id]),{format:1,spaceId:retained.spaceId,project:{id:job.project_id,title:job.project_id},record:Object.fromEntries(portableColumns.map(key=>[key,job[key]])),images:retained.images});
     }
     const result = this.db.run("DELETE FROM jobs WHERE id = ? AND status != 'running'", [id]);
     if (Number(result.changes) !== 1) throw imagesErrors.running("请先停止生成，再删除记录。");

@@ -7,7 +7,7 @@ import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
-export const SESSION_INDEX_SCHEMA = /* @version format.prologue.session-index */ 1;
+export const SESSION_INDEX_SCHEMA = 1;
 
 /**
  * Each session's Host record beside the SDK's ledger: who owns it, its workspace mode, and the frozen intent of every

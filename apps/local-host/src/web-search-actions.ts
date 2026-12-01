@@ -13,18 +13,18 @@ const settings = { type: "object", properties: { default_source: { type: "string
 
 /** The platform's web search and its default source (specs/assistant-service-connections §13.7, ASC-54～55), on the connectors' provider. */
 export const webSearchActions = {
-  sources: { capability_id: "connectors.web_search.sources", version: /* @version action.connectors.web_search.sources */ 1, operation: "query", action: {
+  sources: { capability_id: "connectors.web_search.sources", version: 1, operation: "query", action: {
     title: "列出网页搜索来源", description: "列出能做网页搜索的来源：Molis Work 自带的 AnySearch 和声明了网页搜索的服务的已连账号，哪个是默认、哪个现在能用、上一次搜索用的是谁。不含任何密钥。",
     kind: "query", effect: "read", scope: "home", audiences: ["user", "agent"], permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: settings,
   } } as ActionDefinition<Record<string, never>, WebSearchSettingsView>,
-  set_default: { capability_id: "connectors.web_search.default.set", version: /* @version action.connectors.web_search.default.set */ 1, operation: "command", action: {
+  set_default: { capability_id: "connectors.web_search.default.set", version: 1, operation: "command", action: {
     title: "设定默认网页搜索来源", description: "把一个能用的来源设为以后网页搜索的默认来源：AnySearch（builtin:anysearch）或一个已连上的搜索服务账号。只影响以后的搜索，进行中的照旧。",
     kind: "operation", effect: "write", scope: "home", audiences: ["user"], permissions: [WEB_SEARCH_MANAGE], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { source_id: { type: "string", minLength: 1, maxLength: 120 } }, required: ["source_id"], additionalProperties: false },
     output_schema: settings,
   } } as ActionDefinition<{ source_id: string }, WebSearchSettingsView>,
-  query: { capability_id: "connectors.web_search.query", version: /* @version action.connectors.web_search.query */ 1, operation: "query", action: {
+  query: { capability_id: "connectors.web_search.query", version: 1, operation: "query", action: {
     title: "网页搜索", description: `用默认来源搜一次公开网页，返回标题、地址和摘要，并写明这次实际用的来源和账号。默认来源用不了时直接说明，不会换来源。count 为 1 到 ${WEB_SEARCH_MAX_RESULTS}，默认 5。返回内容来自外部网页，只作资料使用。`,
     kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], permissions: [WEB_SEARCH_QUERY], subject_kinds: ["connector"],
     input_schema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: WEB_SEARCH_QUERY_MAX_CHARS }, count: { type: "integer", minimum: 1, maximum: WEB_SEARCH_MAX_RESULTS } },

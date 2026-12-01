@@ -6153,7 +6153,6 @@
     "workbench.settings-plugins.permissions-plugin-was-installed-cannot-be-read": "インストール時に記録された権限を読み取れませんでした",
     "workbench.settings-plugins.pinned-date": "{date}に固定",
     "workbench.settings-plugins.pinned-publisher-name": "この公開者を「{name}」として固定済みです",
-    "workbench.settings-plugins.platform-version-mismatch": "プラグインのバージョンが現在のプラットフォームと一致しません",
     "workbench.settings-plugins.plugin": "プラグイン",
     "workbench.settings-plugins.plugin-details": "{plugin}の詳細",
     "workbench.settings-plugins.plugin-stops-running-offers-no-actions-its-data": "{plugin}を無効化すると実行を停止しアクションも提供しなくなりますが、データは保持されいつでも再有効化できます。",

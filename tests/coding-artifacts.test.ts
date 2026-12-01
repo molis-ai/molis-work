@@ -16,10 +16,9 @@ import { CHARACTER_ARTIFACT_TYPE, characterRoleActions } from "@molis-ai/molis-w
 
 /** C2 的验收：三个 Artifact 类型的形状、声明一致性，以及图的结构校验。 */
 
-test("Manifest 通过 v1 解析，且端口与产出类型逐项对应", () => {
+test("Manifest 通过解析，且端口与产出类型逐项对应", () => {
   const parsed = parsePluginManifest(JSON.parse(JSON.stringify(codingManifest)));
   assert.equal(parsed.plugin_id, "io.molis.work.coding");
-  assert.equal(parsed.schema_version, 1);
   // ROLE-07: Coding reads the person's roles through Characters' role actions, never a role's 成果 version.
   assert.ok(!parsed.artifacts.consumes.some(entry => entry.artifact_type_id === CHARACTER_ARTIFACT_TYPE));
   assert.ok([characterRoleActions.list, characterRoleActions.resolve].every(({ capability_id }) => parsed.capabilities.consumes.includes(capability_id)));

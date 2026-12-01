@@ -53,7 +53,7 @@ export class WebServiceOperations {
       plistIdentity = await writeAtomic(this.environment.plistPath, plist, authority);
       authority.current();
       receipt = `${JSON.stringify({
-        schema_version: /* @version format.web.service.receipt */ 1,
+        schema_version: 1,
         owner: SERVICE_OWNER,
         label: SERVICE_LABEL,
         plist_path: this.environment.plistPath,

@@ -100,7 +100,7 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
         prepare: async workspaceId => { await options.prepareDirectory?.(projectId, workspaceId, "write"); } }),
     },
     open: () => openCharacters(home, actorId),
-    references: () => artifacts.listArtifacts(projectId, { artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: /* @version type.character.definition */ 1 })
+    references: () => artifacts.listArtifacts(projectId, { artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: 1 })
       .map(({ artifact_id, version }) => ({ artifact_id, version })),
   };
 }

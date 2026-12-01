@@ -12,7 +12,7 @@ export const EXTERNAL_SESSIONS_STORE = "external-sessions";
  * foreign key so filing decisions survive index rebuilds, and its `revision` never resets to 0 on `clear`.
  */
 export const EXTERNAL_SESSIONS_BASELINE: SqliteBaseline = {
-  version: /* @version database.external_sessions_database */ 1,
+  version: 1,
   schema: `
   CREATE TABLE external_sessions (
     session_key TEXT PRIMARY KEY,

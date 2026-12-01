@@ -31,12 +31,12 @@ const consentView = {
 };
 
 export const pluginConsentActions = {
-  list: { capability_id: "plugins.consents.list", version: /* @version action.plugins.consents.list */ 1, operation: "query", action: { ...metadata,
+  list: { capability_id: "plugins.consents.list", version: 1, operation: "query", action: { ...metadata,
     title: "查看插件的同意", description: "列出一个插件在本机的同意记录：常开、默认连线、默认输入组，含已撤回的；每一行说明是谁同意的（本人，或宿主为自己随带的插件代为同意）。",
     kind: "query", effect: "read", permissions: [PLUGIN_CONSENT_READ],
     input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_ID, maxLength: 160 } }, required: ["plugin_id"], additionalProperties: false },
     output_schema: { type: "object", properties: { consents: { type: "array", items: consentView } }, required: ["consents"], additionalProperties: false } } } as ActionDefinition<{ plugin_id: string }, { consents: PluginConsentRecord[] }>,
-  revoke: { capability_id: "plugins.consents.revoke", version: /* @version action.plugins.consents.revoke */ 1, operation: "command", action: { ...metadata,
+  revoke: { capability_id: "plugins.consents.revoke", version: 1, operation: "command", action: { ...metadata,
     title: "撤回插件的同意", description: "撤回一条同意：常开的插件从此可以隐藏、移除、停用；默认连线下次评估时解开（人自己选的来源不动）。撤回后宿主不会为同一个插件再次代为同意；要恢复得由本人重新同意。",
     kind: "operation", effect: "write", permissions: [PLUGIN_CONSENT_WRITE],
     input_schema: { type: "object", properties: { consent_id: { type: "string", minLength: 1, maxLength: 80 } }, required: ["consent_id"], additionalProperties: false },
@@ -46,7 +46,7 @@ export const pluginConsentActions = {
    * platform's producers, where an upgrade moved the default there (Files retirement, BSH-06). Only a port and source that plugin's
    * Manifest declares; the agreement is recorded as the person's, never the Host's.
    */
-  grantDefaultSource: { capability_id: "plugins.consents.grant_default_source", version: /* @version action.plugins.consents.grant_default_source */ 1, operation: "command", action: { ...metadata,
+  grantDefaultSource: { capability_id: "plugins.consents.grant_default_source", version: 1, operation: "command", action: { ...metadata,
     title: "同意默认来源", description: "本人同意宿主随带的一个插件按它声明的默认来源，从平台的资料服务读取输入（例如 Diff 的前后快照）；只能同意 Manifest 声明的端口与来源，记为本人的同意。",
     kind: "operation", effect: "write", permissions: [PLUGIN_CONSENT_WRITE],
     input_schema: { type: "object", properties: { plugin_id: { type: "string", pattern: PLUGIN_ID, maxLength: 160 }, port: { type: "string", minLength: 1, maxLength: 100 } },

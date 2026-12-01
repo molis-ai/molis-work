@@ -72,7 +72,7 @@ export const observationHoldActions = {
   /** Place or update an evaluation sample hold so its records and evidence snapshots are exempted from clean-up (OCL-12, batch 30). */
   holdsPut: {
     capability_id: "observation.holds.put",
-    version: /* @version action.observation.holds.put */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "登记评测样本留存",
@@ -105,7 +105,7 @@ export const observationHoldActions = {
   /** Release evaluation sample holds by `hold_id` or `sample_id` so records return to normal retention rules (OCL-12, batch 30). */
   holdsRelease: {
     capability_id: "observation.holds.release",
-    version: /* @version action.observation.holds.release */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "释放评测样本留存",
@@ -132,7 +132,7 @@ export const observationHoldActions = {
   /** List evaluation sample holds and their retained space summary (OCL-12, batch 30). */
   holdsList: {
     capability_id: "observation.holds.list",
-    version: /* @version action.observation.holds.list */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "查看评测样本留存",

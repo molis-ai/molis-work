@@ -86,23 +86,23 @@ export interface AutomationSavedReport {
   readonly open: { readonly surface: string; readonly id: string; readonly title: string };
 }
 export const automationRecommendationActions = {
-  scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan", /* @version action.automation.recommendations.scan */ 1,
+  scan: action<Record<string, never>, AutomationReport>("automation.recommendations.scan", 1,
     "查看项目自动化建议", "query", closed({})),
-  preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set", /* @version action.automation.recommendations.preferences.set */ 1,
+  preference: action<AutomationPreferenceInput, AutomationPreferences>("automation.recommendations.preferences.set", 1,
     "保存项目建议偏好", "command", closed({ save_token: token, expected_revision: revision, suggestion_id: { type: "string", pattern: "^[a-f0-9]{64}$" },
       choice: { enum: ["ignored", "already-have", "hidden", "show"] } })),
-  save: action<{ save_token: string }, AutomationSavedReport>("automation.recommendations.report.save", /* @version action.automation.recommendations.report.save */ 1,
+  save: action<{ save_token: string }, AutomationSavedReport>("automation.recommendations.report.save", 1,
     "将项目建议保存为文稿", "command", closed({ save_token: token })),
   /**
    * Look at the project for the Assistant (§7): when it finds suggestions it has not said before, it puts a card listing the most worth
    * having in the project's conversation for them and lights the Dock; with nothing new, no folder, or the person's switch off, it says
    * nothing. Asked as the person opens the project; a look within the last minutes is not repeated.
    */
-  offer: action<Record<string, never>, AutomationOfferResult>("automation.recommendations.offer", /* @version action.automation.recommendations.offer */ 1,
+  offer: action<Record<string, never>, AutomationOfferResult>("automation.recommendations.offer", 1,
     "让助理说说项目里新的可加项", "command", closed({})),
-  offers: action<Record<string, never>, AutomationOffersSetting>("automation.recommendations.offers.get", /* @version action.automation.recommendations.offers.get */ 1,
+  offers: action<Record<string, never>, AutomationOffersSetting>("automation.recommendations.offers.get", 1,
     "查看助理是否主动说项目建议", "query", closed({})),
-  setOffers: action<AutomationOffersSetting, AutomationOffersSetting>("automation.recommendations.offers.set", /* @version action.automation.recommendations.offers.set */ 1,
+  setOffers: action<AutomationOffersSetting, AutomationOffersSetting>("automation.recommendations.offers.set", 1,
     "设置助理是否主动说项目建议", "command", closed({ enabled: { type: "boolean" } })),
 };
 /** Why the Assistant said nothing this time: switched off, looked recently, no folder, nothing it has not said, or no Assistant here. */
@@ -161,7 +161,7 @@ const adoption = (name: string, version: number, title: string, description: str
     input_schema, output_schema, ...extra },
 });
 export const automationAdoptionActions = {
-  adopt: adoption("automation.adoption.adopt", /* @version action.automation.adoption.adopt */ 1, "开启所选建议",
+  adopt: adoption("automation.adoption.adopt", 1, "开启所选建议",
     "本人在这个项目里开启助理卡片列出的建议：技能按所选方式开启，连接准备好后在卡里接上；勾了「以后别再提」的不再出现。只认这个项目最近一次列出的建议。",
     { type: "object", properties: {
       adopt: { ...suggestionIds, title: "开启这些" }, never: { ...suggestionIds, title: "以后别再提" },
@@ -169,10 +169,10 @@ export const automationAdoptionActions = {
     }, required: ["adopt", "never", "skill_state"], additionalProperties: false },
     { type: "object", properties: { adoption_id: { type: "string", format: "uuid" }, kit_section: { const: "kit" }, summary: { type: "string" }, enabled: named, hidden: named,
       authorization_id: { type: "string", format: "uuid" } }, required: ["summary", "enabled", "hidden"], additionalProperties: false },
-    { undo: { capability_id: "automation.adoption.undo", version: /* @version action.automation.adoption.undo */ 1, input: { adoption_id: "adoption_id" } },
+    { undo: { capability_id: "automation.adoption.undo", version: 1, input: { adoption_id: "adoption_id" } },
       result_view: { summary: "已处理所选建议", text_pointer: "/summary",
         link: { label: "在能力包里看", href_template: "/settings/{/kit_section}?project={project_id}" }, pending_connection: { authorization_pointer: "/authorization_id" } } }) as ActionDefinition<AutomationAdoptInput, AutomationAdoptResult>,
-  undo: adoption("automation.adoption.undo", /* @version action.automation.adoption.undo */ 1, "撤销开启的建议",
+  undo: adoption("automation.adoption.undo", 1, "撤销开启的建议",
     "本人撤销一次开启：把那次开的技能关回原来的状态；之后被别人改过的保持现状并说明。",
     { type: "object", properties: { adoption_id: { type: "string", pattern: "^[0-9a-f-]{36}$" } }, required: ["adoption_id"], additionalProperties: false },
     { type: "object", properties: { adoption_id: { type: "string" }, summary: { type: "string" }, restored: { type: "array", items: { type: "string" } },

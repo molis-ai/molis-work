@@ -6,7 +6,7 @@ import { definitionOrigin, pluginLocaleFilePaths, pluginLocaleReader, type Plugi
 import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
 interface NativeReleaseBundle {
-  schema_version: /* @version format.plugin.native-release */ 1;
+  schema_version: 1;
   export_name: string;
   module_source: string;
 }
@@ -56,7 +56,7 @@ export function nativePluginReleaseArtifact<TFactory>(
         return [path, content];
       }));
       const module_source = files && Object.keys(files).length ? output + "\nexport const __native_plugin_locales = " + JSON.stringify(files) + ";\n" : output;
-      const bundle: NativeReleaseBundle = { schema_version: /* @version format.plugin.native-release */ 1, export_name: exportName, module_source };
+      const bundle: NativeReleaseBundle = { schema_version: 1, export_name: exportName, module_source };
       return JSON.stringify(bundle);
     },
     async restore(value) {
@@ -66,7 +66,7 @@ export function nativePluginReleaseArtifact<TFactory>(
       } catch {
         throw new Error("Native 插件发行物无法解析");
       }
-      if (bundle.schema_version !== /* @version format.plugin.native-release */ 1 || bundle.export_name !== exportName || !bundle.module_source.trim()) {
+      if (bundle.schema_version !== 1 || bundle.export_name !== exportName || !bundle.module_source.trim()) {
         throw new Error("Native 插件发行物格式与工厂不匹配");
       }
       const imported = await import(`data:text/javascript;base64,${Buffer.from(bundle.module_source).toString("base64")}`) as {

@@ -5227,7 +5227,6 @@ export interface PluginManifest {
         version: number;
     };
     sync?: import("@molis-ai/molis-work-contracts/platform/plugin-sync").PluginSyncDeclaration;
-    schema_version: 1;
     plugin_id: string;
     version: string;
     name: string;
@@ -5237,7 +5236,6 @@ export interface PluginManifest {
         publisher_id: string;
         signature: string;
     };
-    host_api_version: 1;
     summary?: string;
     summary_text?: TextRef;
     entrypoints: PluginEntrypointManifest[];
@@ -5602,7 +5600,6 @@ export interface PluginPackageFile {
 export type PluginPackageManifest = PluginManifest | SandboxPackageManifest;
 
 export interface PluginPackagePayload {
-    schema_version: 1;
     manifest: PluginPackageManifest;
     files: PluginPackageFile[];
 }
@@ -9519,7 +9516,6 @@ export declare const pluginErrors: import("platform/action-errors").ErrorCodeRai
     readonly integration_unavailable: "unavailable";
     readonly kept_data_incompatible: "invalid";
     readonly manifest_invalid: "invalid";
-    readonly manifest_version_invalid: "invalid";
     readonly package_invalid: "invalid";
     readonly package_missing: "not_found";
     readonly permission_invalid: "invalid";

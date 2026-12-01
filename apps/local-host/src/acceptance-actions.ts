@@ -11,8 +11,8 @@ import { commitProjectReview } from "./project-review-commit.js";
 import { projectReviewForSystemWrite } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", version: /* @version action.agent.evidence.check */ 1 } as const;
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: /* @version action.artifacts.read */ 1 } as const;
+const CHECK_EVIDENCE = { capability_id: "agent.evidence.check", version: 1 } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
 
 /**
  * Who is calling, from the call the Host authenticated and from nothing in the input (S-acceptance-person-decides). "The person" is a

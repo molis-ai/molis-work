@@ -11,7 +11,7 @@ import { createAtomicFileDocument, readVersionedFile, type VersionedFile } from 
  * was last looked at for the Assistant, and the adoptions that can still be undone. A row per person and project incarnation; nothing
  * from the project's files is kept here, only suggestion ids, titles and the refs adopting needs.
  */
-const version = /* @version format.automation.offers */ 1;
+const version = 1;
 export const AUTOMATION_OFFERS_PATH = "config/automation-offers.json";
 const MAX_TOLD = 500, MAX_ADOPTIONS = 20, MAX_ROWS = 10_000;
 

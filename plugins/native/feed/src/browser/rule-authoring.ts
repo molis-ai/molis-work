@@ -53,18 +53,18 @@ export function feedRules(page: FeedPage) {
     if (saved.function?.status === "published" && saved.functionContent !== content) { delete saved.function; delete saved.functionKey; delete saved.previewContent; }
     if (!saved.function) {
       saved.functionKey ||= "feed_rule_" + crypto.randomUUID().replaceAll("-", ""); remember(section);
-      try { saved.function = (await action<{ function: JudgmentRuleRecord }>("create", /* @version action.functions.authoring.create */ 1, { name: rule.name, function_key: saved.functionKey, primitive: "noul" })).function; }
-      catch (error) { check(); if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && error.status >= 400 && error.status < 500 && !("code" in error && error.code === "functions.key_conflict")) throw error; const listed = await action<{ functions: JudgmentRuleRecord[] }>("list", /* @version action.functions.authoring.list */ 1, {}); saved.function = listed.functions.find(fn => fn.function_key === saved.functionKey); if (!saved.function) throw error; } remember(section);
+      try { saved.function = (await action<{ function: JudgmentRuleRecord }>("create", 1, { name: rule.name, function_key: saved.functionKey, primitive: "noul" })).function; }
+      catch (error) { check(); if (error && typeof error === "object" && "status" in error && typeof error.status === "number" && error.status >= 400 && error.status < 500 && !("code" in error && error.code === "functions.key_conflict")) throw error; const listed = await action<{ functions: JudgmentRuleRecord[] }>("list", 1, {}); saved.function = listed.functions.find(fn => fn.function_key === saved.functionKey); if (!saved.function) throw error; } remember(section);
     }
     if (saved.functionContent !== content) {
-      saved.function = (await action<{ function: JudgmentRuleRecord }>("update", /* @version action.functions.authoring.update */ 1, { ...revisionOf(saved.function), patch: { name: rule.name, instructions: rule.instructions, criteria: { true_description: uiText.text("feed.rule-authoring.criteria-true"), false_description: uiText.text("feed.rule-authoring.criteria-false") }, scene_id: FEED_CAPTURE_SCENE_ID, subject_kinds: ["feed_item"], scene_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID } } })).function;
+      saved.function = (await action<{ function: JudgmentRuleRecord }>("update", 1, { ...revisionOf(saved.function), patch: { name: rule.name, instructions: rule.instructions, criteria: { true_description: uiText.text("feed.rule-authoring.criteria-true"), false_description: uiText.text("feed.rule-authoring.criteria-false") }, scene_id: FEED_CAPTURE_SCENE_ID, subject_kinds: ["feed_item"], scene_map: { true: INBOX_ADMIT_OPTION_ID, false: FEED_OPEN_OPTION_ID } } })).function;
       saved.functionContent = content; delete saved.previewContent; remember(section);
     }
     return saved.function;
   };
   const keep = feedRuleKeep(page, {
     draft: state, save: remember,
-    get: async id => (await action<{ function: JudgmentRuleRecord }>("get", /* @version action.functions.authoring.get */ 1, { id })).function,
+    get: async id => (await action<{ function: JudgmentRuleRecord }>("get", 1, { id })).function,
     rebuild: async section => { await ensureDraft(section, read(section)); },
   });
   for (const type of ["input", "change"] as const) page.listen(type, event => { const target = event.target instanceof Element ? event.target : null, section = target?.closest<HTMLElement>("[data-feed-out-rules]"); if (section && target?.closest("[data-feed-rule-composer]")) remember(section); });
@@ -87,20 +87,20 @@ export function feedRules(page: FeedPage) {
         const result = await page.api<Preview>("/out-rules/preview", "POST", { source_id: section.dataset.feedOutRules, contains: rule.contains });
         if (!result.samples.length) throw new Error(uiText.text("feed.rule-authoring.no-messages-preview-yet-pull-source-then-try"));
         if (rule.mode === "natural") {
-          const available = await host.actionAvailability(authoring("preview", /* @version action.functions.authoring.preview */ 1)); check();
+          const available = await host.actionAvailability(authoring("preview", 1)); check();
           if (!available.available) throw new Error(available.reason); await ensureDraft(section, rule);
         }
         const output = q("[data-feed-rule-preview]", section), rows: Array<{ title: string; matched: boolean; review: boolean }> = [];
         for (const sample of result.samples) {
           let matched = sample.matched, review = false;
-          if (rule.mode === "natural") { const fn = saved.function!; saved.function = (await action<{ function: JudgmentRuleRecord }>("preview", /* @version action.functions.authoring.preview */ 1, { ...revisionOf(fn), input: sample.input })).function; const evaluated = saved.function.last_preview; review = evaluated?.outcome !== "ok"; matched = !review && (evaluated?.noul ?? 0) >= 0.5; remember(section); }
+          if (rule.mode === "natural") { const fn = saved.function!; saved.function = (await action<{ function: JudgmentRuleRecord }>("preview", 1, { ...revisionOf(fn), input: sample.input })).function; const evaluated = saved.function.last_preview; review = evaluated?.outcome !== "ok"; matched = !review && (evaluated?.noul ?? 0) >= 0.5; remember(section); }
           else if (rule.mode === "existing") { const evaluated = await page.api<{ status: string; suggested_behavior_ids: string[] }>("/out-rules/preview-judgment", "POST", { judgment: rule.judgment, item_id: sample.item_id }); review = evaluated.status !== "ok"; matched = !review && evaluated.suggested_behavior_ids.includes(INBOX_ADMIT_OPTION_ID); }
           rows.push({ title: sample.title, matched, review });
         }
         check(); if (rule.mode === "natural") { saved.previewContent = saved.functionContent; remember(section); }
         if (output) { output.replaceChildren(); const heading = document.createElement("strong"); heading.textContent = uiText.text("feed.rule-authoring.preview-latest-count-count", { count: rows.length }); output.append(heading); rows.forEach(row => { const line = document.createElement("div"), title = document.createElement("span"), outcome = document.createElement("span"); line.className = "feed-rule-preview-row"; title.textContent = row.title; outcome.className = "feed-rule-preview-outcome"; outcome.textContent = uiText.text(row.review ? "feed.rule-authoring.ready-review" : row.matched ? "feed.rule-authoring.matches" : "feed.rule-authoring.does-not-match"); outcome.dataset.match = String(row.matched); line.append(title, outcome); output.append(line); }); output.hidden = false; } status(section, uiText.text(rule.mode === "natural" || rule.mode === "existing" ? "feed.rule-authoring.judgment-preview-complete-model-calls-may-incur-cost" : "feed.rule-authoring.keyword-preview-complete-no-model-call-messages-inbox"));
       } else {
-        if (rule.mode === "natural") { const content = JSON.stringify({ name: rule.name, instructions: rule.instructions }); if (!saved.function || saved.previewContent !== content) throw new Error(uiText.text("feed.rule-authoring.preview-current-description-before-saving-enabling-rule")); if (saved.function.status !== "published") saved.function = (await action<{ function: JudgmentRuleRecord }>("publish", /* @version action.functions.authoring.publish */ 1, revisionOf(saved.function))).function; if (!saved.function.version) throw new Error(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again")); rule.judgment = { capability_id: "functions.published." + saved.function.function_key, version: saved.function.version, provider_id: "system.functions" }; remember(section); }
+        if (rule.mode === "natural") { const content = JSON.stringify({ name: rule.name, instructions: rule.instructions }); if (!saved.function || saved.previewContent !== content) throw new Error(uiText.text("feed.rule-authoring.preview-current-description-before-saving-enabling-rule")); if (saved.function.status !== "published") saved.function = (await action<{ function: JudgmentRuleRecord }>("publish", 1, revisionOf(saved.function))).function; if (!saved.function.version) throw new Error(uiText.text("feed.rule-authoring.original-judgment-capability-unavailable-choose-again")); rule.judgment = { capability_id: "functions.published." + saved.function.function_key, version: saved.function.version, provider_id: "system.functions" }; remember(section); }
         await page.api("/out-rules", "POST", { name: rule.name || uiText.text("feed.rule-authoring.source-capture-rule"), contains: rule.contains, source_id: section.dataset.feedOutRules, admission: rule.admission, judgment: rule.judgment }); check(); drafts.delete(key(section)); sessionStorage.removeItem(key(section)); composer.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input,textarea").forEach(field => field.value = ""); delete composer.dataset.hydrated; host.invalidateView(); await page.refresh(); host.showToast(uiText.text("feed.rule-authoring.rule-enabled-new-updated-messages"));
       }
     };

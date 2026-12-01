@@ -253,7 +253,7 @@ export interface SandboxReadGroupDeclaration {
 }
 
 export interface SandboxPluginContract {
-  version: /* @version format.sandbox.contract */ 1;
+  version: 1;
   pluginId: string;
   revision: string;
   /** The signed Manifest projects this declaration; each language is a file in the package's locales/ directory. */

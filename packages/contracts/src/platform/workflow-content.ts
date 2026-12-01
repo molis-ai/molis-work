@@ -12,7 +12,7 @@ export interface WorkflowContentStation {
   readonly title: string;
   readonly icon: string;
   readonly role: WorkflowContentRole;
-  readonly protocol: /* @version protocol.workflow-content */ 1;
+  readonly protocol: 1;
   /** `false` on every role of a station that only starts a run; a station that receives says nothing. */
   readonly receives?: false;
 }
@@ -34,10 +34,10 @@ export interface WorkflowStartItem { readonly item_id: string; readonly title: s
 /** The version each role of the protocol is at now; a station declares every role at this version (the platform refuses another).
  * Until the first external install (contract phase one, `docs/system/CONTRACT-CHANGES.md` §3) a role changes shape at its current number;
  * after it, only by raising its own number here, so a saved reference to an older one stays pinned and reports why. */
-export const WORKFLOW_CONTENT_VERSIONS = { list: /* @version protocol.workflow-content.list */ 1, read: /* @version protocol.workflow-content.read */ 1, receive: /* @version protocol.workflow-content.receive */ 1, create: /* @version protocol.workflow-content.create */ 1 } as const;
+export const WORKFLOW_CONTENT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1 } as const;
 
 /** The version each role's output format is at, maintained apart from the role's protocol number above. */
-export const WORKFLOW_CONTENT_OUTPUT_VERSIONS = { list: /* @version type.molis.workflow.content.list.output */ 1, read: /* @version type.molis.workflow.content.read.output */ 1, receive: /* @version type.molis.workflow.content.receive.output */ 1, create: /* @version type.molis.workflow.content.create.output */ 1 } as const;
+export const WORKFLOW_CONTENT_OUTPUT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1 } as const;
 
 export interface WorkflowReceiveInput extends WorkflowPayload {
   /** One delivery. A receiver makes one object for a request id and returns that same object when the id arrives again (a retry
@@ -89,7 +89,7 @@ function roleTypes(role: WorkflowContentRole) {
 }
 
 function roleStation(station: WorkflowStationSpec & { receive?: boolean }, role: WorkflowContentRole): WorkflowContentStation {
-  return { id: station.id, title: station.title, icon: station.icon, role, protocol: /* @version protocol.workflow-content */ 1, ...(station.receive === false ? { receives: false as const } : {}) };
+  return { id: station.id, title: station.title, icon: station.icon, role, protocol: 1, ...(station.receive === false ? { receives: false as const } : {}) };
 }
 
 /**

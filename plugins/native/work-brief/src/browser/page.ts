@@ -9,13 +9,13 @@ declare const WORK_BRIEF_CSS: string;
 
 /** The actions the page calls, by their versions, as Work Brief's Manifest declares them. */
 const VERSIONS: Readonly<Record<string, number>> = {
-  "work-brief.briefs.get": /* @version action.work-brief.briefs.get */ 1,
-  "work-brief.briefs.refresh": /* @version action.work-brief.briefs.refresh */ 1,
-  "work-brief.briefs.edit": /* @version action.work-brief.briefs.edit */ 1,
-  "work-brief.proposals.resolve": /* @version action.work-brief.proposals.resolve */ 1,
-  "work-brief.versions.fix": /* @version action.work-brief.versions.fix */ 1,
-  "work-brief.next.run": /* @version action.work-brief.next.run */ 1,
-  "work-brief.next.set": /* @version action.work-brief.next.set */ 1,
+  "work-brief.briefs.get": 1,
+  "work-brief.briefs.refresh": 1,
+  "work-brief.briefs.edit": 1,
+  "work-brief.proposals.resolve": 1,
+  "work-brief.versions.fix": 1,
+  "work-brief.next.run": 1,
+  "work-brief.next.set": 1,
 };
 
 export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };

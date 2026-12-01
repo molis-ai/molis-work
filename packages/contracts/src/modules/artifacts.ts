@@ -3,9 +3,9 @@ import type { ContractDescriptor } from "../platform/package.js";
 import type { TextRef } from "../platform/ui-text.js";
 
 export const modulesArtifactsContract = {
-  contractId: /* @version contract.io.molis.work.module.artifacts "io.molis.work.module.artifacts.v{version}" */ "io.molis.work.module.artifacts.v1",
+  contractId: "io.molis.work.module.artifacts.v1",
   kind: "module",
-  schemaVersion: /* @version contract.io.molis.work.module.artifacts */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "docs/modules/artifacts.md",
 } as const satisfies ContractDescriptor;
@@ -28,14 +28,14 @@ export type { ArtifactReference } from "./artifact-reference.js";
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 
 /** Imports a file into the caller's current project through its owner. */
-export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", version: /* @version action.artifacts.import.file */ 1, provider_id: "system.artifacts" } as const;
+export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", version: 1, provider_id: "system.artifacts" } as const;
 
 /**
  * An imported file or document in the 成果库 (specs/artifact-positioning A3): its type, and its original file as imported
  * (bytes for any file, or only the text when a text or external document import keeps no original). The 成果库 shows it; a plugin that continues from it reads it.
  */
 export const IMPORTED_DOCUMENT_TYPE = "io.molis.work.document";
-export const IMPORTED_DOCUMENT_SCHEMA_VERSION = /* @version artifact.io.molis.work.document */ 1;
+export const IMPORTED_DOCUMENT_SCHEMA_VERSION = 1;
 export const IMPORTED_DOCUMENT_READ_TYPES = [{ artifact_type_id: IMPORTED_DOCUMENT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION }];
 export type ImportedDocumentWarning = Extract<TextRef, { readonly key: string }>;
 

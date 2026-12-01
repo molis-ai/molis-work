@@ -399,7 +399,7 @@ test("D0264 listConsumable reads bounded declared pages and preserves artifact p
       const get = query.getArtifactVersion.bind(query);
       t.mock.method(query, "getArtifactVersion", (...args) => { bodiesByReference++; return get(...args); });
     }
-    const manifest = { schema_version: 1 as const, host_api_version: 1 as const, plugin_id: "io.example.reader", version: "1.0.0", name: "Reader", kind: "app" as const,
+    const manifest = { plugin_id: "io.example.reader", version: "1.0.0", name: "Reader", kind: "app" as const,
       publisher: { publisher_id: "example", signature: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:read", reason: "Read selected versions" }], capabilities: { provides: [], consumes: [] }, ui: { contributions: [] },
       artifacts: { produces: [], consumes: [{ artifact_type_id: "io.example.report", schema_version: 1 }] }, process_items: { produces: [], consumes: [{ artifact_type_id: "io.example.report", schema_version: 1 }] } };

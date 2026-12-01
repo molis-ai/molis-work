@@ -6,7 +6,7 @@ const promptBody = (id: string) => readNativeMarkdown("prompts", id, ["en"]);
 
 /** A conversation around the sparks the person picked. The sparks, the history and their message are the data. */
 export const LINGGUANG_CONVERSATION = defineInstructionPrompt({
-  owner_id: "io.molis.work.lingguang", prompt_id: "lingguang.conversation", version: /* @version prompt.lingguang.conversation */ 2, title: "围绕灵光对话",
+  owner_id: "io.molis.work.lingguang", prompt_id: "lingguang.conversation", version: 2, title: "围绕灵光对话",
   purpose: "联系选中的灵光与对话历史，给出具体、可推进的回应", used_by: ["灵光对话"],
   ...promptBody("lingguang.conversation"),
 });

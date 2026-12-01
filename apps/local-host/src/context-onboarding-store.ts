@@ -162,7 +162,7 @@ export function contextJourneyId(value: unknown): string {
 }
 /** The context onboarding store's one current schema (repository-anti-corruption §4.1). */
 export const CONTEXT_ONBOARDING_BASELINE: SqliteBaseline = {
-  version: /* @version database.context_onboarding_baseline */ 1,
+  version: 1,
   schema: "CREATE TABLE journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
   upgrades: [],
 };

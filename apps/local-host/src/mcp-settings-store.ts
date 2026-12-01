@@ -20,7 +20,7 @@ export type McpActionGrantExpected = { readonly expected_generation: string } | 
 export type McpGrantIdentity = Pick<McpActionGrant, "client_id" | "project_id" | "capability_id" | "version" | "provider_id">;
 type WriteControl = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
 
-const MCP_TOOL_PREFERENCE_VERSION = /* @version format.mcp.tool-preference */ 1;
+const MCP_TOOL_PREFERENCE_VERSION = 1;
 const MCP_TOOL_PREFERENCE_UPGRADES: readonly VersionedFileStep[] = [];
 const MCP_TOOL_PREFERENCE_RELATIVE_PATH = "config/mcp-tools.json";
 

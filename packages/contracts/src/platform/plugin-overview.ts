@@ -204,7 +204,7 @@ export interface OverviewReadResult {
  * Agent, an MCP client, a workflow, a plugin or a delegated call is refused. Reading it opens no dormant partition and runs no plugin.
  */
 export const overviewReadAction = {
-  capability_id: "overview.read", version: /* @version action.overview.read */ 1, operation: "query",
+  capability_id: "overview.read", version: 1, operation: "query",
   action: {
     kind: "query", scope: "home", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
     title: "读取跨项目总览",

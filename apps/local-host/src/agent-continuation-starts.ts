@@ -83,7 +83,7 @@ export function continuationForwarder(hostEvents: Pick<PluginHostEvents, "notify
       unsubscribe?.(); current = next;
       unsubscribe = next?.(request => {
         const payload: HostAgentContinuationReadyPayload = { runtime_id: request.runtime_id, session_id: request.session_id, request_key: request.request_key, wait_id: request.wait_id };
-        hostEvents.notify(request.owner, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: /* @version event.host.agent.continuation.ready */ 1, payload, correlation_id: request.request_key });
+        hostEvents.notify(request.owner, { event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1, payload, correlation_id: request.request_key });
       });
     },
     stop(): void { unsubscribe?.(); unsubscribe = undefined; current = undefined; },

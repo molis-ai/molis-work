@@ -1,7 +1,7 @@
 import { defineWorkEventsAction, assertWorkEventWindow, type WorkEventWindow, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InboxBriefs, InboxContentPorts } from "./content-actions.js";
 
-export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", /* @version action.inbox.events */ 1, ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
+export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", 1, ["inbox_entry"], "Inbox 事件", ["inbox:read", "feed:read"]);
 export function createInboxHomeEventsHandler(ports: InboxContentPorts, briefsOf: (caller: ActionCallContext, entries: readonly ReturnType<InboxContentPorts["entries"]>[number][]) => Promise<InboxBriefs>) {
   return { ...inboxWorkEventsAction, handle: async (caller: ActionCallContext, value: unknown) => {
     assertWorkEventWindow(value as WorkEventWindow);

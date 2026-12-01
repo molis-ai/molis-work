@@ -347,7 +347,7 @@ export function withRoundSkillHandles(client: AgentActionClient, handles: Readon
 function gatewayToolDefinitions(timeoutMs: number) {
   const tool = (name: string, description: string, parameters: Record<string, unknown>, effectKind: "safe-read" | "mutate-external") => ({
     executor: name,
-    registration: { name, version: /* @version protocol.prologue.gateway-tool "{version}" */ "1", description, parameters, effectKind, gate: "broker" as const, timeoutMs, idempotency: "none" as const },
+    registration: { name, version: "1", description, parameters, effectKind, gate: "broker" as const, timeoutMs, idempotency: "none" as const },
   });
   return [
     tool(GATEWAY_TOOLS.find, "Search available capabilities in this scope by provider or name (e.g. \"Pages 新建\"). Returns exact identity, read/change effect, and input schema; unavailable matches appear last with their reason.",
@@ -486,7 +486,7 @@ export function prologueActionGateway(
   // what a round may call is its own list of names (and a tool outside it refuses in its executor anyway).
   const all = tools.map(one => one.registration.name);
   const names = all.filter(name => toolOffered(name, gateway));
-  const pack: ScenarioPack = { id: PACK_ID, version: /* @version protocol.prologue.pack.action-gateway */ "1.1.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: all },
+  const pack: ScenarioPack = { id: PACK_ID, version: "1.1.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: all },
     permissions: { tools: all, network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "assistant", skills: [], writes: true }], planning: { plannedBy: "assistant", planFirst: false }, config: {}, tools };
   return { pack, executors, names, known, offered, declare: declared.note, parameterBranches: declared.parameterBranches };

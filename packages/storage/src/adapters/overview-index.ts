@@ -57,7 +57,7 @@ function isPartitionLibraryConfined(homeDirectory: string, partitionId: string, 
  * again. Like the search index it is a cache, never a second copy of a fact: the plugins' overview tables are the owners, read here on a
  * read-only connection (`SQLITE_OPEN_READONLY`) that runs nothing of the plugin.
  */
-const OVERVIEW_INDEX_VERSION = /* @version database.search.overview-index "{version}" */ "1";
+const OVERVIEW_INDEX_VERSION = "1";
 type Row = Record<string, unknown>;
 
 export function openOverviewIndex(options: { readonly homeDirectory: string }): OverviewIndexPort {

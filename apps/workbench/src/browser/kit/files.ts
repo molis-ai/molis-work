@@ -50,7 +50,7 @@ export async function exportPack(project: string, kit: Kit, pack: KitPack, part:
   // A carried package brings its own Skills; the rest travel as references.
   const references = part === "prompts" ? [] : itemsOf(kit, pack).filter(entry => entry.kind !== "prompt" && !(carried && entry.kind === "skill")).map(reference)
     .filter((value): value is KitPackFile["references"][number] => value !== null);
-  const file: KitPackFile = { format: "molis.kit-pack", format_version: /* @version format.kit.pack */ 1, exported_at: new Date().toISOString(),
+  const file: KitPackFile = { format: "molis.kit-pack", format_version: 1, exported_at: new Date().toISOString(),
     pack: { name: pack.name, ...(pack.source ? { plugin_id: pack.source.plugin_id, version: pack.source.version } : {}) },
     ...(carried ? { package: carried } : {}), ...(overrides ? { prompt_overrides: overrides } : {}), references };
   const link = document.createElement("a");

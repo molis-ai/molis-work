@@ -25,8 +25,8 @@ export interface ComposerSourceDeclaration {
   readonly layers: readonly ("ai" | "plain")[];
 }
 
-export const COMPOSER_PICK_INPUT_TYPE = /* @version type.molis.composer.pick.query "molis.composer.pick.query.v{version}" */ "molis.composer.pick.query.v1";
-export const COMPOSER_PICK_OUTPUT_TYPE = /* @version type.molis.composer.pick.items "molis.composer.pick.items.v{version}" */ "molis.composer.pick.items.v1";
+export const COMPOSER_PICK_INPUT_TYPE = "molis.composer.pick.query.v1";
+export const COMPOSER_PICK_OUTPUT_TYPE = "molis.composer.pick.items.v1";
 
 export interface ComposerPickInput {
   query: string;

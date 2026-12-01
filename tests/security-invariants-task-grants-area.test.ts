@@ -19,7 +19,7 @@ const notesOf = (name: string): ActionDefinition => ({ capability_id: `${name}.n
 /** A plugin whose one read group is a category a task can be given; the reader's page is the one the shell opens, its neighbour is another installation in the same project. */
 function reader(plugin_id: string, name: string) {
   const contexts: PluginStartContext[] = [], notes = notesOf(name);
-  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id, version: "1.0.0", name, kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [notes],
     read_groups: [{ group_id: "notes", title: "笔记", description: "这个插件的笔记", actions: [notes.capability_id] }] },

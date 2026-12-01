@@ -183,9 +183,9 @@ export type { AgentMemoryClassPolicy, AgentMemoryExecutionControl, AgentMemoryPa
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotionPreparation, AgentMemoryPromotionApplied, AgentMemoryPromotionReceipt, AgentMemoryPromotion, AgentMemoryPromotionPendingError, AgentMemoryDecisionReceipt, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
 
 export const servicesAgentHostContract = {
-  contractId: /* @version contract.io.molis.work.service.agent-host "io.molis.work.service.agent-host.v{version}" */ "io.molis.work.service.agent-host.v1",
+  contractId: "io.molis.work.service.agent-host.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.agent-host */ 1,
+  schemaVersion: 1,
   maturity: "contract-only",
   ssot: "docs/horizontal/agent-host.md",
 } as const satisfies ContractDescriptor;

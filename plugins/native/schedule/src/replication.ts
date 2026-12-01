@@ -85,7 +85,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
         .map(row => Object.fromEntries(TURN_COLUMNS.map(column => [column, row[column]])));
       validateTask(task, id);
       validateTurns(turns, id);
-      const value = { format: /* @version format.schedule.portable */ 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, task, turns };
+      const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, task, turns };
       size(value);
       return value;
     },
@@ -105,7 +105,7 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
       exact(wire, ["format", "spaceId", "project", "task", "turns"]);
       const project = record(wire.project);
       exact(project, ["id", "title"]);
-      if (wire.format !== /* @version format.schedule.portable */ 1 || wire.spaceId !== context.spaceId || project.id !== projectId
+      if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId
         || !str(project.title, 120) || !String(project.title).trim()) invalid();
       const task = validateTask(wire.task, id);
       const turns = validateTurns(wire.turns, id);

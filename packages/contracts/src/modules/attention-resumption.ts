@@ -2,9 +2,9 @@ import type { ActionSubject } from "../platform/action-subjects.js";
 import type { ContractDescriptor } from "../platform/package.js";
 
 export const modulesAttentionResumptionContract = {
-  contractId: /* @version contract.io.molis.work.module.attention-resumption "io.molis.work.module.attention-resumption.v{version}" */ "io.molis.work.module.attention-resumption.v1",
+  contractId: "io.molis.work.module.attention-resumption.v1",
   kind: "module",
-  schemaVersion: /* @version contract.io.molis.work.module.attention-resumption */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "docs/modules/attention-resumption.md",
 } as const satisfies ContractDescriptor;

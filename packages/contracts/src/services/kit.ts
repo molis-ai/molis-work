@@ -16,9 +16,9 @@ import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
  * state is read from what it holds. The Host registers the one query; the gatherer is `horizontal/kit`.
  */
 export const servicesKitContract = {
-  contractId: /* @version contract.io.molis.work.service.kit "io.molis.work.service.kit.v{version}" */ "io.molis.work.service.kit.v1",
+  contractId: "io.molis.work.service.kit.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.kit */ 1,
+  schemaVersion: 1,
   maturity: "contract-only",
   ssot: "specs/capability-pack/contract-design.md",
 } as const satisfies ContractDescriptor;
@@ -100,7 +100,7 @@ export interface PluginPackageExport {
 /** What 「导出这个包」 writes: each part goes back its own owner's way (capability-pack §5). Never an installable package by itself. */
 export interface KitPackFile {
   format: "molis.kit-pack";
-  format_version: /* @version format.kit.pack */ 1;
+  format_version: 1;
   exported_at: string;
   pack: { name: string; plugin_id?: string; version?: string };
   /** The signed content package exactly as kept (`plugins.package.export@1`), when the pack is an exportable content package. */
@@ -139,7 +139,7 @@ export const KIT_PACK_SCHEMA: ActionSchema = object({
  * providers and is `concurrent`; it commits nothing.
  */
 export const kitCatalogActions = {
-  list: { capability_id: "kit.catalog.list", version: /* @version action.kit.catalog.list */ 1, operation: "query", action: {
+  list: { capability_id: "kit.catalog.list", version: 1, operation: "query", action: {
     title: "列出能力包", description: "列出这个范围里的能力包：每个插件的安装、Molis Work 自带、你的角色；每个包里的角色（带提示词）、技能、MCP 和工具，以及包的状态。只读，不连接服务器、不调用工具。",
     kind: "query", scope: "home", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [KIT_READ_PERMISSION], subject_kinds: [],
     input_schema: inputSchemaFor<KitCatalogListRequest>()(object({})),

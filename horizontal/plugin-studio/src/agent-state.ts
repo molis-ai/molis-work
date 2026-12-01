@@ -7,7 +7,7 @@ import {validateFrozenStudioWords,validateStudioPlainWords} from './agent-ui-tex
 import type {AgentBuild,AgentBuildSnapshot,AgentDesign,AgentProposal,AgentRelease} from './agent-model.js';
 import {isStudioBuildFailure,isStudioStepLabel} from './studio-collaboration.js';
 
-export const BUILDER_SAVED_STATE_VERSION = /* @version format.builder.saved-state */ 1;
+export const BUILDER_SAVED_STATE_VERSION = 1;
 
 export interface BuilderSavedState {format:typeof BUILDER_SAVED_STATE_VERSION;builds:AgentBuild[];releases:AgentRelease[];revisions:Record<string,number>}
 const errors=defineErrorCodes('plugin_builder',{store_invalid:'invalid',store_limit:'too_large'});

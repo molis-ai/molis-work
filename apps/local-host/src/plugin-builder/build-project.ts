@@ -10,7 +10,7 @@ import { sdkDeclarations } from './build-sdk-declarations.js';
 
 export const SDK_MODULE = '@molis/plugin-sdk';
 export function buildManifest(contract: SandboxPluginContract): BuildManifest {
-  return { version: /* @version format.builder.build-manifest */ 1, pluginId: contract.pluginId, revision: contract.revision, effects: effectsFromContract(contract) };
+  return { version: 1, pluginId: contract.pluginId, revision: contract.revision, effects: effectsFromContract(contract) };
 }
 export function operationEntry(contract: SandboxPluginContract): string {
   return contract.operations.map((_op, index) => `import operation${index} from './operations/${index}.js';`).join('\n')

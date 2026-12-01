@@ -86,7 +86,7 @@ const conflict = (error: unknown, fallback: string) => {
 };
 
 export const agentReviewActions = {
-  permission: door.define({ capability_id: "agent.reviews.permission.set", version: /* @version action.agent.reviews.permission.set */ 1, scope: "home",
+  permission: door.define({ capability_id: "agent.reviews.permission.set", version: 1, scope: "home",
     title: "保存原操作的后续工作权限", description: "本人从原审查中选择后续工作的权限方式。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: reviewId,
       mode: { enum: ["read-only", "confirm", "automatic"] }, lifetime: { enum: ["work", "ongoing"] },
@@ -110,7 +110,7 @@ export const agentReviewActions = {
     return { permission: await held.store.grant(held.subject, { expected_version: input.expected_version,
       mode: input.mode, scopes: input.mode === "automatic" ? [held.scope] : [], expires_at: null }, { beforeEffect, assertCurrent }) };
   }),
-  decide: door.define({ capability_id: "agent.reviews.decide", version: /* @version action.agent.reviews.decide */ 1, scope: "home",
+  decide: door.define({ capability_id: "agent.reviews.decide", version: 1, scope: "home",
     title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", maxLength: 2000 },
       remember: { enum: ["session", "app-this-round"] } }, required: ["review_id", "version", "decision"], additionalProperties: false } },
@@ -135,7 +135,7 @@ export const agentReviewActions = {
       }) };
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
   }),
-  recover: door.define({ capability_id: "agent.reviews.recover", version: /* @version action.agent.reviews.recover */ 1, scope: "home",
+  recover: door.define({ capability_id: "agent.reviews.recover", version: 1, scope: "home",
     title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，或在确认后记下原操作没有发生。",
     input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened"] }, confirmed: { type: "boolean" },
       revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"], additionalProperties: false } },

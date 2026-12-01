@@ -21,13 +21,13 @@ function define<I, O>(name: string, version: number, title: string, description:
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: define<Record<string, never>, { results: { reference: ArtifactReference; title: string }[] }>("results.list", /* @version action.shelf.results.list */ 1, "可接收的项目成果",
+  results: define<Record<string, never>, { results: { reference: ArtifactReference; title: string }[] }>("results.list", 1, "可接收的项目成果",
     "列出本项目可放进 Shelf 的成果与过程项", "query", object({}),
     object({ results: { type: "array", items: object({ reference, title: text }) } }), ["artifact:read"]),
-  preview: define<{ reference: ArtifactReference }, ShelfArtifactPreview>("results.preview", /* @version action.shelf.results.preview */ 1, "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
+  preview: define<{ reference: ArtifactReference }, ShelfArtifactPreview>("results.preview", 1, "预览项目成果", "读取一份固定版本成果将放进 Shelf 的正文与指纹",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
-  receive: define<{ reference: ArtifactReference; expected_fingerprint: string }, { item: ShelfItemRecord; snapshot: ShelfSnapshot }>("results.receive", /* @version action.shelf.results.receive */ 1, "把项目成果放进 Shelf",
+  receive: define<{ reference: ArtifactReference; expected_fingerprint: string }, { item: ShelfItemRecord; snapshot: ShelfSnapshot }>("results.receive", 1, "把项目成果放进 Shelf",
     "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "command", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
     { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
 };

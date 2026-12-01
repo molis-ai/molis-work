@@ -16,10 +16,10 @@ import type { ActionDefinition } from "./actions.js";
  * skipped. Expiry is read from `due_at` and the time asked, never from when the owner last looked, so a computer that was off across the
  * seventh day finds the run expired the moment it is back; a run the person decided on is never counted.
  */
-export const RUNS_OVERVIEW_INPUT_TYPE = /* @version type.molis.runs.window "molis.runs.window.v{version}" */ "molis.runs.window.v1";
-export const RUNS_OVERVIEW_OUTPUT_TYPE = /* @version type.molis.runs.overview "molis.runs.overview.v{version}" */ "molis.runs.overview.v1";
-export const RUN_DECISION_INPUT_TYPE = /* @version type.molis.runs.decision "molis.runs.decision.v{version}" */ "molis.runs.decision.v1";
-export const RUN_DECISION_OUTPUT_TYPE = /* @version type.molis.runs.decided "molis.runs.decided.v{version}" */ "molis.runs.decided.v1";
+export const RUNS_OVERVIEW_INPUT_TYPE = "molis.runs.window.v1";
+export const RUNS_OVERVIEW_OUTPUT_TYPE = "molis.runs.overview.v1";
+export const RUN_DECISION_INPUT_TYPE = "molis.runs.decision.v1";
+export const RUN_DECISION_OUTPUT_TYPE = "molis.runs.decided.v1";
 
 /** A run that comes due more than this late is missed: it is recorded and not run on its own. The same number for every owner. */
 export const RUN_MISSED_GRACE_MS = 10 * 60 * 1000;

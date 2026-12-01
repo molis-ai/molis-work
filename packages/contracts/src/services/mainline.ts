@@ -284,12 +284,12 @@ export const mainlineActions = {
    * and ordered; the task table comes with it, so a page that shows both reads once. The same shape serves an Agent, while only the
    * person's protected page may get original held review proposals in the table.
    */
-  line: { capability_id: "mainline.line.read", version: /* @version action.mainline.line.read */ 1, operation: "query", action: { ...metadata,
+  line: { capability_id: "mainline.line.read", version: 1, operation: "query", action: { ...metadata,
     title: "事项线", description: "从这个项目里已授权的登记方读取当前窗口里的事件，标出每件在线上的位置、先后和背后在办或等你的任务（只算调用方自己读得到的任务）；只读，不会执行事件上的动作。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
     output_schema: { type: "object", properties: { events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"], additionalProperties: false } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
-  contains: { capability_id: "mainline.line.contains", version: /* @version action.mainline.line.contains */ 1, operation: "query", action: { ...metadata,
+  contains: { capability_id: "mainline.line.contains", version: 1, operation: "query", action: { ...metadata,
     title: "核对事项线事件", description: "核对这个对象是否仍在本人当前时间范围内可读的事项线上。",
     kind: "query", effect: "read", audiences: ["user"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineContainsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, window: WORK_EVENT_WINDOW_SCHEMA },
@@ -299,7 +299,7 @@ export const mainlineActions = {
    * What waits on the person, merged at read time from the line and the task table of the same call, each object once. What the
    * Attention entries and missed runs say reaches it through their registrants and task providers, not through a read of its own.
    */
-  waiting: { capability_id: "attention.waiting.read", version: /* @version action.attention.waiting.read */ 1, operation: "query", action: { ...metadata,
+  waiting: { capability_id: "attention.waiting.read", version: 1, operation: "query", action: { ...metadata,
     title: "等你处理的", description: "读取这个项目里此刻等你处理的事件与后台任务，同一个对象只算一次，供线头的数字、事件上的标记与后台任务面板共用；只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA),
@@ -311,7 +311,7 @@ export const mainlineActions = {
    * Placement and its later change: the owner of the task is found by its `serves` declaration and asked as the caller. Nothing of
    * the task's authority, budget or data scope is touched, and the service keeps no record of its own.
    */
-  place: { capability_id: "mainline.place", version: /* @version action.mainline.place */ 1, operation: "command", action: { ...metadata,
+  place: { capability_id: "mainline.place", version: 1, operation: "command", action: { ...metadata,
     title: "安放后台任务", description: "改变后台任务所服务的事件（to）或所属事项（item），至少传其中一项；写动作，只改归属关联，任务继续运行且授权、预算与数据范围不变。调整事项归属需同时具备 mainline:arrange；事件不可读、事项不存在或任务类型不支持安放时拒绝。",
     kind: "operation", effect: "write", audiences: ["user", "agent", "mcp"], permissions: [MAINLINE_PLACE_PERMISSION],
     input_schema: inputSchemaFor<TaskPlaceRequest>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA,
@@ -320,7 +320,7 @@ export const mainlineActions = {
       required: ["task"], additionalProperties: false } as const),
     output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"], additionalProperties: false } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
   /** The task panel's read: every provider of the table in this project, asked once each in parallel through the caller's client. */
-  tasks: { capability_id: "background.tasks.read", version: /* @version action.background.tasks.read */ 1, operation: "query", action: { ...metadata,
+  tasks: { capability_id: "background.tasks.read", version: 1, operation: "query", action: { ...metadata,
     title: "后台任务", description: "从这个项目里已授权的提供方读取正在办、或等着你处理的后台任务，保留各自的对象与提供方身份；只读，不会执行任务上的动作。",
     // The providers answer the person alone (S-49), so only the person has anything to read here.
     kind: "query", effect: "read", audiences: ["user"], permissions: [MAINLINE_READ_PERMISSION],
@@ -330,7 +330,7 @@ export const mainlineActions = {
    * Stop, pause or resume a task: the provider is asked again, and the command is run only if the task still offers exactly it.
    * The command's action is then called as the caller, so its own audience, permissions and diagnostics apply; only the person may ask.
    */
-  command: { capability_id: "background.tasks.command", version: /* @version action.background.tasks.command */ 1, operation: "command", action: { ...metadata,
+  command: { capability_id: "background.tasks.command", version: 1, operation: "command", action: { ...metadata,
     title: "对后台任务执行命令", description: "重新读取任务的提供方，确认这条停止、暂停或继续的命令仍由它给出后，以本人身份调用它写明的动作。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"], additionalProperties: false } as const),
@@ -344,13 +344,13 @@ export const mainlineActions = {
    * object the caller cannot read gives no place. A notification, a reminder, a search hit, a result named on a card and an
    * address written from a reference (`objectLink`) all open through it.
    */
-  open: { capability_id: "objects.open", version: /* @version action.objects.open */ 1, operation: "query", action: { ...metadata,
+  open: { capability_id: "objects.open", version: 1, operation: "query", action: { ...metadata,
     title: "对象打开到哪里", description: "按对象主人声明的读取器，读出这个对象在工作台上打开到哪个位置；调用方读不到的对象不给位置，对象没有自己的页面时位置为空；只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<ObjectOpenRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"], additionalProperties: false } as const),
     output_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, maxLength: 1000 }, target: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
       required: ["subject", "title", "target"], additionalProperties: false } } } as ActionDefinition<ObjectOpenRequest, ObjectOpenResult>,
-  decide: { capability_id: "background.tasks.decide", version: /* @version action.background.tasks.decide */ 1, operation: "command", action: { ...metadata,
+  decide: { capability_id: "background.tasks.decide", version: 1, operation: "command", action: { ...metadata,
     title: "回答后台任务要你定的事", description: "重新读取任务，确认它还在等这项决定。插件自己的问题交给它的动作，Agent 待审操作由本人按卡上版本交给平台审批。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskDecideRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, decision: id, role: { enum: ["approve", "revise", "reject"] },
@@ -388,58 +388,58 @@ const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
  * do not refuse each other. What waits on another owner (making or reading the source object) is checked again before it is written.
  */
 export const mainlineItemActions = {
-  read: { capability_id: "mainline.read", version: /* @version action.mainline.read */ 1, operation: "query", action: { ...reads,
+  read: { capability_id: "mainline.read", version: 1, operation: "query", action: { ...reads,
     title: "主线", description: "读取本人在这个项目里的主线：事项、分组与顺序、当前事项、最近切过的和已完成的；带 counts 时一次给出每件事项与每组等你、在跑的数。只读。",
     input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } }, additionalProperties: false } as const),
     output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"], additionalProperties: false } } }, required: ["items", "groups"], additionalProperties: false } },
       required: ["mainline", "sources"], additionalProperties: false } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
-  subject: defineSubjectContextAction("mainline.subject.read", /* @version action.mainline.subject.read */ 1, WORK_ITEM_KIND, "事项", [MAINLINE_READ_PERMISSION]),
-  create: { capability_id: "mainline.items.create", version: /* @version action.mainline.items.create */ 1, operation: "command", action: { ...writes,
+  subject: defineSubjectContextAction("mainline.subject.read", 1, WORK_ITEM_KIND, "事项", [MAINLINE_READ_PERMISSION]),
+  create: { capability_id: "mainline.items.create", version: 1, operation: "command", action: { ...writes,
     title: "新建事项", description: "新建一件轻量事项（name）、把已有对象设为事项（from），或在来源插件里新建对象后设为事项（create_as），默认排在首组末尾；写动作。from 会先以调用方身份核验可读性，create_as 重试传相同 request_id 幂等；同一对象已成事项、超出上限或对象不可读时拒绝。",
     input_schema: inputSchemaFor<MainlineItemCreateRequest>()({ type: "object", properties: { name: itemName, from: ACTION_SUBJECT_SCHEMA,
       create_as: { type: "object", properties: { kind: id, name: itemName }, required: ["kind", "name"], additionalProperties: false }, group_id: ITEM_ID_SCHEMA,
       request_id: id }, additionalProperties: false } as const),
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
-  convert: { capability_id: "mainline.items.convert", version: /* @version action.mainline.items.convert */ 1, operation: "command", action: { ...writes,
+  convert: { capability_id: "mainline.items.convert", version: 1, operation: "command", action: { ...writes,
     title: "把事项变成对象", description: "在来源插件里新建指定类型（kind）的对象并绑定到这件轻量事项，写动作；原装入内容保持不变，事项名改由来源读取。须传最新 expected_revision（重试可传 request_id 幂等）；版本冲突、事项已绑定来源、事项不存在或来源不可用时拒绝。",
     input_schema: inputSchemaFor<MainlineItemConvertRequest>()(arranged({ kind: id, request_id: id }, ["kind"]) as never), output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemConvertRequest, MainlineItemResult>,
-  rename: { capability_id: "mainline.items.rename", version: /* @version action.mainline.items.rename */ 1, operation: "command", action: { ...writes,
+  rename: { capability_id: "mainline.items.rename", version: 1, operation: "command", action: { ...writes,
     title: "给事项改名", description: "修改轻量事项的名称，写动作，仅改主线记录。须先读取主线并传最新 expected_revision；版本冲突、事项不存在，或该事项已绑定来源对象（名称归来源插件管理）时拒绝。",
     input_schema: inputSchemaFor<MainlineItemRenameRequest>()(arranged({ name: itemName }, ["name"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRenameRequest, MainlineResult>,
-  move: { capability_id: "mainline.items.move", version: /* @version action.mainline.items.move */ 1, operation: "command", action: { ...writes,
+  move: { capability_id: "mainline.items.move", version: 1, operation: "command", action: { ...writes,
     title: "移动事项", description: "把一件未完成事项移到指定分组（group_id）的指定序号（index），并可设置是否置顶（pinned）；写动作，不改来源对象。须传最新 expected_revision；版本冲突、事项或分组不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemMoveRequest>()(arranged({ group_id: ITEM_ID_SCHEMA, index: count, pinned: { type: "boolean" } }, ["group_id", "index"]) as never),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemMoveRequest, MainlineResult>,
-  complete: { capability_id: "mainline.items.complete", version: /* @version action.mainline.items.complete */ 1, operation: "command", action: { ...writes,
+  complete: { capability_id: "mainline.items.complete", version: 1, operation: "command", action: { ...writes,
     title: "收进已完成", description: "将一件事项标记为已完成并移入已完成区，或撤销完成放回原分组；写动作，仅调整主线编排，不改变来源对象或装入对象的状态。须传最新 expected_revision；版本冲突或事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"]) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
-  remove: { capability_id: "mainline.items.remove", version: /* @version action.mainline.items.remove */ 1, operation: "command", action: { ...writes,
+  remove: { capability_id: "mainline.items.remove", version: 1, operation: "command", action: { ...writes,
     title: "从主线移出事项", description: "从本人主线移除这件事项及其「装进事项」关联；写动作，只删主线条目与关联，不会删除来源对象或装入其中的任何对象。须传最新 expected_revision；版本冲突或事项不存在时拒绝。",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, []) as never), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
-  groups: { capability_id: "mainline.groups.edit", version: /* @version action.mainline.groups.edit */ 1, operation: "command", action: { ...writes,
+  groups: { capability_id: "mainline.groups.edit", version: 1, operation: "command", action: { ...writes,
     title: "编辑分组", description: "新增、重命名、删除或移动主线分组（op）；写动作，删组时原组内事项会自动并入相邻分组且不丢失任何对象。须传最新 expected_revision；版本冲突、分组不存在、超出分组上限或删除最后一个分组时拒绝。",
     input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { expected_revision: revision, op: { enum: ["add", "rename", "delete", "move"] },
       group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["expected_revision", "op"], additionalProperties: false } as never),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
-  switch: { capability_id: "mainline.switch", version: /* @version action.mainline.switch */ 1, operation: "command", action: { ...writes,
+  switch: { capability_id: "mainline.switch", version: 1, operation: "command", action: { ...writes,
     title: "切换当前事项", description: "切换本人在当前项目里的当前工作事项（传 item_id 选中，传 null 清空），并记入最近切换记录；写动作，不需 expected_revision、不改动对象内容。事项不存在或已收进已完成时拒绝。",
     input_schema: inputSchemaFor<MainlineSwitchRequest>()({ type: "object", properties: { item_id: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } }, required: ["item_id"], additionalProperties: false } as const),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
-  contents: { capability_id: "mainline.items.contents", version: /* @version action.mainline.items.contents */ 1, operation: "query", action: { ...reads,
+  contents: { capability_id: "mainline.items.contents", version: 1, operation: "query", action: { ...reads,
     title: "这件事的东西", description: "读取一件事项装进的对象，和来源插件说与它相关的对象；只给引用，标题与形态由组合服务取。只读。",
     input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA }, required: ["item_id"], additionalProperties: false } as const),
     output_schema: { type: "object", properties: { held: { type: "array", maxItems: MAINLINE_LIMITS.held, items: ACTION_SUBJECT_SCHEMA },
       related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"], additionalProperties: false } },
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "related", "issues"], additionalProperties: false } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
-  holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", /* @version action.mainline.holds.list */ 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
+  holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "装在哪些事项里", description: "查询指定对象当前装在本人的哪些主线事项中，只读、无副作用；不修改对象或主线。对象不存在或未装入任何事项时返回空列表。", target: { kind: WORK_ITEM_KIND, noun: "事项" } }),
-  holdsBind: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", /* @version action.mainline.holds.bind */ 1, { ...holds,
+  holdsBind: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", 1, { ...holds,
     title: "放进事项", description: "把指定对象装进一件主线事项，写动作（同一对象可同时装进多件事项），不移动也不复制对象本身。写入前以调用方身份核验该对象可读；对象不可读、事项不存在或超过单项容量上限时拒绝。" }),
-  holdsRelease: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", /* @version action.mainline.holds.release */ 1, { ...holds,
+  holdsRelease: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", 1, { ...holds,
     title: "从事项里拿出", description: "将指定对象从一件主线事项中移出，写动作；仅解除主线关联，不删除也不修改该对象本身。关联不存在或事项不存在时按幂等或未找到处理。" }),
-  holdsCandidates: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "candidates", "mainline.holds.candidates", /* @version action.mainline.holds.candidates */ 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
+  holdsCandidates: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "candidates", "mainline.holds.candidates", 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "可放进的事项", description: "列出当前项目里可用于「放进事项」的未完成主线事项，当前事项排在首位，供选择目标；只读、无副作用。" }),
-  holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", /* @version action.mainline.holds.create */ 1, { ...holds,
+  holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", 1, { ...holds,
     title: "新建事项并放进", description: "新建一件轻量主线事项并立刻把指定对象装进去，写动作；不移动也不复制原对象。会先以调用方身份核验对象可读；对象不可读或超过主线事项上限时拒绝。" }),
 };

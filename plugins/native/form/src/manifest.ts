@@ -19,11 +19,9 @@ export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 const FORM_BODY_BYTES = 1_000_000;
 
 export const formManifest: PluginManifest = {
-  schema_version: /* @version manifest.schema */ 1,
-  host_api_version: /* @version host.api */ 1,
   plugin_id: FORM_PLUGIN_ID,
   sync: formSync,
-  version: /* @version product.release */ "0.1.0",
+  version: "0.1.0",
   name: "Forms",
   summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
   kind: "native",
@@ -59,8 +57,8 @@ export const formManifest: PluginManifest = {
   ],
   artifacts: {
     produces: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION, title: "问卷", title_text: { key: "form.artifacts.type-title" },
-      preview: { capability_id: "form.artifacts.preview", version: /* @version action.form.artifacts.preview */ 1 }, pin: { capability_id: "form.artifacts.pin", version: /* @version action.form.artifacts.pin */ 1 },
-      compare: { capability_id: "form.artifacts.compare", version: /* @version action.form.artifacts.compare */ 1 } }],
+      preview: { capability_id: "form.artifacts.preview", version: 1 }, pin: { capability_id: "form.artifacts.pin", version: 1 },
+      compare: { capability_id: "form.artifacts.compare", version: 1 } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },

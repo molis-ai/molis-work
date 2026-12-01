@@ -18,7 +18,7 @@ export const PERSON_SETTINGS_JOURNAL = "person_settings";
 // Synced by plugin, not installation: another device has its own installation of the same plugin (install ids are per Home).
 const journal = personalConfigJournal(PERSON_SETTINGS_JOURNAL, "person_settings", row => `${row}.plugin_id || '/' || ${row}.key`, row => `${row}.portable = 1`);
 
-export const PERSON_SETTINGS_BASELINE: SqliteBaseline = { version: /* @version database.person_settings_baseline */ 1, schema: `
+export const PERSON_SETTINGS_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE person_settings (
   install_id TEXT NOT NULL,
   plugin_id TEXT NOT NULL,

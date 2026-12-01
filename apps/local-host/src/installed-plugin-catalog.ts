@@ -22,7 +22,7 @@ import { outsidePluginAction } from '@molis-ai/molis-work-plugin-runtime';
 import { resolveActionLibraryWords } from './web-capabilities.js';
 
 /** The catalog version a design records: designs call real actions with their real schemas. */
-export const CATALOG_VERSION = /* @version format.plugin-builder.action-catalog "actions/{version}" */ "actions/1";
+export const CATALOG_VERSION = "actions/1";
 export const PLATFORM_PROVIDER_ID = 'plugin-platform';
 /** The id plugins call the model by: every partition's instance registers it under its own project (batch 109-3: the Home runs no package's code). */
 export const MODEL_GENERATE_ID = 'model.generate';
@@ -59,7 +59,7 @@ export function registerPlatformCapabilities(actions: ProjectActions, implementa
     return { ...createActionDefinition(registeredId, 'command', {
       ...(scheduling ? { scheduling } : {}), execution: known.execution, title: known.title, description: known.description, scope: 'project', effect, audiences: ['plugin'], permissions: [], subject_kinds: [],
       input_schema: known.input as unknown as ActionSchema, output_schema: known.output as unknown as ActionSchema,
-    }, /* @version action.model.generate */ 1), provider_id: providerId };
+    }, 1), provider_id: providerId };
   };
   const definitions = [define('read', 'concurrent')];
   const handlers: ActionHandlerBinding[] = [

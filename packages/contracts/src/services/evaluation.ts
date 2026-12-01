@@ -38,9 +38,9 @@ import {
 export * from "./evaluation-types.js";
 
 export const servicesEvaluationContract = {
-  contractId: /* @version contract.io.molis.work.service.evaluation "io.molis.work.service.evaluation.v{version}" */ "io.molis.work.service.evaluation.v1",
+  contractId: "io.molis.work.service.evaluation.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.evaluation */ 1,
+  schemaVersion: 1,
   maturity: "implemented",
   ssot: "specs/observation-collection/evaluation-path-design.md",
 } as const satisfies ContractDescriptor;
@@ -152,7 +152,7 @@ const MODEL_RUN_INFO_SCHEMA = closedObjectSchema({
 export const evaluationActions = {
   samplesPut: {
     capability_id: "evaluation.samples.put",
-    version: /* @version action.evaluation.samples.put */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "登记评测样本与预期",
@@ -210,7 +210,7 @@ export const evaluationActions = {
 
   samplesList: {
     capability_id: "evaluation.samples.list",
-    version: /* @version action.evaluation.samples.list */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "查看评测样本列表",
@@ -236,7 +236,7 @@ export const evaluationActions = {
 
   samplesRemove: {
     capability_id: "evaluation.samples.remove",
-    version: /* @version action.evaluation.samples.remove */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "移除评测样本",
@@ -262,7 +262,7 @@ export const evaluationActions = {
 
   runsExecute: {
     capability_id: "evaluation.runs.execute",
-    version: /* @version action.evaluation.runs.execute */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "执行端到端评测",
@@ -330,7 +330,7 @@ export const evaluationActions = {
 
   runsGet: {
     capability_id: "evaluation.runs.get",
-    version: /* @version action.evaluation.runs.get */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "读取评测运行详情",
@@ -350,7 +350,7 @@ export const evaluationActions = {
 
   runsList: {
     capability_id: "evaluation.runs.list",
-    version: /* @version action.evaluation.runs.list */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "查询历史评测运行",
@@ -377,7 +377,7 @@ export const evaluationActions = {
 
   runsCompare: {
     capability_id: "evaluation.runs.compare",
-    version: /* @version action.evaluation.runs.compare */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "对比两次评测运行",
@@ -410,7 +410,7 @@ export const evaluationActions = {
 
   reviewsRecord: {
     capability_id: "evaluation.reviews.record",
-    version: /* @version action.evaluation.reviews.record */ 1,
+    version: 1,
     operation: "command",
     action: {
       title: "记录人工复查与纠正",
@@ -438,7 +438,7 @@ export const evaluationActions = {
 
   metricsSummarize: {
     capability_id: "evaluation.metrics.summarize",
-    version: /* @version action.evaluation.metrics.summarize */ 1,
+    version: 1,
     operation: "query",
     action: {
       title: "汇总端到端评测指标",

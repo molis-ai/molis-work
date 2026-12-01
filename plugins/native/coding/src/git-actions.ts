@@ -31,14 +31,14 @@ const integrationInput = { type: "object", properties: { ...sourceProperties, op
 const resultsInput = { type: "object", properties: { workspace_id: str }, additionalProperties: false } as const;
 
 export const GIT_ACTIONS = {
-  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", /* @version action.git.inspect */ 1, "query", summaryInput),
-  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", /* @version action.git.writers.list */ 1, "query", workspaceInput),
+  inspect: consumed<InferActionInput<typeof summaryInput>, GitSummaryRead>("git.inspect", 1, "query", summaryInput),
+  writersList: consumed<InferActionInput<typeof workspaceInput>, WriterDirectory[]>("git.writers.list", 1, "query", workspaceInput),
   writersPrepare: consumed<InferActionInput<typeof writerInput>, { review_id: string; directory: Omit<WriterDirectory, "canonical_path" | "problem"> }>(
-    "git.writers.prepare", /* @version action.git.writers.prepare */ 1, "operation", writerInput),
-  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", /* @version action.git.writers.integration.read */ 1, "query", sourceInput),
+    "git.writers.prepare", 1, "operation", writerInput),
+  integrationRead: consumed<InferActionInput<typeof sourceInput>, unknown>("git.writers.integration.read", 1, "query", sourceInput),
   integrationPrepare: consumed<InferActionInput<typeof integrationInput>, { review_id: string }>(
-    "git.writers.integration.prepare", /* @version action.git.writers.integration.prepare */ 1, "operation", integrationInput),
-  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", /* @version action.git.writers.integration.results */ 1, "query", resultsInput),
+    "git.writers.integration.prepare", 1, "operation", integrationInput),
+  integrationResults: consumed<InferActionInput<typeof resultsInput>, readonly WriterIntegrationResult[]>("git.writers.integration.results", 1, "query", resultsInput),
 };
 
 /** Whether Git answers this call now (installed, enabled, running): asked before every call, so a project without Git degrades calmly. */

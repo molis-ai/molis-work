@@ -22,14 +22,8 @@ import { definePollingIntegrationPlugin, parsePluginManifest, pollingIntegration
 import { rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-rss";
 import { gmailIntegrationManifest, gmailSourcePresentation } from "@molis-ai/molis-work-integration-gmail";
 
-test("RAC-2507 presentation declarations use schema/API 1 and the packaged JSON keeps the same unreleased plugin identity", () => {
+test("RAC-2507 the packaged JSON keeps the same unreleased plugin identity as the presentation declarations", () => {
   assert.equal(rssIntegrationManifest.version, "1.0.0");
-  for (const [schema_version, host_api_version] of [[2, 2], [1, 2]]) {
-    assert.throws(() => parsePluginManifest({ ...rssIntegrationManifest, schema_version, host_api_version }), {
-      code: "plugin.manifest_version_invalid", kind: "invalid",
-      details: { found: { schema_version, host_api_version }, expected: { schema_version: 1, host_api_version: 1 } },
-    });
-  }
   for (const [id, manifest] of [["rss", rssIntegrationManifest], ["gmail", gmailIntegrationManifest]] as const) {
     assert.deepEqual(parsePluginManifest(JSON.parse(source(`plugins/official-integrations/${id}/manifest.json`))), parsePluginManifest(manifest));
   }
@@ -158,9 +152,8 @@ const service = (id: string, extra: Partial<PluginConnectionServiceDeclaration> 
 
 function manifestOf(pluginId: string, services: readonly PluginConnectionServiceDeclaration[], integrations: readonly PluginIntegrationDeclaration[]): PluginManifest {
   return {
-    schema_version: 1, plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
+    plugin_id: pluginId, version: "1.0.0", name: pluginId, kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
-    host_api_version: 1,
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [{ permission: "network:api.example.com", reason: "read the fixture service" }],
     capabilities: { provides: [`connector.driver.${pluginId}.v1`], consumes: ["connector.host.v1"] },

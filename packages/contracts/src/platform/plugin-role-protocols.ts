@@ -7,16 +7,16 @@
 type TypedActionShape = { readonly input_type?: string; readonly output_type?: string };
 
 /** Role 1: File-copy intake (e.g. saving a generated image or file copy into a receiver such as Shelf). */
-export const FILE_COPY_INTAKE_INPUT_TYPE = /* @version type.molis.file.intake.input "molis.file.intake.input.v{version}" */ "molis.file.intake.input.v1";
-export const FILE_COPY_INTAKE_OUTPUT_TYPE = /* @version type.molis.file.intake.output "molis.file.intake.output.v{version}" */ "molis.file.intake.output.v1";
+export const FILE_COPY_INTAKE_INPUT_TYPE = "molis.file.intake.input.v1";
+export const FILE_COPY_INTAKE_OUTPUT_TYPE = "molis.file.intake.output.v1";
 
 export function isFileCopyIntakeAction(action: TypedActionShape): boolean {
   return action.input_type === FILE_COPY_INTAKE_INPUT_TYPE && action.output_type === FILE_COPY_INTAKE_OUTPUT_TYPE;
 }
 
 /** Role 2: Fixed-artifact / process-item Markdown document export (used alongside `isArtifactPreviewAction`). */
-export const ARTIFACT_DOCUMENT_INPUT_TYPE = /* @version type.molis.artifacts.document.request "molis.artifacts.document.request.v{version}" */ "molis.artifacts.document.request.v1";
-export const ARTIFACT_DOCUMENT_OUTPUT_TYPE = /* @version type.molis.artifacts.document "molis.artifacts.document.v{version}" */ "molis.artifacts.document.v1";
+export const ARTIFACT_DOCUMENT_INPUT_TYPE = "molis.artifacts.document.request.v1";
+export const ARTIFACT_DOCUMENT_OUTPUT_TYPE = "molis.artifacts.document.v1";
 
 export function isArtifactDocumentAction(action: TypedActionShape): boolean {
   return action.input_type === ARTIFACT_DOCUMENT_INPUT_TYPE && action.output_type === ARTIFACT_DOCUMENT_OUTPUT_TYPE;
@@ -28,20 +28,20 @@ export type DocumentGenerationRole = (typeof DOCUMENT_GENERATION_ROLES)[number];
 
 export const DOCUMENT_GENERATION_PROTOCOL: Record<DocumentGenerationRole, { readonly input_type: string; readonly output_type: string }> = {
   "generate": {
-    input_type: /* @version type.molis.docgen.generate.input "molis.docgen.generate.input.v{version}" */ "molis.docgen.generate.input.v1",
-    output_type: /* @version type.molis.docgen.generate.output "molis.docgen.generate.output.v{version}" */ "molis.docgen.generate.output.v1",
+    input_type: "molis.docgen.generate.input.v1",
+    output_type: "molis.docgen.generate.output.v1",
   },
   "generations.get": {
-    input_type: /* @version type.molis.docgen.get.input "molis.docgen.get.input.v{version}" */ "molis.docgen.get.input.v1",
-    output_type: /* @version type.molis.docgen.get.output "molis.docgen.get.output.v{version}" */ "molis.docgen.get.output.v1",
+    input_type: "molis.docgen.get.input.v1",
+    output_type: "molis.docgen.get.output.v1",
   },
   "generations.list": {
-    input_type: /* @version type.molis.docgen.list.input "molis.docgen.list.input.v{version}" */ "molis.docgen.list.input.v1",
-    output_type: /* @version type.molis.docgen.list.output "molis.docgen.list.output.v{version}" */ "molis.docgen.list.output.v1",
+    input_type: "molis.docgen.list.input.v1",
+    output_type: "molis.docgen.list.output.v1",
   },
   "document.get": {
-    input_type: /* @version type.molis.docgen.document.input "molis.docgen.document.input.v{version}" */ "molis.docgen.document.input.v1",
-    output_type: /* @version type.molis.docgen.document.output "molis.docgen.document.output.v{version}" */ "molis.docgen.document.output.v1",
+    input_type: "molis.docgen.document.input.v1",
+    output_type: "molis.docgen.document.output.v1",
   },
 };
 
@@ -57,16 +57,16 @@ export type WorkItemPromotionRole = (typeof WORK_ITEM_PROMOTION_ROLES)[number];
 
 export const WORK_ITEM_PROMOTION_PROTOCOL: Record<WorkItemPromotionRole, { readonly input_type: string; readonly output_type: string }> = {
   "directory.read": {
-    input_type: /* @version type.molis.work.promote.read.input "molis.work.promote.read.input.v{version}" */ "molis.work.promote.read.input.v1",
-    output_type: /* @version type.molis.work.promote.read.output "molis.work.promote.read.output.v{version}" */ "molis.work.promote.read.output.v1",
+    input_type: "molis.work.promote.read.input.v1",
+    output_type: "molis.work.promote.read.output.v1",
   },
   "create": {
-    input_type: /* @version type.molis.work.promote.create.input "molis.work.promote.create.input.v{version}" */ "molis.work.promote.create.input.v1",
-    output_type: /* @version type.molis.work.promote.create.output "molis.work.promote.create.output.v{version}" */ "molis.work.promote.create.output.v1",
+    input_type: "molis.work.promote.create.input.v1",
+    output_type: "molis.work.promote.create.output.v1",
   },
   "inputs.confirm": {
-    input_type: /* @version type.molis.work.promote.confirm.input "molis.work.promote.confirm.input.v{version}" */ "molis.work.promote.confirm.input.v1",
-    output_type: /* @version type.molis.work.promote.confirm.output "molis.work.promote.confirm.output.v{version}" */ "molis.work.promote.confirm.output.v1",
+    input_type: "molis.work.promote.confirm.input.v1",
+    output_type: "molis.work.promote.confirm.output.v1",
   },
 };
 
@@ -82,16 +82,16 @@ export type WorkProgressContinuityRole = (typeof WORK_PROGRESS_CONTINUITY_ROLES)
 
 export const WORK_PROGRESS_CONTINUITY_PROTOCOL: Record<WorkProgressContinuityRole, { readonly input_type: string; readonly output_type: string }> = {
   "states.read": {
-    input_type: /* @version type.molis.work.continuity.states.input "molis.work.continuity.states.input.v{version}" */ "molis.work.continuity.states.input.v1",
-    output_type: /* @version type.molis.work.continuity.states.output "molis.work.continuity.states.output.v{version}" */ "molis.work.continuity.states.output.v1",
+    input_type: "molis.work.continuity.states.input.v1",
+    output_type: "molis.work.continuity.states.output.v1",
   },
   "progress.record": {
-    input_type: /* @version type.molis.work.continuity.record.input "molis.work.continuity.record.input.v{version}" */ "molis.work.continuity.record.input.v1",
-    output_type: /* @version type.molis.work.continuity.record.output "molis.work.continuity.record.output.v{version}" */ "molis.work.continuity.record.output.v1",
+    input_type: "molis.work.continuity.record.input.v1",
+    output_type: "molis.work.continuity.record.output.v1",
   },
   "progress.receipt": {
-    input_type: /* @version type.molis.work.continuity.receipt.input "molis.work.continuity.receipt.input.v{version}" */ "molis.work.continuity.receipt.input.v1",
-    output_type: /* @version type.molis.work.continuity.receipt.output "molis.work.continuity.receipt.output.v{version}" */ "molis.work.continuity.receipt.output.v1",
+    input_type: "molis.work.continuity.receipt.input.v1",
+    output_type: "molis.work.continuity.receipt.output.v1",
   },
 };
 
@@ -111,20 +111,20 @@ export type ImageGenerationRole = (typeof IMAGE_GENERATION_ROLES)[number];
 
 export const IMAGE_GENERATION_PROTOCOL: Record<ImageGenerationRole, { readonly input_type: string; readonly output_type: string }> = {
   "services.list": {
-    input_type: /* @version type.molis.imagegen.services.input "molis.imagegen.services.input.v{version}" */ "molis.imagegen.services.input.v1",
-    output_type: /* @version type.molis.imagegen.services.output "molis.imagegen.services.output.v{version}" */ "molis.imagegen.services.output.v1",
+    input_type: "molis.imagegen.services.input.v1",
+    output_type: "molis.imagegen.services.output.v1",
   },
   "generate": {
-    input_type: /* @version type.molis.imagegen.generate.input "molis.imagegen.generate.input.v{version}" */ "molis.imagegen.generate.input.v1",
-    output_type: /* @version type.molis.imagegen.generate.output "molis.imagegen.generate.output.v{version}" */ "molis.imagegen.generate.output.v1",
+    input_type: "molis.imagegen.generate.input.v1",
+    output_type: "molis.imagegen.generate.output.v1",
   },
   "generations.get": {
-    input_type: /* @version type.molis.imagegen.get.input "molis.imagegen.get.input.v{version}" */ "molis.imagegen.get.input.v1",
-    output_type: /* @version type.molis.imagegen.get.output "molis.imagegen.get.output.v{version}" */ "molis.imagegen.get.output.v1",
+    input_type: "molis.imagegen.get.input.v1",
+    output_type: "molis.imagegen.get.output.v1",
   },
   "image.read": {
-    input_type: /* @version type.molis.imagegen.image.input "molis.imagegen.image.input.v{version}" */ "molis.imagegen.image.input.v1",
-    output_type: /* @version type.molis.imagegen.image.output "molis.imagegen.image.output.v{version}" */ "molis.imagegen.image.output.v1",
+    input_type: "molis.imagegen.image.input.v1",
+    output_type: "molis.imagegen.image.output.v1",
   },
 };
 

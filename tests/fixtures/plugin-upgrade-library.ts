@@ -22,7 +22,7 @@ export const tracking = (table: string, schemaVersion = 1): NonNullable<PluginMa
 /** A plugin of the Host's own build, as far as its tables go: the Manifest's database, and nothing it would run. */
 export function probeManifest(project: PluginDatabaseDeclaration, options: { readonly id?: string; readonly sync?: PluginManifest["sync"]; readonly home?: PluginDatabaseDeclaration } = {}): PluginManifest {
   const id = options.id ?? PROBE_ID;
-  return { schema_version: 1, host_api_version: 1, plugin_id: id, version: `1.0.${project.version}`, name: id, kind: "app",
+  return { plugin_id: id, version: `1.0.${project.version}`, name: id, kind: "app",
     publisher: { publisher_id: "molis", signature: `probe-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     databases: { project, ...(options.home ? { home: options.home } : {}) }, ...(options.sync ? { sync: options.sync } : {}) };

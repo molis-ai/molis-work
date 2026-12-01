@@ -15,7 +15,7 @@ interface ComputerForbiddenApp { readonly bundle_id: string; readonly name: stri
 
 interface Saved { readonly enabled: boolean; readonly forbidden: readonly ComputerForbiddenApp[] }
 
-const COMPUTER_SETTINGS_VERSION = /* @version format.computer.settings */ 1;
+const COMPUTER_SETTINGS_VERSION = 1;
 const COMPUTER_SETTINGS_UPGRADES: readonly VersionedFileStep[] = [];
 
 function parseSettings(value: unknown): Saved {

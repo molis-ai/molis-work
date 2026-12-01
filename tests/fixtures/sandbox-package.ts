@@ -64,7 +64,7 @@ export function packageFiles(publisher: string, change?: (files: PackageFiles, m
 
 export function payloadOf(manifest: PluginPackageManifest, files: PackageFiles): PluginPackagePayload {
   const all: PackageFiles = { ...files, [SANDBOX_PACKAGE_FILES.manifest]: JSON.stringify(manifest) };
-  return { schema_version: 1, manifest, files: Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined)
+  return { manifest, files: Object.entries(all).filter((entry): entry is [string, string] => entry[1] !== undefined)
     .map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString("base64") })) };
 }
 

@@ -13,7 +13,7 @@ export interface PortableImage {
 }
 
 interface PortableImageRecord {
-  format: /* @version format.images.portable */ 1;
+  format: 1;
   spaceId: string;
   project: { id: string; title: string };
   record: Record<(typeof portableColumns)[number], string | null>;
@@ -56,7 +56,7 @@ function object(value: unknown): Record<string, unknown> {
 export function validateImageValue(value: unknown, spaceId: string, projectId: string, id: string): PortableImageRecord {
   const wire = object(value), project = object(wire.project), row = object(wire.record);
   if (Object.keys(wire).sort().join(",") !== "format,images,project,record,spaceId"
-    || wire.format !== /* @version format.images.portable */ 1 || wire.spaceId !== spaceId
+    || wire.format !== 1 || wire.spaceId !== spaceId
     || Object.keys(project).sort().join(",") !== "id,title" || project.id !== projectId
     || typeof project.title !== "string" || !project.title.trim() || project.title.length > 120) {
     throw imagesErrors.invalid("图片同步空间或项目不匹配");

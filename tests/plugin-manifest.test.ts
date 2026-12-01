@@ -1,10 +1,8 @@
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -39,8 +37,6 @@ const PLUGIN_ID = "io.molis.work.coding";
 
 function currentManifest(): Record<string, unknown> {
   return {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: PLUGIN_ID,
     version: "0.1.0",
     name: "Coding",
@@ -127,24 +123,6 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
 test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
   rejects(m => { m.actions = [{ capability_id: "test.read", version: 1, action: { permissions: 42 } }]; }, "不完整");
   rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
-});
-
-test("N26 D0325 SDK parsing, author assertion and Runtime share the version refusal and found/expected details", () => {
-  const current = parsePluginManifest(currentManifest());
-  for (const [schema_version, host_api_version] of [[2, 2], [1, 2], [2, 1]]) {
-    const manifest = { ...current, schema_version, host_api_version } as typeof current;
-    for (const read of [
-      () => parsePluginManifest(manifest),
-      () => assertManifest(manifest),
-      () => new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ trust: { level: "unsigned" },
-        definition: { manifest, async start() { assert.fail("an unsupported Manifest must never start"); } }, deployment: "local" }),
-    ]) assert.throws(read, (error: unknown) => {
-      if (!(error instanceof ActionError) || error.code !== "plugin.manifest_version_invalid" || error.kind !== "invalid") return false;
-      assert.equal(error.message, "Plugin Manifest 版本不受支持");
-      assert.deepEqual(error.details, { found: { schema_version, host_api_version }, expected: { schema_version: 1, host_api_version: 1 } });
-      return true;
-    });
-  }
 });
 
 test("port declarations reject duplicates and groups that name an undeclared port", () => {
@@ -314,8 +292,6 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
 
 test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capitals is rejected, any such name is accepted", () => {
   const manifest = {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: "Com.Example.Notes",
     version: "1.0.0",
     name: "Notes",

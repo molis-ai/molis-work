@@ -11,9 +11,9 @@ import { REPORT_SCHEDULE_KEY, reportScheduleSchema } from "./assistant-report-pr
 
 export const assistantSettingActions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "assistant.preferences.read", version: /* @version action.assistant.preferences.read */ 1,
+  read: { capability_id: "assistant.preferences.read", version: 1,
     title: "读取助理偏好", description: "本人查看助理的个人偏好、当前来源与修改版本", permissions: [] },
-  write: { capability_id: "assistant.preferences.write", version: /* @version action.assistant.preferences.write */ 1,
+  write: { capability_id: "assistant.preferences.write", version: 1,
     title: "修改助理偏好", description: "按本人已查看的版本设置或恢复助理偏好", permissions: [] },
 });
 const declaration: SettingsDeclaration = {

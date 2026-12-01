@@ -35,5 +35,5 @@ CREATE TABLE workflow_imported_instances(instance_id TEXT PRIMARY KEY);
  * Each partition (the personal space or a project) has its own copy of this library (`<partition>/libraries/workflows.db`), so no row
  * names its project; deleting a project takes its whole library with every instance that ran there.
  */
-export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "workflows", deletion: { label: { key: "workflows.project-deletion.data" }, order: 50 }, version: /* @version database.workflows_database */ 1,
+export const WORKFLOWS_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "workflows", deletion: { label: { key: "workflows.project-deletion.data" }, order: 50 }, version: 1,
   read_permission: "workflows:read", write_permission: "workflows:write", schema: WORKFLOWS_SCHEMA };

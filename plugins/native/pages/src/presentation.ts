@@ -8,7 +8,7 @@ export const pagesPresentation: PresentationDeclaration = {
   objects: [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND].map(kind => ({ kind,
     fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } }, text: { lines: ["title"] } })),
 };
-export const pagesPresentationValues = definePresentationValuesAction("pages.presentation.values", /* @version action.pages.presentation.values */ 1,
+export const pagesPresentationValues = definePresentationValuesAction("pages.presentation.values", 1,
   [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹名称", ["pages:read"]);
 
 /** One bounded metadata read for both kinds. Never load document bodies just to name a permission target. */

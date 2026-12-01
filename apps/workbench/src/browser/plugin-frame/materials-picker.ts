@@ -32,8 +32,8 @@ export function pageMaterialsPicker(port: MessagePort, scope: FrameScope, pageId
   const readable = async (item: Item): Promise<boolean> => {
     const file = item.ref.subject.kind === "workspace_file" || item.ref.pin.mode !== "current";
     const [reference, input] = file
-      ? [{ capability_id: "materials.read", version: /* @version action.materials.read */ 1 }, { ref: item.ref, mode: "head" }]
-      : [{ capability_id: "knowledge.read", version: /* @version action.knowledge.read */ 1 }, { subject: item.ref.subject, max_lines: 1 }];
+      ? [{ capability_id: "materials.read", version: 1 }, { ref: item.ref, mode: "head" }]
+      : [{ capability_id: "knowledge.read", version: 1 }, { subject: item.ref.subject, max_lines: 1 }];
     try {
       await molisWorkRequest(route("/api/host/plugin-page-actions"), { body: { reference, input }, headers: { "x-molis-plugin-page": pageId }, scope });
       return true;

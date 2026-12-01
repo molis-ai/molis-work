@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { samplePluginSource, sampleStateMachine, samplePluginActions, samplePluginPermissions, sampleArtifactType } from "./sample-source.js";
 
 export interface CreatePluginProjectInput {
@@ -47,7 +46,8 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
 };
 
 export async function createPluginProject(input: CreatePluginProjectInput): Promise<{ directory: string; plugin_id: string }> {
-  const owner = textKeyPrefix(input.plugin_id);
+  // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
+  const owner = input.plugin_id;
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
     plugin_uuid: input.plugin_id, version: "2.0.0",

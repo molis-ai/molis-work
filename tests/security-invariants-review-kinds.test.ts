@@ -497,7 +497,7 @@ function askerActions(name: string, executed: string[], workspaceId: string): Pr
       input_schema: { type: "object" } } };
   return { ask, list, definitions: [ask, list], handlers: context => [
     { ...ask, handle: (_caller: unknown, input: AskInput) => context.services!.reviews!.prepare({ kind: input.kind, operation_id: input.operation_id, workspace_id: workspaceId,
-      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${name}.review.action` }, fields: [] } },
+      proposal_fingerprint: `fingerprint-${input.operation_id}`, document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] } },
     { check: () => {}, execute: async () => { executed.push(input.operation_id); } }) },
     { ...list, handle: async () => (await context.services!.reviews!.list()).map(({ review_id, kind }) => ({ review_id, kind })) },
   ] };

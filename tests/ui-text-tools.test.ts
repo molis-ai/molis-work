@@ -11,7 +11,9 @@ import { createTextReader, dateArg, escapeHtml, format, installTextForTest, inst
 // real page (requests, timers, a sandbox) is slice T8's; the bundled copy of the SDK reading the context is tests/ui-text-bundle.test.ts.
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
-const pack = (owner: string, locale: string, messages: Readonly<Record<string, UiMessage>>): UiLocalePack => ({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages });
+// A plugin's pack names the first segment its keys take (`text_prefix`, batch 113 W1-c option H); a platform owner's keys take its own name.
+const pack = (owner: string, locale: string, messages: Readonly<Record<string, UiMessage>>, text_prefix?: string): UiLocalePack =>
+  ({ format_version: UI_FORMAT_VERSIONS.locale, owner, ...(text_prefix === undefined ? {} : { text_prefix }), locale, messages });
 
 test("FSS-74 FSS-52 a valid numeric owner keeps its full binding and no other key segment is widened", () => {
   const owner = "294ae82b-b3fe-4dd6-8e65-28613de2a18e";
@@ -35,7 +37,7 @@ const NOTES_EN = pack(OWNER, "en", {
   "notes.main.when": "Saved on {at}",
   "notes.main.year": "Since {year}",
   "notes.main.total": "{total} in all",
-});
+}, "notes");
 const NOTES_ZH = pack(OWNER, "zh", {
   "notes.main.title": "笔记",
   "notes.main.rename": "重命名 {title}",
@@ -43,7 +45,7 @@ const NOTES_ZH = pack(OWNER, "zh", {
   "notes.main.when": "保存于 {at}",
   "notes.main.year": "始于 {year}",
   "notes.main.total": "共 {total}",
-});
+}, "notes");
 const WORKBENCH_EN = pack("workbench", "en", { "common.save": "Save", "common.text.unavailable": "Not available" });
 const WORKBENCH_ZH = pack("workbench", "zh", { "common.save": "保存", "common.text.unavailable": "暂不可用" });
 const PACKS = [NOTES_EN, NOTES_ZH, WORKBENCH_EN, WORKBENCH_ZH];
@@ -207,7 +209,7 @@ test("FSS-69: a process installs one context: the same provider again changes no
 });
 
 test("FSS-69: two owners of one name cannot share `t`'s index, and say looks each up by its full owner", () => {
-  const other = pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6.notes", "en", { "notes.main.title": "Other notes" });
+  const other = pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", "en", { "notes.main.title": "Other notes" }, "notes");
   assert.throws(() => installTextForTest({ packs: [NOTES_EN, other], locale: "en" }), { code: "ui.text_owner_conflict" });
   const read = createTextReader({ packs: [NOTES_EN, other], locale: "en" });
   assert.equal(read(ref("notes.main.title")), "Notes");
@@ -292,7 +294,7 @@ test("FSS-70: `say` escapes the whole text once, whatever it came from, and `say
 });
 
 test("FSS-70: a content pack's word R&D reads R&amp;D through say and createTextReader, and R&D through .text", () => {
-  const content = pack("5370983c-b431-499f-a7d5-d359932926ba", "en", { "skills.a.name": "R&D don't", "skills.a.bad": "<img onerror=x>" });
+  const content = pack("5370983c-b431-499f-a7d5-d359932926ba", "en", { "skills.a.name": "R&D don't", "skills.a.bad": "<img onerror=x>" }, "skills");
   const name: OwnedTextRef = { owner: content.owner, key: "skills.a.name" };
   const bad: OwnedTextRef = { owner: content.owner, key: "skills.a.bad" };
   withText("en", () => {

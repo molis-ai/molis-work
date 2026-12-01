@@ -6,6 +6,7 @@ import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("AC-08 plugin action and sync handlers load before their manifest is imported", () => {
@@ -114,6 +115,15 @@ function rejects(mutate: (manifest: Record<string, unknown>) => void, needle: st
     `期望因为 ${needle} 被拒绝`,
   );
 }
+
+// Batch 113 W1-c review: a Manifest's id stands in routes and file names. It is a plugin's UUID or a platform part's `system.<name>`, and a
+// `system.` id has the same shape as everywhere else (lower-case letters, digits and hyphens), not whatever follows the prefix.
+test("S-reserved-host-prefix a Manifest whose id is system. followed by anything but a name is refused as plugin.manifest_invalid", () => {
+  for (const id of ["system.../x", "system.A b", "system.", "system.shelf/../../etc", "system.a.b"]) {
+    assert.throws(() => parsePluginManifest(declarationManifest({ plugin_uuid: id })), { code: "plugin.manifest_invalid" }, id);
+  }
+  assert.equal(parsePluginManifest(declarationManifest({ plugin_uuid: "system.shelf" })).plugin_uuid, "system.shelf", "a platform part's own id reads");
+});
 
 test("a Manifest keeps author declarations for ports, events, views, routes and agent", () => {
   const input = currentManifest();

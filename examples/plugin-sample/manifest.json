@@ -65,7 +65,7 @@
   "artifacts": {
     "produces": [
       {
-        "artifact_type_id": "8bb516ac-22f4-4034-8b8d-771533bcee88",
+        "artifact_type_id": "com.example.note",
         "schema_version": 1,
         "title": "Sample result",
         "preview": {
@@ -76,7 +76,7 @@
     ],
     "consumes": [
       {
-        "artifact_type_id": "8bb516ac-22f4-4034-8b8d-771533bcee88",
+        "artifact_type_id": "com.example.note",
         "schema_version": 1
       }
     ]

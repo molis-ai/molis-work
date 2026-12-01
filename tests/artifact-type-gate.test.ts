@@ -88,7 +88,7 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
     process_items: { produces: [{ artifact_type_id: "shared.item.v1", schema_version: 1, ...(item ? { copy_out: true as const } : {}) }], consumes: [] } });
   const marked = source("fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7", true, true), unmarked = source("f31b9ffe-509c-4866-8ca7-eef95dbfc11d", false, false);
   const copy = copyOutTypes([marked, unmarked]);
-  assert.deepEqual(copy.artifacts, [{ artifact_type_id: "io.example.marked.report.v1", schema_version: 1 }], "an unmarked type is not given");
+  assert.deepEqual(copy.artifacts, [{ artifact_type_id: `${marked.plugin_id}.report.v1`, schema_version: 1 }], "an unmarked type is not given");
   assert.deepEqual(copy.process_items, [{ artifact_type_id: "shared.item.v1", schema_version: 1 }]);
   assert.equal(copy.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), true);
   // A process item type may have several producers (BL-375): one producer's mark does not take another's items out of the project.

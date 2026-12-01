@@ -1,5 +1,6 @@
 import { TEXT_REF_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { uiTextErrors } from "./text-errors.js";
+import { recordedPrefix, recordPrefix, withCheckingPrefix } from "./owner-prefixes.js";
 
 /** `owner.area.name`: lower-case segments, 2 to 5 of them. */
 export const STABLE_KEY = /^[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9_-]*){1,4}$/u;
@@ -12,15 +13,22 @@ export const PLATFORM_TEXT_OWNER = "workbench";
 /** A key is at least `<name>.x`, and has to fit `TEXT_REF_LIMITS.key`. */
 const LONGEST_KEY_OWNER = TEXT_REF_LIMITS.key - 2;
 
-/**
- * The prefixes owners have declared (batch 113 W1-c, user 2026-12-01): a plugin owner is its `plugin_uuid`, and one that writes
- * `ui.locales.text_prefix` in its Manifest (required with `ui.locales`), and the same `text_prefix` in each language file, keys its words with
- * that prefix. Recorded when a Manifest is parsed and when a language file is installed or read, in this process.
- */
-const DECLARED_PREFIXES = new Map<string, string>();
-
 /** The name an owner's keys start with: a plugin's declared `text_prefix`, else the last segment of the owner (a platform owner's own name). */
-export const messageOwnerOf = (owner: string): string => DECLARED_PREFIXES.get(owner) ?? owner.slice(owner.lastIndexOf(".") + 1);
+export const messageOwnerOf = (owner: string): string => recordedPrefix(owner) ?? owner.slice(owner.lastIndexOf(".") + 1);
+
+/**
+ * Runs a check of `owner`'s declarations with its words keyed by `prefix`, without recording the prefix: when `check` returns, the owner's
+ * prefix is what it was before. For reading a Manifest or a package that has not passed its identity checks yet. `check` must be synchronous: a
+ * promise would outlive the scope, and the prefix would not apply to what it does later.
+ */
+export function withTextPrefix<T>(owner: string, prefix: unknown, check: () => T): T {
+  if (typeof prefix !== "string" || textPrefixProblem(prefix) !== null) return check();
+  return withCheckingPrefix(owner, prefix, () => {
+    const result = check();
+    if (result !== null && typeof result === "object" && typeof (result as { then?: unknown }).then === "function") throw new TypeError("withTextPrefix runs synchronous checks only");
+    return result;
+  });
+}
 
 /** Why `prefix` cannot start an owner's keys, or `null` when it can. */
 export function textPrefixProblem(prefix: unknown): string | null {
@@ -31,14 +39,15 @@ export function textPrefixProblem(prefix: unknown): string | null {
 }
 
 /**
- * Records that `owner`'s keys start with `prefix`. A later declaration of the same owner replaces it (an upgrade may rename its words); two
- * owners of one prefix are refused where words are found by prefix (`refuseSharedTextPrefix`), as two plugin ids with one last segment were.
+ * Records that `owner`'s keys start with `prefix`. Called only where the owner has passed its identity checks (see `owner-prefixes.ts`); a
+ * later declaration of the same owner replaces it (an upgrade may rename its words). Two owners of one prefix are refused where words are found
+ * by prefix (`refuseSharedTextPrefix`), as two plugin ids with one last segment were.
  */
 export function declareTextPrefix(owner: string, prefix: string | undefined): void {
   if (prefix === undefined) return;
   const problem = textPrefixProblem(prefix);
   if (problem !== null) throw uiTextErrors.text_ref_invalid(problem);
-  DECLARED_PREFIXES.set(owner, prefix);
+  recordPrefix(owner, prefix);
 }
 
 /**

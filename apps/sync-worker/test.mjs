@@ -99,7 +99,7 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
       assert.equal((await call('/v1/changes?namespace='+encodeURIComponent(artifactNamespace)+'&after=0','bob')).status,403);
     }finally{databases.forEach(d=>d.close());}
     const creative=[[openFormStore,formManifest],[openDatasetStore,datasetManifest],[openPptStore,pptManifest],[openLingguangStore,lingguangManifest]];
-    const selections=creative.map(([,m])=>({plugin_id:m.plugin_id,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
+    const selections=creative.map(([,m])=>({plugin_id:m.plugin_uuid,publisher_id:m.publisher.publisher_id,publisher_signature:m.publisher.signature,collection_id:m.sync.collections[0].id,schema_version:m.sync.collections[0].schema_version}));
     assert.equal((await call('/v1/policy','alice',{spaceId:space.spaceId,revision:2,selections:[selection,...selections]},'PUT')).status,200);
     for(const [index,[open,manifest]] of creative.entries()){
       const a=open(homes[0],project.project_id),b=open(homes[1],project.project_id);

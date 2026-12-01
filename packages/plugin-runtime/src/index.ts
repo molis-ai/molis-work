@@ -1,6 +1,7 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { randomUUID } from "node:crypto";
 import { comparePluginVersions } from "@molis-ai/molis-work-plugin-sdk";
+import { declareTextPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export { definitionOrigin, isFrozenRegisteredManifest, platformDefinition } from "./platform-definitions.js";
 import { lifecycleGuarded } from "./lifecycle-machine.js";
@@ -85,9 +86,9 @@ export class PluginRuntime implements PluginRuntimeApi {
       consents?: PluginConsentLedger;
       /** Rows the Host projects onto a sandboxed definition it built from a verified release (BL-701): counted with its Manifest's in every grant ceiling, never in its digest. */
       permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined;
-      /** The Host's actual shipped `plugin_id`s; required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
+      /** The Host's actual shipped `plugin_uuid`s (native plugins, platform surfaces, built-in integrations, system Skill packs); required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without `host` trust, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       hostIds: ReadonlySet<string>; scope?: "home" | "project"; inProcess?: InProcessAdmission;
-      /** The release's own bundled packages under the Host's prefix (`io.molis.work.`), which a non-host install may carry only under that package's signer (S-reserved-host-prefix, P-13). */
+      /** The release's own bundled packages (their fixed UUIDs), which a non-host install may carry only under that package's signer (S-reserved-host-prefix, P-13). */
       releaseIds?: ReleasePackages;
       actions?: PluginRuntimeActions },
   ) {
@@ -118,6 +119,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const current = this.definitions.get(key);
     if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一 Plugin ID、Version 和签名不能注册两个实现");
     this.definitions.set(key, definition);
+    adoptTextPrefix(definition.manifest);
   }
 
   install(given: PluginInstallInput, stageDiscard?: (previous: PluginInstanceRecord) => void): PluginLifecycleReceipt {
@@ -125,6 +127,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertRuleKeysUnreserved(input.definition.manifest, trust, this.options.reservedRuleKeys?.());
     const receipt = this.installRecord(input, trust, stageDiscard);
     recordInstallConsents(this.options.consents, receipt.install, trust, input.consents ?? [], this.now());
+    adoptTextPrefix(input.definition.manifest);
     return receipt;
   }
 
@@ -776,4 +779,12 @@ export { inspectPluginProjectDatabaseSet } from "./project-snapshot.js";
 function grantCeiling(options: { permissionDeclarations?(definition: PluginDefinition): readonly PluginPermissionDeclaration[] | undefined }, definition: PluginDefinition): PluginManifest {
   const projected = options.permissionDeclarations?.(definitionOrigin(definition));
   return projected?.length ? { ...definition.manifest, permissions: [...definition.manifest.permissions, ...projected] } : definition.manifest;
+}
+
+/**
+ * A plugin taken in (registered, or installed after its identity checks) has its words keyed by its own prefix from here on. Reading a Manifest
+ * records nothing (S-84), so a package refused at its identity checks never names another plugin's words.
+ */
+function adoptTextPrefix(manifest: PluginManifest): void {
+  declareTextPrefix(manifest.plugin_uuid, manifest.ui?.locales?.text_prefix);
 }

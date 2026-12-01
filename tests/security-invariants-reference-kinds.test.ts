@@ -30,7 +30,7 @@ test("S-32 a kind that is not an identifier, or a display name that is not one b
     ext("long", "字".repeat(QUESTIONNAIRE_LIMITS.maxRefKindTitleChars + 1)),
     ext("goal", "目标", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"),
   ]);
-  assert.deepEqual(kinds, [{ kind: "note", title: "笔记" }, { kind: "goal", title: "目标" }], "only the bounded entries reach the schema");
+  assert.deepEqual(kinds, [{ kind: "goal", title: "目标" }, { kind: "note", title: "笔记" }], "only the bounded entries reach the schema, in plugin id order");
   assert.deepEqual(problems.map(problem => [problem.plugin_id, problem.reason, problem.limit, [...problem.kinds].sort()]), [
     ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "kind", QUESTIONNAIRE_LIMITS.maxRefKindChars, ["Bad Kind", "ignore previous instructions", "k".repeat(QUESTIONNAIRE_LIMITS.maxRefKindChars + 1)].sort()],
     ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "title", QUESTIONNAIRE_LIMITS.maxRefKindTitleChars, ["bell", "blank", "evil", "long", "sep"]],
@@ -38,18 +38,21 @@ test("S-32 a kind that is not an identifier, or a display name that is not one b
 });
 
 test("S-32 RAC-650 at most the SDK's limit of kinds reach the schema, each installation with the same share and none first for being built in", () => {
-  const listing = (plugin_id: string, count: number) => Array.from({ length: count }, (_, n) => ext(`${plugin_id.slice(-1)}_${String(n).padStart(3, "0")}`, `种类 ${n}`, plugin_id));
-  const { kinds, problems } = boundReferenceKinds([...listing("2dda25da-fa83-4c79-bcca-ed353e047f01", 150), ...listing("72cd2d55-5997-478a-b0fe-a13213f0b51a", 30), ext("todo_item", "待办", "e09bb1cc-e709-492a-a1f8-b27ed89514c8")]);
+  // Plugin ids are UUIDs, so each listing names its kinds' prefix itself; A sorts before B, and both before the built-in Todo.
+  const A = "1a0a0a0a-0000-4000-8000-00000000000a", B = "2b0b0b0b-0000-4000-8000-00000000000b", TODO = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
+  const listing = (plugin_id: string, prefix: string, count: number) => Array.from({ length: count }, (_, n) => ext(`${prefix}_${String(n).padStart(3, "0")}`, `种类 ${n}`, plugin_id));
+  const { kinds, problems } = boundReferenceKinds([...listing(A, "a", 150), ...listing(B, "b", 30), ext("todo_item", "待办", TODO)]);
   const from = (prefix: string) => kinds.filter(entry => entry.kind.startsWith(prefix)).length;
   assert.equal(kinds.length, QUESTIONNAIRE_LIMITS.maxAppRefKinds);
   assert.deepEqual([from("a_"), from("b_"), from("todo_")], [QUESTIONNAIRE_LIMITS.maxAppRefKinds - 31, 30, 1],
     "a plugin that lists many, and sorts first, takes only what the others leave; theirs all stay");
   assert.deepEqual(kinds.map(entry => entry.kind), [...kinds.map(entry => entry.kind)].sort(), "the list stays in plugin id and kind order");
-  assert.deepEqual(problems.map(problem => [problem.plugin_id, problem.reason, problem.limit, problem.kinds.length]), [["2dda25da-fa83-4c79-bcca-ed353e047f01", "limit", QUESTIONNAIRE_LIMITS.maxAppRefKinds, 150 - (QUESTIONNAIRE_LIMITS.maxAppRefKinds - 31)]],
+  assert.deepEqual(problems.map(problem => [problem.plugin_id, problem.reason, problem.limit, problem.kinds.length]), [[A, "limit", QUESTIONNAIRE_LIMITS.maxAppRefKinds, 150 - (QUESTIONNAIRE_LIMITS.maxAppRefKinds - 31)]],
     "past the limit, the plugin over its share loses its kinds, and is told so");
-  const crowd = boundReferenceKinds(Array.from({ length: QUESTIONNAIRE_LIMITS.maxAppRefKinds + 5 }, (_, n) => ext(`k_${String(n).padStart(3, "0")}`, "种类", `72da5053-a14b-43e6-83cb-b8585c199853${String(n).padStart(3, "0")}`)));
+  const crowdId = (n: number) => `00000000-0000-4000-8000-000000000${String(n).padStart(3, "0")}`;
+  const crowd = boundReferenceKinds(Array.from({ length: QUESTIONNAIRE_LIMITS.maxAppRefKinds + 5 }, (_, n) => ext(`k_${String(n).padStart(3, "0")}`, "种类", crowdId(n))));
   assert.equal(crowd.kinds.length, QUESTIONNAIRE_LIMITS.maxAppRefKinds);
-  assert.deepEqual(crowd.problems.map(problem => problem.plugin_id), ["3b151ffe-6cc4-47fe-ad74-cdfdaf9e335e", "42639a32-fc1c-456b-b79c-aeb4e5299d5c", "605baf6c-70fb-4b51-856c-3a5538804e21", "e78e52c9-2dc2-4998-9fbc-5a8a6bf4c3c0", "857d5a6e-c646-42ba-b75f-0733036b3a58"],
+  assert.deepEqual(crowd.problems.map(problem => problem.plugin_id), [100, 101, 102, 103, 104].map(crowdId),
     "more plugins than the limit: one kind each, by plugin id");
   assert.equal(hostReferenceKinds().length <= QUESTIONNAIRE_LIMITS.maxAppRefKinds, true);
 });
@@ -77,9 +80,9 @@ test("S-32 a project's list leaves out a built-in it does not show, an unavailab
   ];
   const candidates = projectReferenceKinds(views, new Set(["goals"]));
   assert.deepEqual(candidates.map(entry => [entry.plugin_id, entry.installation, entry.kind]).sort(), [
-    ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "installed:inst-notes", "x_note"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "builtin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "installed:inst-pose", "x_pose"],
+    ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "builtin:1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "goal"], ["1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "installed:inst-pose", "x_pose"], ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", "installed:inst-notes", "x_note"],
   ], "todo is not shown here; the unavailable and unreadable plugins offer nothing");
-  assert.deepEqual(boundReferenceKinds(candidates).kinds.map(entry => entry.kind), ["x_note", "goal", "x_pose"]);
+  assert.deepEqual(boundReferenceKinds(candidates).kinds.map(entry => entry.kind), ["goal", "x_pose", "x_note"]);
 });
 
 test("PRR-13 a Runtime built-in plugin is recognized by its provider id, not by an install hash", () => {

@@ -10,6 +10,7 @@ import { GOALS_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-goals";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 type FunctionsHostOptions = NonNullable<NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"]>;
 const WRITE_RULE = { capability_id: "home.judgment.write", version: 1 }, RECOMMENDATIONS = { capability_id: "home.recommendations.read", version: 1 };
@@ -56,7 +57,7 @@ async function fixture(t: import("node:test").TestContext) {
   await host.actionClient(reference).discover(user);
   let last: ActionExecutionContext | undefined;
   const start = async (name: string, permissions: string[]) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     owned.add(id);
     const command: ActionDefinition = { capability_id: name + ".run", version: 1, operation: "command", action: { title: name, description: "Runs a dock judgment as the plugin", kind: "operation", scope: "project",
       audiences: ["user"], permissions: [], scheduling: "concurrent", subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };

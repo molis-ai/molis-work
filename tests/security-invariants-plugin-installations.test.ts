@@ -9,6 +9,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginDefinition, PluginInstallationClient, PluginInstallationView, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-installations-")), file = join(directory, "project.db");
@@ -28,7 +29,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
     platforms.push(platform);
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     const read: ActionDefinition = { capability_id: name + ".installations", version: 1, operation: "query", action: { title: "Installations", description: "Read public installation metadata", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "array" } } };
     let context: PluginStartContext, borrowed: PluginInstallationClient | undefined;
     const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",

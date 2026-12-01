@@ -14,6 +14,7 @@ import { createEvidenceContentStore, resolveMolisWorkHome } from "@molis-ai/moli
 import { openTestHome } from "./fixtures/test-home.js";
 import { publishLibrary, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 // FI-4 step 4c (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §10): a plugin's `services.sourcePull` pulls public
 // feeds through the platform's own transports, tells the plugin each evidence body's reference before the body is written, reads bodies back
@@ -67,7 +68,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
     for (const record of platform.runtime.list()) if (owned.has(record.plugin_id) && record.state === "running") await platform.runtime.stop(record.install_id);
   };
   const start = async (name: string, permissions: string[]) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     owned.add(id);
     const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
       capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",

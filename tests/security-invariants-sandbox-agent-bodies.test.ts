@@ -63,7 +63,7 @@ test("RAC-2636/2639 signed text projection preserves bodies and full boundary na
     assert.deepEqual(read.manifest.methods![0]!.tools, []); assert.equal(read.manifest.methods![0]!.skill_id, METHOD); assert.ok(!read.manifest.permissions.some(item => item.permission === "agent:run"));
   }
   const read = readSandboxPackage(signedText().payload);
-  assert.equal(sandboxRoleIdentity(PACKAGE_PLUGIN_ID, ROLE).entry_id, "role-4ad526df4b99c95c02066a6c1157f7105359a72e34c086a671ea34669a31fd57");
+  assert.equal(sandboxRoleIdentity(PACKAGE_PLUGIN_ID, ROLE).entry_id, "role-3619438a41911220b4e7e3a66750fc9e4a315a0605998e721f52b5de20104afb");
   assert.equal(readSandboxPackage(signedText(undefined, (_manifest, files) => { files["agent/role.md"] = "\uFEFF" + BODY; }).payload).agentBodies[0]!.body, "\uFEFF" + BODY);
   assert.equal(read.agentBodies[0]!.body, BODY);
   // SKP-08 SKC-03: a method's id is the package's own skill_id; nothing is derived for it.

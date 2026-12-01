@@ -99,15 +99,15 @@ test('PCSYNC-20 portable Projects preserve desired plugin facts separately from 
   const pending=f.replica.next()!;f.replica.acknowledge(pending.key,pending.operationId,1);
   f.projects.commands.removeProjectPlugin({project_id:p.project_id,plugin_id:'pages',actor_id:'alice'});
   const removed=f.replica.next()!;f.replica.acknowledge(removed.key,removed.operationId,2);
-  f.replica.receive({key:p.project_id,operationId:'remote:1',base:2,revision:3,value:value(p.project_id,['goals','a9aae3ce-a316-4218-8198-f2ee2ab87167','pages'])});
+  f.replica.receive({key:p.project_id,operationId:'remote:1',base:2,revision:3,value:value(p.project_id,['a9aae3ce-a316-4218-8198-f2ee2ab87167','goals','pages'])});
   assert.equal(f.replica.counts().conflicts,0);assert.equal(f.replica.counts().pending,0,'passive apply never echoes an upload');
   assert.equal(f.projects.query.getProject(p.project_id).database_path,p.database_path);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,'新名称');
   assert.equal(f.projects.query.wasProjectPluginRemoved(p.project_id,'pages'),true);
   assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id),['goals'],'no automatic install or activation');
   assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>['goals','pages'].includes(id)),[
-    {plugin_id:'goals',installed:true,active:true},{plugin_id:'a9aae3ce-a316-4218-8198-f2ee2ab87167',installed:false,active:false},{plugin_id:'pages',installed:true,active:false}]);
-  const projection=f.owner.read(p.project_id)!;assert.deepEqual(projection.plugins,['goals','a9aae3ce-a316-4218-8198-f2ee2ab87167','pages']);
+    {plugin_id:'a9aae3ce-a316-4218-8198-f2ee2ab87167',installed:false,active:false},{plugin_id:'goals',installed:true,active:true},{plugin_id:'pages',installed:true,active:false}]);
+  const projection=f.owner.read(p.project_id)!;assert.deepEqual(projection.plugins,['a9aae3ce-a316-4218-8198-f2ee2ab87167','goals','pages']);
   assert.doesNotMatch(JSON.stringify(projection),/private-only|database_path|actor_id|canonical_path/);
   f.projects.commands.renameProject(p.project_id,'再次改名','alice','新名称');assert.deepEqual((f.replica.next()!.value as typeof projection).plugins,projection.plugins,'renaming does not lose unavailable desired plugins');
 });

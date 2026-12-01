@@ -90,7 +90,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       // `--draft`: no publisher key yet; the Home that installs it signs it with its own identity.
       if (args[1] && args[2] && args.length === 4 && args[3] === "--draft") {
         const { draft, file } = await packBundledDraft(args[1], args[2]);
-        output.stdout(`${JSON.stringify({ packed: true, plugin_id: draft.manifest.plugin_id, version: draft.manifest.version, output: file, signed: false })}\n`);
+        output.stdout(`${JSON.stringify({ packed: true, plugin_id: draft.manifest.plugin_uuid, version: draft.manifest.version, output: file, signed: false })}\n`);
         return 0;
       }
       if (!args[1] || !args[2] || (args.length !== 3 && (args.length !== 5 || args[3] !== "--publisher-key"))) throw new Error("pack-bundled 需要包目录、输出目录和 --publisher-key <私钥>");

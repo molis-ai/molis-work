@@ -7,6 +7,7 @@ import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from
 import type { PluginActionDirectory, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", version: 1, operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
@@ -34,7 +35,7 @@ async function fixture(t: TestContext) {
       return stored;
     } })) });
   const start = async (name: string, declare = true, write = true) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     owned.add(id);
     const command: ActionDefinition = { ...target, capability_id: name + ".run", action: { ...target.action, audiences: ["user"], permissions: [], input_schema: { type: "object" }, output_schema: {} } };
     const read: ActionDefinition = { ...command, capability_id: name + ".read", operation: "query", action: { ...command.action, kind: "query" } };

@@ -80,9 +80,24 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         // What the call's own checks refuse passes through as it is; anything else a driver throws is the provider's and may carry what it
         // was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
         const ours = new WeakSet<object>();
-        const owned = <T>(step: () => T): T => { try { return step(); } catch (error) { if (error && typeof error === "object") ours.add(error); throw error; } };
+        const owned = <T>(step: () => T): T => {
+          try {
+            return step();
+          } catch (error) {
+            if (error && typeof error === "object") ours.add(error);
+            throw error;
+          }
+        };
         const control = { signal, current: () => owned(current),
-          beforeEffect: async () => { owned(current); try { await run.beforeEffect(); } catch (error) { owned(() => { throw error; }); } owned(current); } };
+          beforeEffect: async () => {
+            owned(current);
+            try {
+              await run.beforeEffect();
+            } catch (error) {
+              owned(() => { throw error; });
+            }
+            owned(current);
+          } };
         const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
         let result: ConnectorPullReceipt["result"];
         try { result = source ? await withObservationSource(source, poll) : await poll(); }
@@ -136,7 +151,10 @@ function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
   pending.catch(() => undefined);
   if (signal.aborted) return Promise.reject(signal.reason);
   let onAbort!: () => void;
-  const aborted = new Promise<never>((_resolve, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener("abort", onAbort, { once: true }); });
+  const aborted = new Promise<never>((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
   return Promise.race([pending, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
 }
 

@@ -361,7 +361,8 @@ test("S-97 J2A-01: a provider event without its ids, real times or an object pay
   await t.test("no result at all", async t => {
     const f = await hostRig(t), account = f.connect();
     f.bind(account.connection_id);
-    withPoll(f, async () => null as unknown as ConnectorPullReceipt["result"]);
+    // A driver is plugin code: what it hands back is parsed data, not a typed value, so `null` arrives the way a plugin would send it.
+    withPoll(f, async () => JSON.parse("null"));
     await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.source_pull.provider_invalid" });
   });
   const f = await hostRig(t), account = f.connect();

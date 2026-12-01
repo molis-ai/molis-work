@@ -16,7 +16,6 @@ export const ACCEPTANCE_REPORT_PERMISSION = "acceptance:report";
 /** The person's own accept or return. No Agent, workflow, plugin or MCP client is offered the action that needs it. */
 export const ACCEPTANCE_DECIDE_PERMISSION = "acceptance:decide";
 export const ACCEPTANCE_REQUIREMENT_MAX = 40;
-export const ACCEPTANCE_EVIDENCE_MAX = 8;
 /** Objects one read answers for: a page reads every card it shows in one call. */
 export const ACCEPTANCE_READ_MAX = 32;
 export const ACCEPTANCE_REVIEW_SUBJECT_KINDS = ["acceptance_subject", "acceptance_requirement", "acceptance_check"] as const;
@@ -168,7 +167,7 @@ export interface AcceptanceDecideRequest {
   subject: AcceptanceSubject;
   version: string;
   accepts: Array<{ id: string; version: number }>;
-  returns: Array<{ id: string; version: number; note: string }>;
+  returns: Array<{ id: string; version: number; note?: string }>;
 }
 export interface AcceptanceReviewRequest {
   request_id: string;
@@ -188,8 +187,6 @@ export const acceptanceErrors = defineErrorCodes("acceptance", {
   version_unknown: "conflict",
   /** What the person selected is no longer what stands: a requirement or the delivered version moved since it was shown. */
   selection_changed: "conflict",
-  /** A return without the words that say why. */
-  note_required: "invalid",
 });
 
 const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) as const;
@@ -203,7 +200,7 @@ const REQUIREMENT = { type: "object", properties: { id, statement: text(1000), e
   required: ["id", "statement", "requires_person"], additionalProperties: false } as const;
 const REPORT = { type: "object", properties: { requirement_id: id, verdict: { enum: ["supports", "contradicts"] }, kind: { enum: ["engineering", "hands_on"] },
   checked: { type: "object", properties: { version: id, subject: ACTION_SUBJECT_SCHEMA }, required: ["version"], additionalProperties: false },
-  method: text(1000), observed: text(2000), evidence: { type: "array", maxItems: ACCEPTANCE_EVIDENCE_MAX, items: EVIDENCE } },
+  method: text(1000), observed: text(2000), evidence: { type: "array", items: EVIDENCE } },
   required: ["requirement_id", "verdict", "checked", "method", "observed"], additionalProperties: false } as const;
 const ITEM = { type: "object", properties: { id, version: { type: "integer", minimum: 1 } }, required: ["id", "version"], additionalProperties: false } as const;
 /** The view is the owner's projection; a consumer reads it whole. */
@@ -224,7 +221,7 @@ export const acceptanceActions = {
     input_schema: inputSchemaFor<AcceptanceDeliverRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, summary: text(2000), touches: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, uniqueItems: true, items: id },
       made_in: { type: "object", properties: { run_id: id }, required: ["run_id"], additionalProperties: false } }, required: ["subject", "version"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDeliverRequest, AcceptanceView>,
   report: { capability_id: "acceptance.reports.submit", version: 1, operation: "command", action: { ...metadata,
-    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附至多 8 条证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。算不算「核验通过」由平台自己核对后给出：只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令没有正常结束，都照常保存但不算通过。工程检查和产品实操分开报告。",
+    title: "逐项报告核对结果", description: "对每项要求报告核对了哪个交付版本、用什么方法、看到了什么，并可附证据引用（成果库里的确切版本、本会话里平台运行过的命令回执）。算不算「核验通过」由平台自己核对后给出：只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令没有正常结束，都照常保存但不算通过。工程检查和产品实操分开报告。",
     kind: "operation", effect: "write", audiences: ["agent", "workflow"], permissions: [ACCEPTANCE_REPORT_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceReportRequest>()({ type: "object", properties: { subject: SUBJECT, reports: { type: "array", minItems: 1, maxItems: ACCEPTANCE_REQUIREMENT_MAX * 2, items: REPORT } },
       required: ["subject", "reports"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceReportRequest, AcceptanceView>,
@@ -239,9 +236,9 @@ export const acceptanceActions = {
     input_schema: inputSchemaFor<AcceptanceReviewRequest>()(REVIEW_INPUT), output_schema: { type: "object" } } } as ActionDefinition<AcceptanceReviewRequest, object>,
   decide: { capability_id: "acceptance.decide", version: 1, operation: "command", action: { ...metadata, subject_kinds: [...ACCEPTANCE_REVIEW_SUBJECT_KINDS],
     requires_trusted_decision: true, trusted_decision_request: { capability_id: "acceptance.review", version: 1 },
-    title: "认可或退回各项要求", description: "用户本人经受保护可信决定入口对列出的要求逐项认可或退回（退回要写原因），一次可以定多项。每项写明所针对的要求版本和正在看的交付版本；其中任何一项在显示之后变过，整次决定不生效。没列出的要求不受影响。",
+    title: "认可或退回各项要求", description: "用户本人经受保护可信决定入口对列出的要求逐项认可或退回（退回可附原因），一次可以定多项。每项写明所针对的要求版本和正在看的交付版本；其中任何一项在显示之后变过，整次决定不生效。没列出的要求不受影响。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [ACCEPTANCE_DECIDE_PERMISSION],
     input_schema: inputSchemaFor<AcceptanceDecideRequest>()({ type: "object", properties: { subject: SUBJECT, version: id, accepts: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: ITEM },
-      returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: text(2000) }, required: ["id", "version", "note"] } } },
+      returns: { type: "array", maxItems: ACCEPTANCE_REQUIREMENT_MAX, items: { ...ITEM, properties: { ...ITEM.properties, note: text(2000) }, required: ["id", "version"] } } },
       required: ["subject", "version", "accepts", "returns"], additionalProperties: false } as const), output_schema: VIEW } } as ActionDefinition<AcceptanceDecideRequest, AcceptanceView>,
 };

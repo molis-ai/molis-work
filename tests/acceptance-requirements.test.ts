@@ -201,7 +201,6 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
   await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: [receipt("c1")] }), report("r2", "v3"), report("r3", "v3", { evidence: [receipt("c3")] }), report("r4", "v2", { evidence: [receipt("c1")] })] }, ports);
 
   // One decision: r3 accepted, r2 returned with why. The rest are not in it and do not move.
-  await assert.rejects(async () => service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [], returns: [{ id: "r2", version: 1, note: "  " }] }), code("acceptance.note_required"));
   const decided = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r3", version: 1 }], returns: [{ id: "r2", version: 1, note: "企业版还写着价格" }] });
   assert.equal(item(decided, "r3").decision?.decision_id, item(decided, "r2").decision?.decision_id, "one decision covers both");
   assert.deepEqual([item(decided, "r2").person, item(decided, "r2").recheck, item(decided, "r2").decision?.note, item(decided, "r2").satisfied], ["returned", "returned", "企业版还写着价格", false]);
@@ -241,6 +240,15 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
     ["requirement v1", "delivery v2", "delivery v3", "check v3 self_reported", "returned v3", "delivery v4", "check v4 machine_checked", "accepted v4"]);
   assert.deepEqual(item(done, "r5").history.filter(entry => entry.type === "requirement").map(entry => entry.type === "requirement" && [entry.requirement_version, entry.by_person]), [[1, false], [2, true]]);
   assert.ok(item(done, "r1").history.some(entry => entry.type === "delivery" && entry.version === "v4" && !entry.touched));
+});
+
+test("113 D-24 a requirement is returned with or without a reason, and SUP-08 a check keeps every piece of evidence it was reported with", async t => {
+  const { service, world } = await delivered(t);
+  const nine = [receipt("c1"), receipt("c3"), ...Array.from({ length: 7 }, (_, index) => ({ kind: "artifact_version" as const, artifact_id: "shot", version: index + 1 }))];
+  const reported = await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: nine }), report("r2", "v3"), report("r4", "v3")] }, world.ports(agent()));
+  assert.equal(item(reported, "r1").check?.evidence.length, 9);
+  const decided = service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [], returns: [{ id: "r2", version: 1 }, { id: "r4", version: 1, note: "  " }] });
+  assert.deepEqual([item(decided, "r2").person, item(decided, "r2").decision?.note, item(decided, "r4").person, item(decided, "r4").decision?.note], ["returned", null, "returned", null]);
 });
 
 test("PWA-144 APR-15 the record is the project's and goes with it: the same object in another project has nothing, a withdrawn requirement leaves the list and keeps its record, and deleting the project clears only that project", async t => {

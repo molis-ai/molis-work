@@ -1924,7 +1924,7 @@
   "work_terminals": [
     {
       "subject_kind": "sample_note",
-      "prompt_action": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.work_prompt"
+      "prompt_action": "com.example.notes.work_prompt"
     }
   ],
   "settings_entries": {

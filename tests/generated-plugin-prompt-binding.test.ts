@@ -66,7 +66,7 @@ test('SBXN-04 installed and authoring model calls bind their own release through
     return { store, storage, service, id, actions: { registry: service, client: service, project_id: id }, builder: new AgentBuilderStore(storage) };
   };
   const a = project('project-a'), b = project('project-b'), draft = a.builder.create('Prompt binding fixture');
-  const pluginId = 'studio.' + draft.id, directory = join(home, 'build');
+  const pluginId = draft.id, directory = join(home, 'build');
   await mkdir(join(directory, 'src', 'operations'), { recursive: true });
   await writeFile(join(directory, 'src', 'operations', '0.ts'), `export const prompts = [{ id:'summary', title:'Summary', purpose:'p', body:'AUTHORING_DEFAULT' }];`);
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: 'one', entities: [], pages: [], acceptance: [], operations: [

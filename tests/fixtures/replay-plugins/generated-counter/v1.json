@@ -1,16 +1,13 @@
 {
   "payload": {
-    "schema_version": 1,
     "manifest": {
-      "schema_version": 1,
-      "host_api_version": 1,
       "plugin_uuid": "294ae82b-b3fe-4dd6-8e65-28613de2a18e",
       "version": "1.0.0",
       "name": "文本计数器",
       "kind": "app",
       "publisher": {
         "publisher_id": "w4-once-test",
-        "signature": "ed25519:sha256:2ba531b8ccb5cf71e9e980f4d95822f629290774e0be450c6333dccb76025952"
+        "signature": "ed25519:sha256:38035ddd8b4256cf89e924f6c101c3e00cf5735e6ff93d86e8017e4fa8cb0342"
       },
       "entrypoints": [
         {
@@ -73,7 +70,7 @@
       },
       {
         "path": "manifest.json",
-        "content_base64": "eyJzY2hlbWFfdmVyc2lvbiI6MSwiaG9zdF9hcGlfdmVyc2lvbiI6MSwicGx1Z2luX3V1aWQiOiIyOTRhZTgyYi1iM2ZlLTRkZDYtOGU2NS0yODYxM2RlMmExOGUiLCJ2ZXJzaW9uIjoiMS4wLjAiLCJuYW1lIjoi5paH5pys6K6h5pWw5ZmoIiwia2luZCI6ImFwcCIsInB1Ymxpc2hlciI6eyJwdWJsaXNoZXJfaWQiOiJ3NC1vbmNlLXRlc3QiLCJzaWduYXR1cmUiOiJlZDI1NTE5OnNoYTI1NjoyYmE1MzFiOGNjYjVjZjcxZTllOTgwZjRkOTU4MjJmNjI5MjkwNzc0ZTBiZTQ1MGM2MzMzZGNjYjc2MDI1OTUyIn0sImVudHJ5cG9pbnRzIjpbeyJkZXBsb3ltZW50IjoibG9jYWwiLCJlbnRyeXBvaW50IjoiLi9wbHVnaW4ubWpzIn1dLCJwZXJtaXNzaW9ucyI6W3sicGVybWlzc2lvbiI6InN0b3JhZ2U6cHJpdmF0ZSIsInJlcXVpcmVkIjp0cnVlLCJyZWFzb24iOiLkv53lrZjov5nkuKrmj5Lku7boh6rlt7HnmoTmlbDmja4ifV0sImNhcGFiaWxpdGllcyI6eyJwcm92aWRlcyI6W10sImNvbnN1bWVzIjpbInVpLnBsdWdpbi1wcmVzZW50YXRpb24iXX0sImFydGlmYWN0cyI6eyJwcm9kdWNlcyI6W10sImNvbnN1bWVzIjpbXX0sInJlcXVpcmVzIjpbeyJjYXBhYmlsaXR5X2lkIjoidWkucGx1Z2luLXByZXNlbnRhdGlvbiIsInZlcnNpb24iOjEsInJlYXNvbiI6IuatpOaPkuS7tumcgOimgeaVtOmhtee7hOWQiOS4juivpuaDhea4suafk+WZqCB2MSJ9XSwicm91dGVzIjpbeyJyb3V0ZV9pZCI6InN0dWRpby5jYWxsIiwibWV0aG9kIjoiUE9TVCIsInBhdGgiOiIvY2FsbCJ9XSwidWkiOnsiY29udHJpYnV0aW9ucyI6WyIyOTRhZTgyYi1iM2ZlLTRkZDYtOGU2NS0yODYxM2RlMmExOGUudWkudjEiXSwidmlld3MiOlt7InZpZXdfaWQiOiJhcHAiLCJzbG90Ijoic3RhZ2UiLCJ0aXRsZSI6IuaWh+acrOiuoeaVsOWZqCIsImNvbnRyaWJ1dGlvbl9pZCI6IjI5NGFlODJiLWIzZmUtNGRkNi04ZTY1LTI4NjEzZGUyYTE4ZS51aS52MSJ9XX19"
+        "content_base64": "eyJwbHVnaW5fdXVpZCI6IjI5NGFlODJiLWIzZmUtNGRkNi04ZTY1LTI4NjEzZGUyYTE4ZSIsInZlcnNpb24iOiIxLjAuMCIsIm5hbWUiOiLmlofmnKzorqHmlbDlmagiLCJraW5kIjoiYXBwIiwicHVibGlzaGVyIjp7InB1Ymxpc2hlcl9pZCI6Inc0LW9uY2UtdGVzdCIsInNpZ25hdHVyZSI6ImVkMjU1MTk6c2hhMjU2OjM4MDM1ZGRkOGI0MjU2Y2Y4OWU5MjRmNmMxMDFjM2UwMGNmNTczNWU2ZmY5M2Q4NmU4MDE3ZTRmYThjYjAzNDIifSwiZW50cnlwb2ludHMiOlt7ImRlcGxveW1lbnQiOiJsb2NhbCIsImVudHJ5cG9pbnQiOiIuL3BsdWdpbi5tanMifV0sInBlcm1pc3Npb25zIjpbeyJwZXJtaXNzaW9uIjoic3RvcmFnZTpwcml2YXRlIiwicmVhc29uIjoi5L+d5a2Y6L+Z5Liq5o+S5Lu26Ieq5bex55qE5pWw5o2uIn1dLCJjYXBhYmlsaXRpZXMiOnsicHJvdmlkZXMiOltdLCJjb25zdW1lcyI6WyJ1aS5wbHVnaW4tcHJlc2VudGF0aW9uIl19LCJhcnRpZmFjdHMiOnsicHJvZHVjZXMiOltdLCJjb25zdW1lcyI6W119LCJyZXF1aXJlcyI6W3siY2FwYWJpbGl0eV9pZCI6InVpLnBsdWdpbi1wcmVzZW50YXRpb24iLCJ2ZXJzaW9uIjoxLCJyZWFzb24iOiLmraTmj5Lku7bpnIDopoHmlbTpobXnu4TlkIjkuI7or6bmg4XmuLLmn5PlmaggdjEifV0sInJvdXRlcyI6W3sicm91dGVfaWQiOiJzdHVkaW8uY2FsbCIsIm1ldGhvZCI6IlBPU1QiLCJwYXRoIjoiL2NhbGwifV0sInVpIjp7ImNvbnRyaWJ1dGlvbnMiOlsiMjk0YWU4MmItYjNmZS00ZGQ2LThlNjUtMjg2MTNkZTJhMThlLnVpLnYxIl0sInZpZXdzIjpbeyJ2aWV3X2lkIjoiYXBwIiwic2xvdCI6InN0YWdlIiwidGl0bGUiOiLmlofmnKzorqHmlbDlmagiLCJjb250cmlidXRpb25faWQiOiIyOTRhZTgyYi1iM2ZlLTRkZDYtOGU2NS0yODYxM2RlMmExOGUudWkudjEifV19fQ=="
       },
       {
         "path": "plugin.mjs",
@@ -87,10 +84,10 @@
   },
   "signature": {
     "algorithm": "ed25519",
-    "value_base64": "ln+c7r7vsfbx9bhrFkVQfsBDiFP++UDT649H9t/FAYk90CDaVoKR+HJh8RMk0c7enjjUohrOIlIFuPhFROAjBw=="
+    "value_base64": "xSO8xX75nO9IC/N+xqUAm3txeaDecmiRuPU0c2AZDOlH/a64hlGJOzfGGYlRIyyU8FJIr79S1XDhM/f2/mVhDA=="
   },
   "publisher_key": {
     "algorithm": "ed25519",
-    "spki_base64": "MCowBQYDK2VwAyEAMvflF92G0TKkRP3CzF8Xd4CjgYAJwKjgEQFlYyiNSiA="
+    "spki_base64": "MCowBQYDK2VwAyEAu+IipGrp8uVOEz1gi0MNtGEO0gPvd00ec0yo2/avpvE="
   }
 }

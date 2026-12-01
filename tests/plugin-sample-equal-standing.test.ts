@@ -38,7 +38,8 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const SAMPLE = new URL("../examples/plugin-sample/", import.meta.url);
 const PLUGIN = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
-const id = (name: string) => PLUGIN + "." + name;
+/** The sample's action ids are its own words (`com.example.notes.*`); its identity is the UUID. */
+const id = (name: string) => "com.example.notes." + name;
 
 function settingsInstallation(html: string) {
   const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
@@ -760,7 +761,7 @@ test("44C-01/02 PSD-04 one installation's settings and data stay with each parti
   const page = async (index: number) => {
     const query = "?project=" + encodeURIComponent(projects[index]!.project_id);
     const nav = await (await f.request("/settings/appearance" + query)).text();
-    const path = nav.match(/\/settings\/com[.]example[.]settings[^"?#\s]*/u)?.[0];
+    const path = nav.match(new RegExp(`/settings/${pluginId}[^"?#\\s]*`, "u"))?.[0];
     assert.ok(path, "the project's settings list the package");
     const response = await f.request(path + query);
     assert.equal(response.status, 200);

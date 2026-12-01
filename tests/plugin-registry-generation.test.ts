@@ -232,7 +232,7 @@ test("W5-02-REG-02: loading the Host rejects an invalid catalog before the modul
   assert.equal(valid.stdout, "host loaded");
   for (const [mode, expected] of [
     ["duplicate", /Built-in plugin catalog: two plugins have the project key /],
-    ["dangling", /Built-in plugin catalog: .* enables io\.example\.missing-catalog-dependency with it, which is not in the catalog/],
+    ["dangling", /Built-in plugin catalog: .* enables da96ce9f-a57e-4c3d-b1e1-bcc99a9d7181 with it, which is not in the catalog/],
   ] as const) {
     const invalid = load(mode);
     assert.equal(invalid.status, 1, invalid.stderr);

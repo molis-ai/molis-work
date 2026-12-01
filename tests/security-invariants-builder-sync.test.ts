@@ -38,7 +38,7 @@ function fixture(t:TestContext){
  const replicas=databases.map((db,index)=>{bindDatabaseSpace(db,space);db.exec(replicaSchemaSql('builder'));initializeReplica(namespacedReplicaDatabase(db,'builder'));installPrivateValueReplicationJournal(db,definitions[index]!,sql=>replicaMarkRowsSql(sql).replace(/\breplica_/g,'builder_replica_'));
   return createSqliteReplica(namespacedReplicaDatabase(db,'builder'),{...privateValueReplicaOwner(db,definitions[index]!,{spaceId:space.spaceId,projectId,title:'Builder owner',authorize}),conflictState:createSyncConflictState});});
  const create=()=>{
-  const b=stores[0]!.create('完整创作需求'),pluginId='studio.'+b.id;
+  const b=stores[0]!.create('完整创作需求'),pluginId=b.id;
   const design=expandDesign(JSON.parse(detail('可携带笔记')),{id:'board',title:'Portable',description:'Saved design',rationale:'Preserve content',journey:['Write','Read']},pluginId,'saved-r1',[]);
   const directory=join(homes[0]!,'plugin-builder',projectId,'builds',b.id,'saved-r1');mkdirSync(join(directory,'src','operations'),{recursive:true});mkdirSync(join(directory,'tests'),{recursive:true});
   for(const [name,text] of [['src/operations/0.ts','export default async()=>"中文🙂";'],['src/工具.ts','export const text="完整工具";'],['tests/empty.ts',''],['contract.json',JSON.stringify(design.contract)]])writeFileSync(join(directory,name!),text!);
@@ -114,7 +114,7 @@ test('FSS-36 Studio resumes portable v1 proposals and operations with long origi
  const f=fixture(t); installHostUiText();
  const title='长方案 <原文>\n'.repeat(300), description='旧操作说明 <raw>\n'.repeat(300);
  const draft=f.stores[0]!.create('完整创作需求');
- const candidate=normalizeProposal(proposal('quick','Short title'),0,'studio.'+draft.id,[]);
+ const candidate=normalizeProposal(proposal('quick','Short title'),0,draft.id,[]);
  candidate.title=title;
  f.stores[0]!.update(draft.id,draft.revision,row=>{row.phase='choosing';row.candidates=[candidate];});
  f.send();

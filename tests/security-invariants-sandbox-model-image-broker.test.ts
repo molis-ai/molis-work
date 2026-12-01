@@ -132,7 +132,7 @@ test("BL-491 RAC-2627 a contract cannot ask for what the broker would never give
 const costCaller = { actor_id: "owner", project_id: "p", audience: "user" as const, permissions: [] };
 const costRelease = (name: string, effects: Record<string, SandboxEffects>) => ({
   buildId: name,
-  pluginId: "studio." + name,
+  pluginId: name,
   version: 1,
   design: {
     title: name,

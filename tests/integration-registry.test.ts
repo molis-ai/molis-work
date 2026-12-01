@@ -273,7 +273,7 @@ test("RAC-490 a later plugin that declares a held id fails to enable naming the 
   await assert.rejects(registry.enable(rival), (error: unknown) => {
     assert.equal((error as { code?: string }).code, "plugin.integration_declaration_conflict");
     assert.match((error as Error).message, /contested/u);
-    assert.match((error as Error).message, /com\.example\.first/u);
+    assert.match((error as Error).message, /e7c0b7f4-edbb-4e16-b6b2-63473fde7bc2/u);
     return true;
   });
   const sameService = fixturePlugin("08291985-edda-46bc-974a-f14c4161e6eb", [service("contested")], []);
@@ -491,7 +491,7 @@ test("RAC-2447 RAC-2787 RAC-2788 document source conflicts refuse enable and att
   await assert.rejects(registry.enable({ ...rival, async start(context) { starts += 1; return rival.start(context); } }), (error: unknown) => {
     assert.equal((error as { code?: string }).code, "plugin.integration_declaration_conflict");
     assert.match((error as Error).message, /notes/u);
-    assert.match((error as Error).message, /com\.example\.docs/u);
+    assert.match((error as Error).message, /90f39172-eac8-44cf-a653-1b1b07fc2487/u);
     return true;
   });
   // RAC-2787 / RAC-2789: moving the production conflict check past start must fail here with starts=1.

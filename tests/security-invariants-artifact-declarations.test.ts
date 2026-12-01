@@ -229,7 +229,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
     // Who holds a name is read from the Home's one install table (batch 109): a project's library keeps no installation, so its absence leaves
     // nothing unknown. A held name is refused for its holder, a free one installs.
     await t.test("RAC-417-R1 missing library: the Home's install table still names the holder, and a free name installs", async () => {
-      assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ },
+      assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ },
         "refused for its holder, not because a project's library cannot be read");
       const free = pa.install(plugin("22a85294-0c61-47b2-a975-3c0dabef966a", "1.0.0", ["example.sheet"])).install;
       await pa.runtime.uninstall(free.install_id, { retain_private_data: false });
@@ -378,8 +378,8 @@ test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner stil
   const { pa, pb } = await twoProjects(t);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]))]);
   const take = (definition: PluginDefinition) => () => pa.install(definition);
-  assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ }, "a type held by an installation in another project");
-  assert.throws(take(plugin(OTHER, "1.0.0", [], ["example.note.ref"])), { ...refusal, message: /example\.note\.ref 已由 com\.example\.notes 声明/ }, "a link kind held in another project");
+  assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a type held by an installation in another project");
+  assert.throws(take(plugin(OTHER, "1.0.0", [], ["example.note.ref"])), { ...refusal, message: /example\.note\.ref 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a link kind held in another project");
   assert.throws(take(plugin(OTHER, "1.0.0", [pagesManifest.artifacts.produces[0]!.artifact_type_id])), refusal, "a type a shipped plugin owns");
   assert.throws(take(plugin(OTHER, "1.0.0", [], [goalsManifest.artifacts.links![0]!.kind])), refusal, "a link kind a shipped plugin owns");
   // A refused install leaves nothing: what A reads is only the Home's one installation, the one B started (batch 109).
@@ -427,13 +427,13 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
   assert.equal(state.code, "plugin.definition_conflict");
-  assert.match(state.message ?? "", /example\.note 已由 com\.example\.other 声明/);
+  assert.match(state.message ?? "", /example\.note 已由 ec816a07-64a6-4a90-a5d1-0df59fc85458 声明/);
   assert.equal(artifactTypeDeclarations().get("example.note")?.plugin_id === PRODUCER, false, "and it stays out of the registry");
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
   new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
-  assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
+  assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 221c15dc-3acb-43a4-991e-a4a17e83a154 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
 
@@ -448,7 +448,7 @@ test("RAC-417 S-82 a development installation with no kept Manifest is not refus
   p.supervisor.revoke(PRODUCER);
   assert.equal((await p.supervisor.enable(PRODUCER)).status, "running", "its own enable is not refused by its own record");
   // Another plugin's names are held by the Manifest this project's supervisor is running for it.
-  assert.throws(() => p.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 com\.example\.notes 声明/ }, "a name the running development plugin declares");
+  assert.throws(() => p.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a name the running development plugin declares");
   assert.doesNotThrow(() => p.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), "a plugin of other names installs next to it");
 });
 
@@ -475,13 +475,13 @@ test("RAC-417 S-82 a development installation stands in only by the version its 
   const owners = (version: string) => declarationOwnersFor(home, { db: installDatabaseFor(p.store.db), scope: { kind: "project", project_id: p.projectId } },
     id => id === PRODUCER ? plugin(PRODUCER, version, ["example.note"]).manifest : undefined)(plugin(OTHER, "1.0.0", ["example.other"]).manifest);
   assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest at the record's version holds its names");
-  assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 com\.example\.notes 的 Manifest/ }, "a Manifest of another version is not the record's");
+  assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "a Manifest of another version is not the record's");
 });
 
 test("RAC-417 S-82 a development installation in another project that cannot be read still refuses, never passes", { timeout: 180_000 }, async t => {
   const { pa, pb } = await twoProjects(t);
   await pb.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.other"])), { ...refusal, message: /读不到已装插件 com\.example\.notes 的 Manifest/ }, "only the project that runs it can say what it declares");
+  assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.other"])), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "only the project that runs it can say what it declares");
 });
 
 test("RAC-417 S-82 two Homes in one process do not share names", { timeout: 120_000 }, async t => {

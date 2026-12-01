@@ -144,7 +144,7 @@ test("W3-09-1-01 T4: the Agent service records refusals, requires its original p
   assert.deepEqual(fields(forgedRow), fields(row(home, plainId, service.createSession.capability_id)));
   assert.deepEqual(fields(forgedRow).slice(1, 3), ["web-user", "plugin"]);
   assert.deepEqual([...(forgedRow as { undeclared_fields?: string[] }).undeclared_fields ?? []].sort(), ["[].actor_id", "[].install_id", "[].plugin_id", "[].project_id"]);
-  assert.doesNotMatch(JSON.stringify(home.host.callLog!.find(forgedId)), /foreign|com\.example\.other/u);
+  assert.doesNotMatch(JSON.stringify(home.host.callLog!.find(forgedId)), /foreign|ec816a07-64a6-4a90-a5d1-0df59fc85458/u);
   // Without a forged owner the same call reaches the service as the plugin, whose refusal is recorded as the service's own.
   const missingId = newCallId();
   await withCallId(missingId, () => assert.rejects(native.invoke(service.createSession, ["no-such-runtime", { title: "own" }] as never), { code: "agent.runtime_unknown" }));

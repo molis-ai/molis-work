@@ -31,7 +31,7 @@ const exactPath = (version: number) => `/artifacts/${encodedId}/versions/${versi
 function registration(overrides: Partial<RegisterArtifactVersionInput> = {}): RegisterArtifactVersionInput {
   const input = {
     project_id: DEMO_PROJECT_ID, actor_id: "report-owner", artifact_id: artifactId, version: 1,
-    artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    artifact_type_id: "io.example.report", schema_version: 1,
     producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "fixture-publisher" },
     content: { kind: "inline" as const, payload: { title: "Original report", custom: ["</pre><script>attack()</script>", 7, null] } },
     metadata: { origin: "plugin-owned-shape", details: { preserved: true } }, ...overrides,
@@ -48,7 +48,7 @@ async function fixture(t: test.TestContext, seed: "sample" | "board" = "sample")
   const store = new LocalProjectDatabase(databasePath);
   const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   // Installed in this project (S-81): the fixture's own writer, which also writes other owners' type ids to prove it gets no preview of theirs.
-  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
+  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report", "io.molis.work.goal.delivery", "io.molis.work.feed.capture", "io.molis.work.pages.document", "coding.report.v1"] },
     { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", artifact_types: ["coding.changeset.v1"] });
   const server = createMolisWorkWebServer({ databasePath, projectId: DEMO_PROJECT_ID, homeDirectory: directory,
     controlToken: "artifact-browser-test-control-token-0123456789" });
@@ -112,7 +112,7 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   const directory = await index.text();
   assert.ok(directory.includes(`href="${exactPath(1)}"`));
   assert.ok(directory.includes(`href="${exactPath(2)}"`));
-  assert.match(directory, /data-artifact-type-fold="d91a8c21-a846-4afb-8463-25cf375569c2"/);
+  assert.match(directory, /data-artifact-type-fold="io.example.report"/);
   assert.match(directory, /<strong>report<\/strong>/);
   assert.match(directory, /mw-stage-entry directory-list-row/);
   assert.match(directory, /artifact-version-list/);
@@ -197,8 +197,8 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
   assert.match(embed, /没有兼容插件/);
   assert.match(embed, /<h3 translate="no"><a href="\/projects\/current\/artifacts\/[^"]+\/versions\/1">Original report<\/a><\/h3>/);
   assert.doesNotMatch(embed, /attack\(\)|\/export/);
-  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }]).compatibility?.consumable, true);
-  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 2 }]).compatibility?.consumable, false);
+  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 1 }]).compatibility?.consumable, true);
+  assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 2 }]).compatibility?.consumable, false);
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, ...reference, actor_id: "report-owner", reason: "Source disconnected" });
   const unavailable = await (await surface(exactPath(1))).text();
   assert.match(unavailable, /这个版本的内容不可用|Source disconnected/);
@@ -219,7 +219,7 @@ test("Artifact navigation and export retain the selected catalog Project", async
   catalog.close();
   const store = new LocalProjectDatabase(alpha.database_path);
   const library = openProjectVersionStores(store);
-  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2"] });
+  installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report"] });
   const original = library.artifacts.commands.registerVersion(registration({ project_id: alpha.project_id })).artifact;
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-project-test-control-token-0123456789" });

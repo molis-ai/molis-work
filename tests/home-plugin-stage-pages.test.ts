@@ -48,7 +48,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
 
 test("BL-912 an installed stage tells the tab strip the icon its package picked, and says nothing when it picked none", () => {
   const base = { pluginId: "d3c8bfff-843c-434d-8b8c-41a5526c7346", surface: "d3c8bfff-843c-434d-8b8c-41a5526c7346", label: "Books", prefix: "", installation: { scope: "home" as const, install_id: "books", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } };
-  assert.match(installedStageSection({ ...base, icon: "book" }), /data-installed-plugin="com\.example\.books"[^>]*data-installed-plugin-icon="book" data-deferred-surface hidden>/u);
+  assert.match(installedStageSection({ ...base, icon: "book" }), /data-installed-plugin="d3c8bfff-843c-434d-8b8c-41a5526c7346"[^>]*data-installed-plugin-icon="book" data-deferred-surface hidden>/u);
   assert.ok(!installedStageSection(base).includes("data-installed-plugin-icon"), "no icon picked, no attribute");
   assert.match(installedStageSection({ ...base, icon: 'a"b' }), /data-installed-plugin-icon="a&quot;b"/u, "the value is escaped like the others");
   // The tab strip's own line, taken from the shipped workbench program: the picked icon wins, a built-in plugin's icon and `package` stay.

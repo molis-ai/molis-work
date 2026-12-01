@@ -167,7 +167,7 @@ test("S-composer-source-call item 1 near: a source gets only query, limit and th
 // read from the activation the plugin directory reads (not from the built-in registrations), so a plugin that is not built in, as
 // one run with `molis-work plugin dev`, shows in English too. A release with no language files keeps the words it declared.
 test("S-composer-source-call the source's words come from the running release's language files; without them the declared words stay", async (t) => {
-  const prefix = "wordnotes", owner = testPluginUuid(`com.example.`), key = prefix;
+  const prefix = "wordnotes", owner = testPluginUuid(`com.example.${prefix}`), key = prefix;
   const source = composerSourcePlugin(prefix, { name_text: { key: `${key}.directory.name` }, title_text: { key: `${key}.source.title` } });
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [source.definition] } });
   const project = await f.project("来源的词");

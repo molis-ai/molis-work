@@ -90,7 +90,7 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
     withoutTasks: renderSideStrip(primitives, tabs),
   }));
   assert.match(strip, /data-side-tab="plugin:example\/notes"/u);
-  assert.match(strip, /data-side-context-owner="com\.example\.side" data-side-context-surface="example" hidden/u);
+  assert.match(strip, /data-side-context-owner="38417993-d5e0-48b1-94d0-d25b01854d52" data-side-context-surface="example" hidden/u);
   assert.match(html, /data-side-body="plugin:example\/notes" data-side-src="\/projects\/p1\/side\/example\/notes"/u);
   assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
   assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);

@@ -311,13 +311,15 @@ test("C-07 S-25 a password field takes no typing, a capture that shows another p
     await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/别的应用|密码框/u), JSON.stringify(shot));
   }
 
-  // The window under the pointer belongs to process 9 while the step targets process 4: refused before any input, by process, not by title.
+  // The window under the pointer belongs to process 9 while the step targets process 4: refused before any input, by process, not by
+  // title. A hover is checked here at the Host; a click's landing is checked in its assessment and again by the native helper.
+  const HOVER: HostSurfaceAction = { what: "hover", x: 1, y: 1 };
   const covered = guardedDesk(notes, { probe: { window: { pid: 9, title: "Notes" }, element: { pid: 9, window_title: "Notes" } } });
-  await assert.rejects(() => acted(covered, POINT), refusedBy(/落点不在目标应用/u));
+  await assert.rejects(() => acted(covered, HOVER), refusedBy(/落点不在目标应用/u));
   assert.equal(covered.inputs(), 0);
 
   const clear = guardedDesk(notes);
-  await acted(clear, POINT);
-  assert.equal(clear.inputs(), 1, "the same click over the target's own window is sent");
+  await acted(clear, HOVER);
+  assert.equal(clear.inputs(), 1, "the same hover over the target's own window is sent");
   assert.equal((await observeSurface(new ComputerDriver(guardedDesk(notes)).surface(), "screenshot", TEST_CONTEXT)).byteLength > 0, true);
 });

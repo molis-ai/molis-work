@@ -13,7 +13,10 @@ import { createServer, type AddressInfo, type Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "../apps/local-host/src/public-https.js";
 
-/** Addresses no plugin request may reach, in each spelling a resolver can hand back. */
+/**
+ * Addresses no plugin request may reach, in each spelling a resolver can hand back. 198.18.0.0/15 is deliberately absent: the Host
+ * treats it as an ordinary address for fake-IP proxies (the user's decision, 2026-09-27; see `publicAddress`).
+ */
 const NOT_PUBLIC: readonly (readonly LookupAddress[])[] = [
   [{ address: "127.0.0.1", family: 4 }],
   [{ address: "10.0.0.1", family: 4 }],
@@ -125,9 +128,11 @@ test("C-04 S-10 the connection is pinned to the answer that was checked: the nam
 test("C-04 C-09 S-10 a call that loses its authority or is cancelled after DNS is never sent, on either door", async t => {
   const { port, connections } = await site(t);
   const revoked = new Error("authority taken back");
-  const losses: Array<{ name: string; beforeEffect?: () => Promise<void>; current?: () => void; abort?: boolean }> = [
+  const losses: Array<{ name: string; beforeEffect?: () => Promise<void>; current?: () => () => void; abort?: boolean }> = [
     { name: "the recheck after DNS refuses", beforeEffect: async () => { throw revoked; } },
-    { name: "the call is no longer current at the connect", current: () => { throw revoked; } },
+    { name: "the call is no longer current before the request is built", current: () => () => { throw revoked; } },
+    // Current at the last check before the request, gone by the time the connection asks for its pinned address.
+    { name: "the call is no longer current when the connection resolves", current: () => { let checks = 0; return () => { if (checks++ > 0) throw revoked; }; } },
     { name: "the caller cancels during the recheck", abort: true },
   ];
   for (const loss of losses) {
@@ -135,7 +140,7 @@ test("C-04 C-09 S-10 a call that loses its authority or is cancelled after DNS i
       const controller = new AbortController();
       const beforeEffect = loss.abort ? async () => { controller.abort(revoked); } : loss.beforeEffect;
       const common = { method: "POST", headers: {}, signal: controller.signal, lookup: resolver(LOOPBACK), allowAddress: LOCAL_ONLY,
-        ...(beforeEffect ? { beforeEffect } : {}), current: loss.current ?? (() => undefined), failure };
+        ...(beforeEffect ? { beforeEffect } : {}), current: loss.current?.() ?? (() => undefined), failure };
       const sent = door === "sendPublicHttps"
         ? sendPublicHttps({ ...common, url: new URL("https://plugin-api.example/"), body: "{}", testServer: { port, ca: "" } })
         : sendPublicHttpsResponse({ ...common, url: new URL(`https://mcp.example:${port}/`), body: new TextEncoder().encode("{}") });

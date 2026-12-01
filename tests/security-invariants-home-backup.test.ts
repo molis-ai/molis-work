@@ -13,7 +13,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-co
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryItem, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
 import { assistantServiceFor, createHomeSnapshot, createMolisWorkLocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, recoverHomeRestore, restoreHomeSnapshot,
   type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, pendingHomeRetentionReapply, readHomeRetention } from "@molis-ai/molis-work-storage";
+import { acquireStorageOwner, inspectMemoryForgetting, pendingHomeRetentionReapply, readHomeRetention } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createProject, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { person } from "./fixtures/home-runtime.js";
@@ -63,7 +63,9 @@ test("HB-01 C-03 a manifest naming a path outside its own relative tree, or one 
   for (const path of ["../outside", "/etc/passwd", "plugin-files\\kept", "plugin-files/./kept", "plugin-files//kept", "nul\0byte", "storage-space.json",
     "agent-runtime/storage.key", "security/secrets.key", "agent-runtime/.molis-runtime-owner.db", "home-retention", "config/web-control-token", "missing-parent/file",
     // The Home's volume ignores case and Unicode normalization: another spelling of a kept path names the same file.
-    "Security/secrets.key", "AGENT-RUNTIME/storage.key", "Home-Retention", "Storage-Space.json", "Config/Web-Control-Token"]) {
+    "Security/secrets.key", "AGENT-RUNTIME/storage.key", "Home-Retention", "Storage-Space.json", "Config/Web-Control-Token",
+    // Where keys and credentials live, only what a snapshot is known to carry; and what holds an OS grant or the forgetting decisions stays put.
+    "agent-runtime/storage.key.bak", "security/private.pem", "config/casebook.json", "config/desktop.json", "directory-access"]) {
     rewriteManifest(f.snapshot, manifest => { manifest.entries.push({ ...empty, path }); });
     await assertRefusedUnchanged(f, refused);
     writeFileSync(join(f.snapshot, "manifest.json"), original);
@@ -126,24 +128,42 @@ test("HB-05 C-11 a snapshot of another Home, another path or another account's s
   }
 });
 
-test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, and never holds a key or this device's own state", { timeout: 60_000 }, async t => {
+test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, and never holds a key or this device's own state (D0071-05 SSC-23)", { timeout: 60_000 }, async t => {
   const f = await initializedHome(t);
   await mkdir(join(f.home, "config"), { recursive: true });
   writeFileSync(join(f.home, "config", "native-session-token"), "device bridge credential", { mode: 0o600 });
   writeFileSync(join(f.home, "config", "web-control-token"), "host control token", { mode: 0o600 });
+  await mkdir(join(f.home, "config", "mcp-client-credentials"), { recursive: true });
+  writeFileSync(join(f.home, "config", "mcp-client-credentials", "client.json"), "{\"private_key\":\"never exported\"}", { mode: 0o600 });
+  writeFileSync(join(f.home, "config", "casebook.json"), "{\"server_secret\":\"left over\"}", { mode: 0o600 });
+  await mkdir(join(f.home, "directory-access"), { recursive: true });
+  writeFileSync(join(f.home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[]}", { mode: 0o600 });
+  await mkdir(join(f.home, "outputs", "project-a"), { recursive: true });
+  writeFileSync(join(f.home, "outputs", "project-a", "report.txt"), "an output of this device");
   await mkdir(join(f.area, "real-parent"));
   symlinkSync(join(f.area, "real-parent"), join(f.area, "linked-parent"));
   await mkdir(join(f.area, "taken"));
   const before = await snapshotBusinessFingerprint(f.home);
   for (const [destination, code] of [[join(f.home, "inside"), "host.home_snapshot.invalid"], [join(f.home, "plugin-files", "deeper"), "host.home_snapshot.invalid"],
     [f.area, "host.home_snapshot.destination_exists"], [join(f.area, "taken"), "host.home_snapshot.destination_exists"],
-    [join(f.area, "linked-parent", "snapshot"), "host.home_snapshot.invalid"], ["relative/snapshot", "host.home_snapshot.invalid"]] as const)
+    [join(f.area, "linked-parent", "snapshot"), "host.home_snapshot.invalid"], ["relative/snapshot", "host.home_snapshot.invalid"],
+    // The volume ignores case: the Home spelled another way is still the Home.
+    [join(f.area, "HOME", "inside"), "host.home_snapshot.invalid"]] as const)
     await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination }), { code }, destination);
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
+  // Anything unknown where keys and credentials live refuses the snapshot rather than carry it (a renamed key, a newer build's credential).
+  for (const unknown of ["agent-runtime/storage.key.bak", "security/private.pem", "config/new-credential.json"]) {
+    writeFileSync(join(f.home, unknown), "secret", { mode: 0o600 });
+    await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid" }, unknown);
+    assert.equal(existsSync(f.snapshot), false);
+    await rm(join(f.home, unknown));
+  }
   assert.deepEqual(readdirSync(join(f.area, "real-parent")), []);
   assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
   const paths = manifestOf(f.snapshot).entries.map(entry => entry.path);
-  for (const secret of ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token", "agent-runtime/.molis-runtime-owner.db", "storage-space.json"]) {
+  for (const secret of ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token", "agent-runtime/.molis-runtime-owner.db", "storage-space.json",
+    "config/mcp-client-credentials", "config/mcp-client-credentials/client.json", "config/casebook.json", "directory-access", "directory-access/bookmarks.json",
+    "outputs", "outputs/project-a/report.txt"]) {
     assert.equal(paths.includes(secret), false, secret);
     assert.equal(existsSync(join(f.snapshot, "data", secret)), false, secret);
   }
@@ -199,6 +219,8 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
   writeFileSync(join(f.home, "sync", "device.json"), "before"); writeFileSync(join(f.home, "outputs", "project-a", "report.txt"), "before");
   writeFileSync(join(f.home, "config", "native-session-token"), "before");
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  // A directory is never opened wider than its owner, whatever mode the manifest names (the Home's directories hold keys, C-02).
+  rewriteManifest(f.snapshot, manifest => { for (const entry of manifest.entries) if (entry.kind === "directory") entry.mode = 0o777; });
   const restoredView = await snapshotBusinessFingerprint(f.home), keys = f.keys(), lock = lstatSync(f.lock).ino;
   writeFileSync(join(f.home, "plugin-files", "kept", "original.bin"), "changed");
   await rm(join(f.home, "plugin-files", "kept"), { recursive: true });
@@ -219,7 +241,63 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
   assert.deepEqual(f.keys(), keys); assert.equal(lstatSync(f.lock).ino, lock);
   assert.ok(result.status === "restored" && existsSync(join(result.originals_directory, "plugin-files", "new.bin")));
   assert.equal(existsSync(join(f.home, "agent-runtime", ".molis-home-restore.json")), false);
+  for (const directory of [f.home, f.root, join(f.home, "security"), join(f.home, "plugin-files"), join(f.home, "plugin-files", "kept")])
+    assert.equal(lstatSync(directory).mode & 0o077, 0, directory);
   acquireStorageOwner(f.root).release();
+});
+
+test("HB-10 C-12 --recover finishes only what it can prove: a lost stage is staged again from the snapshot, and without the snapshot nothing moves", { timeout: 120_000 }, async t => {
+  const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const manifest = manifestOf(f.snapshot), keys = f.keys();
+  const interrupted = async () => {
+    writeFileSync(join(f.home, "plugin-files", "kept", "original.bin"), "changed after the snapshot");
+    await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot,
+      afterSwap: () => { throw new Error("fixture: process cut off after the first unit"); } }), /cut off/u);
+    for (const name of stages(f.home)) if (name.startsWith("restore-stage-")) await rm(join(f.home, name), { recursive: true });
+  };
+  await interrupted();
+  const result = await recoverHomeRestore({ homeDirectory: f.home });
+  assert.equal(result.status, "finished");
+  for (const entry of manifest.entries) {
+    const at = join(f.home, entry.path);
+    if (entry.kind === "directory") assert.ok(lstatSync(at).isDirectory(), entry.path);
+    else assert.equal(sha256(readFileSync(at)), entry.sha256, entry.path);
+  }
+  assert.deepEqual(f.keys(), keys);
+  for (const name of stages(f.home)) await rm(join(f.home, name), { recursive: true });
+
+  // Stage lost and the snapshot gone: refused, and the Home's own contents are neither set aside nor removed.
+  await interrupted();
+  const away = join(f.area, "snapshot-moved");
+  renameSync(f.snapshot, away);
+  const before = await snapshotBusinessFingerprint(f.home);
+  await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), { code: "host.home_restore.invalid", message: /快照/u });
+  assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "nothing moved");
+  assert.deepEqual(f.keys(), keys);
+  renameSync(away, f.snapshot);
+  assert.equal((await recoverHomeRestore({ homeDirectory: f.home })).status, "finished");
+  assert.deepEqual(readFileSync(join(f.home, "plugin-files", "kept", "original.bin")), Buffer.from([0, 255, 17, 12, 0]));
+});
+
+test("HB-11 C-02 C-03 a restore journal this Home's restore could not have written is refused before anything moves", { timeout: 60_000 }, async t => {
+  const f = await initializedHome(t), keys = f.keys(), journal = join(f.root, ".molis-home-restore.json");
+  const forged = (change: Record<string, unknown>) => {
+    const operation_id = randomUUID();
+    return { kind: "molis-work-home-snapshot", operation_id, stage: join(f.home, "restore-stage-" + operation_id), originals: join(f.home, "restore-originals-" + operation_id),
+      source: f.snapshot, entries: [], units: [], modes: {}, ...change };
+  };
+  for (const change of [{ units: [{ path: "security", incoming: false }] }, { units: [{ path: "Security", incoming: false }] },
+    { units: [{ path: "agent-runtime", incoming: false }] }, { units: [{ path: "security/secrets.key", incoming: false }] },
+    { units: [{ path: "../outside", incoming: false }] }, { modes: { "../outside": 0o700 } }, { source: join(f.home, "plugin-files") },
+    { stage: join(f.area, "elsewhere") }, { entries: [{ path: "security/secrets.key", kind: "file", mode: 0o600, size: 0, sha256: sha256("") }] }]) {
+    writeFileSync(journal, JSON.stringify(forged(change)));
+    const before = await snapshotBusinessFingerprint(f.home);
+    await assert.rejects(recoverHomeRestore({ homeDirectory: f.home }), refused, JSON.stringify(change));
+    assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, JSON.stringify(change));
+    assert.deepEqual(f.keys(), keys, JSON.stringify(change));
+    assert.deepEqual(stages(f.home), []);
+  }
 });
 
 /** A Host behind the desktop HTTP composition on an existing Home, closed by the test (not removed: the Home outlives it). */
@@ -242,16 +320,17 @@ async function serve(home: string) {
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); } };
 }
 
-test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after the snapshot stay that way once the restored Home starts, and nothing reads them before", { timeout: 180_000 }, async t => {
+test("HB-08 §5.9 #18 MEM-RESTORE-FORGET memories deleted, switched off or switched back on after the snapshot stay that way once the restored Home starts, and nothing reads them before", { timeout: 180_000 }, async t => {
   const area = await realpath(await mkdtemp(join(tmpdir(), "molis-home-backup-memory-"))), home = join(area, "home"), snapshot = join(area, "snapshot");
   t.after(() => rm(area, { recursive: true, force: true }));
   await mkdir(home, { mode: 0o700 });
   const texts = { removed: "备份之后删掉的周报习惯", disabled: "备份之后停用的周报习惯", reenabled: "备份之后停用又打开的周报习惯", kept: "一直都在的周报习惯",
-    batched: "备份之后批量停用的周报习惯", moved: "备份之后挪进项目的周报习惯", forgotten: "备份之前已遗忘、备份之后彻底删掉的周报习惯" };
+    batched: "备份之后批量停用的周报习惯", moved: "备份之后挪进项目的周报习惯", forgotten: "备份之前已遗忘、备份之后彻底删掉的周报习惯",
+    stillOff: "备份之前停用、备份之后没能打开的周报习惯", stillHere: "备份之后没能删掉的周报习惯" };
   const gone = [texts.removed, texts.forgotten, "备份之后清掉的周报候选"];
   const user = { scope: "user" as const, owner: LOCAL_PERSON_ACTOR_ID };
   let memories: Record<keyof typeof texts, MemoryItem>, candidateId: string, discardedId: string, project: { project_id: string; database_path: string };
-  { // Before the snapshot: a project, seven memories (one already forgotten) and two candidates.
+  { // Before the snapshot: a project, nine memories (one already forgotten, one switched off) and two candidates.
     const s = await serve(home);
     try {
       project = await createProject(s.web, "周报");
@@ -264,6 +343,7 @@ test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after t
       candidateId = (await propose("备份之后清掉的周报候选")).candidate_id;
       discardedId = (await propose("备份之后拒掉的周报候选")).candidate_id;
       await raw.tombstone({ ...user, memory_id: memories.forgotten.memory_id, expected_version: memories.forgotten.version, operation_id: randomUUID() });
+      await s.client.invoke(memoryActions.change, { memory_id: memories.stillOff.memory_id, expected_version: memories.stillOff.version, action: "disable" });
     } finally { await s.close(); }
   }
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
@@ -284,6 +364,9 @@ test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after t
       await raw.candidates.discard({ ...user, candidate_id: discardedId, expected_version: discarded.version, operation_id: randomUUID() });
       const forgotten = (await raw.page({ ...user, filter: { tombstone: true } })).items.find(item => item.memory_id === memories.forgotten.memory_id)!;
       await raw.remove({ ...user, memory_id: forgotten.memory_id, expected_version: forgotten.version, operation_id: randomUUID() });
+      // Two changes that fail (a stale version): the person sees them fail, so a restore must not make them either.
+      await assert.rejects(raw.resume({ ...user, memory_id: memories.stillOff.memory_id, expected_version: 999, operation_id: randomUUID() }));
+      await assert.rejects(raw.remove({ ...user, memory_id: memories.stillHere.memory_id, expected_version: 999, operation_id: randomUUID() }));
     } finally { await s.close(); }
   }
   const recorded = readHomeRetention(home).map(entry => [entry.kind, entry.id, entry.state]);
@@ -296,7 +379,12 @@ test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after t
 
   const restored = await restoreHomeSnapshot({ homeDirectory: home, source: snapshot });
   assert.ok(restored.status === "restored" && existsSync(restored.originals_directory));
-  assert.ok(pendingHomeRetentionReapply(home));
+  assert.ok(pendingHomeRetentionReapply(home, "memory-runtime") && pendingHomeRetentionReapply(home, "memory-ledger"));
+  // A forgetting decision made after the snapshot (with the source events a learner must not learn from again) stays in force; the one a
+  // move made does not, so the moved memory is not hidden where the snapshot had it.
+  const decided = inspectMemoryForgetting(home).decisions.flatMap(decision => decision.memories.map(item => item.memory_id));
+  assert.ok(decided.includes(memories.removed.memory_id), "the removal's forgetting decision is kept");
+  assert.equal(decided.includes(memories.moved.memory_id), false);
 
   // The first start cannot re-apply (its record has an unreadable line): nothing reads memory, over HTTP or in an Assistant round.
   const record = join(home, "home-retention", "deletions.jsonl"), good = readFileSync(record);
@@ -318,8 +406,21 @@ test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after t
     for (const text of Object.values(texts)) assert.equal(plan.includes(text), false, "an Assistant round is given no memory text before the record is re-applied");
     assert.ok(existsSync(restored.originals_directory), "the set-aside contents stay until re-applying succeeds");
 
-    // Readable again, the next use retries: deleted stays deleted, switched off stays off, switched back on stays on.
+    // Readable again, the next use retries. The runtime starts first here; the Host's ledger forgets under its own mark, so whichever of
+    // the two finishes first never clears the other's work.
     writeFileSync(record, good);
+    await s.agent.ready;
+    assert.equal(pendingHomeRetentionReapply(home, "memory-runtime"), false);
+    const log = await s.client.invoke(memoryActions.changes, { scope: "all" }), changes = JSON.stringify(log);
+    // The change log keeps what happened and when, as it does without a restore, but no text of a removed memory.
+    for (const change of log.changes.filter(one => one.memory_id === memories.removed.memory_id || one.memory_id === memories.forgotten.memory_id))
+      assert.equal(change.text, "", JSON.stringify(change));
+    for (const text of gone) assert.equal(changes.includes(text), false);
+    for (const id of [memories.removed.memory_id, memories.forgotten.memory_id]) {
+      const history = JSON.stringify(await s.client.invoke(memoryActions.history, { memory_id: id }).catch(() => null));
+      for (const text of gone) assert.equal(history.includes(text), false, "no earlier version of a removed memory is readable");
+    }
+    // Deleted stays deleted, switched off stays off, switched back on stays on; what failed did not happen.
     const open = await s.page(), page = await open.json() as MemoryPageResponse;
     assert.equal(open.status, 200, JSON.stringify(page));
     const state = new Map(page.items.map(item => [item.memory_id, item.state]));
@@ -329,18 +430,14 @@ test("HB-08 §5.9 #18 memories deleted, switched off or switched back on after t
     assert.equal(state.get(memories.kept.memory_id), "active");
     assert.equal(state.get(memories.batched.memory_id), "disabled");
     assert.equal(state.get(memories.moved.memory_id), "active", "the moved memory is back where the snapshot had it");
+    assert.equal(state.get(memories.stillOff.memory_id), "disabled", "a switch back on that failed does not turn it on after the restore");
+    assert.equal(state.get(memories.stillHere.memory_id), "active", "a removal that failed does not remove it after the restore");
     const raw = await s.raw();
     assert.equal((await raw.page({ ...user, filter: { tombstone: true } })).items.some(item => item.memory_id === memories.forgotten.memory_id), false,
       "a memory forgotten before the snapshot and removed after it is gone, not merely forgotten again");
     assert.equal(await raw.candidates.get({ ...user, candidate_id: candidateId }), undefined);
     assert.notEqual((await raw.candidates.get({ ...user, candidate_id: discardedId }))?.state, "pending", "the turned-down candidate is not offered again");
-    const log = await s.client.invoke(memoryActions.changes, { scope: "all" }), changes = JSON.stringify(log);
-    // The change log keeps what happened and when, as it does without a restore, but no text of a removed memory.
-    for (const change of log.changes.filter(one => one.memory_id === memories.removed.memory_id || one.memory_id === memories.forgotten.memory_id))
-      assert.equal(change.text, "", JSON.stringify(change));
-    for (const text of gone) assert.equal(changes.includes(text), false);
-    await s.agent.ready; // the runtime that reads memory for a round starts once re-applying is done
-    assert.equal(pendingHomeRetentionReapply(home), null);
+    assert.equal(pendingHomeRetentionReapply(home), false);
     // The set-aside contents are removed in the background after the first successful start.
     for (let tries = 0; existsSync(restored.originals_directory) && tries < 250; tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.equal(existsSync(restored.originals_directory), false, "the set-aside contents are removed after the first successful start");

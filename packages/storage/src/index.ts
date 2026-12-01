@@ -16,8 +16,9 @@ export { snapshotFileStat, isSnapshotSqlite, readSnapshotFile, snapshotFileDiges
 export { backupSnapshotSqlite, type SqliteSnapshotOptions, type SqliteSnapshotInfo } from "./snapshot-sqlite.js";
 export { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, onStorageOwnerRelease, storageOwnerHeldHere, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
 export { HOME_RESTORE_JOURNAL, assertNoPendingHomeRestore } from "./adapters/home-restore-guard.js";
-export { HOME_RETENTION_DIRECTORY, recordHomeRetention, readHomeRetention, homeRetentionSince, markHomeRetentionReapply, pendingHomeRetentionReapply, clearHomeRetentionReapply,
-  type HomeRetentionEntry, type HomeRetentionTarget, type HomeRetentionState } from "./adapters/home-retention.js";
+export { HOME_RETENTION_DIRECTORY, recordHomeRetention, settleHomeRetention, readHomeRetention, homeRetentionLatest, markHomeRetentionReapply,
+  pendingHomeRetentionReapply, clearHomeRetentionReapply, type HomeRetentionEntry, type HomeRetentionOutcome, type HomeRetentionPart, type HomeRetentionTarget,
+  type HomeRetentionState } from "./adapters/home-retention.js";
 
 export {
   homeSqlitePath,

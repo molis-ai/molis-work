@@ -4,7 +4,9 @@ import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, acquireStorageOwnerForRecovery, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, HOME_RESTORE_JOURNAL,
-  HOME_RETENTION_DIRECTORY, isSnapshotSqlite, markHomeRetentionReapply, pendingHomeRetentionReapply, readStorageSpace, releaseHeldHomeSqlite, snapshotFileDigest, type StorageOwner } from "@molis-ai/molis-work-storage";
+  HOME_RETENTION_DIRECTORY, homeRetentionLatest, isSnapshotSqlite, markHomeRetentionReapply, MEMORY_FORGETTING_HOME_STORE, mergeMemoryForgetting,
+  parseMemoryForgetting, pendingHomeRetentionReapply, readStorageSpace, releaseHeldHomeSqlite, serializeMemoryForgetting, snapshotFileDigest,
+  type StorageOwner } from "@molis-ai/molis-work-storage";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertHomeLibrarySnapshotReady } from "./home-library-recovery.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
@@ -30,13 +32,33 @@ const STAGE = "restore-stage-", ORIGINALS = "restore-originals-";
 /** Beside the storage owner, where every entry's startup check (`assertNoPendingHomeRestore`) looks for it. */
 const JOURNAL = "agent-runtime/" + HOME_RESTORE_JOURNAL;
 
-/** Stays where it is: keys (`C-02`), the storage owner (`C-12`), this Home's identity and device state, and the deletion record (§5.9 #18). */
+/**
+ * Stays where it is: keys and anything holding a credential or an OS grant that only this machine may use (`C-02`), the storage owner
+ * (`C-12`), this Home's identity and device state, and the deletion record a restore must not take back (§5.9 #18).
+ */
 const PRESERVED_PATHS = new Set([
   "storage-space.json", "spaces", "logs", "outputs", "run", "upgrade", "backups", "bin", "releases", "plugin-packages", "sync",
   "config/native-session-token", "config/web-control-token", "config/installation.json", "config/web-service.json", "config/uninstall.json",
+  "config/rollback-hold.json", "config/desktop.json", "config/casebook.json", "directory-access",
   MCP_CLIENT_CREDENTIAL_DIRECTORY, "agent-runtime/storage.key", "agent-runtime/logs", "security/secrets.key",
   "browser/profile", "browser/downloads", "browser/uploads", "runtime/connectors/runtimes", HOME_RETENTION_DIRECTORY, JOURNAL,
 ]);
+/**
+ * Where keys and credentials live, a snapshot carries only what is known to belong in one (`C-02`): anything else there (a renamed key,
+ * a credential file of a newer build) refuses the snapshot, and a manifest naming it refuses the restore.
+ */
+const CARRIED_ONLY: Readonly<Record<string, ReadonlySet<string>>> = {
+  "agent-runtime": new Set(["records", "records.sqlite", "checkpoints", "intake"]),
+  security: new Set(["secrets.json", "evidence"]),
+  config: new Set(["onboarding.json", "project-arrival.json", "automation-offers.json", "automation-recommendations.json", "ui-locale.json",
+    "plugin-publisher.json", "mcp-tools.json", "external-mcp-tools.json", "connector-mcp-tools.json", "external-mcp-actions.json", "connector-mcp-actions.json"]),
+};
+/** Under `agent-runtime/`, `security/` or `config/`, whether this path is one a snapshot may carry. */
+const carried = (path: string) => {
+  const [top, next] = fold(path).split("/");
+  const known = top === undefined ? undefined : CARRIED_ONLY[top];
+  return !known || next === undefined || known.has(next);
+};
 const PRESERVED_PATTERNS = [
   /^agent-runtime\/\.molis-runtime-owner\.db(?:-journal|-wal|-shm)?$/u,
   /^runtime\/connectors\/installs\/[^/]+\/(?:\.home|node_modules|\.venv|release)$/u,
@@ -64,6 +86,14 @@ const preserved = (path: string) => {
 const skipped = (path: string) => {
   const folded = fold(path);
   return SKIPPED_PATTERNS.some(pattern => pattern.test(folded));
+};
+/** Neither the path nor any directory above it is kept in place or left out. */
+const kept = (path: string) => {
+  const parts = path.split("/");
+  return !parts.some((_, index) => {
+    const prefix = parts.slice(0, index + 1).join("/");
+    return preserved(prefix) || skipped(prefix);
+  });
 };
 /** A directory with something preserved inside: swapped child by child, so the preserved item never moves. */
 function holdsPreserved(path: string): boolean {
@@ -95,8 +125,9 @@ function existingHome(requested?: string): string {
   if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("需要已经存在的普通 Home 目录");
   return realpathSync(path);
 }
+/** Compared as the volume compares names (any case, any normalization), so another spelling of the Home is still the Home. */
 const inside = (parent: string, child: string) => {
-  const distance = relative(parent, child);
+  const distance = relative(fold(parent), fold(child));
   return !distance || !distance.startsWith("..") && !isAbsolute(distance);
 };
 /** A Home not yet given its space has none; a snapshot of it restores only to a Home that still has none (`C-11`). */
@@ -163,6 +194,7 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
       if (preserved(item) || skipped(item)) continue;
       const source = join(home, item), info = lstatSync(source), target = join(data, item);
       if (info.isSymbolicLink()) throw homeSnapshotErrors.invalid(`Home 里有链接，没有做快照：${item}`);
+      if (!carried(item) && !(info.isFile() && isSidecar(home, item))) throw homeSnapshotErrors.invalid(`Home 里放密钥和凭据的目录下有不认识的条目，为了不把它带进快照，没有做快照：${item}`);
       if (info.isDirectory()) {
         mkdirSync(target, { mode: 0o700 });
         entries.push({ path: item, kind: "directory", mode: info.mode & 0o777 });
@@ -249,8 +281,14 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
   // The same Home only: another path or machine is an import (D-57, batch 113-6), not this restore.
   if (manifest.home_directory !== home) throw homeRestoreErrors.invalid("这份快照不是在这个 Home 做的，不能恢复到这里");
   if (manifest.space_id !== spaceId(home)) throw homeRestoreErrors.invalid("这份快照属于另一个账号的存储空间，不能恢复到这里");
+  assertSnapshotEntries(manifest.entries);
+  return manifest;
+}
+
+/** Shared by the manifest and the restore journal that carries it: plain relative paths, listed once, parents first, nothing kept in place. */
+function assertSnapshotEntries(entries: readonly HomeSnapshotEntry[]): void {
   const seen = new Map<string, HomeSnapshotEntry["kind"]>();
-  for (const entry of manifest.entries) {
+  for (const entry of entries) {
     const path = entry?.path;
     if (typeof path !== "string" || !path || path.startsWith("/") || path.includes("\\") || path.includes("\0")
       || path.split("/").some(part => !part || part === "." || part === "..") || seen.has(fold(path))
@@ -258,23 +296,16 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
       || entry.kind === "file" && (!Number.isSafeInteger(entry.size) || typeof entry.sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(entry.sha256))
       || path.includes("/") && seen.get(fold(path.slice(0, path.lastIndexOf("/")))) !== "directory")
       throw homeRestoreErrors.invalid(`快照清单里有无效的路径：${String(path)}`);
-    const parts = path.split("/");
-    if (parts.some((_, index) => {
-      const prefix = parts.slice(0, index + 1).join("/");
-      return preserved(prefix) || skipped(prefix);
-    }))
-      throw homeRestoreErrors.invalid(`快照清单里有不该带走的条目：${path}`);
+    if (!kept(path) || !carried(path)) throw homeRestoreErrors.invalid(`快照清单里有不该带走的条目：${path}`);
     seen.set(fold(path), entry.kind);
   }
-  return manifest;
 }
 
-/** Clones the snapshot into a private stage inside the Home (same volume, so the swap is renames) and checks every byte against the manifest. */
-function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: string, control: () => void): void {
-  mkdirSync(stage, { mode: 0o700 });
+/** Copies the snapshot's entries (all, or those at and below one unit) into the stage, checking every byte against the manifest. */
+function stageEntries(source: string, entries: readonly HomeSnapshotEntry[], stage: string, control: () => void): void {
   const data = join(source, DATA), root = lstatSync(data, { throwIfNoEntry: false });
   if (!root?.isDirectory() || root.isSymbolicLink()) throw homeRestoreErrors.invalid("快照缺少内容目录");
-  for (const entry of manifest.entries) {
+  for (const entry of entries) {
     control();
     const from = join(data, entry.path), to = join(stage, entry.path), info = lstatSync(from, { throwIfNoEntry: false });
     if (!info || info.isSymbolicLink() || (entry.kind === "directory" ? !info.isDirectory() : !info.isFile())) throw homeRestoreErrors.invalid(`快照内容和清单对不上：${entry.path}`);
@@ -288,15 +319,24 @@ function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: st
     chmodSync(to, entry.mode);
     syncFile(to);
   }
-  for (const entry of [...manifest.entries].reverse()) if (entry.kind === "directory") {
-    chmodSync(join(stage, entry.path), entry.mode);
+  // A directory is never opened wider than its owner: the Home's own directories hold keys (`C-02`).
+  for (const entry of [...entries].reverse()) if (entry.kind === "directory") {
+    chmodSync(join(stage, entry.path), entry.mode & 0o700);
     syncDirectory(join(stage, entry.path));
   }
+}
+
+/** Clones the snapshot into a private stage inside the Home (same volume, so the swap is renames) and checks every byte against the manifest. */
+function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: string, control: () => void): void {
+  mkdirSync(stage, { mode: 0o700 });
+  stageEntries(source, manifest.entries, stage, control);
   syncDirectory(stage);
 }
 
 interface RestoreJournal {
-  readonly kind: typeof KIND; readonly operation_id: string; readonly stage: string; readonly originals: string; readonly snapshot_created_at: string;
+  readonly kind: typeof KIND; readonly operation_id: string; readonly stage: string; readonly originals: string;
+  /** The snapshot it came from and what it holds, so an interrupted swap can prove each unit is staged or already in place. */
+  readonly source: string; readonly entries: readonly HomeSnapshotEntry[];
   readonly units: readonly { readonly path: string; readonly incoming: boolean }[]; readonly modes: Readonly<Record<string, number>>;
 }
 
@@ -313,13 +353,53 @@ function swapUnits(home: string, stage: string): RestoreJournal["units"] {
     for (const name of [...names.values()].sort()) {
       const item = path ? path + "/" + name : name;
       if (preserved(item)) continue;
-      const current = lstatSync(join(home, item), { throwIfNoEntry: false });
-      if (holdsPreserved(item) && current?.isDirectory() && !current.isSymbolicLink()) visit(item);
-      else units.push({ path: item, incoming: Boolean(lstatSync(join(stage, item), { throwIfNoEntry: false })) });
+      if (swappedWhole(home, item)) units.push({ path: item, incoming: Boolean(lstatSync(join(stage, item), { throwIfNoEntry: false })) });
+      else visit(item);
     }
   };
   visit("");
   return units;
+}
+/** A unit moves as a whole unless the Home has a directory there with something preserved inside, which is then swapped child by child. */
+function swappedWhole(home: string, path: string): boolean {
+  const current = lstatSync(join(home, path), { throwIfNoEntry: false });
+  return !holdsPreserved(path) || !current?.isDirectory() || current.isSymbolicLink();
+}
+
+/**
+ * Whether moving this unit would take something kept in place with it, as the Home stands now (a forged or stale journal, `C-02`). Items left
+ * out of snapshots (caches, leases) do move: they go with the replaced contents.
+ */
+function takesKept(home: string, path: string): boolean {
+  const parts = path.split("/");
+  if (parts.some((_, index) => preserved(parts.slice(0, index + 1).join("/")))) return true;
+  if (!holdsPreserved(path)) return false;
+  const walk = (item: string): boolean => {
+    const info = lstatSync(join(home, item), { throwIfNoEntry: false });
+    if (!info?.isDirectory() || info.isSymbolicLink()) return false;
+    return readdirSync(join(home, item)).some(name => preserved(item + "/" + name) || walk(item + "/" + name));
+  };
+  return walk(path);
+}
+
+/** The snapshot's entries at and below one path. */
+const under = (entries: readonly HomeSnapshotEntry[], path: string) => {
+  const folded = fold(path), prefix = folded + "/";
+  return entries.filter(entry => fold(entry.path) === folded || fold(entry.path).startsWith(prefix));
+};
+/** Whether `root/path` holds exactly the snapshot's entries there: each one, byte for byte, and nothing else. */
+function holdsSnapshot(root: string, path: string, entries: readonly HomeSnapshotEntry[]): boolean {
+  const expected = new Map(under(entries, path).map(entry => [fold(entry.path), entry])), seen = new Set<string>();
+  const visit = (item: string): boolean => {
+    const at = join(root, item), info = lstatSync(at, { throwIfNoEntry: false }), want = expected.get(fold(item));
+    if (!info || !want || info.isSymbolicLink()) return false;
+    seen.add(fold(item));
+    if (want.kind === "directory") return info.isDirectory() && readdirSync(at).every(name => visit(item + "/" + name));
+    if (!info.isFile()) return false;
+    const digest = snapshotFileDigest(at);
+    return digest.size === want.size && digest.sha256 === want.sha256;
+  };
+  return visit(path) && seen.size === expected.size;
 }
 
 function moveAside(home: string, originals: string, path: string): void {
@@ -332,6 +412,8 @@ function moveAside(home: string, originals: string, path: string): void {
 function finishSwap(home: string, journal: RestoreJournal, afterSwap?: (path: string) => void): void {
   const touched = new Set<string>([home, journal.originals]);
   for (const { path, incoming } of journal.units) {
+    // A unit never takes a kept item with it, whatever the journal says (`C-02`, `C-12`).
+    if (takesKept(home, path)) throw homeRestoreErrors.invalid(`恢复记录要挪动不该挪动的条目，没有继续：${path}`);
     // The parents of both ends, and the originals' new directories up to the Home.
     for (let at = dirname(join(journal.originals, path)); at !== home && inside(home, at); at = dirname(at)) touched.add(at);
     touched.add(dirname(join(home, path)));
@@ -346,14 +428,68 @@ function finishSwap(home: string, journal: RestoreJournal, afterSwap?: (path: st
   }
   for (const [path, mode] of Object.entries(journal.modes)) {
     const target = path ? join(home, path) : home;
-    if (lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) chmodSync(target, mode);
+    if (lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) chmodSync(target, mode & 0o700);
   }
   // Every rename is on the disk before the journal that could finish it again is removed.
   for (const directory of [...touched].sort().reverse()) if (lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) syncDirectory(directory);
 }
 
+/**
+ * Before an interrupted swap is finished: every incoming unit is either in the stage as the snapshot has it, or already in the Home as the
+ * snapshot has it. A stage that lost or damaged a unit is staged again from the snapshot when it is still there; otherwise nothing moves,
+ * so the Home's replaced contents are never set aside (and later removed) for a restore that cannot be completed.
+ */
+function assertRecoverable(home: string, journal: RestoreJournal, control: () => void): void {
+  const lost = journal.units.filter(({ path, incoming }) => {
+    control();
+    if (!incoming) return false;
+    const staged = lstatSync(join(journal.stage, path), { throwIfNoEntry: false });
+    return !(staged ? holdsSnapshot(journal.stage, path, journal.entries) : holdsSnapshot(home, path, journal.entries));
+  });
+  if (!lost.length) return;
+  const refuse = (path: string) => homeRestoreErrors.invalid(`上次恢复中断后，暂存的快照内容不完整，原来的快照也读不到了，所以没有继续，Home 里的内容一件没动：${path}。`
+    + "请把那份快照放回原处后再运行 home restore --recover。");
+  const data = lstatSync(join(journal.source, DATA), { throwIfNoEntry: false });
+  if (!data?.isDirectory() || data.isSymbolicLink()) throw refuse(lost[0]!.path);
+  for (const { path } of lost) {
+    const staged = join(journal.stage, path);
+    rmSync(staged, { recursive: true, force: true });
+    try {
+      mkdirSync(dirname(staged), { recursive: true, mode: 0o700 });
+      stageEntries(journal.source, under(journal.entries, path), journal.stage, control);
+    } catch {
+      rmSync(staged, { recursive: true, force: true });
+      throw refuse(path);
+    }
+  }
+}
+
+/**
+ * Forgetting decisions made after the snapshot stay in force, with the source events a learner must not learn from again (the learner reads
+ * them from this file): each one whose memories the deletion record has as removed is merged back from the replaced copy. A decision made by
+ * a move is not, so the moved memory is visible where the snapshot had it. Merging is a union, so finishing a restore again changes nothing
+ * (§5.9 #18).
+ */
+function keepForgettingDecisions(home: string, journal: RestoreJournal): void {
+  const earlier = join(journal.originals, MEMORY_FORGETTING_HOME_STORE.path), restored = join(home, MEMORY_FORGETTING_HOME_STORE.path);
+  if (!lstatSync(earlier, { throwIfNoEntry: false })?.isFile() || !lstatSync(restored, { throwIfNoEntry: false })?.isFile()) return;
+  let removed: ((id: string) => boolean) | undefined;
+  try {
+    const ids = new Set(homeRetentionLatest(home).filter(item => item.state === "purged").map(item => item.id));
+    removed = id => ids.has(id);
+  } catch {
+    // An unreadable record keeps every later decision: a moved memory stays hidden rather than a removed one come back.
+    removed = () => true;
+  }
+  const decisions = parseMemoryForgetting(readFileSync(earlier, "utf8")).decisions
+    .filter(decision => decision.memories.every(item => removed(item.memory_id)));
+  const merged = mergeMemoryForgetting(parseMemoryForgetting(readFileSync(restored, "utf8")), { format_version: 1, decisions });
+  atomicWriteFileSync(restored, serializeMemoryForgetting(merged), { mode: 0o600, durable: true });
+}
+
 function completeRestore(home: string, journal: RestoreJournal): Extract<HomeRestoreResult, { readonly originals_directory: string }> {
-  markHomeRetentionReapply(home, journal.snapshot_created_at);
+  keepForgettingDecisions(home, journal);
+  markHomeRetentionReapply(home);
   rmSync(journal.stage, { recursive: true, force: true });
   rmSync(join(home, JOURNAL), { force: true });
   syncDirectory(join(home, "agent-runtime"));
@@ -363,6 +499,7 @@ function completeRestore(home: string, journal: RestoreJournal): Extract<HomeRes
   return { status: "restored", home_directory: home, originals_directory: journal.originals };
 }
 
+/** Only a journal this Home's restore could have written: its own stage and originals, plain relative units that never take a kept item. */
 function readJournal(home: string): RestoreJournal | null {
   const file = join(home, JOURNAL);
   if (!lstatSync(file, { throwIfNoEntry: false })) return null;
@@ -372,11 +509,12 @@ function readJournal(home: string): RestoreJournal | null {
   const relativePath = (path: unknown) => typeof path === "string" && !!path && !path.includes("\\") && !path.includes("\0")
     && path.split("/").every((part: string) => !!part && part !== "." && part !== "..");
   if (journal?.kind !== KIND || typeof journal.operation_id !== "string" || !/^[0-9a-f-]{36}$/u.test(journal.operation_id) || !own(journal.stage, STAGE) || !own(journal.originals, ORIGINALS) || !Array.isArray(journal.units)
-    || typeof journal.snapshot_created_at !== "string" || !Number.isFinite(Date.parse(journal.snapshot_created_at))
+    || typeof journal.source !== "string" || !isAbsolute(journal.source) || inside(home, journal.source) || !Array.isArray(journal.entries)
     || !journal.modes || typeof journal.modes !== "object" || Object.entries(journal.modes).some(([path, mode]) => path !== "" && !relativePath(path)
       || !Number.isInteger(mode) || mode < 0 || mode > 0o777)
-    || journal.units.some(unit => typeof unit?.incoming !== "boolean" || !relativePath(unit.path) || preserved(unit.path)))
+    || journal.units.some(unit => typeof unit?.incoming !== "boolean" || !relativePath(unit.path) || takesKept(home, unit.path)))
     throw homeRestoreErrors.invalid("恢复记录无效");
+  assertSnapshotEntries(journal.entries);
   return journal;
 }
 
@@ -398,22 +536,22 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     releaseHeldHomeSqlite(home);
     assertHomeLibrarySnapshotReady(home, owner);
     if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有恢复。先启动一次 Molis Work 让它做完，再来恢复。");
-    const manifest = readManifest(home, realpathSync(source));
+    const real = realpathSync(source), manifest = readManifest(home, real);
     const control = () => {
       options.signal?.throwIfAborted();
       assertStorageOwner(root, owner);
     };
     clearAbandonedStages(home);
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
-    try { stageSnapshot(realpathSync(source), manifest, stage, control); }
+    try { stageSnapshot(real, manifest, stage, control); }
     catch (error) {
       rmSync(stage, { recursive: true, force: true });
       throw error;
     }
     control();
-    const modes: Record<string, number> = { "": lstatSync(home).mode & 0o777 };
-    for (const entry of manifest.entries) if (entry.kind === "directory" && holdsPreserved(entry.path)) modes[entry.path] = entry.mode;
-    const journal: RestoreJournal = { kind: KIND, operation_id: operation, stage, originals, snapshot_created_at: manifest.created_at, units: swapUnits(home, stage), modes };
+    const modes: Record<string, number> = { "": lstatSync(home).mode & 0o700 };
+    for (const entry of manifest.entries) if (entry.kind === "directory" && holdsPreserved(entry.path)) modes[entry.path] = entry.mode & 0o700;
+    const journal: RestoreJournal = { kind: KIND, operation_id: operation, stage, originals, source: real, entries: manifest.entries, units: swapUnits(home, stage), modes };
     mkdirSync(originals, { mode: 0o700 });
     atomicWriteFileSync(join(home, JOURNAL), JSON.stringify(journal) + "\n", { durable: true });
     syncDirectory(join(home, "agent-runtime"));
@@ -439,6 +577,10 @@ export async function recoverHomeRestore(options: { readonly homeDirectory?: str
     }
     // The same release a restore makes before and after its swap, so whoever keeps the Home's libraries open rereads them.
     releaseHeldHomeSqlite(home);
+    assertRecoverable(home, journal, () => {
+      options.signal?.throwIfAborted();
+      assertStorageOwner(root, owner);
+    });
     mkdirSync(journal.originals, { recursive: true, mode: 0o700 });
     finishSwap(home, journal);
     return { ...completeRestore(home, journal), status: "finished" };

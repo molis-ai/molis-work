@@ -224,7 +224,7 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
 
 /** A Host behind the desktop HTTP composition on an existing Home, closed by the test (not removed: the Home outlives it). */
 async function serve(home: string) {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)) }), token = randomUUID();
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken: token });

@@ -19,7 +19,7 @@ import { newPublisher, signedPackage } from "./fixtures/sandbox-package.js";
 import { fixture, mac, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 
 const ID = "184cec63-8176-4882-ad27-3508b1ac7a38";
 
@@ -166,7 +166,7 @@ test("B27-PERM-04 BL-701 the Runtime counts projected rows in every grant ceilin
     publisher: { publisher_id: "fixture", signature: "agent-built:ceiling" }, entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     ...(version === "1.0.0" ? {} : { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }),
     permissions: [{ permission: "storage:private", reason: "x" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [] } });
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS,
     permissionDeclarations: definition => projected.get(definition.manifest.version)!.map(permission => ({ permission, reason: "projected" })) });
   const { install } = runtime.install({ definition: definitionOf("1.0.0"), deployment: "local", trust: { level: "unsigned" } });
   assert.deepEqual(runtime.get(install.install_id)!.grants, ["network:request", "storage:private"], "the install holds the projected row");

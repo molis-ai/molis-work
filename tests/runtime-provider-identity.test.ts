@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,14 +144,14 @@ test("a PluginRuntime works a provider id out from the install record alone: the
   const providers: ActionProvider[] = [];
   const registry: ActionRegistryPort = { registerProvider: registration => { if (registration.provider.kind === "plugin") providers.push(registration.provider); return service.registerProvider(registration); } };
   service.registerProvider({ provider: { provider_id: DEPENDENCY_PROVIDER, title: "Host fixture", kind: "system" }, definitions: [DEPENDENCY], handlers: [{ ...DEPENDENCY, handle: () => "dependency" }] });
-  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry, project_id: "p" } });
+  const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p" } });
   const first = plain.install({ trust: { level: "unsigned" }, definition: plugin({ pluginId: "6d8fc0d1-9047-48a1-8973-f2145d42a989", signature: "plain" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await plain.start(first);
   assert.deepEqual([providers[0]!.provider_id, providers[0]!.plugin_install_id], [first, first]);
   await plain.stop(first);   // the capability ids are the fixture's, so only one copy at a time
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry, project_id: "p"} });
+    { hostIds: ISOLATED_HOST_IDS, actions: { registry, project_id: "p"} });
   const second = hosted.install({ trust: { level: "host" }, definition: plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", signature: "hosted" }), deployment: "local", grants: [WRITE] }).install.install_id;
   await hosted.start(second);
   assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", second]);

@@ -290,9 +290,9 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
   assert.deepEqual(parsePluginManifest(codingManifest).actions?.filter(item => intakeMaterial(item.action.intake, "code_root")).map(item => item.capability_id), ["coding.onboarding.take"]);
 });
 
-test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capitals is rejected, any such name is accepted", () => {
+test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and a version-0 or wrong-variant UUID are rejected, a UUID is accepted", () => {
   const manifest = {
-    plugin_id: "Com.Example.Notes",
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     version: "1.0.0",
     name: "Notes",
     kind: "integration",
@@ -303,9 +303,12 @@ test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capita
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
   };
-  assert.throws(
-    () => parsePluginManifest(manifest),
-    (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
-  );
-  for (const plugin_id of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "io.goalboard.example.notes", "294ae82b-b3fe-4dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_id }).plugin_uuid, plugin_id);
+  for (const plugin_uuid of ["io.goalboard.example.notes", "A4D6E0E9-9848-4B54-A96D-DE5CF5F1C1C9", "a4d6e0e9-9848-0b54-a96d-de5cf5f1c1c9", "a4d6e0e9-9848-4b54-c96d-de5cf5f1c1c9"]) {
+    assert.throws(
+      () => parsePluginManifest({ ...manifest, plugin_uuid }),
+      (error: unknown) => (error as { kind?: string; code?: string }).kind === "invalid" && (error as { code?: string }).code === "plugin.manifest_invalid",
+      plugin_uuid,
+    );
+  }
+  for (const plugin_uuid of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "294ae82b-b3fe-8dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_uuid }).plugin_uuid, plugin_uuid);
 });

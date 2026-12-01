@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
@@ -46,7 +46,7 @@ test("QEA-92/93 an unknown plugin keeps its event actions while retired Home Eve
   // The project's own reader of its installations (batch 109), with the project's plugins started: an unknown plugin's running state is
   // kept by the project's instance, so what this Runtime saves is what the project's readers, the person's page authority among them, see.
   const records = await localHost.withProject(reference, projectRuntime => pluginInstallRecords(projectRuntime.store.db), { activatePlugins: true });
-  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
+  const runtime = new PluginRuntime(records, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: localHost.actionRegistry(reference), project_id: projectId } });
   const install = runtime.install({ trust: { level: "unsigned" }, definition: plugin, deployment: "local", grants: ["fixture:read", "fixture:write"] }).install;
   const prefix = "/projects/" + projectId;
   const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now: new Date().toISOString() };

@@ -373,9 +373,9 @@ test("S-reserved-host-prefix custom bundled directory IDs are recognized and a c
       const pSigned = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: customSignedId, version: "1.0.0" } }) as { preview_id: string };
       await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: pSigned.preview_id, consent: true, pin_label: "Custom Publisher" });
       await assert.rejects(
-        client.invoke(person, ref(pluginInstallActions.preview), { bundle: signedContentPackage(otherPublisher, { pluginId: "1bc3f415-1b04-4763-b208-ba45a99d8ba6" }) }),
+        client.invoke(person, ref(pluginInstallActions.preview), { bundle: signedContentPackage(otherPublisher, { pluginId: customSignedId }) }),
         refused("plugin.id_namespace_conflict"),
-        "an ID absent from the custom bundled directory is refused under io.molis.work.*",
+        "a UUID the custom bundled directory carries is taken only from that folder",
       );
       // Install the draft pack under this Home's own localKey, then corrupt <id>.json beside the draft before reopening the Host.
       const pDraft = await client.invoke(person, ref(pluginInstallActions.preview), { bundled: { plugin_id: PLUGIN_ID, version: "1.0.0" } }) as { preview_id: string };

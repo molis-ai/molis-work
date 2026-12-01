@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type {
@@ -138,7 +138,7 @@ test("a disabled Plugin contributes nothing to the shell", () => {
 });
 
 test("declared routes are mounted under the Host prefix and undeclared paths fall through", async () => {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: definitionFor(codingManifest) }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -175,7 +175,7 @@ test("declared routes are mounted under the Host prefix and undeclared paths fal
 });
 
 test("a route refuses a caller without the permission it declared", async () => {
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: definitionFor(codingManifest) }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -197,7 +197,7 @@ test("a route on a Plugin that cannot start reports unavailable rather than cras
       throw new Error("Coding 启动失败");
     },
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition: failing }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);
@@ -241,7 +241,7 @@ test("route parameters reach the handler as declared", async () => {
     },
     async stop() {},
   };
-  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   const supervisor = new PluginSupervisor(runtime);
   await supervisor.start([{ definition }]);
   const router = new PluginRouteRouter(supervisor, [codingManifest]);

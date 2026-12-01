@@ -496,20 +496,17 @@ test("RAC-1500 RAC-1501 RAC-1502 S-84 another publisher's package of a plugin th
   } finally { await h.done(); }
 });
 
-test("RAC-1680 RAC-1681 S-84 a package whose plugin id the Host's build ships, or sits on one's dotted path, is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
+test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's build ships is refused at the preview with plugin.id_namespace_conflict, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
-    // The plugin studio left the plugin catalog for a platform package (47-1 C); its id stays the Host's, so no package takes its page grants.
-    for (const id of ["e09bb1cc-e709-492a-a1f8-b27ed89514c8", "920e5488-c8d1-41dc-a336-5bcfd3581a69", "738c293f-f4f6-4752-9526-2580d65c2ae4", "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca"]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
-    assert.equal(HOST_PLUGIN_IDS.has("4d58cf59-d69d-4fb8-8bfe-246a66520f93"), false, "retired Files id is refused by S-reserved-host-prefix without a HOST_PLUGIN_IDS entry");
+    // The plugin studio left the plugin catalog for a platform package (47-1 C); its UUID stays the Host's, so no package takes its page grants.
+    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", git = "920e5488-c8d1-41dc-a336-5bcfd3581a69", studio = "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca";
+    for (const id of [todo, git, studio]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
     const publisher = newPublisher();
     const cases: Array<[string, PluginPackageBundle]> = [
-      ["RAC-1680 a package with the Todo plugin's id", signedPackage(publisher, undefined, { pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" })],
-      ["RAC-1680 a project package with a project plugin's id", signedPackage(publisher, undefined, { pluginId: "920e5488-c8d1-41dc-a336-5bcfd3581a69" })],
-      ["RAC-1680 a project package with the retired Files plugin's id", signedPackage(publisher, undefined, { pluginId: "4d58cf59-d69d-4fb8-8bfe-246a66520f93" })],
-      ["RAC-1680 a project package with the platform studio's id", signedPackage(publisher, undefined, { pluginId: "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca" })],
-      ["RAC-1681 a package under a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "f3fe0f68-79f3-46f8-8ff7-373988edd42b" })],
-      ["RAC-1681 a project package above a Host plugin's id", signedPackage(publisher, undefined, { pluginId: "473439d9-0799-47bf-9f97-910dd0a915e6" })],
+      ["RAC-1680 a package with the Todo plugin's UUID", signedPackage(publisher, undefined, { pluginId: todo })],
+      ["RAC-1680 a project package with a project plugin's UUID", signedPackage(publisher, undefined, { pluginId: git })],
+      ["RAC-1680 a project package with the platform studio's UUID", signedPackage(publisher, undefined, { pluginId: studio })],
     ];
     const results: Record<string, string> = {};
     for (const [name, bundle] of cases) results[name] = await h.service.preview({ bundle }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -518,19 +515,17 @@ test("RAC-1680 RAC-1681 S-84 a package whose plugin id the Host's build ships, o
   } finally { await h.done(); }
 });
 
-test("PSD-04 PSD-04a S-reserved-host-prefix a signed package outside the release asking for any io.molis.work. id is refused at the preview, the release's own pack id included, before anything is written", async () => {
+test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the release folder is refused the release's own pack UUID and any system. id at the preview, before anything is written", async () => {
   const h = await harness(undefined, true);
   try {
     const publisher = newPublisher();
-    const ids = ["01bef777-efc6-4ac1-84b2-54eb9e204ba1", "5b5d534b-138e-41e8-9023-4eac7502ca59", "system.shelf", "f8058c73-44b5-4ac4-9496-376fa4a50b2d", "2f968d02-4609-4f88-a201-a8ea102cd36a", "ab5074d0-0b24-4126-88f0-451866f53709", "system.artifacts", "system.characters"];
-    // The two ids the old list missed: refused by the prefix alone, with no entry of their own.
-    for (const id of ["01bef777-efc6-4ac1-84b2-54eb9e204ba1", "5b5d534b-138e-41e8-9023-4eac7502ca59", "2f968d02-4609-4f88-a201-a8ea102cd36a"]) assert.ok(!HOST_PLUGIN_IDS.has(id), `${id} is not in the Host's list`);
+    const ids = ["ab5074d0-0b24-4126-88f0-451866f53709", "system.shelf", "system.artifacts", "system.characters"];
     const results: Record<string, string> = {};
     for (const id of ids) results[id] = await h.service.preview({ bundle: signedPackage(publisher, undefined, { pluginId: id }) }, who)
       .then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
     assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, "plugin.id_namespace_conflict"])), "every one is refused at the preview");
     h.nothingWritten();
-    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a name of its own installs");
+    assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a UUID of its own installs");
   } finally { await h.done(); }
 });
 
@@ -553,7 +548,6 @@ test("RAC-1682 S-84 a compatible upgrade is saved and sent to the install port f
 });
 
 type Harness = Awaited<ReturnType<typeof harness>>;
-const CHILD_ID = `${PACKAGE_PLUGIN_ID}.extra`, THIRD_ID = "c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f";
 
 /** What the install path has written so far: the pinned publishers, the kept packages, the installations. */
 const writtenBy = async (h: Harness) => ({ pins: h.ledger.publishers().map(pin => pin.key_id).sort(), installs: h.installed.length,
@@ -572,42 +566,6 @@ const installedBy = (publisher: ReturnType<typeof newPublisher>, pluginId: strin
 
 /** A package that says it can be upgraded to from these versions. */
 const declares = (...versions: string[]) => (_files: PackageFiles, manifest: PluginManifest) => { manifest.upgrade_compatibility = { compatible_from_versions: versions }; };
-
-test("RAC-1835 S-75 S-84 another publisher's package whose plugin id is on the dotted path of an installed plugin's, below it or above it, is refused at the confirmation with plugin.id_namespace_conflict, before its publisher is pinned or the package is kept", async () => {
-  const h = await harness(undefined, true);
-  try {
-    const a = newPublisher(), b = newPublisher(), c = newPublisher();
-    const confirm = confirmIn(h.service), step = confirmStep(h);
-    const results: Record<string, { code: string; unchanged: boolean }> = {};
-    // The project's Runtime holds a's notes plugin.
-    h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
-    results["project, b below a's id, b not pinned yet"] = await step(signedPackage(b, undefined, { pluginId: CHILD_ID }));
-    assert.equal(await confirm(signedPackage(c, undefined, { pluginId: THIRD_ID })), "installed", "c is pinned by a plugin of its own");
-    results["project, c below a's id, c pinned"] = await step(signedPackage(c, undefined, { pluginId: CHILD_ID }));
-    h.projectRecords[0] = installedBy(a, CHILD_ID);
-    results["project, b above a's id"] = await step(signedPackage(b, undefined, { pluginId: PACKAGE_PLUGIN_ID }));
-    // a's second plugin, installed through the confirmation itself.
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed");
-    results["installed, b below a's id"] = await step(signedPackage(b, undefined, { pluginId: `${SECOND_PLUGIN_ID}.extra` }));
-    results["installed, b above a's id"] = await step(signedPackage(b, undefined, { pluginId: "com.example" }));
-    const refusedUntouched = { code: "plugin.id_namespace_conflict", unchanged: true };
-    assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, refusedUntouched])), "refused, with no publisher pinned, no package kept and nothing installed");
-  } finally { await h.done(); }
-});
-
-test("RAC-1836 S-75 S-84 the dotted-path check refuses only another publisher's package: the same publisher's nests, and an id that only starts alike is not on the path", async () => {
-  const h = await harness(undefined, true);
-  try {
-    const a = newPublisher(), b = newPublisher();
-    const confirm = confirmIn(h.service);
-    h.projectRecords.push(installedBy(a, PACKAGE_PLUGIN_ID));
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: CHILD_ID })), "installed", "a project: the same publisher's plugin below its own");
-    assert.equal(await confirm(signedPackage(b, undefined, { pluginId: `${PACKAGE_PLUGIN_ID}-extra` })), "installed", "a project: another publisher's id that only starts alike is not on the path");
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: SECOND_PLUGIN_ID })), "installed");
-    assert.equal(await confirm(signedPackage(a, undefined, { pluginId: `${SECOND_PLUGIN_ID}.extra` })), "installed", "installed through the confirmation: the same publisher's plugin below its own");
-    assert.equal(h.installed.length, 4, "all four went on to the install");
-  } finally { await h.done(); }
-});
 
 test("RAC-1837 S-84 BL-623 in a project, its own publisher's package of an installed plugin that is not an upgrade is refused at the confirmation with plugin.upgrade_required, before the package is kept, and its upgrade goes on", async () => {
   const h = await harness();

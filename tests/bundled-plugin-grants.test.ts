@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -183,7 +183,7 @@ test("PluginRuntime.install with host trust records every declared permission wh
   () => {
     const declared = [CORE.permission, EXTRA.permission];
     for (const given of [undefined, [], [CORE.permission], declared]) {
-      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+      const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
       const definition = build("1.0.0", [CORE, EXTRA]);
       const label = JSON.stringify(given);
       const installed = runtime.install({ definition, deployment: "local", trust: { level: "host" }, ...(given ? { grants: given } : {}) });
@@ -195,18 +195,18 @@ test("PluginRuntime.install with host trust records every declared permission wh
       }
     }
 
-    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const other = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition = build("1.0.0", [CORE, EXTRA]);
     assert.deepEqual(other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission], "any other plugin gets what it was given");
     assert.throws(() => other.install({ trust: { level: "unsigned" }, definition, deployment: "local", grants: declared }),
       (error: unknown) => (error as { code?: string }).code === "plugin.state_invalid", "and a repeated install that names other grants is still a silent grant change");
-    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const plain = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     assert.deepEqual(plain.install({ trust: { level: "unsigned" }, definition, deployment: "local" }).install.grants, declared, "given none, it holds every declared permission");
   });
 
 test("PluginRuntime.install with host trust gives a narrowed record every declared permission back, and following a build adds what the new build declares",
   () => {
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     const definition = build("1.0.0", [CORE, EXTRA]);
     const installId = runtime.install({ definition, deployment: "local", trust: { level: "host" } }).install.install_id;
     runtime.grant(installId, [CORE.permission]);
@@ -225,7 +225,7 @@ test("PluginRuntime.install with host trust gives a narrowed record every declar
 test("a sandboxed definition is never granted everything because an entry gives it host trust: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
     const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+    const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
       assert.throws(() => runtime.install({ definition: sandboxed, deployment: "local", trust: { level: "host" }, ...(grants ? { grants } : {}) }),
         (error: unknown) => (error as { code?: string }).code === "plugin.grant_denied", `grants ${JSON.stringify(grants)}`);

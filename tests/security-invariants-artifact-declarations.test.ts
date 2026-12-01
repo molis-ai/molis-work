@@ -1,4 +1,4 @@
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -423,7 +423,7 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
   const y = plugin(OTHER, "1.0.0", ["example.note"]);
   new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(pb.store.db)).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: y, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: y, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
   assert.equal(state.code, "plugin.definition_conflict");
@@ -432,7 +432,7 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
+  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { hostIds: ISOLATED_HOST_IDS }).install({ definition: z, deployment: "local", trust: UNSIGNED_TRUST, grants: [] });
   assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 com\.example\.unkept 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });

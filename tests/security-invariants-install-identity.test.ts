@@ -6,7 +6,7 @@ import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginMani
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { HOST_BUILD_TRUST, MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, PluginRuntime,
   SqlitePluginRuntimeRepository, UNSIGNED_TRUST, resolveActionProviderId, type ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
-import { HOST_STAND_IN_IDS, ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
+import { ISOLATED_HOST_IDS } from "./fixtures/isolated-host.js";
 
 const FINGERPRINT = `ed25519:sha256:${"a".repeat(64)}`;
 const OTHER_KEY = `ed25519:sha256:${"b".repeat(64)}`;
@@ -59,51 +59,17 @@ test("RAC-394 S-75 a signature in the fingerprint form is for a pinned key only,
   assert.equal(install(h.runtime, "a3af9bf3-bfbb-45a0-976b-2eb566a9550f", "my-own-label").install.publisher_trust, "unsigned");
 });
 
-test("RAC-395 S-75 unsigned ids cannot nest above or below, including identical labels; pinned keys alone share a namespace", async () => {
-  for (const firstId of ["fd2ab374-4f6f-4dae-be46-73463c6c278e", "af22e247-b8b6-42fc-ba09-bbd785ef4cef"]) {
-    const h = observed(); install(h.runtime, firstId, "first");
-    const nestedId = firstId.endsWith("extra") ? "fd2ab374-4f6f-4dae-be46-73463c6c278e" : `${firstId}.extra`;
-    for (const label of ["first", "second"]) h.refused(() => install(h.runtime, nestedId, label));
-    h.refused(() => install(h.runtime, nestedId, FINGERPRINT, PINNED));
-    assert.equal(install(h.runtime, "9989bd8b-fa51-47d1-89b8-f4e888430aa0", "second").install.publisher_trust, "unsigned", "letters without a dot are not nesting");
-  }
-  for (const firstId of ["6f18896b-e522-4a26-83b0-a541151a55dc", "84cdded7-f9f0-4334-9c89-4cee7a8da440"]) {
-    const h = observed(), parent = install(h.runtime, firstId, FINGERPRINT, PINNED);
-    const nestedId = firstId.endsWith("extra") ? "6f18896b-e522-4a26-83b0-a541151a55dc" : `${firstId}.extra`;
-    h.refused(() => install(h.runtime, nestedId, OTHER_KEY, { level: "pinned", publisher_key_id: OTHER_KEY }));
-    h.refused(() => install(h.runtime, nestedId, FINGERPRINT, { level: "pinned", publisher_key_id: OTHER_KEY }), "plugin.signer_mismatch");
-    const child = install(h.runtime, nestedId, FINGERPRINT, PINNED);
-    assert.equal(child.install.publisher_trust, "pinned");
-    await h.runtime.start(parent.install.install_id); await h.runtime.start(child.install.install_id);
-    await h.runtime.stop(child.install.install_id); await h.runtime.stop(parent.install.install_id);
-  }
-  const h = observed(), first = install(h.runtime, "17e65742-061d-4e96-8fb2-a28955a89735", "first");
-  assert.notEqual(install(h.runtime, "17e65742-061d-4e96-8fb2-a28955a89735", "second").install.install_id, first.install.install_id, "BL-586 remains a separate decision");
-});
-
-test("RAC-395 S-75 an uninstalled plugin frees its name", async () => {
-  const h = observed(), first = install(h.runtime, "69ce165b-6b5a-4034-98c5-bb64a975990b", "first");
-  h.refused(() => install(h.runtime, "6c3dd502-8e5d-4841-8ac3-86709c2e094c", "first"));
-  await h.runtime.uninstall(first.install.install_id);
-  assert.equal(install(h.runtime, "6c3dd502-8e5d-4841-8ac3-86709c2e094c", "second").install.plugin_id, "6c3dd502-8e5d-4841-8ac3-86709c2e094c");
-});
-
-test("RAC-399 S-75 an id the Host's build ships, or one under it, is not for another trust level", () => {
-  const h = observed(new Set(["d816edfb-1ff5-4964-bb10-5e9ffe1f0617"]));
-  for (const id of ["d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "31410520-1ed3-464e-8374-33792f3247c4", "7dbf91a7-59c1-407d-97e9-67ad0b76db20"]) {
-    h.refused(() => install(h.runtime, id, "someone")); h.refused(() => install(h.runtime, id, FINGERPRINT, PINNED));
-  }
-  assert.equal(install(h.runtime, "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "host-label", HOST_BUILD_TRUST).install.publisher_trust, "host");
+test("RAC-399 S-75 S-reserved-host-prefix a UUID the Host's build ships is not for another trust level, unsigned or under a pinned key", () => {
+  const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", h = observed(new Set([shipped]));
+  h.refused(() => install(h.runtime, shipped, "someone")); h.refused(() => install(h.runtime, shipped, FINGERPRINT, PINNED));
+  assert.equal(install(h.runtime, shipped, "host-label", HOST_BUILD_TRUST).install.publisher_trust, "host");
   assert.equal(install(h.runtime, "d0a4ba9e-9fc0-4a40-b1f3-3140d00e04a5", "host-label", HOST_BUILD_TRUST).install.publisher_trust, "host");
+  // Another UUID is another plugin: nothing about it is held for the Host.
   assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.publisher_trust, "unsigned");
 });
 
-test("PSD-04 S-reserved-host-prefix a package not of the Host's build is refused any id under io.molis.work., listed in the Host's build or not, unsigned or under a pinned key", () => {
+test("PSD-04 S-reserved-host-prefix no package of any trust installs under the platform's own prefix system.; only the Host's build runs a part there", () => {
   const h = observed(new Set<string>());
-  for (const id of ["01bef777-efc6-4ac1-84b2-54eb9e204ba1", "5b5d534b-138e-41e8-9023-4eac7502ca59", "system.shelf", "f8058c73-44b5-4ac4-9496-376fa4a50b2d", "2f968d02-4609-4f88-a201-a8ea102cd36a"]) {
-    h.refused(() => install(h.runtime, id, "someone")); h.refused(() => install(h.runtime, id, FINGERPRINT, PINNED));
-  }
-  assert.equal(install(h.runtime, "01bef777-efc6-4ac1-84b2-54eb9e204ba1", "host-label", HOST_BUILD_TRUST).install.publisher_trust, "host", "the Host's own build keeps the prefix");
   // 44B: the platform's own parts are `system.*`; no package installs under that prefix, unsigned or pinned. Only the Host's own build
   // runs one there (the Shelf the runtime hosts).
   for (const id of ["system.characters", "system.assistant", "system.artifacts", "system.shelf", "system.not-yet-named"]) {
@@ -115,10 +81,9 @@ test("PSD-04 S-reserved-host-prefix a package not of the Host's build is refused
 /** A release folder that carries `ids`, each signed by `signer` (the folder's key, or this Home's for a package it ships unsigned). */
 const release = (ids: readonly string[], signer = FINGERPRINT): ReleasePackages => ({ has: id => ids.includes(id), signedBy: (id, signature) => ids.includes(id) && signature === signer });
 
-test("PSD-04a S-reserved-host-prefix only an id this release ships in its package folder passes the prefix check, and other names stay open", () => {
+test("PSD-04a S-reserved-host-prefix a UUID this release ships in its package folder installs under that package's signer, and other UUIDs stay open", () => {
   const h = observed(new Set<string>(), release(["6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7"]));
   assert.equal(install(h.runtime, "6f847bc6-d6e6-45fe-9f2e-98fc57c5fda7", FINGERPRINT, PINNED).install.publisher_trust, "pinned");
-  h.refused(() => install(h.runtime, "e9b4ea65-15ee-4801-b2e4-5e50146ca8dd", FINGERPRINT, PINNED));
   assert.equal(install(h.runtime, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "someone").install.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
   assert.equal(install(h.runtime, "294ae82b-b3fe-4dd6-8e65-28613de2a18e", FINGERPRINT, PINNED).install.plugin_id, "294ae82b-b3fe-4dd6-8e65-28613de2a18e");
 });
@@ -136,7 +101,7 @@ test("P-13 S-reserved-host-prefix a release id is taken only under that package'
     try {
       const repository = new SqlitePluginRuntimeRepository(db), service = new ActionService(), calls: string[] = [];
       const forged = actionable(shipped, OTHER_KEY, calls), genuine = actionable(shipped, FINGERPRINT, calls);
-      const lax = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: { registry: service, project_id: "p" } });
+      const lax = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, actions: { registry: service, project_id: "p" } });
       const record = lax.install({ definition: forged.plugin, deployment: "local", grants: [], trust: { level: "pinned", publisher_key_id: OTHER_KEY } }).install;
       const strictOptions = { hostIds: ISOLATED_HOST_IDS, releaseIds: release([shipped]), actions: { registry: service, project_id: "p" } };
       const runtime = restart ? new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, strictOptions) : new PluginRuntime(repository, undefined, strictOptions);
@@ -187,7 +152,7 @@ test("RAC-396 S-75 an installation's actions are registered under its install id
     const registered: string[] = [];
     const registry = { registerProvider: (r: ActionProviderRegistration) => { registered.push(r.provider.provider_id); return service.registerProvider(r); } };
     // The embedder has no say in the name: what it would answer is not read.
-    const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS,
+    const runtime = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS,
       actions: { registry, project_id: "p", providerId: () => id } as NonNullable<ConstructorParameters<typeof PluginRuntime>[2]["actions"]> });
     const installed = runtime.install({ definition: { ...fixture.plugin, ...(execution ? { execution } : {}) }, deployment: "local", trust, grants: [] }).install;
     const own = trust.level === "host" ? id : execution === "sandbox" ? `plugin:${id}` : installed.install_id;
@@ -201,12 +166,12 @@ test("RAC-396 S-75 an installation's actions are registered under its install id
     assert.equal(await service.invoke(caller, { ...fixture.action, provider_id: own }, {}), id);
     await runtime.stop(installed.install_id);
   }
-  const impostor = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
+  const impostor = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS });
   assert.throws(() => install(impostor, `plugin:${id}`, "label"), code("plugin.manifest_invalid"), "no plugin id can be spelled as a package's provider");
 });
 
-test("RAC-395 RAC-399 S-75 normally loaded existing conflicts crash before activation in the same or a new Runtime", async () => {
-  for (const restart of [false, true]) for (const above of [false, true]) for (const conflict of ["unsigned-same", "unsigned-other", "pinned", "host"] as const) {
+test("RAC-399 S-75 a record whose UUID the Host's build later ships crashes before activation in the same or a new Runtime", async () => {
+  for (const restart of [false, true]) for (const pinned of [false, true]) {
     const db = openTestSqlite(":memory:"); db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     try {
       const repository = new SqlitePluginRuntimeRepository(db), service = new ActionService(), calls: string[] = [], registrations: string[] = [];
@@ -214,20 +179,12 @@ test("RAC-395 RAC-399 S-75 normally loaded existing conflicts crash before activ
       const registry = { registerProvider: (r: ActionProviderRegistration) => { registrations.push(r.provider.provider_id); return service.registerProvider(r); } };
       const runtimeOptions = { hostIds, consents, actions: { registry, project_id: "p" } };
       const original = new PluginRuntime(repository, undefined, runtimeOptions), id = "36bc17c0-a311-4382-9581-ab926e87f36c";
-      const old = actionable(id, conflict === "pinned" ? FINGERPRINT : "same-label", calls);
-      const installed = original.install({ definition: old.plugin, deployment: "local", grants: [], trust: conflict === "pinned" ? PINNED : UNSIGNED_TRUST }).install;
+      const old = actionable(id, pinned ? FINGERPRINT : "same-label", calls);
+      const installed = original.install({ definition: old.plugin, deployment: "local", grants: [], trust: pinned ? PINNED : UNSIGNED_TRUST }).install;
       await original.start(installed.install_id);
       assert.equal(await service.invoke(caller, { ...old.action, provider_id: installed.install_id }, {}), id);
       if (restart) await original.stop(installed.install_id, { preserve_enabled: true });
-      const nestedId = above ? id.slice(0, id.lastIndexOf(".")) : `${id}.child`;
-      if (conflict === "host") hostIds.add(nestedId);
-      else {
-        // Existing records arrive unchanged through the repository port. Each record is from a real public install, never a forged state/trust shape.
-        const source = new PluginRuntime(undefined, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS });
-        const existing = install(source, nestedId, conflict === "pinned" ? OTHER_KEY : conflict === "unsigned-other" ? "other-label" : "same-label",
-          conflict === "pinned" ? { level: "pinned", publisher_key_id: OTHER_KEY } : UNSIGNED_TRUST).install;
-        repository.save(existing);
-      }
+      hostIds.add(id);
       const runtime = restart ? new PluginRuntime(new SqlitePluginRuntimeRepository(db), undefined, runtimeOptions) : original;
       if (restart) runtime.register(old.plugin); // The usual load path for an existing installation; it does not reinstall it.
       const priorCalls = [...calls], priorConsents = consents.consents(id), priorRegistrations = [...registrations];
@@ -240,25 +197,12 @@ test("RAC-395 RAC-399 S-75 normally loaded existing conflicts crash before activ
       assert.equal(runtime.get(installed.install_id).state, "crashed"); assert.equal(runtime.get(installed.install_id).last_error_code, "plugin.id_namespace_conflict");
       assert.deepEqual(calls, priorCalls); assert.deepEqual(registrations, priorRegistrations);
       // Removing the conflict permits explicit recovery on the same public path, without reinstalling or losing data.
-      if (conflict === "host") hostIds.clear();
-      else { const other = repository.list().find(r => r.install_id !== installed.install_id)!;
-        const source = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS }); await source.uninstall(other.install_id); }
+      hostIds.clear();
       await runtime.recover(installed.install_id);
       assert.equal(await service.invoke(caller, { ...old.action, provider_id: installed.install_id }, {}), id);
       await runtime.stop(installed.install_id);
     } finally { db.close(); }
   }
-});
-
-test("RAC-395 S-75 a refused nested installation leaves the legal original provider usable", async () => {
-  const h = observed(), calls: string[] = [], original = actionable("782f534f-647d-4e04-86b6-754fc7533607", "label", calls);
-  const record = h.runtime.install({ definition: original.plugin, deployment: "local", trust: UNSIGNED_TRUST, grants: [] }).install;
-  await h.runtime.start(record.install_id);
-  h.refused(() => install(h.runtime, `${record.plugin_id}.child`, "label"));
-  assert.equal(h.runtime.get(record.install_id).state, "running");
-  assert.equal(h.runtime.contribution(record.install_id)?.kind, "app");
-  assert.equal(await h.actions.invoke(caller, { ...original.action, provider_id: record.install_id }, {}), record.plugin_id);
-  await h.runtime.stop(record.install_id);
 });
 
 test("RAC-399 S-75 Runtime construction requires the Host catalog even for JavaScript callers", () => {

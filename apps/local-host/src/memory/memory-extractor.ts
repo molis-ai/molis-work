@@ -56,28 +56,37 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
         ({ id: `p${index}`, scope, kind, text, ...(work_title === undefined ? {} : { work_title }) })) } : {}),
       destinations: [...destinations.values()],
     }, randomBytes(8).toString("hex"));
-    const outputSchema = schema(input, [...slots.keys()]);
+    // The SDK checks the whole answer against what it is given and refuses all of it for one bad field, so it is given only the
+    // outer shape; each draft is checked here against the full draft schema, and a draft that fails is left out alone (113-6 §5.4).
+    const draftSchema = schema(input, [...slots.keys()]).properties.drafts.items;
+    const outer = { type: "object", properties: { drafts: { type: "array", items: { type: "object" } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
     const result = await generate(resolveModelPrompt(homeDirectory, instructed(MEMORY_EXTRACT, data), "memory.extract"), {
-      structured: { mode: "local", name: "memory_formation", schema: outputSchema }, signal: input.signal,
+      structured: { mode: "local", name: "memory_formation", schema: outer }, signal: input.signal,
       timeoutMs: input.limits.timeout_ms, maxOutputTokens: 1500, beforeDispatch: input.before_dispatch,
     });
     result.validateResult(); input.signal.throwIfAborted();
-    if (!compileActionSchema(outputSchema)(result.structured)) throw memoryErrors.invalid("模型没有返回合格式的记忆草稿");
-    const drafts = (result.structured as { drafts: Draft[] }).drafts;
+    const wellFormed = compileActionSchema(draftSchema);
+    // Each draft that fits is kept, up to what this round takes; a draft past its destination's free slots is left out alone. The
+    // draft schema allows only this round's source IDs, so every kept draft's evidence names a source that was handed to the model.
+    const answered = (result.structured as { drafts?: unknown } | null)?.drafts;
+    if (!Array.isArray(answered)) throw memoryErrors.invalid("模型没有返回合格式的记忆草稿");
+    const drafts = answered.filter((draft): draft is Draft => wellFormed(draft)).slice(0, input.limits.max_drafts);
     const sources = new Map(input.sources.map((source, index) => [`s${index}`, source]));
     const taken = new Map<string, number>();
-    const slotFor = (id: string): string => {
+    const slotFor = (id: string): string | undefined => {
       const index = taken.get(id) ?? 0, slot = slots.get(id)![index];
-      if (!slot) throw memoryErrors.invalid("记忆草稿超过了这个去处能放的条数");
+      if (!slot) return undefined;
       taken.set(id, index + 1); return slot.id;
     };
-    const projected: AgentMemoryExtractionDraft[] = drafts.map(draft => ({ slot_id: slotFor(draft.slot_id), text: draft.text,
-      ...(draft.applies_when?.task.trim() ? { applies_when: { task: draft.applies_when.task } } : {}), suggested_basis: draft.suggested_basis,
-      evidence: draft.evidence.map(evidence => {
-        const source = sources.get(evidence.source_id);
-        if (!source) throw memoryErrors.invalid("记忆草稿引用了本轮未提供的来源");
-        return { source: { event_id: source.event_id, version: source.version }, quote: evidence.quote };
-      }) })).filter(draft => {
+    const projected: AgentMemoryExtractionDraft[] = drafts.flatMap(draft => {
+      const slot_id = slotFor(draft.slot_id);
+      return slot_id ? [{ slot_id, text: draft.text,
+        ...(draft.applies_when?.task.trim() ? { applies_when: { task: draft.applies_when.task } } : {}), suggested_basis: draft.suggested_basis,
+        evidence: draft.evidence.map(evidence => {
+          const source = sources.get(evidence.source_id)!;
+          return { source: { event_id: source.event_id, version: source.version }, quote: evidence.quote };
+        }) }] : [];
+    }).filter(draft => {
       const slot = input.slots.find(slot => slot.id === draft.slot_id)!;
       if (input.context?.replaying || slot.replacement) return true;
       if (input.context?.existing.some(entry => entry.scope === slot.scope && sameWords(entry.text, draft.text))) return false;

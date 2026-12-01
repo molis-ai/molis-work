@@ -11,7 +11,7 @@ type Keep = (job: string, id: string) => PluginKeptJob;
  */
 export function jobProbe(name = "jobprobe", scope: "home" | "project" = "home") {
   const probe = homeProbe(name), kept: PluginKeptJob[] = [], controls: PluginJobControl[] = [], noted: ActionExecutionContext[] = [], refused: unknown[] = [];
-  const input = { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string", minLength: 1 }, job: { type: "string" } } };
+  const input = { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 }, job: { type: "string" } } };
   const command = (suffix: string, audiences: ActionAudience[]): ActionDefinition<{ id: string; job?: string }, string> =>
     ({ ...probe.save, capability_id: `${name}.${suffix}`, action: { ...probe.save.action, scope, audiences, permissions: ["storage:private"], input_schema: input } });
   const keep = command("keep", ["user", "mcp"]), note = command("note", ["plugin"]), mcpOnly = command("mcp-only", ["mcp"]);

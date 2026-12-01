@@ -15,7 +15,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   let revision = 1, saved = "original", writes = 0, prepares = 0, mode: "normal" | "invalid" | "cross" | "duplicate" | "retarget" = "normal";
   const write: ActionDefinition = { capability_id: "unknown.note.replace", version: 1, operation: "command", action: {
     title: "替换笔记", description: "按原版本写入本插件笔记", kind: "operation", scope: "project", audiences: ["user", "mcp"], permissions: ["note:write"], subject_kinds: ["note"],
-    input_schema: { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, text: { type: "string" }, request_id: { type: "string" } }, required: ["id", "expected_revision", "text", "request_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { id: { type: "string" }, expected_revision: { type: "integer" }, text: { type: "string" }, request_id: { type: "string" } }, required: ["id", "expected_revision", "text", "request_id"] },
     output_schema: { type: "object", properties: { revision: { type: "integer" }, text: { type: "string" } }, required: ["revision", "text"] } } };
   const offers = defineSubjectOffersAction("unknown.note.offers", 1, ["note"], "笔记可用动作", ["note:read"], [
     { offer_id: "notes.replace", title: "整理笔记", action: { capability_id: write.capability_id, version: 1 } },

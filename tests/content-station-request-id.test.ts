@@ -71,7 +71,7 @@ test("W4-6-02 every station makes one object per request id, whatever the id loo
   }
 });
 
-test("W4-6-01 every station refuses the old input shape, a missing or out-of-range request id, and any field that would name who delivered", async t => {
+test("W4-6-01 every station refuses the old input shape and a missing or out-of-range request id, and drops any field that would name who delivered", async t => {
   const f = await fixture(t);
   const workflow = f.as("workflow");
   for (const { plugin, actions, payload } of STATIONS) {
@@ -84,8 +84,10 @@ test("W4-6-01 every station refuses the old input shape, a missing or out-of-ran
       await assert.rejects(workflow.invoke(actions.receive, { ...payload } as never), invalid, "no request id");
       await assert.rejects(workflow.invoke(actions.receive, { ...payload, request_id: "" }), invalid);
       await assert.rejects(workflow.invoke(actions.receive, { ...payload, request_id: "r".repeat(161) }), invalid);
-      await assert.rejects(workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1", added_by: "workflow" } as never), invalid);
-      await assert.rejects(workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1", audience: "workflow" } as never), invalid);
+      // Who delivered is the call's own: a deliverer or an audience named in the input is dropped (W1-b), and the resend is the same delivery.
+      const delivered = await workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1" });
+      for (const extra of [{ added_by: "workflow" }, { audience: "workflow" }])
+        assert.deepEqual(await workflow.invoke(actions.receive, { ...payload, request_id: "workflow:run:1", ...extra } as never), delivered, JSON.stringify(extra));
       const longest = await workflow.invoke(actions.receive, { ...payload, request_id: "r".repeat(160) });
       assert.equal(longest.subject.kind, actions.receive.action.subject_kinds[0], plugin);
     });

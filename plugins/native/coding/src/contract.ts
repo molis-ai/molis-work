@@ -15,7 +15,7 @@ export interface CodingResultDocument {
 const versionReference: ActionSchema = {
   type: "object",
   properties: { artifact_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "integer", minimum: 1 } },
-  required: ["artifact_id", "version"], additionalProperties: false,
+  required: ["artifact_id", "version"],
 };
 
 /**
@@ -32,8 +32,8 @@ export const codingResultDocument: ActionDefinition<CodingResultDocumentInput, C
     description: "把本项目一份固定的 Coding 执行报告或固定变更转成可复制的 Markdown 正文；已归档、不属于本项目或不是 Coding 固定成果的拒绝；只读", description_text: { key: "coding.action.results-document.description" },
     kind: "query", scope: "project", audiences: ["plugin"], permissions: ["artifact:read"], subject_kinds: [],
     input_type: ARTIFACT_DOCUMENT_INPUT_TYPE, output_type: ARTIFACT_DOCUMENT_OUTPUT_TYPE,
-    input_schema: { type: "object", properties: { reference: versionReference }, required: ["reference"], additionalProperties: false },
+    input_schema: { type: "object", properties: { reference: versionReference }, required: ["reference"] },
     output_schema: { type: "object", properties: { reference: versionReference, title: { type: "string" }, saved_at: { type: "string" }, markdown: { type: "string" } },
-      required: ["reference", "title", "saved_at", "markdown"], additionalProperties: false },
+      required: ["reference", "title", "saved_at", "markdown"] },
   },
 };

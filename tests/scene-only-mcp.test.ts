@@ -23,10 +23,10 @@ test("scene-only plugin receives exact MCP configuration grants through existing
   const db = await host.withProject(reference, runtime => runtime.store.db);
   db.exec("CREATE TABLE fixture_scene_configuration (id TEXT PRIMARY KEY, value TEXT NOT NULL, revision TEXT NOT NULL); CREATE TABLE fixture_scene_effect (value INTEGER NOT NULL)");
   db.prepare("INSERT INTO fixture_scene_effect VALUES (0)").run();
-  const resultSchema = { type: "object", properties: { accepted: { type: "boolean" } }, required: ["accepted"], additionalProperties: false };
+  const resultSchema = { type: "object", properties: { accepted: { type: "boolean" } }, required: ["accepted"] };
   const scene = { scene_id: `SceneOnly:${randomUUID()}`, version: 3, title: "只提供场景的插件", description: "审核后修改原数据", trigger: "原对象提交",
     scope: "project" as const, permissions: ["only:run"], configuration_permissions: ["only:configure"], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, result_schema: resultSchema };
+    input_schema: { type: "object", properties: {} }, result_schema: resultSchema };
   const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", version: 1, operation: "command", action: {
     title: "接受判断", description: "判断原始内容", kind: "judgment", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: resultSchema,

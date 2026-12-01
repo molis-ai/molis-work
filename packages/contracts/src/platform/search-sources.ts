@@ -48,14 +48,14 @@ export const SEARCH_SURFACE_SCHEMA = { type: "string", minLength: 1, maxLength: 
 const id = { type: "string", minLength: 1 };
 const text = (maxLength: number) => ({ type: "string", maxLength });
 const nullableText = { type: ["string", "null"] } as const;
-export const SEARCH_OPEN_TARGET_SCHEMA = { type: "object", properties: { surface: SEARCH_SURFACE_SCHEMA, id }, required: ["surface", "id"], additionalProperties: false };
+export const SEARCH_OPEN_TARGET_SCHEMA = { type: "object", properties: { surface: SEARCH_SURFACE_SCHEMA, id }, required: ["surface", "id"] };
 const open = { anyOf: [{ type: "null" }, SEARCH_OPEN_TARGET_SCHEMA] };
 export const SEARCH_ENTRIES_INPUT_SCHEMA = { type: "object", properties: { cursor: nullableText, limit: { type: "integer", minimum: 1, maximum: SEARCH_ENTRIES_PAGE_LIMIT } },
-  required: ["cursor", "limit"], additionalProperties: false } as const;
+  required: ["cursor", "limit"] } as const;
 export const SEARCH_ENTRY_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, revision: { ...id, maxLength: 200 }, title: text(1000), summary: text(4000),
-  updated_at: nullableText, content: { enum: ["context", "summary"] }, open }, required: ["subject", "revision", "title", "summary", "updated_at", "content", "open"], additionalProperties: false };
+  updated_at: nullableText, content: { enum: ["context", "summary"] }, open }, required: ["subject", "revision", "title", "summary", "updated_at", "content", "open"] };
 export const SEARCH_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", maxItems: SEARCH_ENTRIES_PAGE_LIMIT, items: SEARCH_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"], additionalProperties: false };
+  next_cursor: nullableText, collection_revision: { ...id, maxLength: 200 } }, required: ["entries", "next_cursor", "collection_revision"] };
 
 /**
  * Who may list a source unless the owner narrows it. A source never reaches further than the owner's own reads:

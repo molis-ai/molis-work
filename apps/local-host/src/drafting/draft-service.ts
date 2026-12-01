@@ -68,7 +68,7 @@ function accepted(returned: Record<string, unknown>, fields: Fillable): Record<s
     const raw = returned[name];
     const value = typeof raw === "string" ? raw.trim() : Array.isArray(raw) ? raw.map(item => typeof item === "string" ? item.trim() : item).filter(present) : raw;
     if (!present(value)) continue;
-    const check = compileActionSchema({ type: "object", properties: { [name]: fields.shapes[name] }, additionalProperties: false });
+    const check = compileActionSchema({ type: "object", properties: { [name]: fields.shapes[name] } });
     if (check({ [name]: value })) out[name] = value;
   }
   return out;

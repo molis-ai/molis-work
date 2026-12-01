@@ -218,7 +218,9 @@ test("MEM-V0-A4-L lifecycle actions keep current issued plugin/actor/project/ins
     for (const definition of definitions) await assert.rejects(actions.invoke(definition, [ref]), { code: "agent.session_unknown" });
     assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "active");
   }
-  await assert.rejects(actions.invoke(agent.archiveSession, [{ ...own, actor_id: "forged" }] as never), { code: "actions.input_invalid" });
+  // An identity named in the session reference is dropped before the Runtime: the call is on the caller's own session, as without it.
+  assert.equal((await actions.invoke(agent.archiveSession, [{ ...own, actor_id: "forged" }] as never)).state, "archived");
+  assert.equal((await actions.invoke(agent.unarchiveSession, [own])).state, "active");
   const capability = adapter.sessionLifecycle;
   Object.defineProperty(adapter, "sessionLifecycle", { value: undefined, configurable: true });
   await assert.rejects(actions.invoke(agent.archiveSession, [own]), { code: "agent.capability_unavailable" });

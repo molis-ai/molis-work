@@ -59,6 +59,8 @@ test("FSS-01 FSS-14 FSS-19 FSS-24 FSS-32 persist precise choices and actor recei
   const input = select("pin", 0);
   const applied = await client.invoke(actions.apply, input);
   assert.deepEqual(applied, { request_id: "pin", selection_revision: 1, selection: pinned });
+  // An identity named in the input is dropped before the owner sees the call: it is the caller's own application, replayed, and the name is saved nowhere.
+  assert.deepEqual(await client.invoke(actions.apply, { ...input, actor_id: "someone-else" } as never), applied);
   assert.deepEqual(await client.invoke(actions.apply, select("pin", 0, { mono: font, font: { scheme: font, policy: "pinned" }, skin: baseline.skin })), applied);
   await assert.rejects(client.invoke(actions.apply, restore("pin", 0)), { code: "appearance.request_reused" });
   const saved = await client.invoke(actions.apply, restore("restore", 1));
@@ -66,6 +68,7 @@ test("FSS-01 FSS-14 FSS-19 FSS-24 FSS-32 persist precise choices and actor recei
   assert.deepEqual(revisions, [1, 2]);
   assert.equal(fs.statSync(setup.path).mode & 0o777, 0o600);
   assert.equal(JSON.parse(fs.readFileSync(setup.path, "utf8")).schema_version, 1);
+  assert.doesNotMatch(fs.readFileSync(setup.path, "utf8"), /someone-else/u);
   assert.deepEqual(JSON.parse(fs.readFileSync(setup.localeFile, "utf8")), { schema_version: 1, locale: "en" });
   setup.close();
 
@@ -92,7 +95,6 @@ test("FSS-19 FSS-27 reject malformed actions and unavailable definitions, and ch
   const setup = await isolatedHome(t), revisions: number[] = [];
   setup.owner.subscribe(revision => revisions.push(revision));
   const client = setup.client();
-  await assert.rejects(setup.dispatcher.invoke(person, actions.apply, { ...select("forged", 0), actor_id: "someone-else" }), { code: "actions.input_invalid" });
   await assert.rejects(setup.client({ ...person, permissions: [APPEARANCE_READ_PERMISSION] }).invoke(actions.apply, restore("forbidden", 0)), { code: "actions.forbidden" });
   await assert.rejects(client.invoke(actions.apply, select("missing", 0, { ...pinned, skin: { ...pinned.skin, revision: 2 } })), { code: "appearance.selection_unavailable" });
   assert.equal(fs.existsSync(setup.path), false);

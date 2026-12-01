@@ -12,7 +12,7 @@ export function materialsProbe(name = "materialsprobe", options: { permissions?:
       title: suffix, description: "材料服务的真实探针动作", scope: "home", kind: "operation", subject_kinds: [],
       audiences: ["user", "agent", "workflow", "mcp", "plugin"],
       permissions: needed.filter(permission => permissions.includes(permission)),
-      ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object", additionalProperties: false },
+      ...(concurrent ? { scheduling: "concurrent" as const } : {}), input_schema: { type: "object" },
     },
   });
   const read = action("read", options.readPermissions ?? ["materials:read"]), source = action("source", ["materials:fetch"]), serial = action("serial", ["materials:read"], false), plain = action("plain", []);

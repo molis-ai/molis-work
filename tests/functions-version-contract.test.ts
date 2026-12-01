@@ -53,13 +53,15 @@ test("AIC-01: without expected_updated_at an AI caller is told to send the versi
   assert.equal(trials(), 0);
 });
 
-test("AIC-02: null, an empty string and the old field name are refused for every caller, and nothing changes", async t => {
+test("AIC-02: null and an empty string are refused for every caller; the old field name alone counts as no version; nothing changes", async t => {
   const { rules, invoke, draft, trials } = await fixture(t, "invalid");
   const record = draft(), before = rules.get(record.id);
   for (const [action, input] of sixActions(record)) for (const audience of [...AI, "user"] as const) {
-    for (const bad of [{ expected_updated_at: null }, { expected_updated_at: "" }, { expected_updated_at: record.updated_at, updated_at: record.updated_at }])
+    for (const bad of [{ expected_updated_at: null }, { expected_updated_at: "" }])
       await assert.rejects(invoke(action, { ...input, ...bad }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience} ${JSON.stringify(bad)}`);
-    await assert.rejects(invoke(action, { ...input, updated_at: record.updated_at }, audience), { code: "actions.input_invalid" }, `${action.capability_id} ${audience} old field`);
+    // W1-b: the old name is not in the contract, so it is dropped and the call is one that sent no version (AIC-01).
+    await assert.rejects(invoke(action, { ...input, updated_at: record.updated_at }, audience),
+      { code: audience === "user" ? "actions.input_invalid" : "actions.version_required" }, `${action.capability_id} ${audience} old field`);
     assert.deepEqual(rules.get(record.id), before, action.capability_id);
   }
   assert.equal(trials(), 0);

@@ -43,9 +43,10 @@ test("工作区能力只回答本运行时那个项目，答案里没有可写�
     const added = own.directories.find(row => row.roles.includes("input"));
     assert.equal(added?.canonical_path, await realpath(folder));
     assert.equal(added?.realpath_verified, true);
-    // 能力不收 project id 参数，所以插件没法问别的项目：B 读不到 A 的文件夹，带 project id 的输入被拒，冒充 B 的调用在 A 这里被拒
+    // 能力不收 project id 参数，所以插件没法问别的项目：B 读不到 A 的文件夹，输入里写的 project id 在处理前就被丢掉（读到的仍是 A 自己的），冒充 B 的调用在 A 这里被拒
     assert.equal((await item.read(item.b)).directories.some(row => row.canonical_path === added?.canonical_path), false);
-    await assert.rejects(item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.get, { project_id: item.b.project_id }), { code: "actions.input_invalid" });
+    assert.deepEqual(await item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.get, { project_id: item.b.project_id } as never),
+      await item.client(item.a).invoke(item.person(item.a), projectDirectoryActions.get, {}));
     await assert.rejects(item.client(item.a).invoke(item.person(item.b), projectDirectoryActions.get, {}),
       (error: { code?: string }) => ["actions.scope_mismatch", "actions.owner_mismatch"].includes(error.code ?? ""));
     // 只有已核过的路径和角色，没有句柄、没有写入面

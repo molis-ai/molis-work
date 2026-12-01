@@ -15,7 +15,7 @@ function view(scope: "home" | "project" = "project", version = 1, provider = "un
   return { capability_id: `unknown.${scope}.write`, version, operation: "command", provider: { provider_id: provider, title: "Unknown", kind: "plugin" },
     availability: { available: false, code: "actions.forbidden", reason: "Not authorized" },
     action: { title: "Write", description: "Write a value", kind: "operation", scope, audiences: ["mcp"], permissions: ["unknown:write"], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" } } };
+      input_schema: { type: "object" }, output_schema: { type: "integer" } } };
 }
 
 test("persisted grants keep concurrent management updates; duplicates and other versions fail closed", async t => {
@@ -160,7 +160,7 @@ test("Host inspection exposes metadata without execution rights; exact scope and
   // A Host action of the same project holds its queue, so the MCP call below waits behind it.
   const blocking: ActionDefinition<Record<string, never>, null> = { capability_id: "fixture.block", version: 1, operation: "command",
     action: { title: "Block", description: "Hold the project's queue", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "null" } } };
+      input_schema: { type: "object" }, output_schema: { type: "null" } } };
   host.registerAction(blocking, async () => { entered.resolve(); await release.promise; return null; });
   const first = host.client(reference).invoke(blocking, {}); await entered.promise;
   const mutable = { ...authorized, allowed_actions: [...authorized.allowed_actions!] };

@@ -230,8 +230,8 @@ const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
 const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "io.molis.work.pages" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
-  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { text: { type: "string" } } },
+  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 
 /** The Assistant on the Host as it runs: what a page's card becomes once placed, or the Host's refusal. */
 async function assistantHost(t: { after(fn: () => unknown): void }) {

@@ -89,6 +89,23 @@ test("D26: a suggestion becomes a card only for an action offered now, with a va
   await assert.rejects(k.draft({ todo_item_id: "t1", title: "x" }), refused("revoked"));
 });
 
+test("W1-b review 7: a card shows and runs the input as the action will get it, never a field the action does not declare", async () => {
+  const k = keeper();
+  // The keeper's check answers what dispatch hands on, the way the Host's does (assertActionInput): here without `colour`.
+  const drop = ({ colour: _colour, ...kept }: Record<string, unknown>) => kept;
+  const ports = { ...k.ports, check: (_view: ActionView, input: unknown) => drop(input as Record<string, unknown>) };
+  const card = await draftActionCard("card-kept", { title: "改成明天", summary: "把「写周报」改到明天", reference, input: { todo_item_id: "t1", title: "写周报", colour: "red" }, editable: ["due"] },
+    [view()], ports);
+  assert.deepEqual(card.input, { todo_item_id: "t1", title: "写周报" }, "the card holds no field the action would not get");
+  k.cards.set(card.card_id, card);
+  const authority = await k.ports.authority();
+  const run = await runActionCard({ ...card, input: { ...card.input as object, colour: "blue" } }, { revision: 1, values: {} },
+    { ...k.ports, authority: async () => ({ ...authority, check: (_view, input) => drop(input as Record<string, unknown>) }) });
+  assert.equal(run.status, "done");
+  assert.deepEqual(k.invoked, [{ todo_item_id: "t1", title: "写周报" }], "it runs what was checked");
+  assert.deepEqual(run.input, { todo_item_id: "t1", title: "写周报" });
+});
+
 test("D26 / D27: a card runs once, exactly as shown at its revision, with only the fields it lets the person change", async () => {
   const k = keeper();
   const card = await k.draft({ todo_item_id: "t1", title: "写周报", due: "2026-10-16" });

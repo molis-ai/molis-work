@@ -186,7 +186,7 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
   const served = await servedHome(t);
   const definition = { capability_id: "fixture.reply-language.note", version: 1, operation: "command" as const, action: {
     title: "Save note", description: "Save a note", kind: "operation" as const, scope: "home" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "object", properties: {}, additionalProperties: false } } };
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
   served.host().actionRegistry().registerProvider({ provider: { provider_id: "fixture.reply-language", kind: "plugin", title: "Fixture" }, definitions: [definition], handlers: [{ ...definition, async handle() { return {}; } }] });
   const workId = await served.send("en", "first question");
   await served.finished(workId, "en");

@@ -26,7 +26,7 @@ function objectSchema(schema: ActionSchema | undefined): boolean { return schema
 function envelope(schema: ActionSchema, field: string, action: ActionReference): Record<string, unknown> {
   return { ...(schema.$schema ? { $schema: schema.$schema } : {}), type: "object", properties: {
     [field]: { $id: `urn:molis:action:${encodeURIComponent(action.capability_id)}:${action.version}:${field}`, ...structuredClone(schema) },
-  }, required: [field], additionalProperties: false };
+  }, required: [field] };
 }
 
 export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view)): McpToolDefinition {

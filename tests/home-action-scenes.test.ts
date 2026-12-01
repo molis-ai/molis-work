@@ -208,7 +208,7 @@ test("BCC-07 Home judgment resolves a formally installed plugin's own subjects a
     const events = defineWorkEventsAction("unknown.notes.events", 1, [subject.kind], "笔记事项", ["notes:read"]);
     const write: ActionDefinition = { capability_id: "unknown.notes.finish", version: 1, operation: "command", action: {
       title: "完成笔记", description: "修改插件原记录", kind: "operation", scope: "project", audiences: ["user", "mcp"],
-      permissions: ["notes:write"], subject_kinds: [subject.kind], input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, marker: { type: "string" } }, required: ["id", "revision", "marker"], additionalProperties: false },
+      permissions: ["notes:write"], subject_kinds: [subject.kind], input_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "integer" }, marker: { type: "string" } }, required: ["id", "revision", "marker"] },
       output_schema: { type: "object", properties: { changed: { type: "integer" } }, required: ["changed"] } } };
     const offerQuery = defineSubjectOffersAction("unknown.notes.offers", 1, [subject.kind], "笔记动作", ["notes:read"], [
       { offer_id: "notes.finish", title: "完成笔记", action: { capability_id: write.capability_id, version: 1 } },

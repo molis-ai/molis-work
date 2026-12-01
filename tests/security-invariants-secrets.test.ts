@@ -129,8 +129,8 @@ test("S-12 a secret handed to the host once never comes back: not in an answer, 
   // keeps neither the input nor the result.
   const command = (name: string, properties: Record<string, unknown>): ActionDefinition<Record<string, unknown>, Record<string, unknown>> => ({ capability_id: `unknown.sweep.${name}`, version: 1, operation: "command", action: {
     title: `Sweep ${name}`, description: "Fixture", kind: "operation", scope: "home", audiences: ["user"], permissions: ["sweep:write"], subject_kinds: [],
-    input_schema: { type: "object", properties, required: Object.keys(properties), additionalProperties: false },
-    output_schema: { type: "object", properties: { echoed: { type: "string" } }, additionalProperties: false } } });
+    input_schema: { type: "object", properties, required: Object.keys(properties) },
+    output_schema: { type: "object", properties: { echoed: { type: "string" } } } } });
   const refused = command("save", { count: { type: "integer" } });
   const finished = command("finish", { note: { type: "string" } });
   const failing = command("fail", { note: { type: "string" } });

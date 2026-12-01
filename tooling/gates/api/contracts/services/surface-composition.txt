@@ -29,7 +29,6 @@ export declare const PROJECT_INSTALLATION: {
         };
     };
     readonly type: "object";
-    readonly additionalProperties: false;
     readonly required: readonly ["scope", "install_id", "installation_generation", "version", "manifest_digest"];
 };
 

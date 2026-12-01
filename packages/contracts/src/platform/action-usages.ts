@@ -23,9 +23,9 @@ export interface ActionUsage {
 }
 const text = { type: "string", minLength: 1, maxLength: 400 };
 export const ACTION_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: { type: "string", maxLength: 1000 }, enabled: { type: "boolean" },
-  href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$", maxLength: 1000 } }, required: ["usage_id", "title", "enabled"], additionalProperties: false };
-export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA }, required: ["action"], additionalProperties: false } as const;
-export const ACTION_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", maxItems: 500, items: ACTION_USAGE_SCHEMA } }, required: ["usages"], additionalProperties: false };
+  href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$", maxLength: 1000 } }, required: ["usage_id", "title", "enabled"] };
+export const ACTION_USAGES_INPUT_SCHEMA = { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA }, required: ["action"] } as const;
+export const ACTION_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", maxItems: 500, items: ACTION_USAGE_SCHEMA } }, required: ["usages"] };
 
 export function defineActionUsagesAction(capabilityId: string, version: number, title: string, permissions: string[], scope: "project" | "home" = "project"): ActionDefinition<ActionUsagesInput, { usages: ActionUsage[] }> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "列出本插件保存的、引用这个能力的位置；只读，不调用该能力。", kind: "query", scope, scheduling: "concurrent",

@@ -70,7 +70,8 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     // Callers, not arguments, carry project and authority.
     await assert.rejects(client.invoke({ ...caller, permissions: ["schedule:read"] }, s.createTask, { title: "x", instructions: "y", time: "09:00" }), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "other" }, s.list, {}), { code: "actions.scope_mismatch" });
-    await assert.rejects(bound.invoke(s.createTask, { title: "x", instructions: "y", time: "09:00", project_id: "other" } as never), { code: "actions.input_invalid" });
+    // W1-b: a project written into the arguments is dropped before the handler, so the call is the caller's plain one in its own project.
+    assert.deepEqual(await bound.invoke(s.list, { project_id: "other" } as never), await bound.invoke(s.list, {}));
 
     const paused = (await bound.invoke(s.setTaskEnabled, { task_id: task.task_id, enabled: false })).task;
     assert.equal(paused.enabled, false);

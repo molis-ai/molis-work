@@ -43,7 +43,7 @@ export interface PluginLocalesDeclaration {
 }
 
 const TEXT_ARG_SCHEMA: SandboxSchema = {
-  type: "object", additionalProperties: false, required: ["name", "kind"],
+  type: "object", required: ["name", "kind"],
   properties: {
     name: { type: "string", minLength: 1, maxLength: TEXT_REF_LIMITS.arg_name },
     kind: { type: "string", enum: ["text", "number", "date"] },
@@ -57,10 +57,10 @@ const TEXT_ARG_SCHEMA: SandboxSchema = {
 
 /**
  * Flat fields, because `SandboxSchema` has no union, no map and no least property count: which fields go together is checked in code.
- * `additionalProperties: false` is what refuses an output that names its own `owner`. A sandboxed plugin's action output can use it too.
+ * An output that names its own `owner` is refused where the platform binds it (`tryOwnedTextRef`). A sandboxed plugin's action output can use it too.
  */
 export const TEXT_REF_SCHEMA: SandboxSchema = {
-  type: "object", additionalProperties: false, required: [],
+  type: "object", required: [],
   properties: {
     key: { type: "string", minLength: 3, maxLength: TEXT_REF_LIMITS.key },
     args: { type: "array", maxItems: TEXT_REF_LIMITS.args, items: TEXT_ARG_SCHEMA },

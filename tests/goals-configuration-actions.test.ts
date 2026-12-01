@@ -57,8 +57,9 @@ test("relation actions preserve original receipts, direction, history, graph rul
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", idempotency_key: "cycle" }));
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "missing", idempotency_key: "missing" }), { code: "goals.not_found" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.relations, {}), { code: "actions.scope_mismatch" });
+    // An identity, project or user action named in the input is dropped before Goals sees the call: the caller's own add replays.
     for (const forged of [{ actor_id: "forged" }, { project_id: "other" }, { user_action: caller.user_action }]) {
-      await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, ...forged }), { code: "actions.input_invalid" });
+      assert.deepEqual(await actions.invoke(goalsActions.relationAdd, { ...input, ...forged } as never), { ...old, replayed: true }, JSON.stringify(forged));
     }
     assert.deepEqual(await snapshot(), before);
     const proposed = await actions.invoke(goalsActions.relationAdd, { ...input, from_goal_id: "parent", to_goal_id: "child", state: "proposed", idempotency_key: "proposed" });
@@ -121,7 +122,6 @@ test("APR-19 project rules share original history, live permissions and atomic p
     const stable = await snapshot();
     const asPlugin = await projectPluginCaller(host, ref, configurer, caller.permissions, { user_action: caller.user_action });
     await assert.rejects(page.change({ ...next, reason: "" }), { code: "actions.input_invalid" });
-    await assert.rejects(page.change({ ...next, cross_reviewers: 2 }), { code: "actions.input_invalid" });
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const claimed = audience === "plugin" ? asPlugin : { ...caller, audience };
       for (const [definition, payload] of [[goalsActions.relationAdd, { from_goal_id: "child", to_goal_id: "parent", type: "extends", reason: "Denied", idempotency_key: "denied" }],
@@ -139,7 +139,9 @@ test("APR-19 project rules share original history, live permissions and atomic p
     assert.deepEqual(await page.read(), first);
     assert.deepEqual(await snapshot(), stable);
     await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_policy"));
-    const saved = await page.change(next);
+    // A field the rule does not take is dropped before the change: the saved rule is the declared one.
+    const saved = await page.change({ ...next, cross_reviewers: 2 });
+    assert.doesNotMatch(JSON.stringify(saved), /cross_reviewers/u);
     assert.equal(saved.rules.find(rule => rule.id === original.id)?.state, "replaced");
     assert.equal(saved.rules.find(rule => rule.state === "active" && rule.scope.kind === "project_default")?.created_by, "web-user");
     assert.deepEqual(saved.rules.find(rule => rule.id === own.id), own);

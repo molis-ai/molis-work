@@ -18,10 +18,10 @@ const person = context("user", ["projects:settings"]);
 
 function serving(answer: (capabilityId: string) => unknown = () => ({})) {
   const service = new ActionService();
-  const calls: string[] = [];
+  const calls: string[] = [], seen: unknown[] = [];
   service.registerProvider({ provider: { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", kind: "system", project_id: "p" }, definitions: declared,
-    handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: () => { calls.push(definition.capability_id); return answer(definition.capability_id); } })) });
-  return { service, calls };
+    handlers: declared.map(definition => ({ capability_id: definition.capability_id, version: definition.version, handle: (_caller: unknown, input: unknown) => { calls.push(definition.capability_id); seen.push(input); return answer(definition.capability_id); } })) });
+  return { service, calls, seen };
 }
 const reference = (definition: unknown) => { const { capability_id, version } = definition as ActionDefinition; return { capability_id, version }; };
 const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
@@ -38,9 +38,6 @@ const malformed: ReadonlyArray<readonly [string, unknown]> = [
   ["an array", [currentFile]],
   ["no subject", { pin: currentFile.pin }],
   ["no pin", { subject: currentFile.subject }],
-  ["a claimed owner", { ...currentFile, owner: { kind: "plugin", id: "someone-else" } }],
-  ["a claimed project", { ...currentFile, project_id: "other" }],
-  ["a claimed plugin inside the subject", { ...currentFile, subject: { ...currentFile.subject, plugin_id: "someone-else" } }],
   ["an empty subject id", { ...currentFile, subject: { kind: "artifact", id: "" } }],
   ["a subject id over the limit", { ...currentFile, subject: { kind: "artifact", id: "x".repeat(MATERIAL_REF_LIMITS.subject_id + 1) } }],
   ["an unknown pin mode", { ...currentFile, pin: { mode: "latest", read_revision: "sha:1" } }],
@@ -49,12 +46,19 @@ const malformed: ReadonlyArray<readonly [string, unknown]> = [
   ["a fixed pin carrying a revision", { ...fixedArtifact, pin: { ...fixedArtifact.pin, read_revision: "sha:1" } }],
   ["a fixed pin without a version", { ...fixedArtifact, pin: { mode: "fixed" } }],
   ["a snapshot pin with version zero", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 0 } } }],
-  ["a version with an extra field", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 1, title: "x" } } }],
   ["an empty range", { ...selection, range: {} }],
   ["a range with an unknown key", { ...selection, range: { offset: 1 } }],
   ["an anchor over the limit", { ...selection, range: { anchor: "x".repeat(MATERIAL_REF_LIMITS.anchor + 1) } }],
   ["a line that is not 1-based", { ...selection, range: { line: 0 } }],
   ["a fractional page", { ...selection, range: { page: 1.5 } }],
+];
+
+/** A field the reference does not declare: the SDK still refuses it, and the action service drops it before the provider (batch 113 W1-b). */
+const undeclared: ReadonlyArray<readonly [string, unknown, MaterialRef]> = [
+  ["a claimed owner", { ...currentFile, owner: { kind: "plugin", id: "someone-else" } }, currentFile],
+  ["a claimed project", { ...currentFile, project_id: "other" }, currentFile],
+  ["a claimed plugin inside the subject", { ...currentFile, subject: { ...currentFile.subject, plugin_id: "someone-else" } }, currentFile],
+  ["a version with an extra field", { ...selection, pin: { mode: "snapshot", version: { artifact_id: "p9", version: 1, title: "x" } } }, selection],
 ];
 
 test("SSC-01: a local file, an imported file and a plugin object share one reference, and the three pins are told apart", async () => {
@@ -72,6 +76,15 @@ test("SSC-01: assertMaterialRef and the action's schema refuse the same malforme
     await assert.rejects(service.invoke(person, reference(materialRecentActions.record), { refs: [value] }), invalid, `schema accepted ${what}`);
   }
   assert.deepEqual(calls, []);
+});
+
+test("SSC-01: a field a reference does not declare never reaches the provider", async () => {
+  for (const [what, value, clean] of undeclared) {
+    assert.throws(() => assertMaterialRef(value), invalid, `SDK accepted ${what}`);
+    const { service, seen } = serving();
+    await service.invoke(person, reference(materialRecentActions.record), { refs: [value] });
+    assert.deepEqual(seen, [{ refs: [clean] }], what);
+  }
 });
 
 test("SSC-01: a workspace file id has to name a path inside its folder, which the SDK refuses and the JSON shape cannot see", () => {
@@ -145,7 +158,6 @@ test("SSC-30: materials.origins takes 1 to 20 references or subjects and answers
   await assert.rejects(ask(person, []), invalid);
   await assert.rejects(ask(person, Array.from({ length: MATERIAL_ORIGINS_MAX + 1 }, () => ({ ref: currentFile }))), invalid, "21 is one too many");
   await assert.rejects(ask(person, [{ ref: currentFile, subject: currentFile.subject }]), invalid, "a reference or a subject, not both");
-  await assert.rejects(ask(person, [{ subject: { ...currentFile.subject, plugin_id: "x" } }]), invalid);
   for (const audience of ["agent", "mcp", "workflow"] as const) await assert.rejects(ask(context(audience), [{ ref: currentFile }]), code("actions.forbidden"), audience);
   assert.deepEqual(calls, []);
   assert.deepEqual(await ask(context("plugin"), [{ ref: currentFile }]), { items: [{ origin: null }] });
@@ -233,7 +245,6 @@ for (const [name, definition, extra] of [
     await assert.rejects(send({}), invalid);
     await assert.rejects(send({ workspace_id: "w", workspace_path: "/w" }), invalid);
     await assert.rejects(send({ workspace_id: "w", default_output: true }), invalid);
-    await assert.rejects(send({ workspace_id: "w", project_id: "other" }), invalid);
     assert.equal(calls.length, 3);
   });
 }
@@ -244,13 +255,14 @@ test("SSC-26: map_source says which source it maps", async () => {
   assert.deepEqual(calls, []);
 });
 
-test("trusted identity does not come from input: the project, the actor and the confirmation are refused as fields", async () => {
-  const { service, calls } = serving();
-  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.get), { project_id: "other" }), invalid);
-  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.addInput), { workspace_path: "/w", expected_revision: "r", user_confirmed: true }), invalid);
-  await assert.rejects(service.invoke(person, reference(materialRecentActions.read), { actor_id: "someone-else" }), invalid);
-  await assert.rejects(service.invoke(person, reference(materialRecentActions.record), { refs: [currentFile], actor_id: "someone-else" }), invalid);
-  assert.deepEqual(calls, []);
+test("trusted identity does not come from input: the project, the actor and the confirmation never reach the provider", async () => {
+  const { service, seen } = serving(() => { throw new ActionError("test.reached", "reached"); });
+  const reached = code("test.reached");
+  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.get), { project_id: "other" }), reached);
+  await assert.rejects(service.invoke(person, reference(projectDirectoryActions.addInput), { workspace_path: "/w", expected_revision: "r", user_confirmed: true }), reached);
+  await assert.rejects(service.invoke(person, reference(materialRecentActions.read), { actor_id: "someone-else" }), reached);
+  await assert.rejects(service.invoke(person, reference(materialRecentActions.record), { refs: [currentFile], actor_id: "someone-else" }), reached);
+  assert.deepEqual(seen, [{}, { workspace_path: "/w", expected_revision: "r" }, {}, { refs: [currentFile] }]);
 });
 
 test("SSC-03: a directory has at least one role, none repeated, and a known state", async () => {
@@ -262,27 +274,22 @@ test("SSC-03: a directory has at least one role, none repeated, and a known stat
   await assert.rejects(answer([{ ...directory, roles: ["reference"], state: "ok" }]));
   await assert.rejects(answer([{ ...directory, roles: ["output"], state: "gone" }]));
   await assert.rejects(answer([{ ...directory, roles: ["output"], state: "revoked" }]), code("actions.output_invalid"), "a revoked folder is a refusal when it is used, not a state of the directory");
-  await assert.rejects(answer([{ ...directory, roles: ["output"], state: "ok", is_default: true }]));
 });
 
-test("SSC-26: the answer always lists the source links, and a link holds two ids and no path", async () => {
+test("SSC-26: the answer always lists the source links, and a link holds two ids", async () => {
   const links = (source_links: unknown) => serving(() => ({ ...noDirectories, source_links })).service.invoke(person, reference(projectDirectoryActions.get), {});
   await links([{ source_workspace_id: "s", workspace_id: "w" }]);
   await assert.rejects(links(undefined));
   await assert.rejects(links([{ source_workspace_id: "s" }]));
-  await assert.rejects(links([{ source_workspace_id: "s", workspace_id: "w", canonical_path: "/w" }]));
 });
 
-test("SSC-12: one record call takes 1 to 10 references, and its answer cannot say which were kept", async () => {
+test("SSC-12: one record call takes 1 to 10 references", async () => {
   const { service, calls } = serving();
   const record = (refs: unknown[]) => service.invoke(person, reference(materialRecentActions.record), { refs });
   await assert.rejects(record([]), invalid);
   await assert.rejects(record(Array.from({ length: MATERIAL_RECENT_RECORD_MAX + 1 }, () => currentFile)), invalid);
   assert.deepEqual(calls, []);
   assert.deepEqual(await record(Array.from({ length: MATERIAL_RECENT_RECORD_MAX }, () => currentFile)), {});
-  // A provider that tried to report a count would hand a caller a probe for objects it cannot read.
-  const counting = serving(() => ({ recorded: 1 })).service;
-  await assert.rejects(counting.invoke(person, reference(materialRecentActions.record), { refs: [currentFile] }));
 });
 
 test("SSC-12, SSC-25: recent materials come back with an origin read just now, at most 20 of them", async () => {

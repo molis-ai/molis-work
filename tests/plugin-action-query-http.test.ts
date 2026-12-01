@@ -25,7 +25,9 @@ test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls
   const page = await client.invoke(caller, pagesActions.create, { title: "HTTP material", markdown: "Trusted HTTP query" }) as { document: { id: string } };
   const prefix = `/projects/${project.project_id}/api/plugins/${probe.id}`;
   const response = await request(s, `${prefix}/read`, { item_id: page.document.id });
-  assert.equal(response.status, 200, await response.clone().text()); assert.match(await response.text(), /Trusted HTTP query/);
+  assert.equal(response.status, 200, await response.clone().text());
+  const plainText = await response.text();
+  assert.match(plainText, /Trusted HTTP query/);
   assert.equal(probe.seen.at(-1)!.actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(probe.seen.at(-1)!.audience, "user");
   assert.equal(probe.action.action.required_actions, undefined);
   for (const reference of [pagesContentActions.read, pagesActions.get]) assert.ok(probe.seen.at(-1)!.allowed_actions?.some(item => item.capability_id === reference.capability_id && item.version === reference.version), "the real Host caller supplies both Pages references");
@@ -33,8 +35,12 @@ test("AQD-04 real catalog project HTTP retains caller for Pages; copied controls
     const rejected = await request(s, `${prefix}/${route}`, { item_id: page.document.id });
     assert.notEqual(rejected.status, 200, await rejected.clone().text());
   }
+  // W1-b: a project or caller in the body is dropped before the handler, so the read is the plain one under the Host's own caller.
   const forged = await request(s, `${prefix}/read`, { item_id: page.document.id, project_id: "other", caller: { permissions: ["pages:read"] } });
-  assert.notEqual(forged.status, 200);
+  assert.equal(forged.status, 200, await forged.clone().text());
+  assert.equal(await forged.text(), plainText);
+  assert.equal(probe.seen.at(-1)!.actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(probe.seen.at(-1)!.project_id, project.project_id);
+  assert.notDeepEqual(probe.seen.at(-1)!.permissions, ["pages:read"]);
 });
 
 test("AQD-04 standalone database root does not manufacture a catalog Runtime plugin entry", async t => {

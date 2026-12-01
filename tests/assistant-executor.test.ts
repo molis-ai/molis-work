@@ -84,7 +84,7 @@ test("W2-18-FOLLOWUP-DELETE-04 the person's bound client, carrying the follow-up
   const actions = new ActionService(undefined, { beforeEffect: async () => { entered.resolve(); await release.promise; } });
   const definition: ActionDefinition = { capability_id: "fixture.agent.start", version: 1, operation: "command", action: {
     title: "Start", description: "Start a round", kind: "operation", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
-    subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false } } };
+    subject_kinds: [], input_schema: { type: "object", properties: {} } } };
   let current = true, writes = 0;
   actions.registerProvider({ provider: { provider_id: "fixture.agent", kind: "plugin", title: "Fixture" }, definitions: [definition],
     handlers: [{ ...definition, async handle(context) { await context.beforeEffect(); writes++; return {}; } }] });

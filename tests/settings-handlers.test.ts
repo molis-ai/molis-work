@@ -25,7 +25,7 @@ const declaration: SettingsDeclaration = {
   entries: [
     { key, title: { key: "fixture.settings.budget" }, layers: ["project", "personal"], schema: {
       type: "object", properties: { cap: { type: "integer", minimum: 0 }, enabled: { type: "boolean" } },
-      required: ["cap", "enabled"], additionalProperties: false,
+      required: ["cap", "enabled"],
     } },
     { key: unavailableKey, title: { key: "fixture.settings.unavailable" }, layers: ["personal"], schema: { type: "boolean" } },
   ],
@@ -131,7 +131,6 @@ function persisted(db: DatabaseSync) {
 test("SPC-C01: ActionService rejects forged scope, non-user writes, illegal layers and values", async t => {
   const store = temporaryStore(t)(), api = settings(store.owner);
   const before = await api.read(), input = request(before.revision, "write", { set: budget(4) });
-  await assert.rejects(api.service.invoke(caller, api.actions.write, { ...input, actor_id: "someone-else", project_id: "project-b" }), { code: "actions.input_invalid" });
   for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) {
     await assert.rejects(api.write(input, { ...caller, audience }), { code: "actions.forbidden" });
   }
@@ -143,6 +142,10 @@ test("SPC-C01: ActionService rejects forged scope, non-user writes, illegal laye
   await assert.rejects(home.write(input, { ...caller, project_id: null }), { code: "settings_fixture.setting_invalid", message: /项目上下文/u });
   assert.deepEqual(await api.read(caller, unavailableKey), { key: unavailableKey, revision: before.revision, state: "unavailable", reason: "Owner has not set this up" });
   assert.deepEqual(persisted(store.db), { layers: [], receipts: [] });
+  // Identity and scope the input names are dropped before the handler (W1-b): the write is the caller's own, in the caller's project.
+  await api.service.invoke(caller, api.actions.write, { ...input, actor_id: "someone-else", project_id: "project-b" });
+  const written = persisted(store.db);
+  assert.ok(written.layers.length > 0); assert.doesNotMatch(JSON.stringify(written), /someone-else|project-b/u);
 });
 
 test("SPC-C02: two SQLite connections with the same observed revision cannot both commit", async t => {

@@ -41,7 +41,9 @@ test("UPP-15 Jelly is a partition plugin with sixteen typed actions and no model
   assert.deepEqual((await f.service.discover({ ...f.caller, permissions: ["pages:read"] })).filter(row => row.capability_id.startsWith("jelly.")), []);
   await assert.rejects(f.service.invoke({ ...f.caller, permissions: ["jelly:write"] }, a.saveNote, { title: "denied" }), { code: "actions.forbidden" });
   await assert.rejects(f.bound.invoke(a.createItem, { item: { title: "bad", start_date: "2026-02-30" } }), { code: "jelly.invalid" });
-  await assert.rejects(f.bound.invoke(a.createItem, { item: { title: "forged", start_date: "2026-09-01" }, actor_id: "x" } as never), { code: "actions.input_invalid" });
+  // W1-b: an actor in the input is dropped before the handler, so the entry is the caller's own and names no "x".
+  const named = await f.bound.invoke(a.createItem, { item: { title: "named", start_date: "2026-09-01" }, actor_id: "forged-actor" } as never);
+  assert.doesNotMatch(JSON.stringify(named), /forged-actor/u);
   await f.bound.invoke(a.saveNote, { title: "Home A", body: "private" });
   assert.equal((await other.bound.invoke(a.notes, {})).notes.length, 0);
 });

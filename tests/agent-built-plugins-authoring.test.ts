@@ -36,13 +36,13 @@ test('the designer prompt example is itself a valid design once the host expands
 
 test('type shorthand expands into strict schemas', () => {
   assert.deepEqual(expandType({ title: 'string(1..100) 书名', 'rating?': 'integer(1..5)', status: '未读|在读|已读', tags: 'string[]' }, 't'), {
-    type: 'object', required: ['title', 'status', 'tags'], additionalProperties: false, properties: {
+    type: 'object', required: ['title', 'status', 'tags'], properties: {
       title: { type: 'string', minLength: 1, maxLength: 100, description: '书名' }, rating: { type: 'integer', minimum: 1, maximum: 5 },
       status: { type: 'string', enum: ['未读', '在读', '已读'] }, tags: { type: 'array', items: { type: 'string' } } } });
-  assert.deepEqual(expandType([{ id: 'string' }], 't'), { type: 'array', items: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } });
+  assert.deepEqual(expandType([{ id: 'string' }], 't'), { type: 'array', items: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } });
   const dropped: string[] = [];
   assert.deepEqual(expandType({ type: 'object', properties: { text: { type: 'string', minLength: 1, default: '' } }, required: ['text'] }, 'input', dropped),
-    { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'], additionalProperties: false }, 'a real JSON Schema is closed and cleaned');
+    { type: 'object', properties: { text: { type: 'string', minLength: 1 } }, required: ['text'] }, 'a real JSON Schema is closed and cleaned');
   assert.deepEqual(dropped, ['input.text 的 default']);
   assert.throws(() => expandType({ 书名: 'string' }, 't'), /英文字母开头/);
   assert.throws(() => expandType('text(1..2)x', 't'), /无法识别/);
@@ -337,7 +337,7 @@ test('a case must choose a record before pressing a button that lives on records
 test('RAC-2928 a wrapped collection requires an explicit array projection without changing its output contract', () => {
   const output = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
     id: { type: 'string', minLength: 1 }, text: { type: 'string' }, created_at: { type: 'string', format: 'date-time' },
-  }, required: ['id', 'text', 'created_at'], additionalProperties: false } } }, required: ['items'], additionalProperties: false };
+  }, required: ['id', 'text', 'created_at'] } } }, required: ['items'] };
   const design = (read: unknown) => ({ operations: [
     { id: 'items.list', kind: 'query', input: {}, output, effects: { storage: ['read'] }, examples: [{ input: {}, output: { items: [] } }] },
   ], pages: [{ id: 'home', parts: [{ id: 'items-result', intent: 'collection', purpose: '清单',
@@ -386,10 +386,10 @@ test('RAC-2929 a list-type part over a query that returns one scalar summary kee
   assert.match(dropped.join(), /改用正文显示/);
   assert.deepEqual(valid.contract.operations[0]!.output, { type: 'object', properties: {
     cups: { type: 'integer', description: '今天喝了几杯' },
-  }, required: ['cups'], additionalProperties: false });
+  }, required: ['cups'] });
   assert.deepEqual(valid.contract.operations[1]!.output, { type: 'object', properties: {
     cups: { type: 'integer' },
-  }, required: ['cups'], additionalProperties: false });
+  }, required: ['cups'] });
 });
 
 test('real designer slips are normalized once, in the open: choices, optional marks, misplaced cases, display words and a closing bracket', () => {

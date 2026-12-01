@@ -459,7 +459,8 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
       let started: SharedRefresh<string> | undefined;
       try {
         control.signal.throwIfAborted(); await control.beforeEffect(); control.current();
-        const config = configured(home, id);
+        // The configuration and the authorization the refresh holds to are read together, before the first wait (S-95).
+        const config = configured(home, id), authorization = connectionAuthorization(home, id);
         const owner = await owners(config.serviceId, config.grant);
         const method = boundMethod(config, owner);
         const secrets = connectorProtocolSecrets(home, id);
@@ -471,7 +472,6 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
           return;
         }
         if (!secrets.get("oauth")) throw new ApiOAuthError("访问令牌已失效，请重新授权此连接");
-        const authorization = connectionAuthorization(home, id);
         started = startSharedRefresh(control, refresh => renewed(home, id, { config, owner: owner!, method, authorization }, refresh, { fetchImpl, network }, owners));
         refreshes.set(key, started);
         releasePending(started);

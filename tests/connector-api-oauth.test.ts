@@ -9,7 +9,7 @@ import test from "node:test";
 import { createServer } from "node:http";
 import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext, assertHeldOAuthDeclared } from "../apps/local-host/dist/connector-api-oauth.js";
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connector-access.js";
-import { oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
+import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
 import { createPluginConnectionsPort, readConnectorAccount, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -300,14 +300,15 @@ test("BM-1117 C-09 an account read refuses its answer when the connection was re
         store.replaceToken(connection.connection_id, "another-private-token");
       });
       release();
-      await assert.rejects(pending, /连接已改变/u, "the guard stops the read once its answer is back");
+      // Inside a connector request the change also aborts the request (connector-lifecycle); the guard alone is shown in the next test.
+      await assert.rejects(pending, /连接已改变/u);
       assert.equal(answered, 1, "the request that was out came back and its answer was not used");
       assert.equal(withConnectorConnections(directory, store => store.resolveToken(connection.connection_id, "asana")), "another-private-token");
     } finally { globalThis.fetch = originalFetch; release?.(); rmSync(directory, { recursive: true, force: true }); }
   });
 });
 
-test("BM-1117 the account guard lets a rename and a disable and enable pass, and stops at a new authorization", () => {
+test("BM-1117 the account guard lets a rename and a disable and enable pass, and stops at a new authorization", async () => {
   const directory = home();
   try {
     const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
@@ -318,6 +319,12 @@ test("BM-1117 the account guard lets a rename and a disable and enable pass, and
     guard();
     withConnectorConnections(directory, store => store.replaceToken(connection.connection_id, "another-private-token"));
     assert.throws(guard, /重新授权或断开/u);
+    // A reader that holds the account control outside a connector request (no abort on change) is stopped by the guard alone, at its next
+    // check and before its next effect, once the connection was disconnected and connected again.
+    const control = connectorAccountControl(directory, connection.connection_id);
+    withConnectorConnections(directory, store => { store.disconnect(connection.connection_id); store.replaceToken(connection.connection_id, "third-private-token"); });
+    assert.throws(() => control.current(), /重新授权或断开/u);
+    await assert.rejects(control.beforeEffect(), /重新授权或断开/u);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { hostCompleteText, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueInferenceError, windowOutputCeiling, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -79,6 +79,27 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
   assert.equal(calls, 0);
   assert.equal(await complete("original material"), "result");
   assert.equal(calls, 1);
+});
+
+test("SUP-06 a request sized by the model window and waiting until cancelled: no Host clock, the reply sized from the window, the person's signal ends it", async () => {
+  const seen: { max_output_tokens: number; timeout_ms: number; signal?: AbortSignal }[] = [];
+  let release: (() => void) | undefined;
+  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async input => {
+    seen.push({ max_output_tokens: input.max_output_tokens, timeout_ms: input.timeout_ms, ...(input.signal ? { signal: input.signal } : {}) });
+    if (input.prompt === "wait") await new Promise<void>(resolve => { release = resolve; });
+    return "ok";
+  }) })!;
+  assert.equal(await complete("sized", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window" }), "ok");
+  // An environment model states no window: the runtime's default window (120,000) gives half of it; the timer's own longest wait stands in for no clock.
+  assert.deepEqual([seen[0]!.max_output_tokens, seen[0]!.timeout_ms], [windowOutputCeiling(undefined), 2_147_483_647]);
+  assert.deepEqual([windowOutputCeiling(undefined), windowOutputCeiling(200_000), windowOutputCeiling(1_000)], [60_000, 100_000, 1_024]);
+  const person = new AbortController();
+  const pending = complete("wait", { timeoutMs: "until-cancelled", maxOutputTokens: "model-window", signal: person.signal });
+  while (!release) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(seen[1]!.signal?.aborted, false, "nothing but the person ends the wait");
+  person.abort(new Error("moved on"));
+  await assert.rejects(pending, /moved on/);
+  release();
 });
 
 // A prompt is counted in characters, like a schema's maxLength: 180_000 characters of text, the longest instruction a person can save and Pages' command line fit.

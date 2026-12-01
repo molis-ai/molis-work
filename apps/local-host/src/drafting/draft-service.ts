@@ -14,7 +14,8 @@ import { fillableFields, materialValue, requiredFields, type Fillable } from "./
  */
 
 export interface DraftModel {
-  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">> & Pick<HostTextRequestOptions, "signal">):
+  (prompt: string, options: Required<Pick<HostTextRequestOptions, "system" | "structured">> & { readonly timeoutMs: "until-cancelled"; readonly maxOutputTokens: "model-window" }
+    & Pick<HostTextRequestOptions, "signal">):
   Promise<{ readonly structured?: unknown; readonly configuredModel?: string }>;
 }
 
@@ -79,9 +80,9 @@ async function fillByModel(input: DraftInput, fields: Fillable, ports: DraftPort
   const { data, notes } = draftData(input.target, input.material, ports.today(), ports.screen);
   let returned: unknown, model: string | undefined;
   try {
-    // No drafting clock and no drafting cap on the reply (SUP-06): the wait ends when the model answers or the person moves on
-    // (the signal), within the same Host model call every other text request makes.
-    const result = await ports.generate(data, { system: ports.instruction(),
+    // No drafting clock and no drafting number on the reply (SUP-06): the wait ends when the model answers or the person moves on
+    // (the signal), and the reply may be as long as the selected model's window allows.
+    const result = await ports.generate(data, { system: ports.instruction(), timeoutMs: "until-cancelled", maxOutputTokens: "model-window",
       structured: { mode: "local", name: "intake_draft", schema: fields.request as never }, ...(signal ? { signal } : {}) });
     returned = result.structured; model = result.configuredModel;
   } catch (error) {

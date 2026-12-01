@@ -132,6 +132,7 @@ test("Q03: a model fills the text and date fields, in the destination's own sche
   assert.equal(calls.length, 1, "one request, no Agent round");
   const sent = calls[0]!;
   assert.equal(sent.options.system, "DRAFT-INSTRUCTION", "the registered instruction is the system text");
+  assert.deepEqual([sent.options.timeoutMs, sent.options.maxOutputTokens], ["until-cancelled", "model-window"], "SUP-06: no drafting clock, the reply sized by the model's window");
   const structured = JSON.parse(JSON.stringify(sent.options.structured)) as { mode: string; schema: { properties: object } };
   assert.equal(structured.mode, "local");
   assert.deepEqual(Object.keys(structured.schema.properties), ["title", "notes", "due_date"]);

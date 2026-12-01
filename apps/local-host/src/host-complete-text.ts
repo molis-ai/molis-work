@@ -3,7 +3,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { prologueProtocolFor, promptIncludesCache, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { prologueProtocolFor, promptIncludesCache, windowOutputCeiling, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES_NOTE, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -22,8 +22,10 @@ export interface HostTextRequestOptions {
   onProgress?(event: PrologueTextProgress): void;
   /** The terminal Prologue receipt, when obtained. No prompt or reply crosses this callback. */
   onReceipt?(receipt: HostTextReceipt): void;
-  timeoutMs?: number;
-  maxOutputTokens?: number;
+  /** Milliseconds, or `"until-cancelled"`: no clock of this call's own, so the wait ends with the reply or with `signal` (SUP-06). */
+  timeoutMs?: number | "until-cancelled";
+  /** Tokens, or `"model-window"`: sized from the selected model's context window (`windowOutputCeiling`), not by a number of the caller's. */
+  maxOutputTokens?: number | "model-window";
 }
 export type HostCompleteText = (prompt: string, options?: HostTextRequestOptions) => Promise<string>;
 export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: string; prompt_includes_cache: boolean }>;
@@ -34,7 +36,7 @@ export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptio
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
-interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode }
+interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number }
 const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
 
 // No text model yet: what is missing and where the person adds one, by the name the settings page shows (settings-sections.ts).
@@ -104,7 +106,8 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
           const sent = withUnmarkedImagesNote(request, before.model.vision);
-          const config = { ...before.provider, model_id: before.model.model_id };
+          const config = { ...before.provider, model_id: before.model.model_id,
+            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }) };
           const apiKey = runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim();
           if (!apiKey) throw unavailable();
           if (JSON.stringify(current()) !== JSON.stringify(before)) throw unavailable();
@@ -210,18 +213,27 @@ function promptTooLong(prompt: string): boolean {
   return [...prompt].length > PROMPT_MAX_CHARS;
 }
 
+/** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
+const TIMER_MAX_MS = 2_147_483_647;
+
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
   changed?: () => boolean): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal, beforeDispatch } = request;
   const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
-  const timeoutMs = request.timeoutMs ?? 120_000, maxOutputTokens = request.maxOutputTokens ?? 5000;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647 || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
+  // "until-cancelled" sets no Host clock. Prologue's text inference still takes a positive `timeout_ms`, so it is given the longest a
+  // JavaScript timer can wait (the 32-bit clamp, about 24.8 days): in practice only the person's signal ends the wait.
+  const asked = { timeout: request.timeoutMs, output: request.maxOutputTokens };
+  const untilCancelled = asked.timeout === "until-cancelled";
+  const timeoutMs: number = asked.timeout === "until-cancelled" ? TIMER_MAX_MS : asked.timeout ?? 120_000;
+  const maxOutputTokens: number = asked.output === "model-window" ? windowOutputCeiling(config.context_tokens) : asked.output ?? 5000;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > TIMER_MAX_MS || !Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0) throw new Error("模型调用限制无效");
   if (request.system !== undefined && request.system.length > 64_000) throw new Error("模型指令过长");
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false;
-  const boundedSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  const boundedSignal = untilCancelled ? signal ?? new AbortController().signal
+    : signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
   let authorityFailure: { cause: unknown } | undefined;
   const checkAuthority = async () => {
     boundedSignal.throwIfAborted();

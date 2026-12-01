@@ -224,7 +224,8 @@ export interface UnifiedPermissionService {
    * 1. 用户显式撤权 / 显式 deny / 插件停用（C-09），以及目录被设为「只读」时对该目录的 local_write -> DENY（只拦写，只读终端与只读命令照常可用）
    * 2. 持久长期授权与行为即授权 (scope, subjectKey, capability) -> ALLOW (persistent_grant | action_as_grant)
    * 3. 同域能力互调默认放行（via: "scope_default"）：调用方与目标插件/工具/场景/技能/连接器/已连 MCP 同属同一已启用作用域时，read / local_write -> ALLOW
-   * 4. 目录内的文件写与命令执行按项目信任档给默认（via: "tier_default"）：高效工作区 -> ALLOW；谨慎 -> PROMPT
+   * 4. 目录内的命令执行按项目信任档给默认（via: "tier_default"）：高效工作区 -> ALLOW；谨慎 -> PROMPT。
+   *    目录内的文件写不看信任档：目录有本人写下的「可读写」（dir:write:<dir_id>）就 ALLOW，没有就按只读拒（§5.9 第 38 条）
    * 5. C-08 真实不可逆外部/破坏写（external_send / destructive）且无第 2 步授权 -> PROMPT（主按钮长期有效）
    * Skill / Character / 判断规则「谁能修改」：capability 形如 "asset:edit:skill:<id>" / "asset:edit:character:<id>" /
    *   "asset:edit:judgment-rule:<id>"，默认仅 human 为 ALLOW；
@@ -788,6 +789,8 @@ export interface InvalidateTarget {
 36. **统一权限服务的写入口径**（统筹按「写授权只认本人、不特殊化」定，非用户原话，2026-12-01 夜已告知用户，可改）。① 七个写方法（`recordGrant`、`recordActionGrant`、`copyGrantsFrom`、`setDirectoryAccess`、`setProjectTrustTier`、`patchToggle`、`revoke`）第一个参数都是调用方，不是本人直接操作一律 `actions.forbidden`；不给系统身份开例外。② 自带插件开机不预写授权，只在本人安装或加进项目时落账；卸载不清授权记录。③ `D-23`「创建定时任务即自动授最小读权」的落法是不写授权记录，任务读自己分区的数据靠同域默认放行。④ 授权不跨设备同步，保持现状（每台设备本人各自同意）。⑤ 凭据文件名单在 Work 只有一份（`packages/contracts/src/platform/credential-paths.ts`），与上游名单逐条对账，对账有测试。
 
 37. **门禁脚本数「平台代码里写死的插件名」时，插件 UUID 改从 Manifest 收集**（2026-12-01 用户原话：「门禁那条同意改，继续推进」）。`scripts/gates/source-counts.mjs` 的 `pluginUuidsOf` 原来从语言文件的 owner 收，只有 Manifest、没有语言文件的插件会漏数；改成从 Manifest 收是变严。C 线在 `W1-c` 合入后单开 PR，只改这一处。
+
+38. **文件夹设成「可读写」以后，AI 往里写文件不再问；「谨慎」档只管 AI 跑命令**（2026-12-02 凌晨弹窗，承第 34 条）。场景：新建项目时选了一个文件夹让 AI 干活（可读写），项目是默认的「谨慎」档，AI 第一次要往里写文件。用户选「不再问」，没有选「第一次写时问一次」。落法：「可读写」是本人写下的显式允许（`dir:write:<dir_id>`），AI 写文件只看它——有就放行，没有就按只读拒；信任档不再管文件写，只管命令执行（§3 判定第 4 步随之改写）。想拦 AI 写文件，把文件夹改回只读。本人自己在 Molis 里关联目录时的默认值保持现行行为、在本人那次操作里落账（统筹口径，非用户原话）。
 
 **第 24、25、27、29、30、32 条要上游再出几刀，换包的具名提交随之更新，换包前再经用户确认。**
 

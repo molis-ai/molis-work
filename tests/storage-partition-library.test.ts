@@ -270,3 +270,19 @@ test("SLIM-05 113-4① releaseHeldHomeSqlite closes the pooled libraries of that
   lease.release();
   assert.equal(mine.with("notes", library => library.writer.isOpen), true, "the next acquire reopens");
 });
+
+test("SLIM-05 113-4① a disposed pool closes its libraries, leaves its Home's registry and refuses to open again", t => {
+  const { home, partitionRoot } = scratch(t);
+  const open = (name: string) => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: name, initialize: notes });
+  const kept = createLibraryPool({ homeDirectory: home, idleMs: 60_000, open });
+  t.after(() => kept.closeAll());
+  const ended = createLibraryPool({ homeDirectory: home, idleMs: 60_000, open });
+  const lease = ended.acquire("notes");
+  ended.dispose();
+  assert.equal(ended.openCount(), 0);
+  assert.equal(lease.connection.writer.isOpen, false);
+  assert.throws(() => ended.acquire("notes"), /disposed/);
+  kept.with("notes", library => library.writer.prepare("INSERT INTO notes VALUES ('a', 'x')").run());
+  releaseHeldHomeSqlite(home);
+  assert.equal(kept.openCount(), 0, "the Home's remaining pool is still released");
+});

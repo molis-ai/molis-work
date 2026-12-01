@@ -140,9 +140,14 @@ export interface LibraryPool<K extends string, C extends { close(): void }> {
   close(key: K): void;
   /** Closes every connection and clears every timer now; a later acquire reopens. */
   closeAll(): void;
+  /**
+   * Ends the pool: closes every connection and drops it from its Home's registry, so a pool made per partition or per activation does
+   * not pile up. A later acquire throws instead of opening a connection `releaseHeldHomeSqlite` would no longer reach.
+   */
+  dispose(): void;
 }
 
-/** Every pool this process made, by the canonical path of its Home. */
+/** Every pool this process made and has not disposed, by the canonical path of its Home. */
 const homePools = new Map<string, Set<{ closeAll(): void }>>();
 
 /** The path through any existing ancestor link, so aliases of one Home and a Home not made yet name the same key. */
@@ -172,6 +177,8 @@ interface Entry<C> {
  */
 export function createLibraryPool<K extends string, C extends { close(): void }>(options: LibraryPoolOptions<K, C>): LibraryPool<K, C> {
   const entries = new Map<K, Entry<C>>();
+  const home = canonicalHome(options.homeDirectory);
+  let disposed = false;
   // Node timers hold a signed 32-bit delay; a larger or non-finite value would fire at once, so it is clamped (a physical limit, not a policy).
   const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), 2_147_483_647) : 2_147_483_647;
 
@@ -197,6 +204,7 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
   };
 
   const acquire = (key: K): LibraryLease<C> => {
+    if (disposed) throw new Error("This library pool was disposed; make a new one.");
     let entry = entries.get(key);
     if (entry === undefined) {
       entry = { connection: options.open(key), leases: 0, timer: undefined };
@@ -247,8 +255,14 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
     closeAll() {
       for (const [key, entry] of [...entries]) closeEntry(key, entry);
     },
+    dispose() {
+      disposed = true;
+      pool.closeAll();
+      const registered = homePools.get(home);
+      registered?.delete(pool);
+      if (registered?.size === 0) homePools.delete(home);
+    },
   };
-  const home = canonicalHome(options.homeDirectory);
   homePools.set(home, (homePools.get(home) ?? new Set()).add(pool));
   return pool;
 }

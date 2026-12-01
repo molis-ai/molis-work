@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "b1f17fcb-e49d-4073-a765-274619d52eba",
-  "text_prefix": "hubspot",
   "locale": "en",
   "messages": {
     "hubspot.connection.auth-help": "For a new connection, use a HubSpot Service Key with crm.objects.contacts.read. Existing Private App Tokens still work.",

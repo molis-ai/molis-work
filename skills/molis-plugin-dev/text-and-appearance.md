@@ -123,7 +123,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "en",
   "messages": {
     "greeting.main.title": "Greeting",
@@ -140,7 +139,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "zh",
   "messages": {
     "greeting.main.title": "问候",
@@ -157,7 +155,6 @@
 {
   "format_version": 1,
   "owner": "6f1c2a9e-3b7d-4e58-9a21-0c4d8e7f5b36",
-  "text_prefix": "greeting",
   "locale": "ja",
   "messages": {
     "greeting.main.title": "あいさつ",
@@ -170,7 +167,7 @@
 
 中文和日语都不区分英文式单复数，日语复数词条写 `forms: { "other": "…" }` 并保留 `{count}`；`level` 的参数顺序可以和英文不同，但参数名必须完全一致。
 
-- `owner` 是完整的 `plugin_uuid`，写了 `text_prefix` 的插件每个语言文件也写同一个 `text_prefix`，`locale` 和文件名相同。
+- `owner` 是完整的 `plugin_uuid`，`locale` 和文件名相同。语言文件不写 `text_prefix`：前缀只在 Manifest 的 `ui.locales` 写一处，平台按 Manifest 读出它，再随语言包交给页面和沙箱（第 113 批 W1-c2）；语言文件里写了 `text_prefix` 会被当作多余字段拒绝。
 - 键是 `<text_prefix>.<位置>.<元素>`：小写，2 到 5 段，最长 120 个字符。键说意思，不抄措辞；整句一个键，不拼半句（不写 `t("a") + "：" + title`）。
 - 参数写 `{name}`，各语言用同一组参数名。跟着数变的句子写 `{ "plural_arg": "count", "forms": { … } }`，每种形式写整句，并且写出 `{count}`；旧的 `{count|a|b}` 不收。
 - **文字里不许有 `<`、`>`、`&`、`"`、`'`。** 这样 `t` 的结果才能直接拼进 HTML。换成 `’`、`“ ”`、`and`、`›`；真要带这些字符的（人名、标题），写成参数。

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "141b6974-4801-4c93-a485-4b4349aa2342",
-  "text_prefix": "gmail",
   "locale": "en",
   "messages": {
     "gmail.connection.inbound": "Feed reads mail without modifying it",

@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "4bf2ba62-9fbf-4992-afb8-a439d8224336",
-  "text_prefix": "schedule",
   "locale": "zh",
   "messages": {
     "schedule.action.archive": "归档",

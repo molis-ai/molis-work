@@ -1,7 +1,6 @@
 {
   "format_version": 1,
   "owner": "072ad8de-ad8e-47cc-aed1-c498d7817487",
-  "text_prefix": "feishu",
   "locale": "en",
   "messages": {
     "feishu.connection.auth-help": "Use a custom organization app with credentials in app_id:app_secret format. To import document content, grant read access and share the document with the app. Wiki links also require wiki read access. Feed requires im access to read chats.",

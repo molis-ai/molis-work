@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { createCipheriv, createHash, scryptSync } from "node:crypto";
+import { createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
 import { createSearchEvidenceRuntime, type IntelligenceCollectRequest } from "@molis-ai/molis-work-app-local-host";
 import {
-  createEvidenceContentStore, createFileSecretStore, createLazyFileSecretStore, inspectSealedSecretsSnapshot,
+  createEvidenceContentStore, createFileSecretStore, createLazyFileSecretStore, readSealedSecretSnapshotEntry,
   LocalSqliteStorage, LOCAL_OPAQUE_BLOB_SCHEMA_SQL, resetSecretStoreCache, runWithMolisWorkHome,
 } from "@molis-ai/molis-work-storage";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -67,7 +67,10 @@ test("S-12 N30: passphrase vaults use the current salt and refuse earlier-salt c
   createLazyFileSecretStore(home).put(ref, original);
   const file = join(home, "security", "secrets.json"), ciphertext = readFileSync(file, "utf8");
   const expectedKey = scryptSync(passphrase, "molis-work-secretstore-v1", 32);
-  assert.equal(inspectSealedSecretsSnapshot(home, ciphertext).key_reference?.sha256, createHash("sha256").update(expectedKey).digest("hex"));
+  const salted = JSON.parse(Buffer.from(JSON.parse(ciphertext).entries[ref], "base64").toString("utf8")) as { iv: string; tag: string; ct: string };
+  const decipher = createDecipheriv("aes-256-gcm", expectedKey, Buffer.from(salted.iv, "base64"));
+  decipher.setAuthTag(Buffer.from(salted.tag, "base64"));
+  assert.equal(Buffer.concat([decipher.update(Buffer.from(salted.ct, "base64")), decipher.final()]).toString("utf8"), original, "the vault is sealed under the current salt's key");
   resetSecretStoreCache();
   assert.equal(createLazyFileSecretStore(home).get(ref), original);
   assert.equal(readFileSync(file, "utf8"), ciphertext);
@@ -80,7 +83,7 @@ test("S-12 N30: passphrase vaults use the current salt and refuse earlier-salt c
   resetSecretStoreCache();
   const reopened = runWithMolisWorkHome(home, createFileSecretStore), before = homeStorageTree(home);
   assert.throws(() => reopened.get(ref), { code: "storage.secret_entry_decryption_failed" }, "earlier-salt ciphertext cannot become plaintext through a second derivation");
-  assert.throws(() => inspectSealedSecretsSnapshot(home, readFileSync(file, "utf8")), { code: "storage.secrets_snapshot.integrity_failed" });
+  assert.throws(() => readSealedSecretSnapshotEntry(home, readFileSync(file, "utf8"), ref), { code: "storage.secrets_snapshot.integrity_failed" });
   assert.deepEqual(homeStorageTree(home), before);
 });
 

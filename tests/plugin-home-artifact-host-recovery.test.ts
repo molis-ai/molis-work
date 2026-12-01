@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { acquireUpgradedHomeOwner, createHomeSnapshot, homeUpgradeDescriptors, LocalProjectDatabase, molisWorkHostProjectReference, MolisWorkLocalHost, pluginSyncNamespace, restoreHomeSnapshot, runHomeUpgrade, runV1Cli, upgradeFingerprint } from "@molis-ai/molis-work-app-local-host";
-import { inspectMolisWorkProjectCatalogSnapshot, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { DATASET_DATABASE, datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { formManifest } from "@molis-ai/molis-work-plugin-form";
@@ -38,28 +38,22 @@ async function interruptProjectWrite(t: TestContext, file: string, mode = "host"
   }
 }
 
-test("BSH-03 · the real Home owner recovers before its upgrade stamp and offline backup or restore refuses unresolved sidecars", { timeout: 30_000 }, async t => {
+test("BSH-03 · the real Home owner recovers before its upgrade stamp and an offline backup refuses unresolved sidecars", { timeout: 30_000 }, async t => {
   const f = await smallSnapshotHome(t);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: f.home });
   const project = await catalog.createProject({ display_name: "Recovery fixture", actor_id: "fixture" });
   catalog.close();
   runHomeUpgrade(f.home);
   const stampPath = join(f.home, "upgrade", "state.json"), stamp = readFileSync(stampPath);
-  const clean = join(f.area, "before-interruption");
-  assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: clean })).status, "created");
 
   const file = project.database_path, journal = file + "-journal";
   await interruptProjectWrite(t, file);
   const original = readFileSync(file), child = readFileSync(journal);
   assert.equal(child[0], 0xd9);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.changed" });
+  // An unfinished write is recovered by the next normal start; until then a snapshot is refused and says so.
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "actions.conflict", message: /恢复/u });
   assert.equal(existsSync(f.snapshot), false);
 
-  const catalogPath = join(f.home, "projects", "catalog.db"), catalogBytes = readFileSync(catalogPath);
-  writeFileSync(catalogPath, "opaque destination");
-  await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: clean, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }), { code: "actions.conflict" });
-  assert.equal(readFileSync(catalogPath, "utf8"), "opaque destination");
-  writeFileSync(catalogPath, catalogBytes);
   assert.deepEqual(readFileSync(file), original);
   assert.deepEqual(readFileSync(journal), child);
   assert.deepEqual(readFileSync(stampPath), stamp);
@@ -77,7 +71,7 @@ test("BSH-03 · the real Home owner recovers before its upgrade stamp and offlin
     writer.prepare(`INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at)
       VALUES ('n12-after-snapshot', ?, 'fixture', 'test.write', 'test', 'n12', 'fixture', '{}', '2026-11-09T00:00:00Z')`).run(project.project_id);
   } finally { writer.close(); }
-  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot })).status, "restored");
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
   const restored = openSqliteConnection(file, { fileMustExist: true, readonly: true });
   try { assert.equal(restored.prepare("SELECT event_id FROM events WHERE event_id LIKE 'n12-%'").get(), undefined); }
   finally { restored.close(); }

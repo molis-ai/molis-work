@@ -28,7 +28,7 @@ import { type MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 export type { ManageMolisWorkDemoProjectInput } from "./project-catalog-contract.js";
 export type { MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
-import { assertCurrentCatalog, assertOwnedCatalog, inspectCurrentCatalogSnapshot, initializeCatalog } from "./catalog-schema.js";
+import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog } from "./catalog-schema.js";
 import { PluginTerminalPanels } from "./plugin-terminal-panels.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 export { catalogSchemaCompatibilityError } from "./project-catalog-contract.js";
@@ -278,11 +278,6 @@ export class MolisWorkProjectCatalog {
     // A terminal record binds a runtime's work context and journals into the project.
     this.terminalPanels = new PluginTerminalPanels(db, { bind: terminalContextBinder(this.runtimeContexts, homeDirectory),
       appendProjectEvent: (projectId: string, type: string, actorId: string, payload: Record<string, unknown>) => this.projects.lifecycle.appendEvent(projectId, type, actorId, payload) });
-  }
-
-  /** Current owner composition in disposable memory authenticates the full archived catalog, without retired desktop tables. */
-  static inspectSnapshot(database: SqliteDatabase): Readonly<Record<string, string | number>> {
-    return inspectCurrentCatalogSnapshot(database);
   }
 
   static async open(options: MolisWorkProjectCatalogOptions): Promise<MolisWorkProjectCatalog> {

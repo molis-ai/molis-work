@@ -72,7 +72,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 ## 6. 交付状态与尚缺项
 
 - 内置插件 Manifest 版本跟宿主版本（W5-15）已落地并在 0.1.0 统一，Runtime 对 `HOST_BUILD_TRUST` 内置插件自动跟随当前构建（第 7 节）；非内置插件（第三方签名包、生成插件）仍走版本号与 `upgrade_compatibility`。
-- 离线快照与恢复命令 `molis-work home snapshot` / `home restore` 已实现（见 `docs/installation.md`「离线备份与恢复边界」）；定时在线备份留给后续 C 端就绪方案。
+- 整个 Home 的备份与恢复命令 `molis-work home snapshot`（Host 运行时在线、否则离线）/ `home restore`（只离线）已实现（见 `docs/installation.md`「备份与恢复边界」）；没有备份保留期与自动清理，定时备份留给后续 C 端就绪方案。
 - 自动发布：`release-macos.yml` 只能手动触发；公开安装包需要 Developer ID 签名与 Apple 公证（`docs/installation.md`）。
 - 账号采用（2026-10-27 用户已定，BL-021）：使用已有个人 Apple Developer 账号，后续接入签名与公证；正式 OAuth 应用优先由公司管理，按[服务接入需求](../../specs/assistant-service-connections/spec.md)逐家核对资格与例外，两项分别管理。当前只确定采用安排，账号有效状态、Team、证书、公证凭据、流水线及最终发行物仍待实施时核验。
 

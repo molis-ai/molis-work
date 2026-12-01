@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import * as storage from "@molis-ai/molis-work-storage";
 
-function inspector() {
-  const inspect = Reflect.get(storage, "inspectSealedSecretsSnapshot");
-  assert.equal(typeof inspect, "function", "the SecretStore owns read-only snapshot validation");
-  return inspect as (home: string, contents: string) => { version: number; backend: string; entries: number; key_reference: { location: string; sha256: string } | null };
-}
+/** The one explicit owner read of an archived vault (runtime-config backups): it opens every entry under the original key before answering. */
+const inspector = () => (home: string, contents: string) => storage.readSealedSecretSnapshotEntry(home, contents, "snapshot-test");
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "molis-secret-snapshot-")), home = join(root, "home");
@@ -32,11 +29,8 @@ function unchanged(home: string) {
 
 test("S-12 RAC-104: sealed snapshot validation uses the original Home key and never modifies that Home", t => {
   const f = fixture(t), inspect = inspector(), before = unchanged(f.home), result = inspect(f.home, f.contents);
-  assert.deepEqual(result, { version: 1, backend: "aes-gcm-file", entries: 1, key_reference: { location: "home:security/secrets.key",
-    sha256: createHash("sha256").update(Buffer.from(readFileSync(f.key, "utf8").trim(), "base64")).digest("hex") } });
+  assert.equal(result, f.secret);
   assert.deepEqual(unchanged(f.home), before);
-  assert.equal(JSON.stringify(result).includes(f.secret), false);
-  assert.equal(JSON.stringify(result).includes(readFileSync(f.key, "utf8").trim()), false);
   // Restoring a healthy vault must not depend on being able to parse the damaged live vault first.
   writeFileSync(f.file, "damaged current vault"); const damaged = unchanged(f.home);
   assert.deepEqual(inspect(f.home, f.contents), result);
@@ -50,7 +44,7 @@ test("S-12 RAC-104: empty plaintext is authenticated data; missing ciphertext, i
   assert.equal(store.get("empty-entry"), "");
   assert.equal(storage.readExistingSecret(f.home, "empty-entry"), "");
   assert.equal(storage.readSealedSecretSnapshotEntry(f.home, contents, "empty-entry"), "");
-  assert.equal(inspect(f.home, contents).entries, 2);
+  assert.equal(inspect(f.home, contents), f.secret);
   for (const fault of ["missing-ciphertext", "nonstring-ciphertext", "missing-tag", "short-tag", "altered-tag", "invalid-nonce", "wrong-key"]) {
     const altered = JSON.parse(contents), envelope = JSON.parse(Buffer.from(parsed.entries["empty-entry"], "base64").toString("utf8"));
     if (fault === "missing-ciphertext") delete envelope.ct;
@@ -89,7 +83,7 @@ test("S-12 RAC-104: an empty sealed vault has no key dependency and does not cre
   const root = mkdtempSync(join(tmpdir(), "molis-empty-secret-snapshot-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = join(root, "missing"), result = inspector()(home, JSON.stringify({ version: 1, backend: "aes-gcm-file", entries: {} }));
-  assert.deepEqual(result, { version: 1, backend: "aes-gcm-file", entries: 0, key_reference: null });
+  assert.equal(result, null);
   assert.equal(existsSync(home), false);
 });
 

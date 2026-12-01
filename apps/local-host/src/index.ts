@@ -20,7 +20,6 @@ export { computeBuildSourceDigest, writeMolisWorkBuildManifest, digestPaths } fr
 export type { MolisWorkBuildManifest } from "./installer/fingerprint.js";
 export { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 export { readRuntimeConfigBackup, sealRuntimeConfigBackup, RUNTIME_CONFIG_BACKUP_OWNER, type RuntimeConfigBackupReference } from "./installer/runtime-config-backups.js";
-export { captureConnectorPrivateState, preflightConnectorPrivateStateRestore, CONNECTOR_PRIVATE_STATE_OWNER, type ConnectorPrivateStateSnapshot, type ConnectorPrivateStateRestorePlan } from "./connector-private-state.js";
 export { SUPPORTED_RUNTIME_IDS, isSupportedRuntimeId } from "./installer/runtime-integration-contract.js";
 export type { SupportedRuntimeId, RuntimeIntegrationAction, RuntimeConnectionState, RuntimeIntegrationDetection, RuntimeIntegrationChange, RuntimeIntegrationPlan, RuntimeIntegrationConfirmation, RuntimeIntegrationResultStatus, RuntimeIntegrationResult, RuntimeIntegrationValidationContext, RuntimeIntegrationServiceOptions } from "./installer/runtime-integration-contract.js";
 export { RuntimeProjectConnection } from "./runtime-project-connection.js";
@@ -58,11 +57,9 @@ export { homeUpgradeDescriptors, registerHomeUpgradeDescriptors, upgradeFingerpr
 export { pluginTablesDescriptor, projectDatabases, upgradePluginLibraryFile, type PluginTablesLibrary } from "./platform-upgrade-stores.js";
 export { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
 export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
-export { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotOptions } from "./home-snapshot.js";
 export { HOME_MAINTENANCE_PATH, requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-export { restoreHomeSnapshot, recoverHomeRestore, type HomeRestoreOptions, type HomeRestoreRecoveryOptions } from "./home-restore.js";
-export type { HomeRestoreCatalogInspector, HomeRestoreResult } from "./home-restore-contract.js";
-export type { HomeSnapshotManifest, HomeSnapshotResult } from "./home-snapshot-contract.js";
+export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, type HomeSnapshotOptions, type HomeSnapshotResult,
+  type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
 export { readMaterialLocalPage } from "./material-local-page.js";
 export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";
 export { projectWorkspaceActionProvider, type ProjectMaterialPorts } from "./project-workspace-actions.js";

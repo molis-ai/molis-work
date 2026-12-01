@@ -810,6 +810,4 @@ export interface MemoryLedgerPort {
   transaction<T>(work: () => T): T;
   close(): void;
 }
-export type { MemoryRestoreIdentity, MemoryRestoreSourceBarrier, MemoryRestoreLedgerFacts, MemoryRestoreRetention,
-  MemoryRestoreTarget, MemoryRestoreSdkPort } from "./memory-restore.js";
 export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-forgetting.js";

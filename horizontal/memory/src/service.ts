@@ -1197,7 +1197,7 @@ export class MemoryService {
     try {
     await this.forgetting.prepare(caller, where, [{ memory_id: located.entry.memory_id, version: expectedVersion }]);
     accepted = true;
-    await this.ports.backend.withCaller(caller).remove({ ...where, memory_id: located.entry.memory_id, ...condition });
+    await this.ports.backend.withCaller(caller).remove({ ...where, memory_id: located.entry.memory_id, ...condition, ...(movedTo ? { moved: true as const } : {}) });
     await this.ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
     return this.ports.ledger.transaction(() => {

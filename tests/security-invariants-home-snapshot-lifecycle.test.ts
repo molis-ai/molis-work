@@ -32,20 +32,20 @@ test("RAC-105-S-02: a second real process cannot start a Host while snapshot own
   const f = await smallSnapshotHome(t), initialized = createMolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
   await initialized.close();
   await f.file("plugin-files/install/kept.bin");
-  const original = fs.writeSync; let attempts = 0;
+  const original = fs.copyFileSync; let attempts = 0;
   const peer = `import{createMolisWorkLocalHost}from'@molis-ai/molis-work-app-local-host';let host;try{host=createMolisWorkLocalHost({homeDirectory:process.argv[1]});process.stdout.write(JSON.stringify({state:'entered'}));}catch(error){process.stdout.write(JSON.stringify({state:'refused',code:error.code}));}finally{await host?.close();}`;
-  const mocked = t.mock.method(fs, "writeSync", (...args: unknown[]): number => {
+  const mocked = t.mock.method(fs, "copyFileSync", (...args: unknown[]): void => {
     if (attempts++ === 0) {
       const result = spawnSync(process.execPath, ["--input-type=module", "--eval", peer, f.home], { env: process.env, encoding: "utf8", timeout: 15_000 });
       assert.equal(result.status, 0, result.stderr);
       assert.deepEqual(JSON.parse(result.stdout), { state: "refused", code: "storage.owner.busy" });
     }
-    return Reflect.apply(original, fs, args);
+    Reflect.apply(original, fs, args);
   });
   syncBuiltinESMExports();
   try { assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created"); }
   finally { mocked.mock.restore(); syncBuiltinESMExports(); }
-  assert.ok(attempts > 0, "the second process actually attempted startup inside the payload-write boundary");
+  assert.ok(attempts > 0, "the second process actually attempted startup inside the payload-copy boundary");
   const lock = join(f.home, "agent-runtime", ".molis-runtime-owner.db"), before = (await lstat(lock)).ino;
   const owner = acquireStorageOwner(join(f.home, "agent-runtime")); owner.release();
   assert.equal((await lstat(lock)).ino, before);
@@ -54,11 +54,11 @@ test("RAC-105-S-02: a second real process cannot start a Host while snapshot own
 test("RAC-109-S-05: a real payload I/O failure and cancellation clean staging, preserve source, and permit retry", { timeout: 30_000 }, async t => {
   for (const failure of ["write", "cancel"] as const) await t.test(failure, async t => {
     const f = await smallSnapshotHome(t); await f.file("plugin-files/install/kept.bin");
-    const before = await snapshotBusinessFingerprint(f.home), abort = new AbortController(), original = fs.writeSync;
+    const before = await snapshotBusinessFingerprint(f.home), abort = new AbortController(), original = fs.copyFileSync;
     let injected = false;
-    const mocked = t.mock.method(fs, "writeSync", (...args: unknown[]): number => {
+    const mocked = t.mock.method(fs, "copyFileSync", (...args: unknown[]): void => {
       if (!injected) { injected = true; if (failure === "write") throw new Error("fixture payload ENOSPC"); abort.abort(new Error("fixture capture cancelled")); }
-      return Reflect.apply(original, fs, args);
+      Reflect.apply(original, fs, args);
     });
     syncBuiltinESMExports();
     try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot, signal: abort.signal }), /fixture/u); }
@@ -82,16 +82,16 @@ test("RAC-109-S-05: a post-rename parent flush failure explicitly retains the pu
   syncBuiltinESMExports();
   try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.published_unconfirmed" }); }
   finally { mocked.mock.restore(); syncBuiltinESMExports(); }
-  assert.equal(injected, true); assert.ok(JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")).stores.length);
+  assert.equal(injected, true); assert.ok(JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")).entries.length);
   assert.deepEqual((await readdir(f.area)).filter(name => name.startsWith(".molis-home-snapshot-")), []);
 });
 
 test("RAC-109-S-05: a competing destination created during capture is preserved and the private stage is removed", async t => {
   const f = await smallSnapshotHome(t); await f.file("plugin-files/install/kept.bin");
-  const original = fs.writeSync; let competed = false;
-  const mocked = t.mock.method(fs, "writeSync", (...args: unknown[]): number => {
+  const original = fs.copyFileSync; let competed = false;
+  const mocked = t.mock.method(fs, "copyFileSync", (...args: unknown[]): void => {
     if (!competed) { competed = true; fs.mkdirSync(f.snapshot); fs.writeFileSync(join(f.snapshot, "keep"), "competing owner"); }
-    return Reflect.apply(original, fs, args);
+    Reflect.apply(original, fs, args);
   });
   syncBuiltinESMExports();
   try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.destination_exists" }); }
@@ -102,16 +102,16 @@ test("RAC-109-S-05: a competing destination created during capture is preserved 
 
 test("RAC-109-S-05: a source file changed during capture never produces a successful mixed snapshot", async t => {
   const f = await smallSnapshotHome(t), source = await f.file("plugin-files/install/kept.bin", Buffer.alloc(2 * 1024 * 1024, 0x41));
-  const original = fs.writeSync; let changed = false;
-  const mocked = t.mock.method(fs, "writeSync", (...args: unknown[]): number => {
-    const written = Reflect.apply(original, fs, args);
-    if (!changed) { changed = true; fs.appendFileSync(source, "late external mutation"); }
-    return written;
+  const original = fs.copyFileSync; let changes = 0;
+  // Each copy of this one file is followed by another write to it, so every attempt sees it changed.
+  const mocked = t.mock.method(fs, "copyFileSync", (from: string, to: string, mode?: number) => {
+    original(from, to, mode);
+    if (from === source) { changes += 1; fs.appendFileSync(source, "late external mutation"); }
   });
   syncBuiltinESMExports();
-  try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), /稳定.*普通文件/u); }
+  try { await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.changed" }); }
   finally { mocked.mock.restore(); syncBuiltinESMExports(); }
-  assert.equal(changed, true); assert.equal(fs.existsSync(f.snapshot), false);
+  assert.ok(changes > 1, "the file was copied again before the snapshot gave up"); assert.equal(fs.existsSync(f.snapshot), false);
   assert.deepEqual((await readdir(f.area)).filter(name => name.startsWith(".molis-home-snapshot-")), []);
   assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
 });
@@ -257,9 +257,9 @@ test("102-2 S-07: live resident Host serves online CLI home snapshot via control
   const created = JSON.parse(onlineCli.stdout) as { status: string; snapshot_directory: string; databases: number };
   assert.equal(created.status, "created");
   assert.ok(created.databases >= 1, "online snapshot captures SQLite databases");
-  const manifest = JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")) as { stores: Array<{ entries: Array<{ sqlite?: { integrity_check: string } }> }> };
-  const sqliteEntries = manifest.stores.flatMap(store => store.entries).filter(entry => entry.sqlite);
-  assert.ok(sqliteEntries.length >= 1 && sqliteEntries.every(entry => entry.sqlite?.integrity_check === "ok"));
+  // Each library is listed as one only after its copy passed SQLite's integrity and foreign-key checks (backupSnapshotSqlite).
+  const manifest = JSON.parse(await readFile(join(f.snapshot, "manifest.json"), "utf8")) as { entries: Array<{ sqlite?: boolean }> };
+  assert.ok(manifest.entries.filter(entry => entry.sqlite === true).length >= 1);
   assert.equal(fs.existsSync(join(f.snapshot, "data", "config", "web-control-token")), false, "control token never enters snapshot");
 });
 

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, prepareMemoryRestoreRetention, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true,
@@ -88,15 +88,6 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
     assert.deepEqual(f.ledger().candidates(LOCAL_PERSON_ACTOR_ID).find(one => one.candidate_id === candidate.candidate_id), note);
     assert.equal((await f.raw(who).list(where.scope, where.owner)).some(one => one.memory_id === formal.memory_id), false);
   }
-});
-
-test("A4-M core: related retention wins for the same identity in either acceptance order", () => {
-  const exact = { selection_mode: "exact-identities" as const, ...where, actor_id: LOCAL_PERSON_ACTOR_ID, operation_id: "exact",
-    accepted_at: "2026-11-05T00:00:00.000Z", memories: [{ memory_id: "same-formal", version: 1 }], candidates: [], source_event_ids: [] };
-  const related = { ...exact, selection_mode: "related" as const, operation_id: "related" };
-  for (const decisions of [[exact, related], [related, exact]])
-    assert.deepEqual(prepareMemoryRestoreRetention({ format_version: 1, decisions }).memories,
-      [{ ...where, memory_id: "same-formal", selection_mode: "related" }]);
 });
 
 test("A4-M core: an exact candidate-only decision does not expand through supersedes", async t => {

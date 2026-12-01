@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -8,9 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inspectMolisWorkProjectCatalogSnapshot, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
-  createHomeSnapshot,
   describePluginTablesRefusal,
   diagnosticId,
   executeLocalProjectsCopy,
@@ -19,12 +17,8 @@ import {
   MolisWorkWebServiceManager,
   previewLocalProjectsCopy,
   ProjectDeletionService,
-  restoreHomeSnapshot,
   RuntimeIntegrationService,
-  type HomeSnapshotManifest,
 } from "@molis-ai/molis-work-app-local-host";
-import { restoreFixture } from "./fixtures/home-restore.js";
-import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import {
   createProjectsSchema,
   matchesPartitionPattern,
@@ -101,26 +95,6 @@ test("UPP-02 S-personal-partition-reserved every record the catalog prepares ref
       PERSONAL_SPACE_PROJECT_ID, "Home initialization's own provisioning");
   } finally { db.close(); }
 }));
-
-// The personal space's main database is checked like a project's on restore: an archive that puts another partition's root at
-// `personal-space/molis-work.db` is refused, and the Home is left as it was (S-personal-partition-reserved).
-test("UPP-33 a restore refuses a personal space main database whose root is another partition, touching nothing", async t => {
-  const f = await restoreFixture(t);
-  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, async () => {});
-  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
-  const manifestPath = join(f.snapshot, "manifest.json"), manifest: HomeSnapshotManifest = JSON.parse(readFileSync(manifestPath, "utf8"));
-  const entry = manifest.stores.flatMap(store => store.entries).find(candidate => candidate.path === "personal-space/molis-work.db");
-  assert.ok(entry?.kind === "file" && entry.sqlite, "the personal space's main database is in the snapshot");
-  const payload = join(f.snapshot, entry.payload_path), db = new DatabaseSync(payload);
-  try { db.exec("UPDATE project_root SET project_id = 'intruder'"); } finally { db.close(); }
-  const bytes = readFileSync(payload);
-  Object.assign(entry, { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") });
-  writeFileSync(manifestPath, JSON.stringify(manifest));
-  const before = homeBusinessTree(f.home);
-  await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot, inspectCatalog: inspectMolisWorkProjectCatalogSnapshot }),
-    { code: "host.home_restore.invalid" }, "refused as an invalid restore (the only change is the personal space's root)");
-  assert.deepEqual(homeBusinessTree(f.home), before);
-});
 
 // A write to a main database cut off by a crash leaves its rollback journal; the next normal start replays it. The personal space's main
 // database lives at personal-space/, so its partition is read from the layout (`partitionOfDatabasePath`), not from the directory name —

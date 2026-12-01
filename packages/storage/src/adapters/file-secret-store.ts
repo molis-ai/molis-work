@@ -16,7 +16,6 @@ import path from "node:path";
 import {
   createCipheriv,
   createDecipheriv,
-  createHash,
   randomBytes,
   scryptSync,
 } from "node:crypto";
@@ -303,10 +302,9 @@ function resolveMasterKey(access: SecretStoreAccess): ResolvedMaster {
   return masterInfo("aes-gcm-file", loadOrCreateInstallKeyFile());
 }
 
-function sealEnvelope(plaintext: string, key: Buffer, aad?: Buffer): string {
+function sealEnvelope(plaintext: string, key: Buffer): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv(ALG, key, iv);
-  if (aad) cipher.setAAD(aad);
   const ct = Buffer.concat([
     cipher.update(Buffer.from(plaintext, "utf8")),
     cipher.final(),
@@ -339,11 +337,10 @@ function readSealedEnvelope(sealed: string) {
   throw invalidSecretEntry();
 }
 
-function openEnvelope(sealed: string, key: Buffer, aad?: Buffer): string {
+function openEnvelope(sealed: string, key: Buffer): string {
   const { iv, tag, ciphertext } = readSealedEnvelope(sealed);
   try {
     const decipher = createDecipheriv(ALG, key, iv);
-    if (aad) decipher.setAAD(aad);
     decipher.setAuthTag(tag);
     const pt = Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64")), decipher.final()]);
     return pt.toString("utf8");
@@ -402,16 +399,9 @@ const snapshotErrors = defineErrorCodes("storage.secrets_snapshot", {
   invalid: "invalid", key_unavailable: "unavailable", integrity_failed: "invalid",
 });
 
-function openSnapshotEnvelope(sealed: string, key: Buffer, message: string, aad?: Buffer): string {
-  try { return openEnvelope(sealed, key, aad); }
+function openSnapshotEnvelope(sealed: string, key: Buffer, message: string): string {
+  try { return openEnvelope(sealed, key); }
   catch { throw snapshotErrors.integrity_failed(message); }
-}
-
-export interface SealedSecretsSnapshotInspection {
-  version: 1;
-  backend: SecretStoreBackendKind;
-  entries: number;
-  key_reference: { location: string; sha256: string } | null;
 }
 
 function snapshotHome(homeDirectory: string): string {
@@ -438,7 +428,7 @@ function openSnapshot(homeDirectory: string, contents: string) {
 
 function openSnapshotFile(homeDirectory: string, file: SecretsFile) {
   const opened = new Map<string, string>();
-  if (Object.keys(file.entries).length === 0) return { file, opened, master: null };
+  if (Object.keys(file.entries).length === 0) return { file, opened };
   let master: ResolvedMaster;
   try { master = runWithMolisWorkHome(homeDirectory, () => readExistingMasterKey(file.backend)); }
   catch { throw snapshotErrors.key_unavailable("原 Home 的凭据主密钥不可用；不会创建替代密钥"); }
@@ -446,14 +436,7 @@ function openSnapshotFile(homeDirectory: string, file: SecretsFile) {
     const value = openSnapshotEnvelope(sealed, master.key, "原密钥与凭据快照不匹配，或密文已损坏");
     opened.set(ref, value);
   }
-  return { file, opened, master };
-}
-
-/** No store initialization, cache, lock database, write, key generation or returned plaintext. */
-export function inspectSealedSecretsSnapshot(homeDirectory: string, contents: string): SealedSecretsSnapshotInspection {
-  const { file, opened, master } = openSnapshot(homeDirectory, contents);
-  return { version: FORMAT_VERSION, backend: file.backend, entries: opened.size,
-    key_reference: master ? masterReference(master) : null };
+  return { file, opened };
 }
 
 /** An explicit owner read shares the same read-only integrity check; normal diagnostics return no plaintext. */
@@ -486,79 +469,6 @@ export function readExistingSecret(homeDirectory: string, authRef: string): stri
   const file = readExistingSecretsFile(homeDirectory);
   if (!file) return null;
   return openSnapshotFile(homeDirectory, file).opened.get(authRef) ?? null;
-}
-
-export interface SealedHomePayload {
-  schema_version: 1;
-  backend: SecretStoreBackendKind;
-  key_reference: NonNullable<SealedSecretsSnapshotInspection["key_reference"]>;
-  ciphertext: string;
-}
-
-function masterReference(master: ResolvedMaster): SealedHomePayload["key_reference"] {
-  const location = master.kind === "aes-gcm-file" ? "home:security/secrets.key" : master.kind === "env-key+aes-gcm"
-    ? "env:MOLIS_WORK_ENCRYPTION_KEY" : "keychain:" + KEYCHAIN_SERVICE + "/" + KEYCHAIN_ACCOUNT;
-  return { location, sha256: createHash("sha256").update(master.key).digest("hex") };
-}
-
-function payloadHome(homeDirectory: string): string {
-  snapshotHome(homeDirectory);
-  try {
-    const home = fs.realpathSync(homeDirectory);
-    if (!fs.lstatSync(home).isDirectory()) throw snapshotErrors.invalid("密封数据需要已有 Home 目录");
-    return home;
-  } catch { throw snapshotErrors.invalid("密封数据需要已有的绝对 Home 目录"); }
-}
-
-function payloadMaster(home: string, backend: SecretStoreBackendKind): ResolvedMaster {
-  try { return runWithMolisWorkHome(home, () => readExistingMasterKey(backend)); }
-  catch { throw snapshotErrors.key_unavailable("原 Home 的凭据主密钥不可用；不会创建替代密钥。请按原后端找回原钥匙并重启，见 docs/system/HOME-DATA.md#original-key-recovery。"); }
-}
-
-function homePayloadAad(home: string, binding: string): Buffer {
-  return Buffer.from(JSON.stringify(["molis-work/home-payload/v1", home, binding]), "utf8");
-}
-
-/** Seals owner data in memory under the existing backend; never puts temporary entries in the live vault. */
-export function sealExistingHomePayload(homeDirectory: string, binding: string, contents: string): SealedHomePayload {
-  const home = payloadHome(homeDirectory), file = readExistingSecretsFile(home);
-  if (!file || typeof binding !== "string" || !binding || typeof contents !== "string") {
-    throw snapshotErrors.invalid("密封数据需要现行凭据库、明确的主人绑定与正文");
-  }
-  const master = openSnapshotFile(home, file).master ?? payloadMaster(home, file.backend);
-  const body = JSON.stringify({ schema_version: 1, home, binding, contents });
-  return { schema_version: 1, backend: master.kind, key_reference: masterReference(master), ciphertext: sealEnvelope(body, master.key, homePayloadAad(home, binding)) };
-}
-
-/** Opens a previously sealed owner payload even when the live vault has been lost or damaged. */
-export function openExistingHomePayload(homeDirectory: string, binding: string, payload: unknown): string {
-  const home = payloadHome(homeDirectory);
-  if (!isRecord(payload) || payload.schema_version !== 1 || !isSecretStoreBackend(payload.backend)
-    || typeof payload.ciphertext !== "string" || !payload.ciphertext || !isRecord(payload.key_reference)
-    || typeof binding !== "string" || !binding) throw snapshotErrors.invalid("密封数据格式或主人绑定无效");
-  const master = payloadMaster(home, payload.backend), reference = masterReference(master);
-  if (payload.key_reference.location !== reference.location || payload.key_reference.sha256 !== reference.sha256) {
-    throw snapshotErrors.integrity_failed("原密钥与密封数据的依赖不匹配");
-  }
-  const text = openSnapshotEnvelope(payload.ciphertext, master.key, "原密钥与密封数据不匹配，或密文已损坏", homePayloadAad(home, binding));
-  let body: unknown;
-  try { body = JSON.parse(text); } catch { throw snapshotErrors.invalid("密封数据正文格式无效"); }
-  if (!isRecord(body) || body.schema_version !== 1 || body.home !== home || body.binding !== binding || typeof body.contents !== "string") {
-    throw snapshotErrors.integrity_failed("密封数据不属于当前 Home 或主人");
-  }
-  return body.contents;
-}
-
-/** Check the original key identity without creating a vault, entry or replacement key. */
-export function assertExistingHomeKeyReference(homeDirectory: string, reference: { readonly location: string; readonly sha256: string }): void {
-  const home = payloadHome(homeDirectory);
-  const backend: SecretStoreBackendKind = reference.location === "home:security/secrets.key" ? "aes-gcm-file"
-    : reference.location === "env:MOLIS_WORK_ENCRYPTION_KEY" ? "env-key+aes-gcm"
-    : reference.location === "keychain:" + KEYCHAIN_SERVICE + "/" + KEYCHAIN_ACCOUNT ? "keychain+aes-gcm"
-    : (() => { throw snapshotErrors.invalid("密钥引用不是此 owner 的固定后端位置"); })();
-  if (!/^[0-9a-f]{64}$/u.test(reference.sha256)) throw snapshotErrors.invalid("密钥引用的身份无效");
-  const actual = masterReference(payloadMaster(home, backend));
-  if (actual.location !== reference.location || actual.sha256 !== reference.sha256) throw snapshotErrors.integrity_failed("原 Home 的现有主密钥身份已改变，不会创建替代值");
 }
 
 function saveFile(file: SecretsFile): void {

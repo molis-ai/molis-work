@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createFileSecretStore, createLazyFileSecretStore, inspectSealedSecretsSnapshot, resetSecretStoreCache, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, createLazyFileSecretStore, readSealedSecretSnapshotEntry, resetSecretStoreCache, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
 
 // Only the current AES-GCM file (format 1) is read. An older secrets file, such as the v0.3 flat map of reversible
 // envelopes, is refused rather than upgraded, and nothing is written over it (repository-anti-corruption §9.5 #4).
@@ -89,7 +89,7 @@ test("BL-secret-entry-storage-code RAC-2721 the snapshot, a read and a write ref
   envBackend(t);
   for (const bad of BAD_ENTRIES) {
     const f = fileWithBadEntry(t, bad);
-    assert.throws(() => inspectSealedSecretsSnapshot(f.home, readFileSync(f.file, "utf8")), { code: "storage.secrets_snapshot.integrity_failed" });
+    assert.throws(() => readSealedSecretSnapshotEntry(f.home, readFileSync(f.file, "utf8"), "good"), { code: "storage.secrets_snapshot.integrity_failed" });
     const store = createLazyFileSecretStore(f.home);
     assert.throws(() => store.get("bad"), invalidEntry, "a bad entry is refused, not reported as missing");
     const before = readFileSync(f.file, "utf8");
@@ -117,7 +117,7 @@ test("BL-secret-entry-storage-code a well-formed envelope with an invalid authen
   assert.throws(() => store.get("bad"), { code: "storage.secret_entry_decryption_failed", message: /无法解密/u });
   assert.equal(store.get("good"), "good-plaintext");
   assert.equal(store.get("never-written"), null);
-  assert.throws(() => inspectSealedSecretsSnapshot(home, before), { code: "storage.secrets_snapshot.integrity_failed" });
+  assert.throws(() => readSealedSecretSnapshotEntry(home, before, "good"), { code: "storage.secrets_snapshot.integrity_failed" });
   assert.equal(readFileSync(file, "utf8"), before);
 });
 

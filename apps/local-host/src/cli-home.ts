@@ -1,11 +1,7 @@
 import { cliText, printCliJson, printCliLine } from "@molis-ai/molis-work-app-cli";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeSnapshot } from "./home-snapshot.js";
+import { createHomeSnapshot, homeRestoreErrors, homeSnapshotErrors, recoverHomeRestore, restoreHomeSnapshot, type HomeRestoreResult } from "./home-backup.js";
 import { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-import { homeSnapshotErrors } from "./home-store-snapshot.js";
-import { recoverHomeRestore, restoreHomeSnapshot } from "./home-restore.js";
-import type { HomeRestoreCatalogInspector, HomeRestoreResult } from "./home-restore-contract.js";
-import { homeRestoreErrors } from "./home-restore-input.js";
 import { readRollbackPoint, rollbackHome, type RollbackResult } from "./installer/home-rollback.js";
 import { resolveConfiguredHome } from "./product-home.js";
 
@@ -47,18 +43,13 @@ function rolledBackMessage(result: RollbackResult): string {
 }
 
 function restoredMessage(result: HomeRestoreResult): string {
-  if (result.status === "unchanged") return cliText("workbench.cli.home-rs-unchanged");
   if (result.status === "no_recovery") return cliText("workbench.cli.home-rs-none");
-  const action = result.status === "restored"
-    ? cliText("workbench.cli.home-rs-done")
-    : result.status === "rolled_back"
-      ? cliText("workbench.cli.home-rs-rb")
-      : cliText("workbench.cli.home-rs-final");
-  return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory ?? "" })}`;
+  const action = cliText(result.status === "restored" ? "workbench.cli.home-rs-done" : "workbench.cli.home-rs-final");
+  return `${action}\n${cliText("workbench.cli.home-rs-originals", { path: result.originals_directory })}`;
 }
 
-/** Closed arguments fail before acquiring a Home. The restore inspector comes only from product platform composition. */
-export async function runHomeCommand(args: string[], inspectCatalog?: HomeRestoreCatalogInspector): Promise<number> {
+/** Closed arguments fail before acquiring a Home. */
+export async function runHomeCommand(args: string[]): Promise<number> {
   if (!args.length || args[0] === "--help" || args[0] === "-h" || ["snapshot", "restore", "rollback"].includes(args[0]!) && args.length === 2 && args[1] === "--help") {
     printCliLine(homeUsage()); return 0;
   }
@@ -69,7 +60,6 @@ export async function runHomeCommand(args: string[], inspectCatalog?: HomeRestor
   if (operation === "restore" && (typeof source === "string") === values.has("--recover")) throw homeRestoreErrors.invalid(cliText("workbench.cli.home-one-of", { command: "home restore", options: "--from / --recover" }));
   if (operation === "rollback" && values.has("--check") === values.has("--confirm")) throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-one-of", { command: "home rollback", options: "--check / --confirm" }));
   if (operation === "rollback" && values.has("--check") && values.has("--save-current")) throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-save-confirm"));
-  if (operation === "restore" && !inspectCatalog) throw homeRestoreErrors.dependency_unavailable(cliText("workbench.cli.home-no-inspector"));
   const abort = new AbortController(), cancelled = () => abort.abort(new Error(cliText("workbench.cli.home-cancelled")));
   process.once("SIGINT", cancelled); process.once("SIGTERM", cancelled);
   try {
@@ -94,10 +84,10 @@ export async function runHomeCommand(args: string[], inspectCatalog?: HomeRestor
       const online = await requestResidentHomeSnapshot({ ...options, destination: destination as string });
       const result = online ?? await createHomeSnapshot({ ...options, destination: destination as string });
       if (values.has("--json")) printCliJson(result);
-      else printCliLine(`${cliText("workbench.cli.home-snap-saved", { path: result.snapshot_directory })}\n${cliText("workbench.cli.home-snap-detail", { stores: result.stores, databases: result.databases })}`);
+      else printCliLine(`${cliText("workbench.cli.home-snap-saved", { path: result.snapshot_directory })}\n${cliText("workbench.cli.home-snap-detail", { files: result.files, databases: result.databases })}`);
     } else {
-      const result = values.has("--recover") ? await recoverHomeRestore({ ...options, inspectCatalog: inspectCatalog! })
-        : await restoreHomeSnapshot({ ...options, source: source as string, inspectCatalog: inspectCatalog! });
+      const result = values.has("--recover") ? await recoverHomeRestore(options)
+        : await restoreHomeSnapshot({ ...options, source: source as string });
       if (values.has("--json")) printCliJson(result); else printCliLine(restoredMessage(result));
     }
     return 0;

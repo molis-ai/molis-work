@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from "node:url";
 import { hostLog, runLocalCli, runLocalPluginDevelopment, runLocalPluginInstall, gatewayFactory, hostContinuityActions, configureMemberActions, restoreWorkAssets, readRestoredAssets } from "@molis-ai/molis-work-app-local-host";
-import { withMolisWorkProjectCatalog, inspectMolisWorkProjectCatalogSnapshot } from "@molis-ai/molis-work-app-desktop";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { runServer } from "@molis-ai/molis-work-app-server";
 import { runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
@@ -16,7 +16,6 @@ export async function main(args = process.argv.slice(2)): Promise<number> {
   return runLocalCli(args, {
     defaultSourceDirectory: () => fileURLToPath(new URL(import.meta.url.endsWith(".ts") ? "../../../../" : "../../", import.meta.url)),
     withCatalog: withMolisWorkProjectCatalog,
-    inspectCatalog: inspectMolisWorkProjectCatalogSnapshot,
     runPlugin: (args) => runPluginCli(args, {
       stdout: value => process.stdout.write(value), stderr: value => process.stderr.write(value),
     }, { runDevelopment: runLocalPluginDevelopment, install: runLocalPluginInstall }),

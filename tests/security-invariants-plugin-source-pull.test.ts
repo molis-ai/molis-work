@@ -72,7 +72,7 @@ async function fixture(t: TestContext, integrations?: IntegrationRegistry) {
     const action = (suffix: string, needed: string[], shape: { concurrent?: boolean; query?: boolean } = {}): ActionDefinition<Record<string, never>, unknown> => ({
       capability_id: `${name}.${suffix}`, version: 1, operation: shape.query ? "query" : "command", action: { title: suffix, description: "Pulls sources as the plugin", scope: "project",
         kind: shape.query ? "query" : "operation", subject_kinds: [], audiences: ["user"], permissions: needed,
-        ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object", additionalProperties: false }, output_schema: {} },
+        ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" }, output_schema: {} },
     });
     const run = action("run", permissions), serial = action("serial", permissions, { concurrent: false }), plain = action("plain", []), query = action("query", permissions, { query: true });
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];

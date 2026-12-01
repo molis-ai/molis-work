@@ -11,7 +11,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const command: ActionDefinition<Record<string, never>, null> = {
   capability_id: "example.platform.save", version: 1, operation: "command", action: {
     title: "Save", description: "A rejected write", kind: "operation", scope: "project", audiences: ["mcp"],
-    permissions: [], subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "null" },
+    permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "null" },
   },
 };
 
@@ -110,7 +110,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   const mover = defineObjectMoveAction("example.platform.move", 1, ["example_note"], "Example note", []);
   const write: ActionDefinition<{ id: string }, null> = { ...command, capability_id: "example.platform.write", action: {
     ...command.action, audiences: ["user"], subject_kinds: ["example_note"], input_schema: {
-      type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false,
+      type: "object", properties: { id: { type: "string" } }, required: ["id"],
     },
   } };
   const offers = defineFragmentOffersAction("example.platform.fragment", 1, ["example_note"], "Example note", [], [{

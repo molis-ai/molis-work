@@ -29,7 +29,7 @@ function relaying(name: string) {
   const base = consumer(name, "project", "required"), { note } = probeActions("project"), nested: Promise<unknown>[] = [];
   const relay: ActionDefinition<{ text: string }, string> = { capability_id: `${base.id}.relay`, version: 1, operation: "command",
     action: { title: "转记", description: "经探针记下一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [READ], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay] }, async start(context) {
     await base.definition.start(context);
     return { kind: "app", views: [], actions: [{ ...relay, handle: (_caller, input) => {
@@ -51,7 +51,7 @@ function selfRelaying(name: string) {
   const state = { stored: null as string | null, refusals: [] as unknown[], hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   const own = (verb: string, title: string, permission: string): ActionDefinition<{ text: string }, string> => ({ capability_id: `${base.id}.${verb}`, version: 1, operation: "command",
     action: { title, description: title + "一段内容", kind: "operation", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: [permission], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } });
   const relay = own("relay", "转存", READ), keep = own("keep", "存下", WRITE);
   const definition: PluginDefinition = { manifest: { ...base.definition.manifest, actions: [relay, keep] }, async start(context) {
     await base.definition.start(context);
@@ -479,7 +479,7 @@ test("PG110-18 S-15 a plugin's handler is told which plugin called it by the Hos
   const receiver = consumer("whoreceiver", "project", "required"), sender = callerPlugin("whosender", "project", {}, [`${receiver.id}.who`]);
   const who: ActionDefinition<Record<string, never>, string | null> = { capability_id: `${receiver.id}.who`, version: 1, operation: "query",
     action: { title: "谁在调用", description: "回答调用它的插件", kind: "query", scope: "project", audiences: ["plugin", "user"], permissions: [READ], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false } } };
+      input_schema: { type: "object" } } };
   const base = receiver.definition;
   receiver.definition = { ...base, manifest: { ...base.manifest, actions: [who] }, async start(context) {
     await base.start(context);

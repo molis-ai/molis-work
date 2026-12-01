@@ -24,7 +24,7 @@ function define<I,O>(name:string, version: number,title:string,description:strin
 }
 /** Tags one of the four actions with its image-generation role (Role 6), so platform parts find this plugin by what it does, not by name. */
 const role = <I, O>(definition: ActionDefinition<I, O>, name: ImageGenerationRole): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...IMAGE_GENERATION_PROTOCOL[name] } });
-const saveCopyInput = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, image_id: { type: "string", minLength: 1, pattern: "\\S" }, filename: { type: "string" } }, required: ["id", "image_id"], additionalProperties: false } as const;
+const saveCopyInput = { type: "object", properties: { id: { type: "string", minLength: 1, pattern: "\\S" }, image_id: { type: "string", minLength: 1, pattern: "\\S" }, filename: { type: "string" } }, required: ["id", "image_id"] } as const;
 const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput>, { item: Record<string, unknown>; surface?: string; subject_kind?: string }>("images.images.save_copy", "command", { title: "保存图片副本", description: "按文件收纳角色发现目标插件并将生成的图片副本保存进去", scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"], input_schema: saveCopyInput, output_schema: { type: "object", properties: { item: { type: "object" }, surface: { type: "string" }, subject_kind: { type: "string" } }, required: ["item"] }, permissions: ["images:read"] }, 1);
 export const imagesActions={
   connectionUsages:defineConnectorUsagesAction("images.connection.usages", 1,"生图配置使用的连接",["images:connections:read"],"project"),

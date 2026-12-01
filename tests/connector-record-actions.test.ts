@@ -27,9 +27,13 @@ test("ASC-03 ASC-04 ASC-07: the assistant reads the selected account's real prov
   const client = home.host.homeActionClient();
   const read = (id: string, context = caller) => client.invoke(context, connectorRecordActions.read, { connection_id: id });
   await assert.rejects(read(selected!.connection_id, { ...caller, permissions: ["connectors:account:read"] }), { code: "actions.forbidden" });
-  await assert.rejects(client.invoke(caller, connectorRecordActions.read, { connection_id: selected!.connection_id, url: "https://example.test/arbitrary" }), { code: "actions.input_invalid" });
   assert.equal(urls.length, 0);
   const result = await read(selected!.connection_id) as { connection_id: string; result: { record_count: number; items: Array<{ title: string; url: string }> } };
+  // W1-b: an address written into the input is not in the contract, so it is dropped: the read goes to the account's own provider only.
+  const aimed = await client.invoke(caller, connectorRecordActions.read, { connection_id: selected!.connection_id, url: "https://example.test/arbitrary" });
+  const untimed = (value: unknown) => JSON.parse(JSON.stringify(value).replace(/"checked_at":"[^"]*"/gu, '"checked_at":"T"'));
+  assert.deepEqual(untimed(aimed), untimed(result));
+  assert.ok(urls.every(url => !String(url).includes("example.test")), JSON.stringify(urls));
   assert.equal(result.connection_id, selected!.connection_id);
   assert.equal(result.result.record_count, 1, "ASC-30: the batch count is separate from the potentially truncated record body");
   assert.equal(result.result.items[0]!.title, "work/project · Release checklist");

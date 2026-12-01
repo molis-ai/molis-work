@@ -45,7 +45,7 @@ test("commands that ran are recorded with caller, outcome and diagnostic id, suc
     for (let i = 0; i < 3; i++) await assert.rejects(actions.invoke(s.disconnect, { source_id: source.source_id }), { code: "feed.source_invalid_state" });
     // A read that works leaves nothing; a read that is turned away leaves a row, because someone is about to look for why.
     await actions.invoke(q.snapshot, {});
-    await assert.rejects(actions.invoke(q.snapshot, { include_contents: "yes" } as never), { code: "actions.input_invalid" });
+    await assert.rejects(actions.invoke(q.snapshot, { offset: 3 } as never), { code: "actions.input_invalid" });
 
     const calls = host.callLog!.list(PROJECT);
     assert.deepEqual(calls.map(row => [row.capability_id, row.operation, row.ok, row.refused]),
@@ -298,7 +298,7 @@ test("the exemption also ends when the page's call returns without waiting or th
 /** A command of a made-up plugin, and the Host's own policy: the plugins named in `closed` are "not enabled" in this project. */
 const areaAction = (capability_id: string): ActionDefinition<Record<string, never>, string> => ({ capability_id, version: 1, operation: "command",
   action: { title: capability_id, description: "fixture", kind: "operation", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: {}, additionalProperties: false }, output_schema: { type: "string" } } });
+    input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } } });
 
 test("a refusal the page looked for is exempt, but what the handler it started then calls is not: a nested refusal with the same code, in awaited work, work left running, and a Host action reached through the project client, is a row", { timeout: 60_000 }, () => logOf("nested", async (_home, log) => {
   const project = { project_id: "nested", storage_key: "memory:nested" };
@@ -498,3 +498,11 @@ test("A-04: a call refused while its providers are prepared leaves its call reco
   assert.equal(rows.length, 1, "the refusal reaches the shared settlement, once");
   assert.deepEqual({ ok: rows[0]!.ok, code: rows[0]!.code, refused: rows[0]!.refused, actor: rows[0]!.actor_id }, { ok: false, code: "host.closed", refused: true, actor: "web-user" });
 });
+
+test("W1-b: a row notes the names of fields the action does not declare, never their values", () => logOf("undeclared", (_home, log) => {
+  log.record(callBy(PROJECT), action("judgments.echo"), { ok: true, undeclared_fields: ["actor_id", "item.owner"] });
+  log.record(callBy(PROJECT), action("judgments.plain"), { ok: true });
+  const [plain, noted] = log.list(PROJECT);
+  assert.deepEqual(noted!.undeclared_fields, ["actor_id", "item.owner"]);
+  assert.equal(plain!.undeclared_fields, undefined);
+}));

@@ -6,4 +6,4 @@
  * It equals the root package.json version. See docs/releases/POLICY.md section 1: scripts/verify-release-versions.mjs rejects
  * drift, so the release pull request changes this one line along with the package files.
  */
-export const PRODUCT_VERSION = /* @version product.release */ "0.1.0";
+export const PRODUCT_VERSION = "0.1.0";

@@ -241,7 +241,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
       audiences: ["user" as const],
       permissions: ["materials:read", "materials:original"],
       scheduling: "concurrent" as const,
-      input_schema: { type: "object", additionalProperties: false },
+      input_schema: { type: "object" },
     },
   };
   const definition: PluginDefinition = {

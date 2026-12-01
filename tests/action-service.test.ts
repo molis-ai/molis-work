@@ -14,8 +14,8 @@ import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "project-one", audience: "user", permissions: ["notes:write"] };
 const provider = { provider_id: "system-judgments", title: "判断规则", kind: "system" as const };
-const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"], additionalProperties: false };
-const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"], additionalProperties: false };
+const textInput = { type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"] };
+const decisionOutput = { type: "object", properties: { follow_up: { type: "boolean" } }, required: ["follow_up"] };
 const judgment: ActionDefinition = {
   capability_id: "judgments.follow-up", version: 1, operation: "command",
   action: { title: "判断跟进", description: "判断一段反馈是否需要跟进", kind: "judgment", scope: "project",
@@ -46,7 +46,7 @@ test("unknown SDK plugin registers a real write and read through Runtime; stoppi
   }, (c, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, body) VALUES (?, ?)").run(c.project_id, input.text).lastInsertRowid) }));
   const read = defineAction<Record<string, never>, unknown[]>({ capability_id: `${id}.list`, version: 1, operation: "query",
     action: { ...write.definition.action, title: "读取笔记", kind: "query", permissions: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "array", items: { type: "object" } } },
+      input_schema: { type: "object" }, output_schema: { type: "array", items: { type: "object" } } },
   }, c => db.prepare("SELECT id, body FROM notes WHERE project = ? ORDER BY id").all(c.project_id));
   const plugin = definePlugin({ manifest: { plugin_id: id, version: "1.0.0", name: "测试笔记",
     kind: "app", publisher: { publisher_id: "example", signature: "example-binding" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
@@ -247,7 +247,7 @@ test("invalid provider output does not reach the scene consumer", async () => {
 test("scene prepares private context from a validated event and snapshots the binding before preparation", async () => {
   const service = new ActionService();
   const current = { ...binding, function: { ...binding.function, provider_id: provider.provider_id }, revision: "before" };
-  const eventScene = { ...scene, event_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"], additionalProperties: false } };
+  const eventScene = { ...scene, event_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } };
   let prepared = 0, invoked = 0, consumed = 0, mutate = true;
   service.registerProvider({ provider, definitions: [judgment], handlers: [{ ...judgment, handle: (_caller, input) => {
     invoked++; assert.deepEqual(input, { text: "real object context" }); return { follow_up: true };
@@ -258,9 +258,9 @@ test("scene prepares private context from a validated event and snapshots the bi
     if (mutate) current.revision = "after";
     return { input: { text: "real object context" }, state: { revision: 7 } };
   } }] });
-  await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object", revision: 999 }), { code: "actions.input_invalid" });
-  assert.equal(prepared, 0, "caller cannot inject the private consumer state");
-  await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), { code: "actions.binding_changed" });
+  // An undeclared field is dropped before prepare sees the event (prepare asserts the event it gets): the caller cannot inject the private consumer state.
+  await assert.rejects(service.runScene(context, eventScene, binding.binding_id, { id: "actual-object", revision: 999 }), { code: "actions.binding_changed" });
+  assert.equal(prepared, 1);
   assert.equal(invoked, 0, "a changed binding during prepare must not call the model");
   mutate = false;
   assert.equal(await service.runScene(context, eventScene, binding.binding_id, { id: "actual-object" }), "saved");
@@ -327,7 +327,7 @@ test("single capability lookups keep metadata and project isolation without copy
   const registry = new CountingRegistry(); const service = new ActionService(registry);
   const read: ActionDefinition = { capability_id: "lookup.note.read", version: 1, operation: "query", action: {
     title: "Original title", description: "Read this project's record", kind: "query", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["note"],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"], additionalProperties: false } } };
+    input_schema: { type: "object" }, output_schema: { type: "object", properties: { project: { type: "string" } }, required: ["project"] } } };
   const write = { ...read, capability_id: "lookup.note.update", operation: "command" as const, action: { ...read.action, kind: "operation" as const, required_actions: [{ capability_id: read.capability_id, version: 1 }] } };
   const register = (project: string) => service.registerProvider({ provider: { provider_id: "notes-" + project, title: "Notes", kind: "plugin", project_id: project },
     definitions: [read, write], handlers: [{ ...read, handle: () => ({ project }) }, { ...write, handle: () => ({ project }) }] });
@@ -343,10 +343,10 @@ test("single capability lookups keep metadata and project isolation without copy
   assert.equal(registry.directoryCopies, 0, "normal dispatch and dependency checks resolve only their target");
   const visible = service.discover({ ...context, project_id: "a" });
   assert.ok(visible.every(view => view.provider.project_id === "a" && view.availability.available));
-  assert.throws(() => { (visible[0]!.action.input_schema as { additionalProperties: boolean }).additionalProperties = true; }, TypeError);
+  assert.throws(() => { (visible[0]!.action.input_schema as { required: string[] }).required = ["changed"]; }, TypeError);
   assert.throws(() => { (visible[0]!.provider as { title: string }).title = "Changed by consumer"; }, TypeError);
   assert.equal(registry.directoryCopies, 1, "one full directory copy serves discovery; dependency checks do not copy it again");
-  assert.equal(service.discover({ ...context, project_id: "a" })[0]!.action.input_schema.additionalProperties, false);
+  assert.notDeepEqual(service.discover({ ...context, project_id: "a" })[0]!.action.input_schema.required, ["changed"]);
   await assert.rejects(service.invoke({ ...context, project_id: "foreign" }, write, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(service.invoke({ ...context, project_id: "a" }, { ...write, provider_id: "notes-b" }, {}), { code: "actions.provider_changed" });
   stopA(); assert.equal(registry.descriptor(read, "a"), undefined);
@@ -587,8 +587,8 @@ test("F-cf-01 query delivery tail rechecks validate_authority and blocks result 
       audiences: ["user"],
       permissions: ["notes:write"],
       subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false },
-      output_schema: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"], additionalProperties: false },
+      input_schema: { type: "object" },
+      output_schema: { type: "object", properties: { secret: { type: "string" } }, required: ["secret"] },
     },
   };
   let allowed = true;
@@ -634,4 +634,48 @@ test("F-cf-06 F-cf-11 action-usages/kit-report reject backslash cross-origin hre
     const validate = compileActionSchema(def.action.input_schema);
     assert.equal(validate({ scope: "character" }), true, def.capability_id);
   }
+});
+
+test("W1-b: an undeclared field is dropped once, before the handler; the exits see the kept input, and the diagnostic hears only the dropped names", async () => {
+  const settled: unknown[] = [], observed: unknown[] = [], handled: unknown[] = [];
+  const service = new ActionService(undefined, {
+    settled: (_call, _action, outcome) => { settled.push(outcome); },
+    observed: (_call, _action, observation) => { observed.push(observation.input); },
+  });
+  const nested = { type: "object", properties: { text: { type: "string", minLength: 1 }, item: { type: "object", properties: { id: { type: "string" } } } }, required: ["text"] };
+  const echo: ActionDefinition = { ...judgment, capability_id: "judgments.echo", action: { ...judgment.action, input_schema: nested } };
+  service.registerProvider({ provider, definitions: [echo], handlers: [{ ...echo, handle: (_c, input) => { handled.push(input); return { follow_up: false }; } }] });
+  await service.invoke(context, echo, { text: "hi", actor_id: "forged-actor-value", item: { id: "1", owner: "forged-owner-value" } });
+  assert.deepEqual(handled, [{ text: "hi", item: { id: "1" } }], "the handler sees the declared fields only");
+  assert.deepEqual(observed, [{ text: "hi", item: { id: "1" } }], "the collection exit is told the same kept input");
+  assert.deepEqual(settled, [{ ok: true, undeclared_fields: ["actor_id", "item.owner"] }], "the diagnostic hears the names, never the values");
+  assert.doesNotMatch(JSON.stringify([settled, observed]), /forged-/);
+  await service.invoke(context, echo, { text: "plain" });
+  assert.deepEqual(settled.at(-1), { ok: true }, "nothing dropped, nothing noted");
+  // Review 9: a name is the caller's key, maybe its own text, so the log notes at most twenty, each at most a hundred characters, and a count.
+  const many = Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`${"名".repeat(150)}-${index}`, index]));
+  await service.invoke(context, echo, { text: "many", ...many });
+  const noted = (settled.at(-1) as { undeclared_fields: string[] }).undeclared_fields;
+  assert.equal(noted.length, 21);
+  assert.ok(noted.slice(0, 20).every(name => [...name].length === 100 && name === "名".repeat(100)), "each name cut to a hundred characters");
+  assert.equal(noted[20], "…+5");
+  // A tuple input (the Agent service's `[runtime, options]`) is walked place by place, in both dialects' spellings, so an owner written
+  // into its object never reaches the handler either.
+  const tupled: unknown[] = [];
+  for (const tuple of [{ type: "array", items: [{ type: "string" }, nested], additionalItems: false },
+    { $schema: "https://json-schema.org/draft/2020-12/schema", type: "array", prefixItems: [{ type: "string" }, nested], items: false }]) {
+    const pair: ActionDefinition = { ...echo, capability_id: `judgments.pair.${"prefixItems" in tuple ? "prefix" : "items"}`, action: { ...echo.action, input_schema: tuple } };
+    service.registerProvider({ provider: { ...provider, provider_id: pair.capability_id }, definitions: [pair], handlers: [{ ...pair, handle: (_c, input) => { tupled.push(input); return { follow_up: false }; } }] });
+    await service.invoke(context, { ...pair, provider_id: pair.capability_id }, ["runtime", { text: "hi", project_id: "forged-project-value" }]);
+    assert.deepEqual(tupled.at(-1), ["runtime", { text: "hi" }], pair.capability_id);
+    assert.deepEqual(settled.at(-1), { ok: true, undeclared_fields: ["[].project_id"] }, pair.capability_id);
+  }
+  // A list told only by its `oneOf` branches (an answer that is text, a number or a list of picks) keeps what the branch it satisfies declares.
+  const answer = { type: "object", properties: { value: { oneOf: [{ type: "string" }, { type: "number" }, { type: "array", items: nested }] } }, required: ["value"] };
+  const picks: ActionDefinition = { ...echo, capability_id: "judgments.picks", action: { ...echo.action, input_schema: answer } };
+  service.registerProvider({ provider: { ...provider, provider_id: picks.capability_id }, definitions: [picks], handlers: [{ ...picks, handle: (_c, input) => { tupled.push(input); return { follow_up: false }; } }] });
+  await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: [{ text: "pick", owner: "forged-owner-value" }] });
+  assert.deepEqual(tupled.at(-1), { value: [{ text: "pick" }] });
+  await service.invoke(context, { ...picks, provider_id: picks.capability_id }, { value: "plain text" });
+  assert.deepEqual(tupled.at(-1), { value: "plain text" });
 });

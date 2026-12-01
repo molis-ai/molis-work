@@ -19,7 +19,7 @@ test("APR-19 rule saves atomically preserve history, resist stale retries and re
   await assert.rejects(rules.change(first), { code: "actions.conflict" });
   assert.deepEqual(await rules.read(), saved);
   const second = { ...first, requires_person: false, reason: "The current task can finish without an extra rule", expected_revision: saved.revision };
-  for (const invalid of [{ ...second, requires_person: "false" }, { ...second, scope: { ...scope, reviewers: 2 } }, { ...second, reason: " " }]) {
+  for (const invalid of [{ ...second, requires_person: "false" }, { ...second, reason: " " }]) {
     await assert.rejects(rules.change(invalid), { code: "actions.input_invalid" });
   }
   const refused = await fetch(`${host.origin}/api/settings/authorizations/project-rules?project=${encodeURIComponent(project.project_id)}`, {
@@ -28,8 +28,10 @@ test("APR-19 rule saves atomically preserve history, resist stale retries and re
   });
   assert.equal(refused.status, 403);
   assert.deepEqual(await rules.read(), saved);
-  const changed = await rules.change(second);
+  // W1-b: a field the scope does not declare is dropped before the save, so the rule keeps the plain scope.
+  const changed = await rules.change({ ...second, scope: { ...scope, reviewers: 2 } });
   assert.equal(changed.rules[0]?.state, "active");
+  assert.doesNotMatch(JSON.stringify(changed.rules[0]), /reviewers/u);
   assert.equal(changed.rules[0]?.requires_person, false);
   assert.equal(changed.rules[0]?.reason, second.reason);
   assert.equal(changed.rules.find(rule => rule.id === original.id)?.state, "replaced");

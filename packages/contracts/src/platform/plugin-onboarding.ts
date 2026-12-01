@@ -1,6 +1,6 @@
 import type { ActionSchema } from "./actions.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { closedObjectSchema as closed } from "./closed-object-schema.js";
+import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
 import { STATE_RING_FAMILIES, type StateRingFamily } from "./ui-state-rings.js";
 import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";

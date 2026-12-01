@@ -57,14 +57,14 @@ function exportablePackage(): PluginPackageBundle {
       operations: [
         {
           id: "items.add", kind: "command",
-          input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"], additionalProperties: false },
+          input: { type: "object", properties: { label: { type: "string", maxLength: 100 }, fileBase64: { type: "string", maxLength: 400 } }, required: ["label"] },
           output: { type: "boolean" }, errors: [], effects: { projectDatabase: ["read", "write"], ownerFiles: ["read", "write"] },
           examples: [{ input: { label: "alpha" }, output: true }],
         },
         {
           id: "items.list", kind: "query",
-          input: { type: "object", properties: {}, required: [], additionalProperties: false },
-          output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"], additionalProperties: false } },
+          input: { type: "object", properties: {}, required: [] },
+          output: { type: "array", items: { type: "object", properties: { id: { type: "string" }, label: { type: "string" } }, required: ["id", "label"] } },
           errors: [], effects: { projectDatabase: ["read"] },
           examples: [{ input: {}, output: [] }],
         },

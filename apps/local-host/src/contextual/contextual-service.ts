@@ -92,11 +92,13 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
           || !(declaration.subject_kinds ?? provider.action.subject_kinds).includes(input.subject.kind))) throw new ActionError("actions.offer_invalid", "实际动作与插件声明的推荐选项不符");
         const target = current.find(view => sameReference(action, { ...view, provider_id: view.provider.provider_id }));
         let state: ActionAvailability = target?.availability ?? { available: false, code: "actions.missing", reason: "原动作尚未注册或当前授权不可访问" };
+        // The offer carries the input as the action will get it (batch 113 W1-b): a field its schema does not declare is not shown as if it ran.
+        let kept = offer.input;
         if (target && state.available) {
-          try { assertActionInput(target.action.input_schema, offer.input); }
+          try { kept = assertActionInput(target.action.input_schema, offer.input) as typeof kept; }
           catch { state = { available: false, code: "actions.input_invalid", reason: "插件尚未提供符合动作合同的完整输入" }; }
         }
-        offers.push({ ...offer, action, source: providerReference, availability: state,
+        offers.push({ ...offer, input: kept, action, source: providerReference, availability: state,
           ...(declaration ? { recommendation_key: subjectOfferChoiceKey(providerReference, declaration) } : {}) });
       }
       sources.push(providerReference);

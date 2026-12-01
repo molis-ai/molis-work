@@ -50,7 +50,8 @@ test("ASC-37 the assistant discovers connection management before any project, m
     assert.ok(catalog.services[0]!.method_options.some(method => method.kind === "oauth" && method.support === "in_app"));
     assert.deepEqual(await client.invoke(caller, connectorManagementActions.list, {}), { connections: [] });
     await assert.rejects(client.invoke({ ...caller, permissions: [] }, connectorManagementActions.list, {}), { code: "actions.forbidden" });
-    await assert.rejects(client.invoke(caller, connectorManagementActions.list, { project_id: "another-project" }), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the list: the answer is the caller's own, as without it.
+    assert.deepEqual(await client.invoke(caller, connectorManagementActions.list, { project_id: "another-project" } as never), { connections: [] });
     const account = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-private-token" }));
     const rows = await client.invoke(caller, connectorManagementActions.list, { service_id: "github" }) as { connections: Array<{ connection_id: string; display_name: string }> };
     assert.equal(rows.connections[0]!.connection_id, account.connection_id); assert.equal(rows.connections[0]!.display_name, "Work");

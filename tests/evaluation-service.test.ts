@@ -1732,6 +1732,30 @@ test("QRF-02: exact hold identities survive a collision, and a late failure roll
   assert.deepEqual((await list()).holds.map(h => h.hold_id).sort(), ["eval:collision:v1", "eval:collision:v2"]);
 });
 
+test("W1-b C-08: a misspelled narrowing field on sample removal is refused, so no other version is deleted and no hold released", async t => {
+  const fx = createEvaluationFixture(t);
+  const recorder = fx.layer.sink("assistant").bind({ kind: "background", actor_id: "assistant", entry: "background", project_id: "p1" });
+  recorder.record({ fact: "assistant.work", outcome: "succeeded", work: { work_ref: "narrow" } });
+  const sample = workEvaluationSample("narrow", { work_ref: "narrow" });
+  for (const version of [1, 2]) await fx.user.invoke(evaluationActions.samplesPut, { ...sample, version, hold_records: true });
+  const holds = () => fx.user.invoke(observationActions.holdsList, { project_id: "p1" });
+  const versions = async () => (await fx.user.invoke(evaluationActions.samplesList, { sample_id: "narrow", all_versions: true }))
+    .samples.map(s => s.version).sort();
+  const before = await holds();
+  assert.deepEqual(before.holds.map(h => h.hold_id).sort(), ["eval:narrow:v1", "eval:narrow:v2"]);
+  // Dropped as undeclared, each of these would widen the removal: every version, or the holds released.
+  for (const input of [{ sample_id: "narrow", sample_version: 2 }, { sample_id: "narrow", version: 2, release_hold: false }]) {
+    await assert.rejects(fx.user.invoke(evaluationActions.samplesRemove, input as never), { code: "actions.input_invalid" });
+    assert.deepEqual(await versions(), [1, 2]);
+    assert.deepEqual(await holds(), before);
+  }
+  // Spelled right, the same call narrows: only version 2 goes and its hold stays.
+  const removed = await fx.user.invoke(evaluationActions.samplesRemove, { sample_id: "narrow", version: 2, release_holds: false });
+  assert.deepEqual(removed, { removed_versions: [2], released_hold_ids: [] });
+  assert.deepEqual(await versions(), [1]);
+  assert.deepEqual(await holds(), before);
+});
+
 test("QRF-02: a live hold on one pinned record cannot cover the second record's deletion", async t => {
   const fx = createEvaluationFixture(t);
   const agent = fx.layer.sink("assistant").bind({ kind: "background", actor_id: "assistant", entry: "background", project_id: "p1" });
@@ -1858,13 +1882,11 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
           type: "object",
           properties: { id: { type: "string" }, expected_revision: { type: "string" }, revision: { type: "string" } },
           required: ["id"],
-          additionalProperties: false,
         },
         output_schema: {
           type: "object",
           properties: { page: { type: "object", properties: { id: { type: "string" }, revision: { type: "string" } }, required: ["id", "revision"] } },
           required: ["page"],
-          additionalProperties: false,
         },
       },
     }],
@@ -1967,7 +1989,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
 test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned actions, declared transitive writes and avoids cross-caller cache pollution", async t => {
   const fx = createEvaluationFixture(t);
   let executed = 0;
-  const emptySchema = { type: "object", properties: {}, additionalProperties: false } as const;
+  const emptySchema = { type: "object", properties: {} } as const;
 
   const mcpDestroy = defineAction({
     capability_id: "mcp.remote.destroy",
@@ -2212,13 +2234,11 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
           type: "object",
           properties: { note_id: { type: "string" }, base_cursor: { type: "string" } },
           required: ["note_id", "base_cursor"],
-          additionalProperties: false,
         },
         output_schema: {
           type: "object",
           properties: { note: { type: "object", properties: { id: { type: "string" }, cursor: { type: "string" } }, required: ["id", "cursor"] } },
           required: ["note"],
-          additionalProperties: false,
         },
       },
     }],

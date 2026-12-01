@@ -10,6 +10,6 @@ export function demoSeedDeclarationProblems(value: unknown, actions: readonly Ac
   if (action.action.scope !== "project") problems.push("demo_seed 必须是项目动作");
   if (action.operation !== "command" || action.action.audiences.length !== 1 || action.action.audiences[0] !== "workflow") problems.push("demo_seed 必须是仅 workflow 可调的写动作");
   const schema = action.action.input_schema;
-  if (schema.type !== "object" || Object.keys(schema.properties ?? {}).length || schema.additionalProperties !== false) problems.push("demo_seed 输入必须是封闭的空对象");
+  if (schema.type !== "object" || Object.keys(schema.properties ?? {}).length || schema.additionalProperties !== undefined) problems.push("demo_seed 输入必须是空对象");
   return problems;
 }

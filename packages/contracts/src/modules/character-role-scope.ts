@@ -2,7 +2,7 @@ import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_REFERENCE_SCHEMA } from "../platform/action-offers.js";
 import type { ActionSchema, ExactActionReference } from "../platform/actions.js";
 import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "../platform/blueprint-source.js";
-import { closedObjectSchema } from "../platform/closed-object-schema.js";
+import { objectSchema } from "../platform/object-schema.js";
 import type { CharacterImportSnapshot } from "./character-import.js";
 
 /** Stable references. The owner resolves them in the caller's trusted scope. */
@@ -78,11 +78,11 @@ export type CharacterRoleReadOutput = { results: CharacterRoleReadResult[] };
 const nonEmptyString = { type: "string", minLength: 1 } as const;
 const positiveSafeInteger = { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER } as const;
 const nullValue = { type: "null" } as const;
-const personalRef = closedObjectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
-export const projectRef = closedObjectSchema({ kind: { const: "project" }, member_id: nonEmptyString });
-const assistant = closedObjectSchema({ kind: { const: "assistant" } });
-export const personalVersion = closedObjectSchema({ ...personalRef.properties, version: positiveSafeInteger });
-export const projectVersion = closedObjectSchema({
+const personalRef = objectSchema({ kind: { const: "personal" }, character_id: nonEmptyString });
+export const projectRef = objectSchema({ kind: { const: "project" }, member_id: nonEmptyString });
+const assistant = objectSchema({ kind: { const: "assistant" } });
+export const personalVersion = objectSchema({ ...personalRef.properties, version: positiveSafeInteger });
+export const projectVersion = objectSchema({
   ...projectRef.properties,
   member_version: positiveSafeInteger,
   original: personalVersion,
@@ -93,8 +93,8 @@ export const CHARACTER_ROLE_VERSION_REF_SCHEMA: ActionSchema = { oneOf: [persona
 export const CHARACTER_TASK_SELECTION_SCHEMA: ActionSchema = { oneOf: [personalRef, projectRef, assistant] };
 
 const sectionStatus = { oneOf: [
-  closedObjectSchema({ mode: { const: "follow" } }),
-  closedObjectSchema({
+  objectSchema({ mode: { const: "follow" } }),
+  objectSchema({
     mode: { const: "override" },
     based_on_original_version: positiveSafeInteger,
     original_changed: { type: "boolean" },
@@ -103,35 +103,35 @@ const sectionStatus = { oneOf: [
 const state = { enum: ["active", "disabled"] };
 const origin = { anyOf: [BLUEPRINT_PART_ORIGIN_SCHEMA, nullValue] };
 const roleSchema: ActionSchema = { oneOf: [
-  closedObjectSchema({ layer: { const: "personal" }, state, draft_revision: positiveSafeInteger, current: personalVersion, origin }),
-  closedObjectSchema({
+  objectSchema({ layer: { const: "personal" }, state, draft_revision: positiveSafeInteger, current: personalVersion, origin }),
+  objectSchema({
     layer: { const: "project" },
     state,
     revision: nonEmptyString,
     current: projectVersion,
     origin,
-    sections: closedObjectSchema({ work_style: sectionStatus, capabilities: sectionStatus }),
+    sections: objectSchema({ work_style: sectionStatus, capabilities: sectionStatus }),
   }),
 ] };
 
 export const CHARACTER_DEFAULT_SELECTION_SCHEMA = inputSchemaFor<CharacterDefaultSelection>()({ oneOf: [
-  closedObjectSchema({ layer: { const: "personal" }, selection: { oneOf: [personalRef, nullValue] } }),
-  closedObjectSchema({ layer: { const: "project" }, selection: { oneOf: [projectRef, assistant, nullValue] } }),
+  objectSchema({ layer: { const: "personal" }, selection: { oneOf: [personalRef, nullValue] } }),
+  objectSchema({ layer: { const: "project" }, selection: { oneOf: [projectRef, assistant, nullValue] } }),
 ] });
 
 export const CHARACTER_EFFECTIVE_SELECTION_SCHEMA: ActionSchema = { oneOf: [
-  closedObjectSchema({ kind: { const: "role" }, source: { const: "task" }, version: CHARACTER_ROLE_VERSION_REF_SCHEMA }),
-  closedObjectSchema({ kind: { const: "role" }, source: { const: "project" }, version: projectVersion }),
-  closedObjectSchema({ kind: { const: "role" }, source: { const: "personal" }, version: personalVersion }),
-  closedObjectSchema({ kind: { const: "assistant" }, source: { enum: ["task", "project"] } }),
-  closedObjectSchema({
+  objectSchema({ kind: { const: "role" }, source: { const: "task" }, version: CHARACTER_ROLE_VERSION_REF_SCHEMA }),
+  objectSchema({ kind: { const: "role" }, source: { const: "project" }, version: projectVersion }),
+  objectSchema({ kind: { const: "role" }, source: { const: "personal" }, version: personalVersion }),
+  objectSchema({ kind: { const: "assistant" }, source: { enum: ["task", "project"] } }),
+  objectSchema({
     kind: { const: "assistant" },
     source: { const: "assistant" },
     stopped_project_default: projectRef,
   }, ["kind", "source"]),
 ] };
 
-export const CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA: ActionSchema = closedObjectSchema({
+export const CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA: ActionSchema = objectSchema({
   outcome: { enum: ["created", "reused"] },
   origin: BLUEPRINT_PART_ORIGIN_SCHEMA,
   role: roleSchema,
@@ -139,25 +139,25 @@ export const CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA: ActionSchema = closedObj
 
 const readBatchLimit = 128;
 const readQuerySchema = { oneOf: [
-  closedObjectSchema({ by: { const: "role" }, role: { oneOf: [personalRef, projectRef] } }),
-  closedObjectSchema({ by: { const: "request" }, layer: { enum: ["personal", "project"] }, request_id: nonEmptyString }),
+  objectSchema({ by: { const: "role" }, role: { oneOf: [personalRef, projectRef] } }),
+  objectSchema({ by: { const: "request" }, layer: { enum: ["personal", "project"] }, request_id: nonEmptyString }),
 ] } as const;
 
-export const CHARACTER_ROLE_READ_INPUT_SCHEMA = inputSchemaFor<CharacterRoleReadInput>()(closedObjectSchema({
+export const CHARACTER_ROLE_READ_INPUT_SCHEMA = inputSchemaFor<CharacterRoleReadInput>()(objectSchema({
   queries: { type: "array", minItems: 1, maxItems: readBatchLimit, items: readQuerySchema },
 }));
 
 export const CHARACTER_ROLE_READ_RESULT_SCHEMA: ActionSchema = { oneOf: [
-  closedObjectSchema({ kind: { const: "missing" } }),
-  closedObjectSchema({ kind: { const: "role" }, role: roleSchema }),
-  closedObjectSchema({
+  objectSchema({ kind: { const: "missing" } }),
+  objectSchema({ kind: { const: "role" }, role: roleSchema }),
+  objectSchema({
     kind: { const: "receipt" },
     receipt: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA,
     current: { anyOf: [roleSchema, nullValue] },
   }),
 ] };
 
-export const CHARACTER_ROLE_READ_OUTPUT_SCHEMA: ActionSchema = closedObjectSchema({
+export const CHARACTER_ROLE_READ_OUTPUT_SCHEMA: ActionSchema = objectSchema({
   results: { type: "array", minItems: 1, maxItems: readBatchLimit, items: CHARACTER_ROLE_READ_RESULT_SCHEMA },
 });
 
@@ -246,36 +246,36 @@ export type CharacterRoleResolution = { effective: EffectiveCharacterSelection; 
 const roleTitle = { type: "string", minLength: 1, maxLength: 120 } as const;
 const hostTools = { anyOf: [{ type: "array", maxItems: 100, items: { type: "string", pattern: "^[a-z][a-z0-9-]{0,79}$" } }, nullValue] } as const;
 const actionTools = { anyOf: [{ type: "array", maxItems: 100, items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] } }, nullValue] } as const;
-const importedSkills = { type: "array", maxItems: 200, items: closedObjectSchema({ id: nonEmptyString, name: { type: "string" }, compatibility: { enum: ["portable", "native-only"] }, reason: { type: "string" } },
+const importedSkills = { type: "array", maxItems: 200, items: objectSchema({ id: nonEmptyString, name: { type: "string" }, compatibility: { enum: ["portable", "native-only"] }, reason: { type: "string" } },
   ["id", "name", "compatibility"]) } as const;
 const availability = { oneOf: [
-  closedObjectSchema({ available: { const: true } }),
-  closedObjectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled", "unsaved"] } }),
+  objectSchema({ available: { const: true } }),
+  objectSchema({ available: { const: false }, reason: { enum: ["disabled", "original_disabled", "unsaved"] } }),
 ] } as const;
 const memberRoleSchema = (roleSchema.oneOf as readonly ActionSchema[])[1]!;
-const defaultsSchema = closedObjectSchema({
+const defaultsSchema = objectSchema({
   personal: { oneOf: [personalRef, nullValue] },
   project: { oneOf: [projectRef, assistant, nullValue] },
 });
 /** The content of a version. The import snapshot is checked by its own parser where it is read, not by the wire schema. */
-export const CHARACTER_ROLE_CONTENT_SCHEMA = closedObjectSchema({
+export const CHARACTER_ROLE_CONTENT_SCHEMA = objectSchema({
   title: roleTitle, instructions: { type: "string", maxLength: 20_000 }, host_tools: hostTools, action_tools: actionTools, import_snapshot: { type: "object" },
 }, ["title", "instructions", "host_tools"]);
 
-export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = closedObjectSchema({
+export const CHARACTER_ROLE_CATALOG_SCHEMA: ActionSchema = objectSchema({
   in_project: { type: "boolean" },
-  originals: { type: "array", items: closedObjectSchema({
+  originals: { type: "array", items: objectSchema({
     ref: personalRef, title: roleTitle, state, draft_revision: positiveSafeInteger, version: { anyOf: [positiveSafeInteger, nullValue] }, origin,
-    use: closedObjectSchema({ projects: { type: "integer", minimum: 0 }, changed: { type: "integer", minimum: 0 } }), availability,
+    use: objectSchema({ projects: { type: "integer", minimum: 0 }, changed: { type: "integer", minimum: 0 } }), availability,
     host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills,
   }, ["ref", "title", "state", "draft_revision", "version", "origin", "use", "availability", "host_tools"]) },
-  members: { type: "array", items: closedObjectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills },
+  members: { type: "array", items: objectSchema({ role: memberRoleSchema, title: roleTitle, availability, host_tools: hostTools, action_tools: actionTools, imported_skills: importedSkills },
     ["role", "title", "availability", "host_tools"]) },
   defaults: defaultsSchema,
   effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA,
 });
 
-export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = closedObjectSchema({
+export const CHARACTER_ROLE_SNAPSHOT_SCHEMA: ActionSchema = objectSchema({
   ...CHARACTER_ROLE_CONTENT_SCHEMA.properties, version: CHARACTER_ROLE_VERSION_REF_SCHEMA, character_id: nonEmptyString,
   project_id: { anyOf: [nonEmptyString, nullValue] }, owner_actor_id: nonEmptyString, saved_at: nonEmptyString,
 }, ["title", "instructions", "host_tools", "version", "character_id", "project_id", "owner_actor_id", "saved_at"]);
@@ -284,7 +284,7 @@ const roleRef = { oneOf: [personalRef, projectRef] } as const;
 const taskSelection = { oneOf: [personalRef, projectRef, assistant] } as const;
 const sectionName = { enum: ["work_style", "capabilities"] } as const;
 const memberRevision = { type: "string", pattern: "\\S", maxLength: 200 } as const;
-const memberResult = closedObjectSchema({ role: memberRoleSchema });
+const memberResult = objectSchema({ role: memberRoleSchema });
 
 export type CharacterRoleListInput = Record<string, never>;
 export type CharacterVersionsReadInput = { role: PersonalCharacterRef | ProjectCharacterMemberRef };
@@ -302,51 +302,51 @@ export type CharacterRoleResolveInput = { selection?: CharacterTaskSelection };
 type ProjectRole = Extract<CharacterRole, { layer: "project" }>;
 
 export const CHARACTER_ROLE_SCHEMAS = {
-  list: { input: inputSchemaFor<CharacterRoleListInput>()(closedObjectSchema({})), output: CHARACTER_ROLE_CATALOG_SCHEMA },
+  list: { input: inputSchemaFor<CharacterRoleListInput>()(objectSchema({})), output: CHARACTER_ROLE_CATALOG_SCHEMA },
   versions: {
-    input: inputSchemaFor<CharacterVersionsReadInput>()(closedObjectSchema({ role: roleRef })),
-    output: closedObjectSchema({ versions: { type: "array", items: closedObjectSchema({
+    input: inputSchemaFor<CharacterVersionsReadInput>()(objectSchema({ role: roleRef })),
+    output: objectSchema({ versions: { type: "array", items: objectSchema({
       ref: CHARACTER_ROLE_VERSION_REF_SCHEMA, saved_at: nonEmptyString, content: CHARACTER_ROLE_CONTENT_SCHEMA, current: { type: "boolean" },
-      sections: closedObjectSchema({ work_style: { enum: ["follow", "override"] }, capabilities: { enum: ["follow", "override"] } }),
+      sections: objectSchema({ work_style: { enum: ["follow", "override"] }, capabilities: { enum: ["follow", "override"] } }),
     }, ["ref", "saved_at", "content", "current"]) } }) as ActionSchema,
   },
-  memberAdd: { input: inputSchemaFor<CharacterMemberAddInput>()(closedObjectSchema({ character_id: nonEmptyString })), output: memberResult as ActionSchema },
+  memberAdd: { input: inputSchemaFor<CharacterMemberAddInput>()(objectSchema({ character_id: nonEmptyString })), output: memberResult as ActionSchema },
   memberSave: {
-    input: inputSchemaFor<CharacterMemberSaveInput>()(closedObjectSchema({
+    input: inputSchemaFor<CharacterMemberSaveInput>()(objectSchema({
       member_id: nonEmptyString, expected_revision: memberRevision, expected_original_version: positiveSafeInteger,
       expected_original_draft_revision: positiveSafeInteger,
-      work_style: closedObjectSchema({ instructions: { type: "string", maxLength: 20_000 } }),
-      capabilities: closedObjectSchema({ host_tools: hostTools, action_tools: actionTools }, ["host_tools"]),
+      work_style: objectSchema({ instructions: { type: "string", maxLength: 20_000 } }),
+      capabilities: objectSchema({ host_tools: hostTools, action_tools: actionTools }, ["host_tools"]),
     }, ["member_id", "expected_revision", "expected_original_version"])),
-    output: closedObjectSchema({ role: memberRoleSchema, original_draft_revision: positiveSafeInteger }, ["role"]) as ActionSchema,
+    output: objectSchema({ role: memberRoleSchema, original_draft_revision: positiveSafeInteger }, ["role"]) as ActionSchema,
   },
   memberSection: {
-    input: inputSchemaFor<CharacterMemberSectionInput>()(closedObjectSchema({
+    input: inputSchemaFor<CharacterMemberSectionInput>()(objectSchema({
       member_id: nonEmptyString, section: sectionName, expected_revision: memberRevision, expected_original_version: positiveSafeInteger, to: { enum: ["follow", "keep"] },
     })),
     output: memberResult as ActionSchema,
   },
   memberState: {
-    input: inputSchemaFor<CharacterMemberStateInput>()(closedObjectSchema({
+    input: inputSchemaFor<CharacterMemberStateInput>()(objectSchema({
       member_id: nonEmptyString, expected_revision: memberRevision, state: { enum: ["active", "disabled", "removed"] },
     })),
-    output: closedObjectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
+    output: objectSchema({ role: { anyOf: [memberRoleSchema, nullValue] } }) as ActionSchema,
   },
   restore: {
     input: inputSchemaFor<CharacterRestoreInput>()({ oneOf: [
-      closedObjectSchema({ version: personalVersion, expected_revision: positiveSafeInteger }),
-      closedObjectSchema({ version: projectVersion, expected_revision: memberRevision, expected_original_version: positiveSafeInteger,
+      objectSchema({ version: personalVersion, expected_revision: positiveSafeInteger }),
+      objectSchema({ version: projectVersion, expected_revision: memberRevision, expected_original_version: positiveSafeInteger,
         expected_original_draft_revision: positiveSafeInteger }, ["version", "expected_revision", "expected_original_version"]),
     ] }),
-    output: closedObjectSchema({ role: roleSchema }) as ActionSchema,
+    output: objectSchema({ role: roleSchema }) as ActionSchema,
   },
   defaults: {
     input: CHARACTER_DEFAULT_SELECTION_SCHEMA,
-    output: closedObjectSchema({ defaults: defaultsSchema, effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA }) as ActionSchema,
+    output: objectSchema({ defaults: defaultsSchema, effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA }) as ActionSchema,
   },
   resolve: {
-    input: inputSchemaFor<CharacterRoleResolveInput>()(closedObjectSchema({ selection: taskSelection }, [])),
-    output: closedObjectSchema({ effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA, selection: taskSelection, title: roleTitle }, ["effective", "selection"]) as ActionSchema,
+    input: inputSchemaFor<CharacterRoleResolveInput>()(objectSchema({ selection: taskSelection }, [])),
+    output: objectSchema({ effective: CHARACTER_EFFECTIVE_SELECTION_SCHEMA, selection: taskSelection, title: roleTitle }, ["effective", "selection"]) as ActionSchema,
   },
 } as const;
 

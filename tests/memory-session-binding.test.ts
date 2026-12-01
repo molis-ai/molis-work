@@ -69,11 +69,13 @@ test("A4-M protected Coding and Assistant manage only their canonical Session an
   assert.notEqual((await f.call(f.other.project_id, base + "/overview?scope=project")).status, 200);
   assert.notEqual((await f.call(project, `/api/memory/sessions/coding/${id}/overview?scope=project`)).status, 200, "omitting plugin_id is refused");
   assert.notEqual((await f.call(project, `/api/memory/sessions/coding/io.molis.work.coding/${started.body.run.ref.session_id}/overview?scope=project`)).status, 200);
-  assert.notEqual((await f.call(project, base + "/items", { scope: "project", text: "forged context", session_ref: { kind: "session", id: "raw", revision: 1 } })).status, 200);
   const classification = { scenes: ["coding"], lifecycle: "session" };
   const save = await f.call<import("@molis-ai/molis-work-contracts/services/memory").MemoryWriteResult>(project, base + "/items", {
-    scope: "project", text: "本会话完整正文", kind: "preference", classification, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID() });
+    scope: "project", text: "本会话完整正文", kind: "preference", classification, expires_at: "2099-01-01T00:00:00.000Z", operation_id: crypto.randomUUID(),
+    // A Session named in the body is dropped before the Service (W1-b): the memory binds to the route's canonical Session, never "raw".
+    session_ref: { kind: "session", id: "raw", revision: 1 } });
   assert.equal(save.status, 200, JSON.stringify(save.body)); assert.equal(save.body.outcome, "written"); const memory = save.body.memory!;
+  assert.doesNotMatch(JSON.stringify(save.body), /"raw"/u);
   assert.notEqual((await f.call(project, "/api/memory/change", { action: "update", memory_id: memory.memory_id, expected_version: memory.version, text: "global cannot edit session" })).status, 200);
   const edit = await f.call<{ memory: typeof memory }>(project, base + "/change", { action: "update", memory_id: memory.memory_id, expected_version: memory.version,
     text: "本会话修改后正文", operation_id: crypto.randomUUID() });

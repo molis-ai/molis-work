@@ -40,7 +40,7 @@ function probe(options: ProbeOptions = {}) {
   const shape = { scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [] };
   const note: ActionDefinition<{ text: string }, string> = { capability_id: `${id}.note`, version: 1, operation: "command",
     action: { ...shape, title: "记一行", description: "把一行字写进插件自己的库", kind: "operation",
-      input_schema: { type: "object", additionalProperties: false, required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
+      input_schema: { type: "object", required: ["text"], properties: { text: { type: "string" } } }, output_schema: { type: "string" } } };
   const started: Array<PluginHostServices | undefined> = [];
   const manifest: PluginManifest = { plugin_id: id, version, name: id, kind: "app",
     publisher: { publisher_id: "molis", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

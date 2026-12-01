@@ -133,9 +133,10 @@ test("CPK-09: kit.catalog.list is the person's alone, reads only, and gathers co
     assert.deepEqual(service.discover(context(audience)), [], audience);
     await assert.rejects(service.invoke(context(audience), reference(list), {}), code("actions.forbidden"), audience);
   }
-  await assert.rejects(service.invoke(person, reference(list), { kinds: ["skill"] }), code("actions.input_invalid"));
-  assert.deepEqual(calls, []);
+  // A filter the list does not take is dropped before the gatherer: it gets the empty request and the answer is the whole catalog.
+  assert.deepEqual(await service.invoke(person, reference(list), { kinds: ["skill"] }), catalog);
   assert.deepEqual(await service.invoke(person, reference(list), {}), catalog);
+  assert.deepEqual(calls, [{}, {}]);
 });
 
 test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from what it holds", async () => {
@@ -152,8 +153,11 @@ test("CPK-03 CPK-14: a pack has no switch; its state is one of five, read from w
     answer = { packs: [{ ...pack, state }], entries: [gathered], issues: [{ provider_id: "io.molis.work.mail", title: "邮件", message: "超时" }] };
     await service.invoke(person, reference(list), {});
   }
+  // The gatherer builds each pack from what it holds and writes no switch; the answer it hands back is not closed (W1-b), so a field it
+  // never writes is only data. The states below are refused by their own form.
+  answer = { packs: [{ ...pack, enabled: true }], entries: [gathered], issues: [] };
+  await service.invoke(person, reference(list), {});
   const refused: ReadonlyArray<readonly [string, Json]> = [
-    ["a switch on the pack", { ...pack, enabled: true }],
     ["a stored state nobody defined", { ...pack, state: { kind: "paused" } }],
     ["an unknown state that names no issue", { ...pack, state: { kind: "unknown", issues: [] } }],
     ["an attention state that names no entry", { ...pack, state: { kind: "attention", items: [] } }],
@@ -181,19 +185,26 @@ test("SKC-06 CPK-09: a work executor's run.start takes Skills as exact reference
   await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要" });
   await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", skills: [ref] });
   assert.equal(calls.length, 2);
-  // The named list is the Host's, bound in the call context (`ActionCallContext.named_skills`); input that carries one is refused whole.
+  // The named list is the Host's, bound in the call context (`ActionCallContext.named_skills`): one in the input, or a round's Skill reads,
+  // is dropped before the executor, which gets the task as if neither were there.
+  for (const extra of [{ named_skills: { install_id: "inst-1", action: { capability_id: "notes.run.start", version: 1, provider_id: "p" }, from: "host", refs: [ref] } },
+    { skill_round: { consumer: "coding", named: [ref] } }]) {
+    await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", ...extra });
+    assert.deepEqual(calls.at(-1), { session_id: "s1", task: "整理纪要" }, Object.keys(extra).join());
+  }
+  // A project written on a reference is dropped the same way: the reference is the exact one, read in the call's own scope.
+  await service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", skills: [{ ...ref, project_id: "other" }] });
+  assert.deepEqual(calls.at(-1), { session_id: "s1", task: "整理纪要", skills: [ref] });
+  assert.equal(calls.length, 5);
   const refused: ReadonlyArray<readonly [string, Json]> = [
-    ["a named list in input", { named_skills: { install_id: "inst-1", action: { capability_id: "notes.run.start", version: 1, provider_id: "p" }, from: "host", refs: [ref] } }],
-    ["a round's Skill reads in input", { skill_round: { consumer: "coding", named: [ref] } }],
     ["more Skills than one read takes", { skills: Array.from({ length: SKILL_BODY_READ_MAX_REFS + 1 }, (_, n) => ({ ...ref, skill_id: `skill-${n}` })) }],
-    ["a reference with a project of its own", { skills: [{ ...ref, project_id: "other" }] }],
     ["a reference without its installation", { skills: [{ ...ref, install_id: undefined }] }],
     ["a Skill named by id alone", { skills: [{ skill_id: "meeting-notes", version: 2 }] }],
   ];
   for (const [what, extra] of refused) {
     await assert.rejects(service.invoke(person, reference(start as ActionDefinition), { session_id: "s1", task: "整理纪要", ...extra }), code("actions.input_invalid"), `accepted ${what}`);
   }
-  assert.equal(calls.length, 2);
+  assert.equal(calls.length, 5);
 });
 
 test("CPK-13: an instruction prompt may name the role it works for; only the id's form is checked where it is defined", () => {

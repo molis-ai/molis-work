@@ -418,7 +418,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
     title: "Move a note", description: "Set the note's folder or collection", kind: "operation", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
-    input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } }, additionalProperties: false },
+    input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
     delegation: {
       targets: [
         { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: "permission-location.scope.root" } },
@@ -492,7 +492,7 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
       else if (message.method === "tools/list") {
         const gate = pause;
         if (gate) { pause = undefined; gate.entered.resolve(); await gate.release.promise; }
-        result = { tools: [{ name: "record_note", inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"], additionalProperties: false } }] };
+        result = { tools: [{ name: "record_note", inputSchema: { type: "object", properties: { note: { type: "string" } }, required: ["note"] } }] };
       } else if (message.method === "tools/call") {
         writes.push({ account: request.url!, note: message.params.arguments.note });
         if (dropReceipt) { response.destroy(); return; }

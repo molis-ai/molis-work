@@ -13,7 +13,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 const peer: ActionDefinition = { capability_id: "fixture.form.peer", version: 1, operation: "query", action: {
   title: "Granted peer", description: "An independently granted action with the same permissions", kind: "query", scope: "project",
   audiences: ["mcp"], permissions: ["form:read", "form:write", "model:invoke"], subject_kinds: [],
-  input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "boolean" },
+  input_schema: { type: "object" }, output_schema: { type: "boolean" },
 } };
 const wrapper: ActionDefinition = { ...peer, capability_id: "fixture.form.wrapper", operation: "command", action: {
   ...peer.action, title: "Generate through an originating action", kind: "operation", scheduling: "concurrent",

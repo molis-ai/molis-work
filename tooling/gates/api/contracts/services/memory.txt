@@ -1072,7 +1072,6 @@ export declare const memoryClassRestrictionsSchema: {
                     };
                 };
                 required: string[];
-                additionalProperties: boolean;
             };
             read: {
                 enum: string[];
@@ -1082,7 +1081,6 @@ export declare const memoryClassRestrictionsSchema: {
             };
         };
         required: string[];
-        additionalProperties: boolean;
     };
 };
 

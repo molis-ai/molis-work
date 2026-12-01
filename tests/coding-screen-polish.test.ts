@@ -210,12 +210,12 @@ test("POLISH-24 增减行只算真正落盘的：被拒的不算，同一文件�
   assert.equal(codingRoundTally([write("a.ts", 2, 2, "not-applied")], []), null, "什么都没落盘就没有增减行");
 });
 
-test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats），页面路由和动作调用两头都带得过去；不认识的字段照旧拒绝", () => {
+test("POLISH-24 方案乙：coding.changesets.read 可以只要行数（stats），页面路由和动作调用两头都带得过去；不认识的字段被丢掉", () => {
   const read = codingRouteActions["coding.read-changeset"]!, schema = read.definition.action.input_schema;
   const round = { session_id: "session-1", run_id: "run-1" };
   for (const input of [round, { ...round, fixed: true }, { ...round, stats: true }]) assertActionInput(schema, input);
   assert.throws(() => assertActionInput(schema, { ...round, stats: "1" }), ActionError, "stats 是布尔值");
-  assert.throws(() => assertActionInput(schema, { ...round, lines: true }), ActionError, "输入仍是封闭的");
+  assert.deepEqual(assertActionInput(schema, { ...round, lines: true }), round, "不认识的字段在处理器之前被丢掉（W1-b）");
   const request = (query: Record<string, string>): PluginRouteRequest => ({ method: "GET", pathname: "/sessions/session-1/runs/run-1/changeset", params: { sessionId: "session-1", runId: "run-1" }, query, body: {}, actor_id: "web-user" });
   const asked = read.toInput(request({ stats: "1" }));
   assertActionInput(schema, asked);

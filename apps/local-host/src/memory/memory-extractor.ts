@@ -20,12 +20,12 @@ function schema(input: AgentMemoryExtractionRequest, slotIds: string[]) {
       slot_id: { type: "string", enum: slotIds },
       text: { type: "string", minLength: 1, maxLength: Math.min(200, input.limits.max_draft_chars) },
       // Models often answer "no condition" with a blank task; it is read as no condition below rather than failing the batch (BL-1073).
-      applies_when: { type: "object", properties: { task: { type: "string", maxLength: 100 } }, required: ["task"], additionalProperties: false },
+      applies_when: { type: "object", properties: { task: { type: "string", maxLength: 100 } }, required: ["task"] },
       suggested_basis: { type: "string", enum: ["explicit", "inferred"] },
       evidence: { type: "array", minItems: 1, maxItems: input.sources.length, items: { type: "object",
         properties: { source_id: { type: "string", enum: input.sources.map((_, index) => `s${index}`) }, quote: { type: "string", minLength: 1, maxLength: 200 } },
-        required: ["source_id", "quote"], additionalProperties: false } },
-    }, required: ["slot_id", "text", "suggested_basis", "evidence"], additionalProperties: false } } }, required: ["drafts"], additionalProperties: false } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+        required: ["source_id", "quote"] } },
+    }, required: ["slot_id", "text", "suggested_basis", "evidence"] } } }, required: ["drafts"] } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 }
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */

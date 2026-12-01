@@ -110,7 +110,7 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
   const id = `fixture.${randomUUID()}`; let online = true;
   const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
     title: '研究服务 <script>unsafe()</script>', description: "按项目整理研究材料，能力由插件自行注册。", scope: "project", kind: "operation", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
-    input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" },
+    input_schema: { type: "object" }, output_schema: { type: "integer" },
   } };
   const install = (permissions: string[]) => localHost.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "研究服务", kind: "plugin" }, definitions: [{ ...definition, action: { ...definition.action, permissions } }],
     handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => online ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });

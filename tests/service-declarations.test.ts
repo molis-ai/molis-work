@@ -30,7 +30,7 @@ const settings = defineSettingsActions({ scope: "home",
 });
 /** A Home personal setting of its own, declared the ordinary way; `beside` adds members next to `entries`, `read` and `write`. */
 const preferences = (beside: Record<string, unknown> = {}) => ({ actions: [settings.read, settings.write], settings_entries: {
-  entries: [{ key: "probe.model", title: { key: "common.save" }, layers: ["personal"], schema: { type: "object", additionalProperties: false,
+  entries: [{ key: "probe.model", title: { key: "common.save" }, layers: ["personal"], schema: { type: "object",
     required: ["provider_id", "model_id"], properties: { provider_id: { type: "string" }, model_id: { type: "string" } } } }],
   read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 }, ...beside } });
 

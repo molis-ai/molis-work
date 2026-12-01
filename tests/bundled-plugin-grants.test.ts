@@ -25,7 +25,7 @@ const CALLER_PERMISSIONS = [CORE.permission, EXTRA.permission, NEWER.permission]
 const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
   capability_id: "grants.use-extra", version: 1, operation: "query",
   action: { title: "用那项权限", description: "安装持有那项权限才可用", kind: "query", scope: "project", audiences: ["user"], permissions: [EXTRA.permission],
-    subject_kinds: [], input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "string" } },
+    subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } },
 };
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {

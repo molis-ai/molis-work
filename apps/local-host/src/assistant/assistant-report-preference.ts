@@ -4,7 +4,7 @@ import { assistantErrors } from "./assistant-errors.js";
 
 export const REPORT_SCHEDULE_KEY = "assistant.report_schedule";
 export const reportScheduleSchema: SandboxSchema = {
-  type: "object", additionalProperties: false, required: ["enabled", "frequency", "time", "time_zone"],
+  type: "object", required: ["enabled", "frequency", "time", "time_zone"],
   properties: {
     enabled: { type: "boolean" }, frequency: { type: "string", enum: ["daily", "weekly", "monthly"] },
     time: { type: "string", minLength: 5, maxLength: 5 }, time_zone: { type: "string", minLength: 1, maxLength: 100 },

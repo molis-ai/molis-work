@@ -56,8 +56,8 @@ function mechanicalList(files: PackageFiles) {
   const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
   contract.operations.find((operation: { id: string }) => operation.id === "notes.add").effects.storage = ["read", "write"];
   contract.operations.find((operation: { id: string }) => operation.id === "notes.list").output = {
-    type: "object", additionalProperties: false, required: ["items"], properties: { items: { type: "array", items: {
-      type: "object", additionalProperties: false, required: ["id", "text", "created_at"],
+    type: "object", required: ["items"], properties: { items: { type: "array", items: {
+      type: "object", required: ["id", "text", "created_at"],
       properties: { id: { type: "string" }, text: { type: "string" }, created_at: { type: "string" } },
     } } },
   };

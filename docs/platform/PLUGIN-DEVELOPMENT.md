@@ -525,7 +525,7 @@ Inbox → Pages 通过 Host 组合各插件公开能力，输入快照与幂等�
 | --- | --- |
 | `manifest.json` | 与 `payload.manifest` 逐字段相同的清单 |
 | `plugin.mjs` | 沙箱里运行的入口代码，不超过 8 MiB |
-| `contract.json` | `SandboxPluginContract`：插件有哪些操作（读 `query`、写 `command`）、每个操作的输入输出 schema 和要的权限；`pluginId` 与清单的 `plugin_id` 相同；输入输出的对象 schema 都写 `properties`、`required` 和 `additionalProperties: false` |
+| `contract.json` | `SandboxPluginContract`：插件有哪些操作（读 `query`、写 `command`）、每个操作的输入输出 schema 和要的权限；`pluginId` 与清单的 `plugin_id` 相同；输入输出的对象 schema 都写 `properties` 和 `required`；对象是开放的，没声明的字段宽容忽略，不报错（第 113 批 W1-b） |
 | `interface.json` | `{ parts, nodes, presentation?, acceptance?, ui? }`：界面零件（`parts`，1–100 个）、每个零件选用的组件（`nodes`）、可选的整体呈现、验收步骤和对象挂载位；零件读写的操作必须是合同里有的 |
 | `prompts.json` | 数组（可为空，至多 64 项），每项 `{ id, title, purpose, body }`，`id` 为小写字母数字与连字符，`body` 不超过 8000 字 |
 

@@ -734,7 +734,7 @@ const FEED_CHOICES = [
 const subjectDirectory = (available = true): ActionView[] => [
   view(feed, "feed.subject.offers", { ...defineSubjectOffersAction("feed.subject.offers", 1, ["feed_item"], "Feed 事项动作", [], FEED_CHOICES).action }),
   view(feed, "feed.items.todo", { kind: "operation", subject_kinds: ["feed_item"],
-    input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"], additionalProperties: false } } as Partial<ActionView["action"]>, available),
+    input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] } } as Partial<ActionView["action"]>, available),
   view(feed, "feed.items.summary", { kind: "query", subject_kinds: ["feed_item"] }),
 ];
 const wholeItem = focus({ context_id: "start:feed_item:i1:", plugin_id: "io.molis.work.feed", activity: "browsing", granularity: "object",

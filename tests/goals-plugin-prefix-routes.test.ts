@@ -150,8 +150,9 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const replayed = await decide();
   assert.deepEqual(replayed.body, { record: decided.body!.record, replayed: true });
   assert.equal((await decide({ choice_id: "not-reviewed" })).status, 409);
-  assert.equal((await decide({ whole_confirmation_prompted: true })).status, 400,
-    "a body that claims the confirmation was prompted is not read");
+  // W1-b: a body that claims the confirmation was prompted is not read: the claim is dropped and the request is the plain retry.
+  const claimed = await decide({ whole_confirmation_prompted: true });
+  assert.deepEqual([claimed.status, claimed.body], [200, { record: decided.body!.record, replayed: true }], "a body that claims the confirmation was prompted is not read");
 });
 
 /** RAC-1513: a Goal written through the plugin prefix shows up on the project page's next read, cache included. */

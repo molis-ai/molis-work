@@ -108,8 +108,7 @@ for (const [family, names] of Object.entries(LOADER_FAMILIES)) {
 test("S-36 preparing a local launch refuses every loader family by the same prefix rule", async t => {
   const home = await openTestHome(t), plan = input(home.home), actions = home.host.homeActionClient();
   for (const name of Object.values(LOADER_FAMILIES).flat())
-    await assert.rejects(actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Loader", expected_revision: null,
-      source: { kind: "executable", executable: plan.launch.executable }, args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" }, name);
+    await assert.rejects(actions.invoke(caller, connectorLocalActions.prepare, { display_name: "Loader", source: { kind: "executable", executable: plan.launch.executable }, args: plan.launch.args, cwd: plan.launch.cwd, environment_names: [name] }), { code: "connector.mcp.configuration" }, name);
 });
 
 test("S-36 ASC-14: local launch rejects relative executables and loader environment injection before executing", async t => {

@@ -34,8 +34,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     const project = await home.createProject("Connected research", ["pages"]);
     const prefix = `/projects/${project.project_id}`;
     writeFileSync(join(home.home, "inventory.mjs"), RESOURCE_SERVER);
-    const setup = { display_name: "Inventory source", expected_revision: null,
-      source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["inventory.mjs"],
+    const setup = { display_name: "Inventory source", source: { kind: "executable", executable: realpathSync(process.execPath) }, args: ["inventory.mjs"],
       cwd: realpathSync(home.home), environment_names: ["SERVICE_KEY"] };
     let authorization = "";
     const latest = "继续接入，但接好后只读取库存，不要创建或保存 Pages 文档";
@@ -159,7 +158,7 @@ test("ASC-25 ASC-34: setup context is scoped to the actor, session and project a
   const first = await settled(1), session = first.work.session_id!;
   const prepare = (actor_id: string, runtime_session_id: string, project_id: string | null, title: string) => (project_id ? home.host.actionClient(project.reference) : home.host.homeActionClient()).invoke({
     actor_id, runtime_session_id, project_id, audience: "agent", permissions: ["connectors:management:write"],
-  }, connectorSetupAction, { service_id: "model-api", method: "token", display_name: title, expected_revision: null }) as Promise<{ authorization_id: string }>;
+  }, connectorSetupAction, { service_id: "model-api", method: "token", display_name: title }) as Promise<{ authorization_id: string }>;
   const own = await prepare("web-user", session, project.project_id, "Own request");
   await prepare("another-person", session, project.project_id, "Other actor");
   await prepare("web-user", "another-session", project.project_id, "Other session");

@@ -16,7 +16,7 @@ test("ASC-08 ASC-14 ASC-22: local setup shows the fixed plan, protects input and
   const caller: ActionCallContext = { actor_id: "local-form-person", audience: "agent", project_id: null,
     permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
   await writeFile(join(homeDirectory, "local-form.mjs"), "if(process.env.SERVICE_KEY!=='fixture-local-page-secret')process.exit(1);\n" + MCP_FIXTURE);
-  const input = { display_name: "本地笔记工具", expected_revision: null, source: { kind: "executable", executable: realpathSync(process.execPath) },
+  const input = { display_name: "本地笔记工具", source: { kind: "executable", executable: realpathSync(process.execPath) },
     args: ["local-form.mjs"], cwd: realpathSync(homeDirectory), environment_names: ["SERVICE_KEY"] };
   const prepared = await localHost.homeActionClient().invoke(caller, connectorLocalActions.prepare, input) as { url: string; authorization_id: string };
   const open = async () => {

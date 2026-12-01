@@ -81,7 +81,6 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
     { ...card, start: [{ ...start, kind: "invoke" }] },
     { ...card, start: [{ ...start, action: { ...start.action, ref: "open" } }] },
     { ...card, start: [{ ...start, action: { ...start.action, provider_id: undefined } }] },
-    { ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] },
     { ...card, open: { ...card.open, installation: { ...release, manifest_digest: undefined } } },
     { enable: { kind: "project_membership", action: start.action, installation: release } },
     { enable: { kind: "home_plugin_settings", installation: release } },
@@ -93,10 +92,16 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   await assert.rejects(ask(), { code: "actions.output_invalid" });
   // The action's output schema no longer knows a group that stands a plugin's page in for the home, nor its field.
   const stand = { installation: release, view_id: "stage" };
-  for (const led of [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }, { ...group, lead: stand }]) {
-    answer = { ...description([]), groups: [led] };
-    await assert.rejects(ask(), { code: "actions.output_invalid" });
+  answer = { ...description([]), groups: [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }] };
+  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  // Outputs are open (W1-b): a field the schema does not declare is data the reader leaves alone, not a refusal. Nothing reads a start's
+  // `prepared_input` or a group's `lead`: a pressed start is matched to the card the Host composed itself and invoked with `{}`.
+  for (const extra of [{ ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] }]) {
+    answer = { ...description([]), groups: [{ ...group, plugin_card: extra }] };
+    assert.deepEqual(await ask(), answer);
   }
+  answer = { ...description([]), groups: [{ ...group, lead: stand }] };
+  assert.deepEqual(await ask(), answer);
 });
 
 test("SCS-12 SSC-18 the SDK retains the candidate card facts and rejects rewritten or misplaced cards", () => {

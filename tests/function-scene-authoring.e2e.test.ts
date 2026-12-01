@@ -142,7 +142,8 @@ test("PFG-19: unknown registered scenes can be authored in the real editor, supp
     const actions = localHost.actionClient(reference);
     assert.equal((await bindActionClient(actions, () => manager).invoke(functionContextActions.catalog, {})).catalog.destinations.find(row => row.destination_id === sceneId)?.title, "笔记审核");
     await assert.rejects(actions.invoke(caller, functionContextActions.catalog, {}), { code: "actions.forbidden" });
-    await assert.rejects(actions.invoke(manager, functionContextActions.catalog, { project_id: "foreign" } as never), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the handler (W1-b): the catalog is this project's own, the same as without it.
+    assert.deepEqual(await actions.invoke(manager, functionContextActions.catalog, { project_id: "foreign" } as never), await actions.invoke(manager, functionContextActions.catalog, {}));
     assert.deepEqual((await bindActionClient(localHost.homeActionClient(), () => ({ ...manager, project_id: null })).invoke(functionContextActions.usages, { id: published.id })).usages, [], "global context must not borrow this project's usages");
     const mcpCaller: ActionCallContext = { actor_id: "runtime:scene-author", project_id: projectId, audience: "mcp", permissions: [] };
     const views = await localHost.inspectActions(mcpCaller, reference);

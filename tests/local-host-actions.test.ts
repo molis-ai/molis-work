@@ -180,8 +180,9 @@ test("existing project workspace capability is discoverable and executable throu
     assert.ok(((await list())!.result as { tools: { name: string }[] }).tools.some(tool => tool.name === publicName));
     const actual = await server.handleMessage({ id: 3, method: "tools/call", params: { name: publicName, arguments: {} } });
     assert.deepEqual((actual!.result as { structuredContent: unknown }).structuredContent, folders);
-    const invalid = await server.handleMessage({ id: 31, method: "tools/call", params: { name: publicName, arguments: { project_id: "another-project" } } });
-    assert.match(JSON.stringify(invalid!.result), /actions.input_invalid/u);
+    // A project named in the arguments is dropped before the handler (W1-b): the answer is this project's own folders, the same as without it.
+    const named = await server.handleMessage({ id: 31, method: "tools/call", params: { name: publicName, arguments: { project_id: "another-project" } } });
+    assert.deepEqual((named!.result as { structuredContent: unknown }).structuredContent, folders);
     const dispose = host.actionRegistry(project).registerProvider({ provider: { provider_id: "dynamic", kind: "system", title: "Dynamic" },
       definitions: [counter], handlers: [{ ...counter, handle: () => 42 }] });
     const dynamicName = actionMcpToolName({ ...counter, capability_id: `molis_work_v1_action_${counter.capability_id}` });

@@ -1,5 +1,5 @@
 import { createProducedLog } from "@molis-ai/molis-work-design-system/produced-text";
-import { createTextReader, installUiText, isFrameUiLanguage, matchLocale, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, installUiText, isFrameUiLanguage, matchLocale, parseLocalePack, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiFrameLanguage } from "@molis-ai/molis-work-contracts/platform/ui";
 import { IM_DEFAULT_LOCALE, IM_PACK_ID, IM_TEXT_OWNER, imIntlLocale, type ImLanguageProjection } from "../locale-owner.js";
 import { imSameOriginRequest } from "./transport.js";
@@ -16,8 +16,8 @@ function pageProjection(page: Document): ImLanguageProjection {
   }
   const seen = new Set<string>();
   const packs = rows.map((row: unknown) => {
-    const parsed = parseLocalePack(JSON.stringify(row));
-    if (!parsed.ok || parsed.value.owner !== IM_TEXT_OWNER) throw new Error("Invalid discussion locale pack");
+    const parsed = parseLocalePack(JSON.stringify(row), { owner: platformTextOwner(IM_TEXT_OWNER) });
+    if (!parsed.ok) throw new Error("Invalid discussion locale pack");
     const { locale } = parsed.value;
     if (seen.has(locale) || matchLocale(language.tag, [locale], IM_DEFAULT_LOCALE) !== locale) throw new Error("Unexpected discussion locale pack");
     seen.add(locale);

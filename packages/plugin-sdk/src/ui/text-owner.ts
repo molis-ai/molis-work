@@ -107,6 +107,10 @@ export function sentTextOwner(owner: unknown, prefix: unknown): TextOwner | null
   return isOwnerName(owner) && textPrefixProblem(prefix) === null ? made(owner, prefix as string) : null;
 }
 
+/** A plugin provider's words from its directory entry, which the Plugin Runtime stamped from its Manifest; `null` for any other provider. */
+export const providerTextOwner = (provider: { readonly kind: string; readonly plugin_id?: string; readonly text_prefix?: string }): TextOwner | null =>
+  provider.kind === "plugin" ? sentTextOwner(provider.plugin_id, provider.text_prefix) : null;
+
 /**
  * The owners of packs the Host projected (`projectedLocalePack`), for a page or a worker, which has no Manifest of its own to read. A prefix no
  * key can start with is refused like two owners of one prefix: the projection is broken, and no word of it is shown as another owner's.

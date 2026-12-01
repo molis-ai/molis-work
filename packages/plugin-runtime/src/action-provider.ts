@@ -24,7 +24,8 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
-  const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, pluginTextOwner(manifest));
+  const words = pluginTextOwner(manifest);
+  const bound = manifest.name_text === undefined ? null : tryOwnedTextRef(manifest.name_text, words);
   const nameText = bound && ("literal" in bound ? bound : { ...bound, fallback: bound.fallback ?? manifest.name });
   const grantAvailability = (permissions: readonly string[], own?: (context: ActionCallContext) => ActionAvailability) =>
     (context: ActionCallContext): ActionAvailability => {
@@ -33,7 +34,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       return own?.(withoutIssuedIdentity(context)) ?? { available: true };
     };
   return {
-    provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin",
+    provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id && d.version === h.version)!;

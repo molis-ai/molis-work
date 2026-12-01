@@ -124,6 +124,18 @@ export function ownedTextRef(ref: TextRef, owner: TextOwner): OwnedTextRef {
   return bound(ref, owner);
 }
 
+/**
+ * A stored reference, bound earlier by `ownedTextRef`, read back for `owner` (a plugin id): sound, and either a literal, `owner`'s own word, or a
+ * shared `common.*` one. Its key was checked against the owner's prefix when it was bound, so reading it back needs only the owner's name.
+ */
+export function storedTextRefOf(value: unknown, owner: string): OwnedTextRef | null {
+  if (textRefProblems(value, { owned: true }).length > 0) return null;
+  const ref = value as OwnedTextRef;
+  if ("literal" in ref && ref.literal !== undefined) return ref;
+  const keyed = ref as Extract<OwnedTextRef, { key: string }>;
+  return keyed.owner === (keyed.key.startsWith(`${SHARED_OWNER}.`) ? PLATFORM_TEXT_OWNER : owner) ? keyed : null;
+}
+
 /** The same check for a page reading a value: a bad reference gives `null`, and the page shows the unavailable text rather than failing. */
 export function tryOwnedTextRef(ref: unknown, owner: TextOwner): OwnedTextRef | null {
   return bindingProblems(ref, owner).length === 0 ? bound(ref as TextRef, owner) : null;

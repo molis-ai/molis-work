@@ -60,9 +60,13 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   let { dataset } = await call(writer, "create", { title: "外部数据表" });
   assert.equal((await call(reader, "get", { id: dataset.id })).dataset.title, dataset.title);
   assert.deepEqual((await call(other(), "list")).datasets, []);
-  for (const [client, name, args] of [[other(), "get", { id: dataset.id }], [reader, "create", {}], [writer, "create", { project_id: "b" }]] as const) {
+  for (const [client, name, args] of [[other(), "get", { id: dataset.id }], [reader, "create", {}]] as const) {
     assert.equal((await answer(client, name, args)).isError, true);
   }
+  // A project named in the arguments is dropped before the handler (W1-b): the table is made in the writer's own project, never in B.
+  const scoped = (await call(writer, "create", { title: "本项目", project_id: "b" })).dataset;
+  assert.ok((await call(reader, "list")).datasets.some((one: { id: string }) => one.id === scoped.id)); assert.deepEqual((await call(other(), "list")).datasets, []);
+  await call(writer, "delete", { id: scoped.id, expected_version: scoped.version });
   dataset = (await call(writer, "import", { id: dataset.id, expected_version: dataset.version, csv: '姓名,说明\r\n一骏,"first\r\nsecond, ""quote"""' })).dataset;
   const csv = (await call(reader, "export", { id: dataset.id })).csv;
   assert.deepEqual(parseCsv(csv).rows.map(row => row.cells), dataset.rows.map((row: { cells: Record<string, string> }) => row.cells));

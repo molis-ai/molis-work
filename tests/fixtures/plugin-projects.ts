@@ -15,7 +15,7 @@ export function projectsProbe(name = "projectsprobe", declare = true) {
   const id = `com.example.${name}`, permissions = declare ? ["storage:private", PLUGIN_PROJECTS_EXIST_PERMISSION] : ["storage:private"], contexts: PluginStartContext[] = [];
   const exist: ActionDefinition<{ ids: string[] }, unknown> = { capability_id: `${name}.exist`, version: 1, operation: "query",
     action: { title: "exist", description: "Ask the Host's projects service", kind: "query", scope: "home", audiences: ["user"], permissions, subject_kinds: [], scheduling: "concurrent",
-      input_schema: { type: "object", additionalProperties: false, required: ["ids"], properties: { ids: { type: "array" } } } } };
+      input_schema: { type: "object", required: ["ids"], properties: { ids: { type: "array" } } } } };
   const client = (): PluginProjectsClient => contexts.at(-1)?.services?.projects ?? assert.fail("no projects service");
   const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `projects-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

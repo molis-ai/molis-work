@@ -159,7 +159,7 @@ test("APR-17/18: the action gateway only spends the original proof once and rech
     action: { title: "Accept note", description: "Save the exact reviewed note", kind: "operation", scope: "project",
       requires_trusted_decision: true, trusted_decision_request: { capability_id: "example.notes.review", version: 1 },
       audiences: ["user", "agent"], permissions: [], subject_kinds: ["note"],
-      input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false } },
+      input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
   }, async (ctx, input: { title: string }) => {
     entered += 1;
     assert.throws(() => { input.title = "different from shown"; }, TypeError);

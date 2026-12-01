@@ -28,7 +28,10 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   assert.equal((await invoke("list")).datasets[0].id, dataset.id);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["dataset:read"] }, actions.create, {}), { code: "actions.forbidden" });
-  await assert.rejects(f.bound.invoke(actions.create, { project_id: "b" } as never), { code: "actions.input_invalid" });
+  // A project named in the input is dropped before the handler: the dataset is made in the caller's own project.
+  const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).dataset;
+  assert.equal((await invoke("get", { id: claimed.id })).dataset.id, claimed.id);
+  await invoke("delete", { id: claimed.id });
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, columns: ["bad"] } as never), { code: "actions.input_invalid" });
   const updated = (await invoke("update", { id: dataset.id, title: "Edited", expected_version: dataset.version })).dataset;
   await assert.rejects(f.bound.invoke(actions.update, { id: dataset.id, title: "Stale", expected_version: dataset.version }), { code: "dataset.conflict" });

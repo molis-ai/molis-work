@@ -33,7 +33,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     let services: PluginHostServices | undefined, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name.replaceAll("_", "-") + ".write", version: 1, operation: "command", action: { kind: "operation", title: "保存", description: "保存任务与闹钟",
       scope: "project", audiences: ["user"], permissions: ["schedule:write"], subject_kinds: [],
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "object" } } };
+      input_schema: { type: "object" }, output_schema: { type: "object" } } };
     let onWake: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async () => ({ detail: "done" });
     const wake: ActionDefinition = { capability_id: wakeupId, version: 1, operation: "command", action: { ...command.action, audiences: ["plugin"], scheduling: "concurrent",
       input_schema: { type: "object" }, output_schema: { type: "object" } } };

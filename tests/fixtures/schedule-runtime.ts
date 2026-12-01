@@ -12,7 +12,7 @@ export function scheduledOwnerPlugin(names: { name?: string; title?: string } = 
   const id = "com.example.scheduled-owner";
   const action: ActionDefinition = { capability_id: "scheduled-owner.summarize", version: 1, operation: "command", action: {
     title: names.title ?? "汇总", description: "汇总当前内容", local_id: "summarize", kind: "operation", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [], scheduling: "concurrent",
-    input_schema: { type: "object", additionalProperties: false, properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "object" },
+    input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "object" },
   } };
   const contexts: PluginStartContext[] = [];
   let calls = 0, execute: (caller: ActionExecutionContext, input: unknown) => Promise<unknown> = async (_caller, input) => input;

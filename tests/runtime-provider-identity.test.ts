@@ -27,7 +27,7 @@ const BUILT_IN = "com.example.shipped";
 const WRITE = "shipped:write";
 const DEPENDENCY_PROVIDER = "com.example.host-fixture";
 
-const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object", additionalProperties: false } };
+const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], input_schema: { type: "object" } };
 const SAVE: ActionDefinition<Record<string, never>, number> = {
   capability_id: "shipped.save", version: 1, operation: "command",
   action: { ...shape, title: "保存", description: "写一条记录", kind: "operation", permissions: [WRITE], output_schema: { type: "number" },

@@ -129,7 +129,10 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     assert.ok(existsSync(partitionPluginScope(home, "a", ISSUES_PLUGIN_ID, install.install_id).libraryPath("issues")), "the record is in project a's own library");
     await host.actionClient(b.reference).discover(user("b"));
     await assert.rejects(host.actionClient(b.reference).invoke(user("b"), issuesActions.read, { id: saved.id }), { code: "actions.missing" }, "project b has no such issue");
-    await assert.rejects(host.actionClient(a.reference).invoke(user("a"), issuesActions.create, { ...input, submitter_id: "forged", entered_via: "mcp" }));
+    // W1-b: a submitter or entry in the input is dropped; both come from the call, so the issue is the caller's own manual one.
+    const named = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, { ...input, submitter_id: "forged", entered_via: "mcp" } as never) as Issue;
+    assert.deepEqual([named.submitter_id, named.entered_via], [saved.submitter_id, saved.entered_via]);
+    await host.actionClient(a.reference).invoke(user("a"), issuesActions.delete, { id: named.id, expected_version: named.version });
     await assert.rejects(host.actionClient(a.reference).invoke({ ...user("a"), permissions: [] }, issuesActions.create, input), { code: "actions.forbidden" });
     await host.close(); host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     assert.deepEqual(await host.actionClient(a.reference).invoke(user("a"), issuesActions.read, { id: saved.id }), saved);
@@ -199,14 +202,15 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   assert.equal((await request(`${base}/create`, input, false)).status, 403);
   const image = attachedPng();
   assert.ok(image.data_url.length > 256_000);
-  assert.equal((await request(`${base}/create`, {...input,supplement:"removed"})).status,400);
   assert.equal((await request(`${base}/create`, {...input,images:[{...image,data_url:"https://example.com/x.png"}]})).status,400);
   // S-03: authenticated input is bounded in bytes, including multibyte text.
   assert.equal((await request(`${base}/create`, {title:"界".repeat(4*1024*1024)})).status,413);
   assert.equal((await request(`${base}/list`)).status,200);
-  const response = await request(`${base}/create`, {...input,images:[image]});
+  // W1-b: a field the create does not declare is dropped before the handler, so it is saved nowhere.
+  const response = await request(`${base}/create`, {...input,images:[image],supplement:"removed-supplement"});
   assert.equal(response.status, 200, await response.clone().text());
   const saved = await response.json() as Issue;
+  assert.doesNotMatch(JSON.stringify(saved), /removed-supplement/u);
   assert.deepEqual(saved.images,[image]); assert.equal("supplement" in saved.context,false);
   assert.equal(saved.entered_via, "manual"); assert.equal(saved.context.page?.url, `/projects/${project.project_id}`); assert.equal(saved.context.page?.provenance, "client_reported");
   const tooLargeDefault=await request("/api/settings/mcp/actions",{client_id:clientId,padding:"界".repeat(90000)});

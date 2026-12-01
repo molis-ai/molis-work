@@ -13,11 +13,11 @@ export interface ConnectorUsage {
 }
 const text = { type: "string", minLength: 1, maxLength: 1000 } as const;
 const connectionId = { ...text, maxLength: 160 } as const;
-export const CONNECTOR_USAGES_INPUT_SCHEMA = { type: "object", properties: { connection_id: connectionId }, required: ["connection_id"], additionalProperties: false } as const;
+export const CONNECTOR_USAGES_INPUT_SCHEMA = { type: "object", properties: { connection_id: connectionId }, required: ["connection_id"] } as const;
 export const CONNECTOR_USAGE_SCHEMA = { type: "object", properties: { usage_id: text, title: text, detail: text, enabled: { type: "boolean" },
-  actions: { type: "array", items: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"], additionalProperties: false } } },
-  required: ["usage_id", "title", "enabled", "actions"], additionalProperties: false };
-export const CONNECTOR_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: CONNECTOR_USAGE_SCHEMA } }, required: ["usages"], additionalProperties: false };
+  actions: { type: "array", items: { type: "object", properties: { action: ACTION_REFERENCE_SCHEMA, input: { type: "object" } }, required: ["action", "input"] } } },
+  required: ["usage_id", "title", "enabled", "actions"] };
+export const CONNECTOR_USAGES_OUTPUT_SCHEMA = { type: "object", properties: { usages: { type: "array", items: CONNECTOR_USAGE_SCHEMA } }, required: ["usages"] };
 
 export function defineConnectorUsagesAction(id: string, version: number, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesInput, { usages: ConnectorUsage[] }> {
   return { capability_id: id, version: version, operation: "query", action: { title, description: "读取本模块实际引用所选连接的配置与已有业务操作；不读取凭据、不调用外部服务。", kind: "query", scope,
@@ -43,10 +43,10 @@ export interface ConnectorUsagesSwitchResult {
   refused: Array<{ usage_id: string; code: string }>;
 }
 export const CONNECTOR_USAGES_SWITCH_INPUT_SCHEMA = { type: "object", properties: { from_connection_id: connectionId, to_connection_id: connectionId,
-  usage_ids: { type: "array", items: text, minItems: 1, maxItems: 1000 } }, required: ["from_connection_id", "to_connection_id"], additionalProperties: false } as const;
+  usage_ids: { type: "array", items: text, minItems: 1, maxItems: 1000 } }, required: ["from_connection_id", "to_connection_id"] } as const;
 export const CONNECTOR_USAGES_SWITCH_OUTPUT_SCHEMA = { type: "object", properties: { switched: { type: "array", items: text },
-  refused: { type: "array", items: { type: "object", properties: { usage_id: text, code: { type: "string", maxLength: 200, pattern: ACTION_ERROR_CODE.source } }, required: ["usage_id", "code"], additionalProperties: false } } },
-  required: ["switched", "refused"], additionalProperties: false };
+  refused: { type: "array", items: { type: "object", properties: { usage_id: text, code: { type: "string", maxLength: 200, pattern: ACTION_ERROR_CODE.source } }, required: ["usage_id", "code"] } } },
+  required: ["switched", "refused"] };
 
 export function defineConnectorUsagesSwitchAction(id: string, version: number, title: string, permissions: readonly string[], scope: "home" | "project"): ActionDefinition<ConnectorUsagesSwitchInput, ConnectorUsagesSwitchResult> {
   return { capability_id: id, version: version, operation: "command", action: { title, description: "把本模块里用到一个账号的地方换成同一服务的另一个账号；换过去的与没换的分开列出，账号本身不动。", kind: "operation", effect: "write", scope,

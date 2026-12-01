@@ -253,20 +253,20 @@ const source = { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "versio
 const { held_reviews: _heldReviews, ...taskRowProperties } = BACKGROUND_TASK_SCHEMA.properties;
 const heldReview = { ...BACKGROUND_TASK_DECISION_SCHEMA, properties: { ...BACKGROUND_TASK_DECISION_SCHEMA.properties,
   reference: REVIEW_REFERENCE_SCHEMA, review_html: { type: "string", minLength: 1 },
-  answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"], additionalProperties: false } },
+  answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"] } },
 }, required: [...BACKGROUND_TASK_DECISION_SCHEMA.required, "reference", "review_html"] };
 export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, properties: { ...taskRowProperties,
   decisions: { type: "array", maxItems: 20, items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
-const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"], additionalProperties: false } as const;
+const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
 const COMMAND_SCHEMA = { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { type: "string", maxLength: 1000 } },
-  required: ["role", "action", "input", "summary"], additionalProperties: false } as const;
+  required: ["role", "action", "input", "summary"] } as const;
 
 const count = { type: "integer", minimum: 0 } as const;
 export const WORK_LINE_EVENT_SCHEMA = { ...WORK_EVENT_SCHEMA, properties: { ...WORK_EVENT_SCHEMA.properties, id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA,
   wing: { enum: ["done", "now", "next"] }, rank: count, line_state: WORK_EVENT_SCHEMA.properties.state, waiting: { type: "boolean" }, suggestion: WORK_ITEM_NEXT_STEP_SCHEMA,
-  tasks: { type: "object", properties: { running: count, waiting: count, refs: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["running", "waiting", "refs"], additionalProperties: false } },
+  tasks: { type: "object", properties: { running: count, waiting: count, refs: { type: "array", items: ACTION_SUBJECT_SCHEMA } }, required: ["running", "waiting", "refs"] } },
   required: [...WORK_EVENT_SCHEMA.required, "id", "source", "origin", "wing", "rank", "waiting", "tasks"] };
 
 const ITEM_ID_SCHEMA = { type: "string", minLength: 1, maxLength: 200 } as const;
@@ -276,7 +276,7 @@ export interface WorkLineContainsRequest { subject: ActionSubject; window: WorkE
 const WORK_LINE_READ_SCHEMA = { ...WORK_EVENT_WINDOW_SCHEMA, properties: { ...WORK_EVENT_WINDOW_SCHEMA.properties, item: ITEM_ID_SCHEMA } } as const;
 
 const metadata = { scope: "project" as const, scheduling: "concurrent" as const, subject_kinds: [] };
-const TASK_TABLE_SCHEMA = { type: "object", properties: { tasks: { type: "array", items: BACKGROUND_TASK_ROW_SCHEMA }, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["tasks", "issues"], additionalProperties: false } as const;
+const TASK_TABLE_SCHEMA = { type: "object", properties: { tasks: { type: "array", items: BACKGROUND_TASK_ROW_SCHEMA }, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["tasks", "issues"] } as const;
 
 export const mainlineActions = {
   /**
@@ -288,13 +288,13 @@ export const mainlineActions = {
     title: "事项线", description: "从这个项目里已授权的登记方读取当前窗口里的事件，标出每件在线上的位置、先后和背后在办或等你的任务（只算调用方自己读得到的任务）；只读，不会执行事件上的动作。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineReadRequest>()(WORK_LINE_READ_SCHEMA),
-    output_schema: { type: "object", properties: { events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"], additionalProperties: false } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
+    output_schema: { type: "object", properties: { events: { type: "array", items: WORK_LINE_EVENT_SCHEMA }, table: TASK_TABLE_SCHEMA, issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["events", "table", "issues"] } } } as ActionDefinition<WorkLineReadRequest, WorkLineReadResult>,
   contains: { capability_id: "mainline.line.contains", version: 1, operation: "query", action: { ...metadata,
     title: "核对事项线事件", description: "核对这个对象是否仍在本人当前时间范围内可读的事项线上。",
     kind: "query", effect: "read", audiences: ["user"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkLineContainsRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, window: WORK_EVENT_WINDOW_SCHEMA },
-      required: ["subject", "window"], additionalProperties: false }),
-    output_schema: { type: "object", properties: { on_line: { type: "boolean" } }, required: ["on_line"], additionalProperties: false } } } as ActionDefinition<WorkLineContainsRequest, { on_line: boolean }>,
+      required: ["subject", "window"] }),
+    output_schema: { type: "object", properties: { on_line: { type: "boolean" } }, required: ["on_line"] } } } as ActionDefinition<WorkLineContainsRequest, { on_line: boolean }>,
   /**
    * What waits on the person, merged at read time from the line and the task table of the same call, each object once. What the
    * Attention entries and missed runs say reaches it through their registrants and task providers, not through a read of its own.
@@ -305,8 +305,8 @@ export const mainlineActions = {
     input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA),
     output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, source: { enum: ["event", "task"] },
       event_id: { type: "string", minLength: 1, maxLength: 1000 }, task: ACTION_SUBJECT_SCHEMA, since: { type: "string", minLength: 1, maxLength: 64 }, open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-      required: ["subject", "source", "since", "open"], additionalProperties: false } }, counts: { type: "object", properties: { total: count }, required: ["total"], additionalProperties: false },
-      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["items", "counts", "issues"], additionalProperties: false } } } as ActionDefinition<WorkEventWindow, WaitingReadResult>,
+      required: ["subject", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
+      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["items", "counts", "issues"] } } } as ActionDefinition<WorkEventWindow, WaitingReadResult>,
   /**
    * Placement and its later change: the owner of the task is found by its `serves` declaration and asked as the caller. Nothing of
    * the task's authority, budget or data scope is touched, and the service keeps no record of its own.
@@ -315,16 +315,16 @@ export const mainlineActions = {
     title: "安放后台任务", description: "改变后台任务所服务的事件（to）或所属事项（item），至少传其中一项；写动作，只改归属关联，任务继续运行且授权、预算与数据范围不变。调整事项归属需同时具备 mainline:arrange；事件不可读、事项不存在或任务类型不支持安放时拒绝。",
     kind: "operation", effect: "write", audiences: ["user", "agent", "mcp"], permissions: [MAINLINE_PLACE_PERMISSION],
     input_schema: inputSchemaFor<TaskPlaceRequest>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA,
-      to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"], additionalProperties: false }, window: WORK_EVENT_WINDOW_SCHEMA,
-      item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"], additionalProperties: false } },
-      required: ["task"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"], additionalProperties: false } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
+      to: { type: "object", properties: { kind: { enum: ["event", "new_event", "none"] }, subject: ACTION_SUBJECT_SCHEMA }, required: ["kind"] }, window: WORK_EVENT_WINDOW_SCHEMA,
+      item: { type: "object", properties: { kind: { enum: ["item", "none"] }, item_id: ITEM_ID_SCHEMA }, required: ["kind"] } },
+      required: ["task"] } as const),
+    output_schema: { type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, items: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["task", "serves"] } } } as ActionDefinition<TaskPlaceRequest, TaskPlaceResult>,
   /** The task panel's read: every provider of the table in this project, asked once each in parallel through the caller's client. */
   tasks: { capability_id: "background.tasks.read", version: 1, operation: "query", action: { ...metadata,
     title: "后台任务", description: "从这个项目里已授权的提供方读取正在办、或等着你处理的后台任务，保留各自的对象与提供方身份；只读，不会执行任务上的动作。",
     // The providers answer the person alone (S-49), so only the person has anything to read here.
     kind: "query", effect: "read", audiences: ["user"], permissions: [MAINLINE_READ_PERMISSION],
-    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false }),
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
     output_schema: TASK_TABLE_SCHEMA } } as ActionDefinition<Record<string, never>, BackgroundTasksReadResult>,
   /**
    * Stop, pause or resume a task: the provider is asked again, and the command is run only if the task still offers exactly it.
@@ -333,8 +333,8 @@ export const mainlineActions = {
   command: { capability_id: "background.tasks.command", version: 1, operation: "command", action: { ...metadata,
     title: "对后台任务执行命令", description: "重新读取任务的提供方，确认这条停止、暂停或继续的命令仍由它给出后，以本人身份调用它写明的动作。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
-    input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"], additionalProperties: false } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
+    input_schema: inputSchemaFor<BackgroundTaskCommandRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, command: COMMAND_SCHEMA }, required: ["source", "subject", "command"] } as const),
+    output_schema: { type: "object", properties: { role: { enum: ["stop", "pause", "resume"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskCommandRequest, BackgroundTaskCommandResult>,
   /**
    * Answer what a task asks: the provider is asked again, and the answer is run only if the task still asks exactly this and still
    * offers it. The answer's action is the provider's own and is called as the caller; only the person may ask.
@@ -347,35 +347,35 @@ export const mainlineActions = {
   open: { capability_id: "objects.open", version: 1, operation: "query", action: { ...metadata,
     title: "对象打开到哪里", description: "按对象主人声明的读取器，读出这个对象在工作台上打开到哪个位置；调用方读不到的对象不给位置，对象没有自己的页面时位置为空；只读。",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
-    input_schema: inputSchemaFor<ObjectOpenRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"], additionalProperties: false } as const),
+    input_schema: inputSchemaFor<ObjectOpenRequest>()({ type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const),
     output_schema: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string", minLength: 1, maxLength: 1000 }, target: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-      required: ["subject", "title", "target"], additionalProperties: false } } } as ActionDefinition<ObjectOpenRequest, ObjectOpenResult>,
+      required: ["subject", "title", "target"] } } } as ActionDefinition<ObjectOpenRequest, ObjectOpenResult>,
   decide: { capability_id: "background.tasks.decide", version: 1, operation: "command", action: { ...metadata,
     title: "回答后台任务要你定的事", description: "重新读取任务，确认它还在等这项决定。插件自己的问题交给它的动作，Agent 待审操作由本人按卡上版本交给平台审批。",
     kind: "operation", effect: "write", audiences: ["user"], permissions: [MAINLINE_CONTROL_PERMISSION],
     input_schema: inputSchemaFor<BackgroundTaskDecideRequest>()({ type: "object", properties: { source, subject: ACTION_SUBJECT_SCHEMA, decision: id, role: { enum: ["approve", "revise", "reject"] },
-      note: { type: "string", minLength: 1, maxLength: 2000 }, review_version: { ...id, maxLength: 240 } }, required: ["source", "subject", "decision", "role"], additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"], additionalProperties: false } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
+      note: { type: "string", minLength: 1, maxLength: 2000 }, review_version: { ...id, maxLength: 240 } }, required: ["source", "subject", "decision", "role"] } as const),
+    output_schema: { type: "object", properties: { role: { enum: ["approve", "revise", "reject"] }, output: {} }, required: ["role", "output"] } } } as ActionDefinition<BackgroundTaskDecideRequest, BackgroundTaskDecideResult>,
 };
 
 const itemName = { type: "string", minLength: 1, maxLength: MAINLINE_LIMITS.name } as const;
 const revision = { type: "string", minLength: 1, maxLength: 200 } as const;
 const WORK_ITEM_SCHEMA = { type: "object", properties: { item_id: ITEM_ID_SCHEMA, name: itemName, source: ACTION_SUBJECT_SCHEMA, created_at: { type: "string", minLength: 1, maxLength: 64 } },
-  required: ["item_id", "created_at"], additionalProperties: false } as const;
+  required: ["item_id", "created_at"] } as const;
 const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, default: { enum: ["now", "next", "waiting"] }, name: itemName,
-  items: { type: "array", maxItems: MAINLINE_LIMITS.open_items, items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"], additionalProperties: false } } },
-  required: ["group_id", "items"], additionalProperties: false } as const;
+  items: { type: "array", maxItems: MAINLINE_LIMITS.open_items, items: { type: "object", properties: { item_id: ITEM_ID_SCHEMA, pinned: { type: "boolean" } }, required: ["item_id", "pinned"] } } },
+  required: ["group_id", "items"] } as const;
 export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", maxItems: MAINLINE_LIMITS.groups, items: GROUP_SCHEMA },
   completed: { type: "array", maxItems: MAINLINE_LIMITS.completed_read, items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
   recent: { type: "array", maxItems: MAINLINE_LIMITS.recent, items: ITEM_ID_SCHEMA } },
-  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent"], additionalProperties: false } as const;
-const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"], additionalProperties: false } } as const;
+  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent"] } as const;
+const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"] } } as const;
 const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" } },
-  required: ["kind", "owner", "create", "next"], additionalProperties: false } } as const;
-const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"], additionalProperties: false } as const;
-const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"], additionalProperties: false } as const;
+  required: ["kind", "owner", "create", "next"] } } as const;
+const MAINLINE_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA }, required: ["mainline"] } as const;
+const ITEM_RESULT_SCHEMA = { type: "object", properties: { mainline: MAINLINE_SCHEMA, item: WORK_ITEM_SCHEMA }, required: ["mainline", "item"] } as const;
 const arranged = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties: { expected_revision: revision, item_id: ITEM_ID_SCHEMA, ...properties },
-  required: ["expected_revision", "item_id", ...required], additionalProperties: false }) as const;
+  required: ["expected_revision", "item_id", ...required] }) as const;
 
 const reads = { ...metadata, kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "agent" as const, "workflow" as const, "mcp" as const], permissions: [MAINLINE_READ_PERMISSION] };
 /** The person, an Agent and MCP arrange the same way (MLN-13); a workflow only reads. */
@@ -390,15 +390,15 @@ const holds = { kinds: [], permissions: [MAINLINE_ARRANGE_PERMISSION] };
 export const mainlineItemActions = {
   read: { capability_id: "mainline.read", version: 1, operation: "query", action: { ...reads,
     title: "主线", description: "读取本人在这个项目里的主线：事项、分组与顺序、当前事项、最近切过的和已完成的；带 counts 时一次给出每件事项与每组等你、在跑的数。只读。",
-    input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } }, additionalProperties: false } as const),
-    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"], additionalProperties: false } } }, required: ["items", "groups"], additionalProperties: false } },
-      required: ["mainline", "sources"], additionalProperties: false } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
+    input_schema: inputSchemaFor<MainlineReadRequest>()({ type: "object", properties: { counts: { type: "boolean" } } } as const),
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, sources: SOURCES_SCHEMA, counts: { type: "object", properties: { items: tally, groups: tally, task_items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, item_id: { type: "string" } }, required: ["subject", "item_id"] } } }, required: ["items", "groups"] } },
+      required: ["mainline", "sources"] } } } as ActionDefinition<MainlineReadRequest, MainlineReadResult>,
   subject: defineSubjectContextAction("mainline.subject.read", 1, WORK_ITEM_KIND, "事项", [MAINLINE_READ_PERMISSION]),
   create: { capability_id: "mainline.items.create", version: 1, operation: "command", action: { ...writes,
     title: "新建事项", description: "新建一件轻量事项（name）、把已有对象设为事项（from），或在来源插件里新建对象后设为事项（create_as），默认排在首组末尾；写动作。from 会先以调用方身份核验可读性，create_as 重试传相同 request_id 幂等；同一对象已成事项、超出上限或对象不可读时拒绝。",
     input_schema: inputSchemaFor<MainlineItemCreateRequest>()({ type: "object", properties: { name: itemName, from: ACTION_SUBJECT_SCHEMA,
-      create_as: { type: "object", properties: { kind: id, name: itemName }, required: ["kind", "name"], additionalProperties: false }, group_id: ITEM_ID_SCHEMA,
-      request_id: id }, additionalProperties: false } as const),
+      create_as: { type: "object", properties: { kind: id, name: itemName }, required: ["kind", "name"] }, group_id: ITEM_ID_SCHEMA,
+      request_id: id } } as const),
     output_schema: ITEM_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCreateRequest, MainlineItemResult>,
   convert: { capability_id: "mainline.items.convert", version: 1, operation: "command", action: { ...writes,
     title: "把事项变成对象", description: "在来源插件里新建指定类型（kind）的对象并绑定到这件轻量事项，写动作；原装入内容保持不变，事项名改由来源读取。须传最新 expected_revision（重试可传 request_id 幂等）；版本冲突、事项已绑定来源、事项不存在或来源不可用时拒绝。",
@@ -419,18 +419,18 @@ export const mainlineItemActions = {
   groups: { capability_id: "mainline.groups.edit", version: 1, operation: "command", action: { ...writes,
     title: "编辑分组", description: "新增、重命名、删除或移动主线分组（op）；写动作，删组时原组内事项会自动并入相邻分组且不丢失任何对象。须传最新 expected_revision；版本冲突、分组不存在、超出分组上限或删除最后一个分组时拒绝。",
     input_schema: inputSchemaFor<MainlineGroupEditRequest>()({ type: "object", properties: { expected_revision: revision, op: { enum: ["add", "rename", "delete", "move"] },
-      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["expected_revision", "op"], additionalProperties: false } as never),
+      group_id: ITEM_ID_SCHEMA, name: itemName, index: count }, required: ["expected_revision", "op"] } as never),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineGroupEditRequest, MainlineResult>,
   switch: { capability_id: "mainline.switch", version: 1, operation: "command", action: { ...writes,
     title: "切换当前事项", description: "切换本人在当前项目里的当前工作事项（传 item_id 选中，传 null 清空），并记入最近切换记录；写动作，不需 expected_revision、不改动对象内容。事项不存在或已收进已完成时拒绝。",
-    input_schema: inputSchemaFor<MainlineSwitchRequest>()({ type: "object", properties: { item_id: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } }, required: ["item_id"], additionalProperties: false } as const),
+    input_schema: inputSchemaFor<MainlineSwitchRequest>()({ type: "object", properties: { item_id: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] } }, required: ["item_id"] } as const),
     output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineSwitchRequest, MainlineResult>,
   contents: { capability_id: "mainline.items.contents", version: 1, operation: "query", action: { ...reads,
     title: "这件事的东西", description: "读取一件事项装进的对象，和来源插件说与它相关的对象；只给引用，标题与形态由组合服务取。只读。",
-    input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA }, required: ["item_id"], additionalProperties: false } as const),
+    input_schema: inputSchemaFor<MainlineContentsRequest>()({ type: "object", properties: { item_id: ITEM_ID_SCHEMA }, required: ["item_id"] } as const),
     output_schema: { type: "object", properties: { held: { type: "array", maxItems: MAINLINE_LIMITS.held, items: ACTION_SUBJECT_SCHEMA },
-      related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"], additionalProperties: false } },
-      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "related", "issues"], additionalProperties: false } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
+      related: { type: "array", items: { type: "object", properties: { source, subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } }, required: ["source", "subjects"] } },
+      issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", 1, { ...holds, permissions: [MAINLINE_READ_PERMISSION],
     title: "装在哪些事项里", description: "查询指定对象当前装在本人的哪些主线事项中，只读、无副作用；不修改对象或主线。对象不存在或未装入任何事项时返回空列表。", target: { kind: WORK_ITEM_KIND, noun: "事项" } }),

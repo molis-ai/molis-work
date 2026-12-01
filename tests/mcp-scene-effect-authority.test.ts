@@ -17,7 +17,7 @@ test("W3-09-AUTH-03 a real published function cannot consume Home Dock after its
   const call: ActionDefinition = { capability_id: "fixture.home.consume", version: 1, operation: "command", action: {
     title: "Consume the configured Home judgment", description: "Call the real scene with an originating function permission", kind: "operation",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: ["functions:invoke"], subject_kinds: [],
-    required_scene: { scene_id: "home.dock", version: 1 }, input_schema: { type: "object", additionalProperties: false },
+    required_scene: { scene_id: "home.dock", version: 1 }, input_schema: { type: "object" },
   } };
   const home = await openTestHome(t, { host: {
     functions: { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {

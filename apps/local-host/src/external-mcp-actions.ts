@@ -7,7 +7,7 @@ import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host
 import { observeConnectionCall } from "./connector-call-observation.js";
 import { projectMcpProviderId, projectMcpRevision } from "./connector-project-status.js";
 
-const OUTPUT: ActionSchema = { type: "object", properties: { text: { type: "string" }, truncated: { type: "boolean" } }, required: ["text", "truncated"], additionalProperties: false };
+const OUTPUT: ActionSchema = { type: "object", properties: { text: { type: "string" }, truncated: { type: "boolean" } }, required: ["text", "truncated"] };
 const VERSIONS_PATH = "config/external-mcp-actions.json";
 /** What each project's connected servers offered, so a restart keeps the entries (shown unavailable until reconnected). No secrets. */
 const SEEN_PATH = "config/external-mcp-tools.json";

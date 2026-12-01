@@ -12,7 +12,7 @@ import { openTestHome } from './fixtures/test-home.js';
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
-const schema = { type: 'object', properties: {}, additionalProperties: false };
+const schema = { type: 'object', properties: {} };
 /** What a generated plugin declared to the Host; these bare-kernel cases only need it to name the plugin. */
 const declared = (identity: { pluginId: string }) => ({ manifest: { plugin_id: identity.pluginId } }) as never;
 const goals = (capability_id: string, kind: 'query' | 'operation', output: object = { type: 'object', properties: { recorded: { type: 'boolean' } }, required: ['recorded'] }): ActionDefinition => ({
@@ -166,9 +166,9 @@ test('an installed plugin\'s functions are actions of the directory: people, the
   const { exposeInstalledPlugin, exposedActionId } = await import('../apps/local-host/dist/installed-plugin-exposed-actions.js');
   const service = new ActionService(), actions = { registry: service, client: service, project_id: 'p' };
   const contract = { version: 1, pluginId: 'studio.words', revision: 'r', entities: [], pages: [], acceptance: [], operations: [
-    { id: 'words.list', kind: 'query', description: '列出生词', input: { type: 'object', properties: {}, additionalProperties: false }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: { storage: ['read'] }, examples: [] },
-    { id: 'words.add', kind: 'command', description: '记一个生词', input: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'], additionalProperties: false }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
-    { id: 'words.remove', kind: 'command', description: '删除一个生词', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
+    { id: 'words.list', kind: 'query', description: '列出生词', input: { type: 'object', properties: {} }, output: { type: 'array', items: { type: 'object' } }, errors: [], effects: { storage: ['read'] }, examples: [] },
+    { id: 'words.add', kind: 'command', description: '记一个生词', input: { type: 'object', properties: { word: { type: 'string' } }, required: ['word'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
+    { id: 'words.remove', kind: 'command', description: '删除一个生词', input: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, output: { type: 'object' }, errors: [], effects: { storage: ['read', 'write'] }, examples: [] },
   ] };
   const release = { buildId: '4603746a-46ed', pluginId: contract.pluginId, version: 2, design: { title: '生词本', contract, parts: [], acceptance: [] } } as never;
   const calls: unknown[] = [];

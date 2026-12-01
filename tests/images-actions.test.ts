@@ -46,7 +46,10 @@ test('Images actions use real provider bytes, original jobs, retry identity and 
   const {connection}=await f.global.invoke(actions.saveConnection,{name:'Local images',api_format:'openai-images',base_url:`http://127.0.0.1:${address.port}/v1`,model:'fixture-images'});
   assert.equal(connection.available,true);assert.equal(connection.has_key,false);
   await assert.rejects(f.bind(f.host,'a',['images:read']).invoke(actions.start,{request_id:'denied',connection_id:connection.id,prompt:'denied'}),{code:'actions.forbidden'});
-  await assert.rejects(f.global.invoke(actions.saveConnection,{name:'bad',api_format:'openai-images',base_url:'https://example.com',model:'test',api_key:'not-accepted'} as never),{code:'actions.input_invalid'});
+  // A key is never an action input: one written there is dropped (W1-b), the connection is saved without it, and it is kept nowhere.
+  const keyless=(await f.global.invoke(actions.saveConnection,{name:'bad',api_format:'openai-images',base_url:'https://example.com',model:'test',api_key:'not-accepted'} as never)).connection;
+  assert.equal(keyless.has_key,false);assert.doesNotMatch(JSON.stringify(keyless),/not-accepted/);
+  await f.global.invoke(actions.deleteConnection,{id:keyless.id});
   const input={request_id:'one-click',connection_id:connection.id,prompt:'验证原始图片'};
   await assert.rejects(f.home_client.invoke(actions.start,input),{code:'actions.scope_mismatch'},'Images runs only in partitions; a call without a project is refused');
   const {job}=await f.client.invoke(actions.start,input);

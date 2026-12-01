@@ -38,7 +38,7 @@ function declarationShape(value: unknown): value is ActionDelegationDeclaration 
 }
 
 function inputProperties(schema: unknown): Record<string, unknown> | undefined {
-  if (!isRecord(schema) || schema.type !== "object" || schema.additionalProperties !== false || !isRecord(schema.properties)) return undefined;
+  if (!isRecord(schema) || schema.type !== "object" || schema.additionalProperties !== undefined || !isRecord(schema.properties)) return undefined;
   if (["$ref", "allOf", "anyOf", "oneOf", "if", "then", "else", "not", "patternProperties", "dependentSchemas", "dependentRequired"]
     .some(key => Object.hasOwn(schema, key))) return undefined;
   return schema.properties;

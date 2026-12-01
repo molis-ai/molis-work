@@ -25,7 +25,10 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   assert.equal(presentation.slides.length,1);
   await assert.rejects(f.client.invoke({ ...f.caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
   await assert.rejects(f.client.invoke({ ...f.caller, permissions: ["ppt:read"] }, actions.create, {}), { code: "actions.forbidden" });
-  await assert.rejects(f.bound.invoke(actions.create, { project_id: "b" } as never), { code: "actions.input_invalid" });
+  // A project named in the input is dropped before the handler: the presentation is made in the caller's own project, which b cannot read.
+  const claimed = (await f.bound.invoke(actions.create, { project_id: "b" } as never)).presentation;
+  assert.equal((await invoke("get", { id: claimed.id })).presentation.id, claimed.id);
+  await invoke("delete", { id: claimed.id, expected_version: claimed.version });
   presentation = (await invoke("update", { id, slides, color_primary: "#B34D32", color_background: "#FCFCFB", color_text: "#292A2E", expected_version: presentation.version })).presentation;
   assert.deepEqual(presentation.slides,slides); assert.equal(presentation.color_primary,"#b34d32");
   const originalVersion=presentation.version;

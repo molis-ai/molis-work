@@ -44,7 +44,7 @@ export function normalizeConsumableFilter(value: unknown): unknown {
   return normalized;
 }
 
-// Copies only the filter's own declared fields after the closed schema has validated the input.
+// Copies only the filter's own declared fields after the schema has validated the input: an undeclared field is never read.
 export const filterInput = (value: PluginConsumableFilter = {}): PluginConsumableFilter => ({
   ...(Object.hasOwn(value, "artifact_type_id") && value.artifact_type_id !== undefined ? { artifact_type_id: value.artifact_type_id } : {}),
   ...(Object.hasOwn(value, "producer_plugin_id") && value.producer_plugin_id !== undefined ? { producer_plugin_id: value.producer_plugin_id } : {}),

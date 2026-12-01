@@ -101,30 +101,30 @@ export interface BackgroundTaskCollection {
 const text = { type: "string" };
 const id = { ...text, minLength: 1, maxLength: 200 };
 const instant = { ...id, format: "date-time" };
-const phrase = { type: "object", properties: { text: { ...id, maxLength: 200 } }, required: ["text"], additionalProperties: false };
+const phrase = { type: "object", properties: { text: { ...id, maxLength: 200 } }, required: ["text"] };
 const command = (roles: readonly string[]) => ({ type: "object", properties: { role: { enum: roles }, action: ACTION_REFERENCE_SCHEMA, input: { type: "object" }, summary: { ...text, maxLength: 1000 } },
-  required: ["role", "action", "input", "summary"], additionalProperties: false });
+  required: ["role", "action", "input", "summary"] });
 export const BACKGROUND_TASK_DECISION_SCHEMA = { type: "object", properties: { id, reference: REVIEW_REFERENCE_SCHEMA, ask: { ...id, maxLength: 1000 }, why: { ...id, maxLength: 1000 },
-  changes: { type: "array", maxItems: 20, items: { type: "object", properties: { label: { ...id, maxLength: 200 }, value: { ...text, maxLength: 2000 } }, required: ["label", "value"], additionalProperties: false } },
-  answers: { type: "array", maxItems: 3, items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"], additionalProperties: false };
+  changes: { type: "array", maxItems: 20, items: { type: "object", properties: { label: { ...id, maxLength: 200 }, value: { ...text, maxLength: 2000 } }, required: ["label", "value"] } },
+  answers: { type: "array", maxItems: 3, items: command(["approve", "revise", "reject"]) } }, required: ["id", "ask", "changes", "answers"] };
 const BACKGROUND_TASK_STATES: readonly StateRingState[] = STATE_RING_FAMILIES.flatMap(family => [...family.states]);
 export const BACKGROUND_TASK_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, title: { ...text, maxLength: 500 }, state: { enum: BACKGROUND_TASK_STATES }, step: phrase, details: { type: "array", maxItems: 8, items: phrase },
   waiting: { type: "boolean" }, started_at: instant, updated_at: instant,
-  executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: { ...id, maxLength: 120 } }, required: ["kind", "label"], additionalProperties: false },
+  executor: { type: "object", properties: { kind: { enum: ["assistant", "character", "plugin", "platform"] }, label: { ...id, maxLength: 120 } }, required: ["kind", "label"] },
   serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA }, scope: { enum: ["project", "personal"] },
   commands: { type: "array", maxItems: 50, items: command(["stop", "pause", "resume"]) }, decisions: { type: "array", maxItems: 10, items: BACKGROUND_TASK_DECISION_SCHEMA },
   held_reviews: { type: "object", properties: { session_id: { ...id, maxLength: 500 }, ids: { type: "array", minItems: 1, maxItems: BACKGROUND_TASK_MAX_HELD_REVIEWS, items: id } },
-    required: ["session_id", "ids"], additionalProperties: false },
+    required: ["session_id", "ids"] },
   open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] }, reports_to: { enum: ["assistant"] } },
-  required: ["subject", "title", "state", "details", "waiting", "updated_at", "executor", "serves", "scope", "commands", "decisions", "open"], additionalProperties: false };
-export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", maxItems: 500, items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"], additionalProperties: false };
+  required: ["subject", "title", "state", "details", "waiting", "updated_at", "executor", "serves", "scope", "commands", "decisions", "open"] };
+export const BACKGROUND_TASK_COLLECTION_SCHEMA = { type: "object", properties: { source: WORK_EVENT_SOURCE_SCHEMA, tasks: { type: "array", maxItems: 500, items: BACKGROUND_TASK_SCHEMA } }, required: ["source", "tasks"] };
 
 export function defineBackgroundTasksAction(capabilityId: string, version: number, kinds: string[], title: string, permissions: string[]): ActionDefinition<Record<string, never>, BackgroundTaskCollection> {
   return { capability_id: capabilityId, version: version, operation: "query", action: { title, description: "读取本项目里正在办、或等着你处理的后台任务，给后台任务面板、事项线与首页标题栏；只读，不会执行任务上的动作。",
     kind: "query", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions, subject_kinds: kinds,
     input_type: BACKGROUND_TASKS_INPUT_TYPE, output_type: BACKGROUND_TASKS_OUTPUT_TYPE,
-    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {}, additionalProperties: false }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
+    input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }), output_schema: BACKGROUND_TASK_COLLECTION_SCHEMA } };
 }
 
 /**
@@ -139,7 +139,7 @@ export type TaskServesRole = "list" | "bind" | "release" | "create";
 export interface TaskServesInput { task: ActionSubject }
 export interface TaskServesBindInput { task: ActionSubject; event: ActionSubject }
 export interface TaskServesResult { serves: ActionSubject[] }
-const servesResult = { type: "object", properties: { serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"], additionalProperties: false };
+const servesResult = { type: "object", properties: { serves: { type: "array", maxItems: 20, items: ACTION_SUBJECT_SCHEMA } }, required: ["serves"] };
 const SERVES_WORDS: Record<TaskServesRole, string> = {
   list: "读取一个后台任务此刻为哪些事件办；只读。", bind: "把一个后台任务改为只为给定的事件办；不改任务的授权、预算与数据范围，任务不停、不重做。",
   release: "让一个后台任务不再属于任何事件；任务照常进行。", create: "把一个后台任务登记成线上的一个新事件；任务照常进行。",
@@ -148,8 +148,8 @@ export function defineTaskServesAction<R extends TaskServesRole>(role: R, capabi
   ActionDefinition<R extends "bind" ? TaskServesBindInput : TaskServesInput, TaskServesResult> {
   const reads = role === "list";
   const input = role === "bind"
-    ? inputSchemaFor<TaskServesBindInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, event: ACTION_SUBJECT_SCHEMA }, required: ["task", "event"], additionalProperties: false } as const)
-    : inputSchemaFor<TaskServesInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA }, required: ["task"], additionalProperties: false } as const);
+    ? inputSchemaFor<TaskServesBindInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA, event: ACTION_SUBJECT_SCHEMA }, required: ["task", "event"] } as const)
+    : inputSchemaFor<TaskServesInput>()({ type: "object", properties: { task: ACTION_SUBJECT_SCHEMA }, required: ["task"] } as const);
   return { capability_id: capabilityId, version, operation: reads ? "query" : "command", action: { title, description: SERVES_WORDS[role], kind: reads ? "query" : "operation", scope: "project",
     effect: reads ? "read" : "write", audiences: ["user", "agent"], permissions, subject_kinds: kinds,
     placement_relation: { relation: TASK_SERVES_RELATION, role, ...(role === "list" ? { target: { kind: "work_event", noun: "事件" } } : {}) },

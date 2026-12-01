@@ -98,29 +98,29 @@ const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" 
 const projectRef = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" };
 const kindSchema = { type: "string", minLength: 1, maxLength: 80 };
 export const PLACED_OBJECT_SCHEMA = { type: "object", properties: { kind: { ...id, maxLength: 80 }, id, project_id: nullable(projectRef) },
-  required: ["kind", "id", "project_id"], additionalProperties: false };
+  required: ["kind", "id", "project_id"] };
 const location = { type: "object", properties: { kind: { enum: ["personal", "project"] }, project_id: nullable(projectRef), title: { type: "string" },
-  access: { enum: ["private", "home", "project"] }, access_label: { type: "string" } }, required: ["kind", "project_id", "title", "access", "access_label"], additionalProperties: false };
-const open = nullable({ type: "object", properties: { project_id: nullable(projectRef), surface: { type: "string" }, id: { type: "string" } }, required: ["project_id", "surface", "id"], additionalProperties: false });
+  access: { enum: ["private", "home", "project"] }, access_label: { type: "string" } }, required: ["kind", "project_id", "title", "access", "access_label"] };
+const open = nullable({ type: "object", properties: { project_id: nullable(projectRef), surface: { type: "string" }, id: { type: "string" } }, required: ["project_id", "surface", "id"] });
 const state = { enum: ["ok", "missing", "unavailable"] };
-const plugin = nullable({ type: "object", properties: { plugin_id: { type: "string" }, title: { type: "string" } }, required: ["plugin_id", "title"], additionalProperties: false });
+const plugin = nullable({ type: "object", properties: { plugin_id: { type: "string" }, title: { type: "string" } }, required: ["plugin_id", "title"] });
 const association = { type: "object", properties: { key: { type: ["string", "null"] }, type: { enum: ["used_in", "attached", "derived_from", "derived_into", "copied_from", "copied_into"] },
   label: { type: "string" }, target: { type: "object" }, since: { type: ["string", "null"] }, removable: { type: "boolean" } },
-  required: ["key", "type", "label", "target", "since", "removable"], additionalProperties: false };
+  required: ["key", "type", "label", "target", "since", "removable"] };
 const description = { type: "object", properties: { state, reason: { type: ["string", "null"] }, object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, plugin,
   location: nullable(location), moved_from: nullable(location), associations: { type: "array", items: association },
-  can: { type: "object", properties: { move: { type: "boolean" }, copy: { type: "boolean" }, use_in_project: { type: "boolean" } }, required: ["move", "copy", "use_in_project"], additionalProperties: false },
-  open }, required: ["state", "reason", "object", "title", "plugin", "location", "moved_from", "associations", "can", "open"], additionalProperties: false };
+  can: { type: "object", properties: { move: { type: "boolean" }, copy: { type: "boolean" }, use_in_project: { type: "boolean" } }, required: ["move", "copy", "use_in_project"] },
+  open }, required: ["state", "reason", "object", "title", "plugin", "location", "moved_from", "associations", "can", "open"] };
 const related = { type: "object", properties: { key: { type: "string" }, object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, state, reason: { type: ["string", "null"] },
-  location: nullable(location), plugin, since: { type: "string" }, open }, required: ["key", "object", "title", "state", "reason", "location", "plugin", "since", "open"], additionalProperties: false };
-const moved = { type: "object", properties: { object: PLACED_OBJECT_SCHEMA, location, open }, required: ["object", "location", "open"], additionalProperties: false };
+  location: nullable(location), plugin, since: { type: "string" }, open }, required: ["key", "object", "title", "state", "reason", "location", "plugin", "since", "open"] };
+const moved = { type: "object", properties: { object: PLACED_OBJECT_SCHEMA, location, open }, required: ["object", "location", "open"] };
 
 const read = { kind: "query" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
   audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [PLACEMENT_READ_PERMISSION] };
 /** Changing where something is or who can read it is the person's decision; agents propose, never apply. */
 const write = { kind: "operation" as const, scope: "home" as const, subject_kinds: [] as string[], effect: "write" as const,
   audiences: ["user"] as ("user")[], permissions: [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION] };
-const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required, additionalProperties: false });
+const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
 
 /** Registered once by the Host as `system.placement`. */
 export const placementActions = {

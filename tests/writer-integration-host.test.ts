@@ -197,7 +197,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   await settleRound(composition,f.projectId,inOutput.ref);
   await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id}),refusal("git.writer.source_missing","git.error.writer.not-worktree"));
   // Naming the worktree in the input does not make it the round's: only the round's record says where it ran.
-  await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id,worktree_id:made.worktree_id} as never),{code:"actions.input_invalid"});
+  await assert.rejects(reads.invoke(gitActions.integrationRead,{session_id:session.session_id,run_id:inOutput.ref.run_id,worktree_id:made.worktree_id} as never),refusal("git.writer.source_missing","git.error.writer.not-worktree"),"the worktree named in the input is dropped, and the round's record still decides");
   // Since batch 109-2 the platform hands Git the round's frozen folder, and Git takes it only when it is a worktree it made for this output:
   // a record that places the round in another repository (here another project's output) is refused.
   const stray=(await f.project("stray")).repo;

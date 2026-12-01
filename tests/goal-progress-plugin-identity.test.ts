@@ -25,8 +25,6 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
     await person.invoke(goalsActions.create, { goal_id, title: "实际身份", idempotency_key: "create" });
     const before = (await person.invoke(goalsActions.state, { goal_id })).goal_event_cursor;
     const progress = { goal_id, based_on_cursor: before, summary: "报告已固定", idempotency_key: "progress-1" };
-    for (const identity of [{ actor_id: "intruder" }, { actor_kind: "runtime" }]) await assert.rejects(person.invoke(goalPluginActions.progress, { ...progress, ...identity } as never), { code: "actions.input_invalid" });
-    await assert.rejects(person.invoke(goalPluginActions.receipt, { goal_id, idempotency_key: progress.idempotency_key, actor_id: "intruder" } as never), { code: "actions.input_invalid" });
     const forged: HostPluginCaller = { plugin_id: "io.molis.work.coding", install_id: "install-1", actor_id: caller.actor_id, project_id: caller.project_id,
       declaration: { manifest: {} as HostPluginCaller["declaration"]["manifest"] }, assertActive: () => {} };
     const plugin = { ...caller, audience: "plugin" as const, plugin_install_id: "install-1", host_plugin: forged };
@@ -39,6 +37,12 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
     const recorded = await person.invoke(goalPluginActions.progress, progress);
     assert.equal(recorded.progress_summary.actor_id, caller.actor_id);
     assert.equal((await person.invoke(goalPluginActions.progress, progress)).event_id, recorded.event_id);
+    // An identity named in the input is dropped before Goals sees the call: the caller's own report replays, and the receipt is the caller's own.
+    for (const identity of [{ actor_id: "intruder" }, { actor_kind: "runtime" }]) {
+      const again = await person.invoke(goalPluginActions.progress, { ...progress, ...identity } as never);
+      assert.deepEqual([again.event_id, again.progress_summary.actor_id], [recorded.event_id, caller.actor_id], JSON.stringify(identity));
+    }
+    assert.equal((await person.invoke(goalPluginActions.receipt, { goal_id, idempotency_key: progress.idempotency_key, actor_id: "intruder" } as never))?.event_id, recorded.event_id);
     assert.equal((await person.invoke(goalPluginActions.receipt, { goal_id, idempotency_key: progress.idempotency_key }))?.event_id, recorded.event_id);
     const other = bindActionClient(host.actionClient(ref), () => ({ ...caller, actor_id: "another-person" }));
     assert.equal(await other.invoke(goalPluginActions.receipt, { goal_id, idempotency_key: progress.idempotency_key }), null);

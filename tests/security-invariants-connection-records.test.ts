@@ -71,7 +71,7 @@ function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugi
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
   const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", version: 1, operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", subject_kinds: [], audiences: ["user"],
-    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object", additionalProperties: false } } });
+    permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const inAction = <T>(project_id: string | null, run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id, installation_generation: "g1", definition: action(kind),
     // The person's own call: an installation slot is the person's account (S-71, batch 108), so a caller with no person is refused it.
     caller: { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", permissions: ["connections:use"], project_id, signal: state.abort.signal, beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);

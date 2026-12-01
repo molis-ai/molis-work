@@ -14,16 +14,16 @@ import { newPublisher } from "./sandbox-package.js";
 type ReaderFixture = { title: string; content: string; invalidOpenId: string };
 
 export function authoredObjectSlot(pluginId: string, kind: string, reader?: ReaderFixture) {
-  const reference = { type: "object", additionalProperties: false, required: ["kind", "id"],
+  const reference = { type: "object", required: ["kind", "id"],
     properties: { kind: { type: "string" }, id: { type: "string" } } } as const;
-  const input: SandboxSchema = { type: "object", additionalProperties: false, required: ["id"], properties: { id: { type: "string" } } };
-  const empty: SandboxSchema = { type: "object", additionalProperties: false, properties: {}, required: [] };
+  const input: SandboxSchema = { type: "object", required: ["id"], properties: { id: { type: "string" } } };
+  const empty: SandboxSchema = { type: "object", properties: {}, required: [] };
   const contract: SandboxPluginContract = { version: 1, pluginId, revision: "reference-mount", entities: [],
     pages: [{ id: "home", title: "Reference collection", regions: [{ id: "main", title: "References", operationIds: ["references.list", "references.save"] }] }],
     operations: [
       { id: "references.list", kind: "query", input: empty, output: { type: "object", properties: { references: {
         type: "array", items: { ...reference, required: [...reference.required] },
-      } }, required: ["references"], additionalProperties: false }, errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: { references: [] } }] },
+      } }, required: ["references"] }, errors: [], effects: { storage: ["read"] }, examples: [{ input: {}, output: { references: [] } }] },
       { id: "references.save", kind: "command", input, output: { type: "boolean" }, errors: [], effects: { storage: ["write"] },
         examples: [{ input: { id: "example-reference" }, output: true }] },
     ], acceptance: [] };

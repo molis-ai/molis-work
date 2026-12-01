@@ -69,7 +69,7 @@ test("W5-01-IMGPORT-02: actual plugin actions refuse serial and undeclared image
   const make = (name: string, permissions: string[], concurrent: boolean): ActionDefinition<Record<string, never>, unknown> => ({
     capability_id: `images.port.${name}`, version: 1, operation: "command", action: { title: name, description: "Image port refusal probe", scope: "home",
       kind: "operation", audiences: ["user"], subject_kinds: [], permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
-      input_schema: { type: "object", additionalProperties: false } },
+      input_schema: { type: "object" } },
   });
   const serial = make("serial", ["images:generate", "model:invoke"], false), undeclared = make("undeclared", [], true);
   const f = await imageRuntimeFixture(t, { definition: definition => {

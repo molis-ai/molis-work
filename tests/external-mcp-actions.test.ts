@@ -211,7 +211,7 @@ test("BL-155: the MCP parameter annotation rule is one behaviour in two copies: 
     mcpToolInputSchema: (schema: Readonly<Record<string, unknown>>) => Record<string, unknown>;
   };
   const asJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as unknown;
-  const annotated = (note: Record<string, unknown>) => ({ type: "object", properties: { note }, required: ["note"], additionalProperties: false });
+  const annotated = (note: Record<string, unknown>) => ({ type: "object", properties: { note }, required: ["note"] });
 
   // 合法标注：两边都去掉传输层标注，留下的动作合同相同（SDK 的对象没有原型，按 JSON 归一后比较）。
   const legal = annotated({ type: "string", "x-mcp-header": "X-Note" });

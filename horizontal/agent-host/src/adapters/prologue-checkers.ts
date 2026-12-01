@@ -140,11 +140,9 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
           pending: states(0, "States that mean not yet."),
         },
         required: ["path", "satisfied"],
-        additionalProperties: false,
       },
     },
     required: ["tool", "status"],
-    additionalProperties: false,
   }],
   [FILE_PRESENT_CHECKER.id, {
     type: "object",
@@ -156,7 +154,6 @@ const PARAMS = new Map<string, Readonly<Record<string, unknown>>>([
       non_empty: { type: "boolean", description: "Whether an empty file does not count yet." },
     },
     required: ["path"],
-    additionalProperties: false,
   }],
 ]);
 

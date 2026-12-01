@@ -102,7 +102,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal((await call<{ rules: FeedOutRuleRecord[] }>(feedRuleActions.list.capability_id, {})).rules.find(rule => rule.rule_id === capture.rule.rule_id)?.enabled, false);
     await served.revoke(clientId, project.project_id, views([feedRuleActions.update.capability_id]));
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(feedRuleActions.update), arguments: { rule_id: capture.rule.rule_id, patch: { enabled: true } } })).isError, true);
-    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(feedRuleActions.create), arguments: { project_id: "foreign", name: "Wrong scope", match: { contains: "test" } } })).isError, true);
+    // A project named in the arguments is dropped before the handler (W1-b): the rule is made in this project, and "foreign" is kept nowhere.
+    const scoped = await sdk.callTool({ name: molisWorkActionToolName(feedRuleActions.create), arguments: { project_id: "foreign", name: "Own scope", match: { contains: "test" } } });
+    assert.equal(scoped.isError, false, JSON.stringify(scoped)); assert.doesNotMatch(JSON.stringify(scoped.structuredContent), /foreign/u);
+    const own = (scoped.structuredContent as { rule: FeedOutRuleRecord }).rule;
+    assert.ok((await call<{ rules: FeedOutRuleRecord[] }>(feedRuleActions.list.capability_id, {})).rules.some(rule => rule.rule_id === own.rule_id));
+    await call(feedRuleActions.delete.capability_id, { rule_id: own.rule_id });
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(feedRuleActions.create), arguments: { name: "Wrong source", match: { source_id: "foreign-source" } } })).isError, true);
     await call(feedRuleActions.delete.capability_id, { rule_id: capture.rule.rule_id });
     assert.equal((await call<{ rules: FeedOutRuleRecord[] }>(feedRuleActions.list.capability_id, {})).rules.some(rule => rule.rule_id === capture.rule.rule_id), false);

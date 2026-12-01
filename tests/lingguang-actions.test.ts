@@ -42,7 +42,10 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     const { spark } = await bound.invoke(actions.create, { title: "First", body: "Original" });
     await assert.rejects(client.invoke({ ...caller, project_id: "b" }, actions.list, {}), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["lingguang:read"] }, actions.create, { title: "Forbidden" }), { code: "actions.forbidden" });
-    await assert.rejects(bound.invoke(actions.create, { project_id: "b" } as never), { code: "actions.input_invalid" });
+    // A project named in the input is dropped before the handler: the spark is made in the caller's own project.
+    const claimed = (await bound.invoke(actions.create, { project_id: "b" } as never)).spark;
+    assert.equal((await bound.invoke(actions.get, { id: claimed.id })).spark.id, claimed.id);
+    await bound.invoke(actions.discard, { ids: [claimed.id] });
     const delivery = { title: "Workflow", body: "Written via business action", request_id: "workflow:workflow-1:1" };
     const received = await bound.invoke(content.receive, delivery);
     assert.equal((await bound.invoke(content.receive, delivery)).subject.id, received.subject.id, "W4-6-02 the same request id returns the spark it made");

@@ -45,10 +45,10 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
     { requirement_id: "r2", verdict: "contradicts", method: "读了页面", observed: "没有写年付折扣" }] };
   const OTHER = { provider_id: "plugin.homebg", subject: { kind: "homebg_task", id: "j1" } };
   const pricingScript = [
-    // Refused whole, nothing recorded: a report that names an object, and one that names a requirement that is not on the list.
+    // A report that names an object reports on its own all the same (W1-b: the undeclared `subject` is dropped before the handler), so it
+    // is the first delivery; one that names a requirement that is not on the list is refused whole and records nothing.
     () => reply({ name: "report-delivery", input: { ...first, subject: OTHER } }),
     () => reply({ name: "report-delivery", input: { summary: "定价页第一版", checks: [{ requirement_id: "r9", verdict: "supports", method: "读了页面", observed: "都好" }] } }),
-    () => reply({ name: "report-delivery", input: first }),
     () => reply(undefined, "交回：定价页第一版，年付折扣还没写。"),
     // The follow-up round: a second delivery that does not say what it touched is refused whole; then it says so.
     () => reply({ name: "report-delivery", input: { summary: "补上了年付折扣", checks: [{ requirement_id: "r2", verdict: "supports", method: "读了页面", observed: "年付八折写上了" }] } }),
@@ -108,9 +108,9 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const read = () => readOf(subject);
   const afterFirst = await read();
   assert.equal(afterFirst.version, "v1");
-  assert.equal(afterFirst.round, 1, "the two refused reports left no delivery behind");
+  assert.equal(afterFirst.round, 1, "the refused report left no delivery behind");
   const told = requests.filter(request => request.child).map(request => request.raw);
-  assert.ok(told.some(raw => raw.includes('The \\"report-delivery\\" tool does not accept: subject')), "a report that names an object is refused");
+  assert.ok(!told.some(raw => raw.includes("does not accept")), "the object a report names is dropped, not argued about");
   assert.ok(told.some(raw => raw.includes("清单里没有「r9」这一项")), "a report of a requirement that is not on the list is refused");
   assert.deepEqual((await readOf(OTHER)).requirements, [], "nothing was written on the object the report named");
   assert.deepEqual(afterFirst.requirements.map(item => [item.id, item.statement, item.requires_person]), [["r1", "有三档价格", false], ["r2", "年付有折扣", false], ["r3", "文案由本人看过", true]]);

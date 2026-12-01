@@ -22,7 +22,8 @@ import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
 
 /**
  * The management door (the CLI and the management MCP) has no caller identity of its own: the Host records
- * the person on this machine and refuses an identity carried in the arguments (repository-anti-corruption §9.5 #6). The structure
+ * the person on this machine and drops an identity carried in the arguments before the decision (repository-anti-corruption §9.5 #6,
+ * W1-b). The structure
  * decision, the event decision and the plugin development run are three more entries of that door.
  */
 const IDENTITY_FIELDS = [{ runtime_actor_id: "forged-runtime" }, { actor_id: "someone-else" }, { actor_kind: "runtime" }, { audit_actor_id: "runtime:forged:session" },
@@ -58,26 +59,22 @@ async function structureProject(name: string, plugins: readonly PluginDefinition
 }
 
 // R3-01/R3-02: current owner refusal and protected identity flow through the real MCP door.
-test("a structure decision through the management MCP is recorded as the person on this machine, and refuses an identity in its arguments", async () => {
+test("a structure decision through the management MCP is recorded as the person on this machine, whatever identity its arguments name", async () => {
   const { decideEntry, decision, decisions, done } = await structureProject("mcp-identity");
   try {
     const command = await decision("decide");
-    for (const identity of IDENTITY_FIELDS) {
-      await assert.rejects(decideEntry({ ...command, ...identity }), { code: "actions.input_invalid" }, `refuses ${Object.keys(identity).join(" and ")}`);
-    }
-    // An identity named inside the authority is not accepted either: the Host fixes who decides.
-    for (const authority of [{ actor_id: "someone-else" }, { authority_source: "web" }, { actor_kind: "runtime" }]) {
-      await assert.rejects(decideEntry({ ...command, authority } as TrustedReviewCommand),
-        { code: "actions.input_invalid" }, `refuses ${Object.keys(authority).join(" and ")} in the authority`);
-    }
-    assert.deepEqual(await decisions(), [], "a refused call decides nothing");
-
-    const decided = await decideEntry(command);
+    // An identity named in the arguments, or inside an authority the door does not take, is dropped before the decision: the Host fixes who decides.
+    const claims: object[] = [...IDENTITY_FIELDS, ...[{ actor_id: "someone-else" }, { authority_source: "web" }, { actor_kind: "runtime" }].map(authority => ({ authority }))];
+    const decided = await decideEntry({ ...command, ...claims[0] } as TrustedReviewCommand);
     assert.deepEqual(decided.result?.applied_item_ids, ["child"]);
     const recorded = await decisions();
     assert.deepEqual(recorded.map(item => [item.actor_id, item.authority_source, item.runtime_actor_id]), [[LOCAL_PERSON_ACTOR_ID, "management", null]],
       "the person on this machine decided through the management door, and no Runtime relayed it");
+    for (const claim of claims.slice(1))
+      assert.deepEqual(await decideEntry({ ...command, ...claim } as TrustedReviewCommand), { record: decided.record, replayed: true }, `replays with ${Object.keys(claim).join(" and ")}`);
     assert.deepEqual(await decideEntry(command), { record: decided.record, replayed: true }, "the same key replays");
+    assert.equal((await decisions()).length, 1);
+    assert.doesNotMatch(JSON.stringify([decided.record, await decisions()]), /forged|someone-else/u, "no claimed identity is kept");
   } finally { await done(); }
 });
 
@@ -94,27 +91,34 @@ test("the Host records the real management operation as the source of the struct
   } finally { await done(); }
 });
 
-test("the common CLI and management MCP refuse a supplied identity before recording any decision", async () => {
+test("the common CLI and management MCP drop a supplied identity and record the person on this machine", async t => {
   const { host, runtime, decision, decisions, project_id, proposal, databasePath, done } = await structureProject("doors");
   const management = new MolisWorkServer("management", null, null, host);
   try {
     const command = await decision("door");
     const business = { ...command, project_id };
     const evidence = { conversation_ref: "conversation://identity", message_ref: "message://confirm" };
-    for (const identity of IDENTITY_FIELDS) {
-      await assert.rejects(() => runV1Cli(["review-decide", "--db", databasePath, "--json", JSON.stringify({ ...business, ...identity })], { localHost: host }),
-        (error: unknown) => (error as { code?: string }).code === "actions.input_invalid", `the CLI refuses ${Object.keys(identity).join(" and ")}`);
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { ...business, database_path: databasePath, ...identity }),
-        (error: unknown) => (error as { code?: string }).code === "actions.input_invalid", `the management MCP refuses ${Object.keys(identity).join(" and ")}`);
-    }
-    assert.deepEqual(await decisions(), [], "no refused call decided anything");
-
-    await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { ...business, database_path: databasePath, authority: evidence }), { code: "actions.input_invalid" });
-    const decided = await mcpGoalReviews(management, project_id, databasePath).submit<GoalTreeProposalDecisionResult>(command);
+    const viaMcp = async (extra: object) => JSON.parse(await management.callTool("molis_work_v1_review_decide", { ...business, database_path: databasePath, ...extra })) as
+      { record: unknown; replayed: boolean; result?: GoalTreeProposalDecisionResult };
+    // The first call decides as the person on this machine, whatever identity it names; every later call through either door replays it.
+    const decided = await viaMcp(IDENTITY_FIELDS[0]!);
     assert.deepEqual(decided.result?.applied_item_ids, ["child"]);
+    const printed: string[] = [];
+    const printing = t.mock.method(console, "log", (line: string) => { printed.push(line); });
+    try {
+      for (const identity of IDENTITY_FIELDS) {
+        assert.equal(await runV1Cli(["review-decide", "--db", databasePath, "--json", JSON.stringify({ ...business, ...identity })], { localHost: host }), 0,
+          `the CLI takes the call with ${Object.keys(identity).join(" and ")}`);
+        assert.deepEqual(JSON.parse(printed.at(-1)!), { record: decided.record, replayed: true }, `the CLI replays with ${Object.keys(identity).join(" and ")}`);
+        assert.deepEqual(await viaMcp(identity), { record: decided.record, replayed: true }, `the management MCP replays with ${Object.keys(identity).join(" and ")}`);
+      }
+    } finally { printing.mock.restore(); }
+    assert.deepEqual(await viaMcp({ authority: evidence }), { record: decided.record, replayed: true });
+    assert.deepEqual(await mcpGoalReviews(management, project_id, databasePath).submit(command), { record: decided.record, replayed: true });
     assert.deepEqual((await decisions()).map(item => [item.actor_id, item.runtime_actor_id]), [[LOCAL_PERSON_ACTOR_ID, null]]);
     assert.equal(proposal.project_id, project_id);
     assert.equal((await runtime.invoke(goalsActions.treeRead, { proposal_id: proposal.proposal_id })).proposals[0]!.decisions.length, 1);
+    assert.doesNotMatch(JSON.stringify(await decisions()), /forged|someone-else|conversation:\/\/identity/u, "no claimed identity or source is kept");
   } finally { await management.close(); await done(); }
 });
 
@@ -143,31 +147,27 @@ async function eventDecisionProject(name: string) {
   }
 }
 
-test("an event decision through the management MCP is recorded as the person on this machine, and refuses an identity in its arguments or its authority", async () => {
+test("an event decision through the management MCP is recorded as the person on this machine, whatever identity its arguments or its authority name", async () => {
   const { decideEntry, project_id, cursor, decide, stored, done } = await eventDecisionProject("event-mcp-identity");
   try {
     const before = await cursor();
     const command = await decide("decide");
-    for (const identity of IDENTITY_FIELDS) {
-      await assert.rejects(decideEntry({ ...command, ...identity }), { code: "actions.input_invalid" }, `refuses ${Object.keys(identity).join(" and ")}`);
-    }
-    // An identity or origin named inside the authority is not accepted either: the Host fixes who decides, as for a structure decision.
+    // An identity or origin named in the arguments, or inside an authority the door does not take, is dropped: the Host fixes who decides, as for a structure decision.
     const evidence = { conversation_ref: "conversation://identity", message_ref: "message://confirm" };
-    for (const authority of [{ actor_id: "someone-else" }, { actor_id: LOCAL_PERSON_ACTOR_ID }, { actor_kind: "runtime" }, { authority_source: "web" },
-      { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", authority_source: "management" }]) {
-      await assert.rejects(decideEntry({ ...command, authority: { ...evidence, ...authority } } as TrustedReviewCommand),
-        { code: "actions.input_invalid" }, `refuses ${Object.keys(authority).join(" and ")} in the authority`);
-    }
-    assert.equal(await cursor(), before, "a refused call decides nothing");
-
-    const decided = await decideEntry(command);
+    const claims: object[] = [...IDENTITY_FIELDS, ...[{ actor_id: "someone-else" }, { actor_id: LOCAL_PERSON_ACTOR_ID }, { actor_kind: "runtime" }, { authority_source: "web" },
+      { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", authority_source: "management" }].map(authority => ({ authority: { ...evidence, ...authority } }))];
+    const decided = await decideEntry({ ...command, ...claims[0] } as TrustedReviewCommand);
     assert.equal(decided.replayed, false);
+    assert.notEqual(await cursor(), before);
     assert.deepEqual([decided.result?.decision.actor_id, decided.result?.decision.authority_source], [LOCAL_PERSON_ACTOR_ID, "management"],
       "the person on this machine decided through the management door");
     assert.deepEqual(await stored(decided.result!.decision.governance_decision_id), decided.record);
     assert.deepEqual([decided.record.actor_id, decided.record.source.kind, decided.record.source.entry.source, decided.record.source.entry.conversation_ref],
       [LOCAL_PERSON_ACTOR_ID, "person", "management", `management:${project_id}`]);
+    for (const claim of claims.slice(1))
+      assert.deepEqual(await decideEntry({ ...command, ...claim } as TrustedReviewCommand), { record: decided.record, replayed: true }, `replays with ${JSON.stringify(claim)}`);
     assert.deepEqual(await decideEntry(command), { record: decided.record, replayed: true });
+    assert.doesNotMatch(JSON.stringify(decided.record), /forged|someone-else|conversation:\/\/identity/u, "no claimed identity or source is kept");
   } finally { await done(); }
 });
 
@@ -175,11 +175,12 @@ test("a partial source locator cannot replace the original management operation"
   const { decideEntry, project_id, decide, stored, done } = await eventDecisionProject("event-evidence");
   try {
     const command = await decide("defaults");
-    await assert.rejects(decideEntry({ ...command, authority: { conversation_ref: "conversation://half", message_ref: "  " } } as TrustedReviewCommand), { code: "actions.input_invalid" });
-    const plain = await decideEntry(command);
-    assert.deepEqual(await stored(plain.result!.decision.governance_decision_id), plain.record);
-    assert.equal(plain.record.source.entry.conversation_ref, `management:${project_id}`);
-    assert.match(plain.record.source.entry.message_ref, /^management:[0-9a-f-]+$/u);
+    // The door takes no authority: a locator in the arguments is dropped, and the Host records its own management operation.
+    const decided = await decideEntry({ ...command, authority: { conversation_ref: "conversation://half", message_ref: "  " } } as TrustedReviewCommand);
+    assert.deepEqual(await stored(decided.result!.decision.governance_decision_id), decided.record);
+    assert.equal(decided.record.source.entry.conversation_ref, `management:${project_id}`);
+    assert.match(decided.record.source.entry.message_ref, /^management:[0-9a-f-]+$/u);
+    assert.deepEqual(await decideEntry(command), { record: decided.record, replayed: true });
   } finally { await done(); }
 });
 
@@ -189,17 +190,17 @@ test("a second management MCP connection reads and retries the same decision thr
   try {
     const before = await cursor();
     const command = await decide("mcp-decide");
-    const call = (extra: Record<string, unknown>) => management.callTool("molis_work_v1_review_decide", { database_path: databasePath, project_id, ...command, ...extra });
-    // The tool takes the business fields and nothing about who decides: neither an identity nor an authority is an argument of it.
-    for (const extra of [{ authority: { conversation_ref: "conversation://mcp" } }, { authority: { actor_id: "someone-else" } }, { actor_id: "someone-else" }, { authority_source: "web" }]) {
-      await assert.rejects(() => call(extra), { code: "actions.input_invalid" }, `refuses ${Object.keys(extra).join(" and ")}`);
-    }
-    assert.equal(await cursor(), before, "a refused call decides nothing");
+    const call = async (extra: Record<string, unknown>) =>
+      JSON.parse(await management.callTool("molis_work_v1_review_decide", { database_path: databasePath, project_id, ...command, ...extra })) as { record: unknown; replayed: boolean };
     const reviews = mcpGoalReviews(management, project_id, databasePath);
     const decided = await reviews.submit<GoalEventDecisionResult>(command);
+    assert.notEqual(await cursor(), before);
     assert.deepEqual([decided.result?.decision.actor_id, decided.result?.decision.authority_source], [LOCAL_PERSON_ACTOR_ID, "management"]);
     assert.deepEqual(await stored(decided.result!.decision.governance_decision_id), decided.record);
     assert.equal((await reviews.read({ reference: command.reference })).decision?.decision_id, decided.record.decision_id);
+    // The tool takes the business fields and nothing about who decides: an identity or an authority in its arguments is dropped, and the call replays.
+    for (const extra of [{ authority: { conversation_ref: "conversation://mcp" } }, { authority: { actor_id: "someone-else" } }, { actor_id: "someone-else" }, { authority_source: "web" }])
+      assert.deepEqual(await call(extra), { record: decided.record, replayed: true }, `replays with ${Object.keys(extra).join(" and ")}`);
     assert.deepEqual(await decideEntry(command), { record: decided.record, replayed: true });
   } finally { await management.close(); await done(); }
 });

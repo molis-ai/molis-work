@@ -15,8 +15,8 @@ const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "
 
 const definition: ActionDefinition = { capability_id: "fixture.receipt.write", version: 1, operation: "command", action: {
   title: "Save receipt", description: "Persist a receipt", kind: "operation", scope: "project", audiences: ["agent"],
-  permissions: ["receipts:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, additionalProperties: false },
-  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"], additionalProperties: false } } };
+  permissions: ["receipts:write"], subject_kinds: [], input_schema: { type: "object", properties: {} },
+  output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
 
 test("ASC-08 ASC-24: the Assistant preserves the original result link across a database restart without dispatching again", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-card-result-")), file = join(directory, "assistant.sqlite");
@@ -26,7 +26,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
   t.after(async () => { await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let calls = 0;
   const resultDefinition: ActionDefinition = { ...definition, action: { ...definition.action,
-    output_schema: { type: "object", properties: { saved: { type: "boolean" }, id: { type: "string" }, project_id: { type: "string" }, unselected: { type: "string" } }, required: ["saved", "id"], additionalProperties: false },
+    output_schema: { type: "object", properties: { saved: { type: "boolean" }, id: { type: "string" }, project_id: { type: "string" }, unselected: { type: "string" } }, required: ["saved", "id"] },
     result_view: { summary: "Request prepared", link: { label: "Open request", href_template: "/projects/{project_id}/requests/{/id}" } } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.receipts", kind: "plugin", title: "Receipts" }, definitions: [resultDefinition],
     handlers: [{ ...resultDefinition, async handle(context) { await context.beforeEffect(); calls++; return { saved: true, id: "request/1", project_id: "untrusted-project", unselected: "PRIVATE-FIXTURE" }; } }] });
@@ -96,7 +96,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
   const project = { project_id: "trusted-project", storage_key: "memory:direct-result" };
   let calls = 0;
   const action: ActionDefinition = { ...definition, action: { ...definition.action,
-    output_schema: { type: "object", properties: { saved: { type: "boolean" }, id: { type: "string" }, unselected: { type: "string" } }, required: ["saved", "id"], additionalProperties: false },
+    output_schema: { type: "object", properties: { saved: { type: "boolean" }, id: { type: "string" }, unselected: { type: "string" } }, required: ["saved", "id"] },
     result_view: { summary: "Ready to connect", link: { label: "Continue setup", href_template: "/projects/{project_id}/requests/{/id}" } } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "fixture.receipts", kind: "plugin", title: "Receipts" }, definitions: [action],
     handlers: [{ ...action, async handle(context) {

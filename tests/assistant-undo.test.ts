@@ -36,7 +36,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"], additionalProperties: false };
+const noteSchema = { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] };
 // Saving a note says how it is taken back: remove the note its output names.
 const add: ActionDefinition = { capability_id: "fixture.notes.add", version: 1, operation: "command", action: {
   title: "Add a note", description: "Store a note", kind: "operation", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
@@ -44,7 +44,7 @@ const add: ActionDefinition = { capability_id: "fixture.notes.add", version: 1, 
   undo: { capability_id: "fixture.notes.remove", version: 1, input: { note_id: "note.id" } } } };
 const remove: ActionDefinition = { capability_id: "fixture.notes.remove", version: 1, operation: "command", action: {
   title: "Remove a note", description: "Remove a note", kind: "operation", scope: "project", audiences: ["user", "agent"], permissions: ["notes:write"], subject_kinds: [],
-  input_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"], additionalProperties: false } } };
+  input_schema: { type: "object", properties: { note_id: { type: "string" } }, required: ["note_id"] } } };
 
 test("an undo is declared only on a change that can be taken back, pointing at its input in the output", () => {
   assert.deepEqual(inspectActionDeclarations([add, remove], []), []);

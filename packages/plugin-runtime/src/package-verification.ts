@@ -35,7 +35,7 @@ export function assertPluginPackagePath(value: string): void {
 export function parsePluginPackage(input: unknown): PluginPackageBundle {
   const bundle = object(input);
   const payload = object(bundle.payload);
-  if (payload.schema_version !== 1 || !Array.isArray(payload.files)) invalid("不支持的 Plugin package schema");
+  if (!Array.isArray(payload.files)) invalid("Plugin package 缺少文件列表");
   const manifest = parsePluginPackageManifest(payload.manifest);
   const paths = new Set<string>();
   const files = payload.files.map(value => {

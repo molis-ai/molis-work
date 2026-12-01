@@ -30,7 +30,6 @@ export const pluginErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   integration_unavailable: "unavailable",
   kept_data_incompatible: "invalid",
   manifest_invalid: "invalid",
-  manifest_version_invalid: "invalid",
   package_invalid: "invalid",
   /** The signed package an installation names is not in the package store: no bundle, or no entry file (BL-915). Not the same as one there and not valid. */
   package_missing: "not_found",

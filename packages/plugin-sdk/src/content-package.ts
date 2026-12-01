@@ -47,7 +47,7 @@ export function completeContentPackagePayload(input: LocalPackageSignInput, publ
  * whoever packs a folder from disk refuses a symbolic link there.
  */
 export function parseContentPackage(payload: unknown): ContentPackage {
-  if (!isRecord(payload) || payload.schema_version !== 1 || !Array.isArray(payload.files)) refuseDeclarations([{ reason: "内容包的 payload 要有现行的 schema_version 和 files 列表" }]);
+  if (!isRecord(payload) || !Array.isArray(payload.files)) refuseDeclarations([{ reason: "内容包的 payload 要有 files 列表" }]);
   // manifest.json is compared with the Manifest as the payload carries it, not with what parsing returns, so a default the parser
   // fills in later cannot turn a well-formed package into one that differs.
   const written = payload.manifest;

@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, verify } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,16 +31,6 @@ function packageFixture() {
 }
 
 const invalidPackage = (expected: string) => (error: unknown) => error instanceof ActionError && error.kind === "invalid" && error.code === expected;
-
-test("N4 fixed source signatures retain their bytes without adopting retired manifests", () => {
-  for (const name of ["generated-counter", "generated-list"]) {
-    const bundle = JSON.parse(readFileSync(new URL(`./fixtures/replay-plugins/${name}/release/signed-package.json`, import.meta.url), "utf8")) as PluginPackageBundle;
-    assert.equal(bundle.payload.manifest.schema_version, 2, "these are the original source materials, not current installable replay packages");
-    const publicKey = createPublicKey({ key: Buffer.from(bundle.publisher_key!.spki_base64, "base64"), format: "der", type: "spki" });
-    assert.equal(verify(null, pluginPackageSigningBytes(bundle.payload), publicKey, Buffer.from(bundle.signature!.value_base64, "base64")), true);
-    assert.throws(() => parsePluginPackage(bundle), invalidPackage("plugin.manifest_version_invalid"), "signature preservation must not make a retired manifest installable");
-  }
-});
 
 test("N4 signed packages verify across fresh locales with numeric and Unicode schema keys and reject changed content", () => {
   const { bundle, signer, publicKey } = packageFixture();

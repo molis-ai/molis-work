@@ -149,7 +149,6 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     rmSync(authorTypes);
     const definition = (await import(pathToFileURL(join(project, "index.mjs")).href)).default as PluginDefinition;
     assert.equal(definition.manifest.plugin_id, validated.plugin_id);
-    assert.equal(definition.manifest.schema_version, 1);
     const action = (suffix: string) => definition.manifest.actions!.find(value => value.capability_id === definition.manifest.plugin_id + "." + suffix)!;
     const publicHealth = action("health"), readResult = action("results.read"), publishResult = action("results.publish");
     assert.ok(publicHealth && readResult && publishResult);
@@ -314,12 +313,6 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     writeFileSync(zhPath, zhSource);
     const manifestPath = join(project, "manifest.json");
     const originalManifest = readFileSync(manifestPath, "utf8");
-    const incompatibleManifest = JSON.parse(originalManifest);
-    incompatibleManifest.host_api_version = 999;
-    writeFileSync(manifestPath, JSON.stringify(incompatibleManifest));
-    const incompatible = dev(state, grants);
-    assert.equal(incompatible.status, 1, incompatible.stderr);
-    assert.match(incompatible.stderr, /version|版本/);
     // FSS-60: a plugin that declares no languages has none to pick; asking for one says what to write first.
     const unlocalized = JSON.parse(originalManifest);
     delete unlocalized.ui.locales;

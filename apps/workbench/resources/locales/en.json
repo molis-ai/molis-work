@@ -9993,7 +9993,6 @@
     "workbench.mainline.removed-toast": "Removed from mainline; all items inside remain intact",
     "workbench.mainline.created-toast": "Created work item “{name}”",
     "workbench.mainline.switch-to": "Switch",
-    "workbench.mainline.conflict-retry": "Mainline changed elsewhere; refreshed the list so you can try again",
     "workbench.mainline.organize-title": "Organize mainline",
     "workbench.mainline.organize-desc": "Reorder items, manage groups, or move several items at once.",
     "workbench.mainline.add-group": "Add group",

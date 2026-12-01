@@ -86,7 +86,7 @@ function fixture(): Promise<Fixture> {
     const state = { active: true, granted: true, revoked: false, open: true, before: async () => {} };
     const install = createVcsInstall({
       plugin_id: "io.molis.work.git", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
-      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
+      environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_GLOBAL: elsewhere, GIT_CONFIG_SYSTEM: elsewhere, GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
         if (!state.active) throw new ActionError("vcs.not_given", "stopped");
         if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
@@ -329,7 +329,8 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.deepEqual(ran.argv.slice(0, 6), ["--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false"]);
   assert.ok(ran.argv.includes("--no-ext-diff") && ran.argv.includes("--no-textconv"), "external diff and textconv are off for a read");
   // The environment is the platform's: inherited GIT_* and GH_REPO/GH_HOST gone, this machine's credential helper kept, the fixed ones set.
-  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
+  // Nor where configuration is read from: the Host's own GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM and GIT_CONFIG_NOSYSTEM are cleared as well.
+  for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "GH_REPO", "GH_HOST"]) assert.equal(ran.env[key], undefined, key);
   assert.equal(ran.env.GIT_SSH_COMMAND, "ssh -o BatchMode=yes");
   assert.equal(ran.env.GIT_CEILING_DIRECTORIES, path.dirname(f.out));
   assert.equal(ran.env.GIT_OPTIONAL_LOCKS, "0"); assert.equal(ran.env.GIT_TERMINAL_PROMPT, "0"); assert.equal(ran.env.GH_PROMPT_DISABLED, "1");
@@ -461,4 +462,189 @@ test("S-git-plugin-command-scope a scratch area belongs to its call and is remov
   const areas = (await readdir(f.temp)).length;
   await w.close(); await other.close();
   assert.equal((await readdir(f.temp)).length, areas - 1, "the closed execution's scratch area is gone");
+});
+
+/**
+ * A repository of its own for the once-per-call checks (S-53, ⑤): an isolated HOME whose global configuration is a link into a dotfiles
+ * folder, a second project folder, and an executor whose every process start and `vcs.run` record is kept. `call()` is one action call.
+ */
+async function vetFixture(t: { after(fn: () => Promise<void> | void): void }) {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "vcs-vet-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = path.join(root, "home"), repo = path.join(root, "projects", "repo"), other = path.join(root, "projects", "other"), temp = path.join(root, "tmp");
+  for (const dir of [path.join(home, "dotfiles"), repo, other, temp]) await mkdir(dir, { recursive: true });
+  await writeFile(path.join(home, "dotfiles", "gitconfig"), "");
+  await symlink(path.join(home, "dotfiles", "gitconfig"), path.join(home, ".gitconfig"));
+  for (const dir of [repo, other]) {
+    await git(dir, "init", "-q", "-b", "main");
+    await writeFile(path.join(dir, "probe.dat"), "data\n");
+    await git(dir, "-c", "commit.gpgsign=false", "add", "."); await git(dir, "-c", "commit.gpgsign=false", "commit", "-qm", "base");
+  }
+  // The file every diff compares through the clean filter of whatever driver the attributes name.
+  await writeFile(path.join(repo, ".git", "info", "attributes"), "*.dat filter=late\n");
+  await writeFile(path.join(repo, "probe.dat"), "changed\n");
+  const environment: NodeJS.ProcessEnv = { ...cleanEnv, HOME: home };
+  delete environment.XDG_CONFIG_HOME;
+  const requests: VcsProcessRequest[] = [], records: unknown[] = [];
+  const folders: Record<string, string> = { repo, other };
+  const install = createVcsInstall({
+    plugin_id: "io.molis.work.git", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
+    directories: { async workspace(_project, id) {
+      if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
+      return { path: folders[id]!, output: true };
+    } },
+    process: request => { requests.push(request); return spawnVcsProcess(request); },
+    observe: () => ({ record: (fact: unknown) => { records.push(fact); } }) as never,
+    assertInstall: () => {},
+  });
+  t.after(() => install.dispose());
+  const call = (): PluginVcsClient => {
+    const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:io.molis.work.git", project_id: "p1" },
+      check: () => {}, beforeEffect: async () => {}, open: () => true };
+    return createVcsReadClient(install, () => bound);
+  };
+  const writer = () => createVcsWriteClient({ install, signal: new AbortController().signal, beforeEffect: async () => {},
+    review: { workspace_id: "repo", paths: [], document: { shape: "file-changes", action_text: { owner: "io.molis.work.git", key: "git.review.stage.action" } as never, files: [] } } });
+  const probes = () => requests.filter(request => request.purpose === "probe").length;
+  const runs = () => requests.filter(request => request.purpose === "run").length;
+  const diff = { program: "git", args: ["diff", "--name-status", "-z"], directory: { workspace_id: "repo" } } as const;
+  /** The configuration pairs the last run started with. */
+  const pairs = () => {
+    const ran = requests.filter(request => request.purpose === "run").at(-1)!;
+    return Array.from({ length: Number(ran.env.GIT_CONFIG_COUNT ?? 0) }, (_, i) => `${ran.env[`GIT_CONFIG_KEY_${i}`]}=${ran.env[`GIT_CONFIG_VALUE_${i}`]}`);
+  };
+  /** Probes one call's runs cost. */
+  const cost = async (runsOf: () => Promise<unknown>) => {
+    const before = probes();
+    await runsOf();
+    return probes() - before;
+  };
+  // Warm the executor (the program's version, where this Git keeps its configuration): asked once, not per call.
+  assert.equal((await call().run(diff)).exit_code, 0);
+  return { root, home, repo, other, requests, records, call, writer, probes, runs, diff, pairs, cost };
+}
+
+test("S-53 S-git-plugin-command-scope ⑤ the two checks run once per call and place: N runs, sequential or concurrent, cost what one run costs; another call, another folder and a derived folder are checked again", async t => {
+  const v = await vetFixture(t);
+  let client = v.call();
+  const one = await v.cost(() => client.run(v.diff));
+  assert.ok(one > 0, "a call's first run in a place checks it");
+  client = v.call();
+  const sequential = await v.cost(async () => { for (let i = 0; i < 5; i++) assert.equal((await client.run(v.diff)).exit_code, 0); });
+  assert.equal(sequential, one, "five runs in one call check the place as often as one run");
+  client = v.call();
+  const concurrent = await v.cost(() => Promise.all(Array.from({ length: 5 }, () => client.run(v.diff))));
+  assert.equal(concurrent, one, "five concurrent runs in one call share one check");
+  // Another call in the same place is checked again: nothing carries over from one action call to the next.
+  assert.equal(await v.cost(() => v.call().run(v.diff)), one, "another call");
+  // Another folder of the same call is checked on its own.
+  client = v.call();
+  await client.run(v.diff);
+  assert.equal(await v.cost(() => client.run({ ...v.diff, directory: { workspace_id: "other" } })), one, "another folder");
+  // A derived folder of the same output is a place of its own.
+  const w = v.writer();
+  const derived = await w.allocate({ workspace_id: "repo", name: "w1" });
+  const head = (await git(v.repo, "rev-parse", "HEAD")).trim();
+  assert.equal((await w.run({ program: "git", args: ["worktree", "add", "-b", "molis-work/writer/w1", "w1", head], directory: { workspace_id: "repo" }, presets: ["no-hooks"] })).exit_code, 0);
+  await w.close();
+  client = v.call();
+  await client.run(v.diff);
+  assert.equal(await v.cost(() => client.run({ ...v.diff, directory: derived })), one, "a derived folder");
+});
+
+test("S-53 S-git-plugin-command-scope ⑤ checked once, still refused: within one call a filter added to the repository, a global configuration whose link target changes or that appears, a moved work tree and an included file are all seen before the next run", async t => {
+  const v = await vetFixture(t);
+  const client = v.call();
+  assert.equal((await client.run(v.diff)).exit_code, 0);
+  const marks: string[] = [];
+  /** A clean filter that leaves a mark when it runs; the run must turn it off and the mark must not appear. */
+  const filter = (name: string) => {
+    const mark = path.join(v.root, `ran-${name}`);
+    marks.push(mark);
+    return `[filter "${name}"]\n\tclean = sh -c 'touch ${mark}; cat'\n`;
+  };
+  /** The place is checked and that check is held: the next run starts no check (so what follows is seen through the held check). */
+  const held = async (label: string) => {
+    await client.run(v.diff);
+    assert.equal(await v.cost(() => client.run(v.diff)), 0, `${label}: the check is held before the change`);
+  };
+  const turnedOff = async (name: string, label: string) => {
+    await writeFile(path.join(v.repo, ".git", "info", "attributes"), `*.dat filter=${name}\n`);
+    const result = await client.run(v.diff);
+    assert.equal(result.exit_code, 0, `${label}: ${result.stderr}`);
+    assert.ok(v.pairs().includes(`filter.${name}.clean=`) && v.pairs().includes(`filter.${name}.required=false`), `${label}: ${v.pairs().join(" ")}`);
+  };
+  // The repository's own configuration, changed after the call checked it.
+  await held("repository configuration");
+  await git(v.repo, "config", "filter.late.clean", `sh -c 'touch ${path.join(v.root, "ran-late")}; cat'`);
+  marks.push(path.join(v.root, "ran-late"));
+  await turnedOff("late", "repository configuration");
+  // The global configuration is a link into a dotfiles folder: the target changes, the link does not.
+  await held("global configuration's link target");
+  await writeFile(path.join(v.home, "dotfiles", "gitconfig"), filter("globe"));
+  await turnedOff("globe", "global configuration's link target");
+  // A global configuration file that did not exist when the call checked the place.
+  await held("global configuration that appeared");
+  await mkdir(path.join(v.home, ".config", "git"), { recursive: true });
+  await writeFile(path.join(v.home, ".config", "git", "config"), filter("xdg"));
+  await turnedOff("xdg", "global configuration that appeared");
+  // core.worktree moving the work tree after the check: refused, nothing starts.
+  await held("moved work tree");
+  await git(v.repo, "config", "core.worktree", path.join(v.root, "elsewhere"));
+  const before = v.runs();
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => /^vcs\.(parent_repository|not_a_repository)$/u.test((error as { code?: string }).code ?? ""));
+  assert.equal(v.runs(), before, "a moved work tree starts nothing");
+  await git(v.repo, "config", "--unset", "core.worktree");
+  // A configuration that includes another file is checked before every run, and a filter added to the included file is turned off.
+  await held("include");
+  await writeFile(path.join(v.repo, "included.cfg"), "");
+  await git(v.repo, "config", "include.path", "../included.cfg");
+  const once = await v.cost(() => client.run(v.diff));
+  assert.ok(once > 0 && await v.cost(() => client.run(v.diff)) === once, "with an include, every run checks again");
+  await writeFile(path.join(v.repo, "included.cfg"), filter("inc"));
+  await turnedOff("inc", "an included file");
+  for (const mark of marks) assert.equal(await lstat(mark).catch(() => null), null, `${path.basename(mark)}: the configured filter did not run`);
+});
+
+test("S-53 S-git-plugin-command-scope ⑤ ⑩ a write of the same execution that may change configuration or work tree makes the next run check again; one that only fills a scratch index does not", async t => {
+  const v = await vetFixture(t);
+  const w = v.writer();
+  const read = { ...v.diff, args: ["status", "--porcelain=v1", "-z"] };
+  const one = await v.cost(() => w.run(read));
+  assert.equal(await v.cost(() => w.run(read)), 0, "checked once in this execution");
+  const scratch = await w.scratch();
+  const index = await scratch.index({ directory: { workspace_id: "repo" }, from: "empty", name: "index" });
+  assert.equal((await w.run({ program: "git", args: ["read-tree", "--empty"], directory: { workspace_id: "repo" }, scratch_index: index })).exit_code, 0);
+  assert.equal(await v.cost(() => w.run(read)), 0, "a scratch-index write leaves the checks standing");
+  assert.equal((await w.run({ program: "git", args: ["switch", "--create=other-branch"], directory: { workspace_id: "repo" }, presets: ["no-hooks"] })).exit_code, 0);
+  assert.equal(await v.cost(() => w.run(read)), one, "after a switch the place is checked again");
+  await w.close();
+});
+
+test("S-53 C-02 the configuration listing's values stay inside the check: a token in a remote URL is in no refusal and no record", async t => {
+  const v = await vetFixture(t);
+  // A marker standing for a credential in a configuration value, made per run so it is never a fixed value in the repository.
+  const token = `vetting-marker-${process.pid}-${Date.now()}`;
+  await git(v.repo, "config", "remote.origin.url", `https://someone:${token}@example.invalid/repo.git`);
+  await git(v.repo, "config", "credential.helper", `store --file=/tmp/${token}`);
+  const client = v.call();
+  assert.equal((await client.run(v.diff)).exit_code, 0);
+  assert.equal(await v.cost(() => client.run(v.diff)), 0, "the check is held");
+  await git(v.repo, "config", "core.worktree", path.join(v.root, "elsewhere"));
+  let refusal: unknown;
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { refusal = error; return true; });
+  await git(v.repo, "config", "--unset", "core.worktree");
+  // A configuration Git cannot read, the token on the broken line: the listing fails and its output stays inside the check too.
+  await client.run(v.diff);
+  assert.equal(await v.cost(() => client.run(v.diff)), 0, "the check is held again");
+  const config = path.join(v.repo, ".git", "config"), kept = await readFile(config, "utf8");
+  await writeFile(config, `${kept}[broken\n\ttoken = ${token}\n`);
+  let unreadable: unknown;
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return true; });
+  await writeFile(config, kept);
+  for (const failure of [refusal, unreadable]) {
+    const error = failure as { message?: string; code?: string; details?: unknown; stack?: string };
+    for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack]) assert.ok(!String(text).includes(token), "no configuration value leaves the check");
+  }
+  assert.ok(!JSON.stringify(v.records).includes(token), "no configuration value in a record");
 });

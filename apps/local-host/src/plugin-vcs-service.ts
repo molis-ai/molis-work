@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtemp, open, realpath, rm, writeFile } from "node:fs/promises";
-import { constants } from "node:fs";
+import { lstat, mkdtemp, open, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { constants, type BigIntStats } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -216,6 +216,28 @@ interface VcsCall {
 
 interface ScratchArea { readonly id: string; readonly directory: string; readonly call: VcsCall }
 
+type ConfigPair = readonly [string, string];
+
+/**
+ * What the two S-53 checks of a place found in one call (`VcsExecutor.vet`): the real top level is the place itself, and the overrides that
+ * turn every configured content filter off. Reused by the later runs of the same call in the same place only while `fingerprint` (every
+ * configuration file Git read, and those it would read once they exist: each path's link and its target) and the call's write generation
+ * are unchanged, both checked again right before each process starts.
+ */
+interface Vetting {
+  readonly filters: readonly ConfigPair[];
+  /** Null: never reused (the configuration includes other files, a file changed while it was read, or only the top level was checked). */
+  readonly fingerprint: string | null;
+  readonly watched: readonly string[];
+  readonly generation: number;
+}
+
+/** One call's vettings by place, and its write generation: raised around every write of the call that may change configuration or work tree. */
+interface CallVetting { generation: number; readonly places: Map<string, Promise<Vetting>> }
+
+/** Where this machine's Git reads system and global configuration, asked once per executor (`git var`, Git 2.42 and later). */
+interface ConfigLocations { readonly system: string | null; readonly global: readonly string[] }
+
 /** One installation's executor: the ports it was given and the scratch areas its calls hold. Handed to `createVcsWriteClient`. */
 export interface VcsInstall {
   readonly plugin_id: string;
@@ -249,6 +271,8 @@ class VcsExecutor {
   private readonly programs: ReadonlySet<PluginVcsProgram>;
   private readonly scratches = new Map<string, ScratchArea>();
   private readonly versions = new Map<PluginVcsProgram, Promise<boolean>>();
+  private readonly vettings = new WeakMap<VcsCall, CallVetting>();
+  private locations: Promise<ConfigLocations> | undefined;
   private sweeper: NodeJS.Timeout | undefined;
   private disposed = false;
 
@@ -370,12 +394,115 @@ class VcsExecutor {
     if (top !== place.root) throw vcsErrors.parent_repository("这个目录不是仓库的根目录，不能用到未授权的父仓库");
   }
 
-  /** Every configured content filter turned off, through configuration the nested calls see too (`no-content-filters`). */
-  private async noContentFilters(call: VcsCall, place: VcsPlace): Promise<Array<readonly [string, string]>> {
-    const result = await this.probe(call, place, ["config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"]);
-    if (result.exit_code !== 0 && result.exit_code !== 1) throw vcsErrors.unavailable("读不到仓库的过滤器配置");
-    const drivers = new Set(result.stdout.split("\0").map(key => /^(filter\..+)\.(?:clean|smudge|process|required)$/iu.exec(key)?.[1]).filter((item): item is string => !!item));
-    return [...drivers].flatMap(driver => [[`${driver}.clean`, ""], [`${driver}.smudge`, ""], [`${driver}.process`, ""], [`${driver}.required`, "false"]] as const);
+  // ── The S-53 checks of a place, once per call ──
+
+  private callVetting(call: VcsCall): CallVetting {
+    let state = this.vettings.get(call);
+    if (!state) {
+      state = { generation: 0, places: new Map() };
+      this.vettings.set(call, state);
+    }
+    return state;
+  }
+
+  /**
+   * Both checks of a place for this call: reused from an earlier run of the same call in the same place when there is one of this write
+   * generation, made now otherwise (`fresh`: made now even when one is stored, and stored in its place). Concurrent runs of the call share
+   * one making.
+   */
+  private async vet(call: VcsCall, place: VcsPlace, fresh = false): Promise<Vetting> {
+    const state = this.callVetting(call);
+    const key = placeKey(place);
+    for (let existing = fresh ? undefined : state.places.get(key); existing; existing = state.places.get(key)) {
+      const vetting = await existing.catch(() => undefined);
+      if (vetting && vetting.fingerprint !== null && vetting.generation === state.generation) return vetting;
+      if (state.places.get(key) === existing) state.places.delete(key);
+    }
+    // No await between finding none and storing this one: a run started meanwhile waits for it.
+    const making = this.inspect(call, place, state.generation);
+    state.places.set(key, making);
+    making.then(vetting => { if (vetting.fingerprint === null && state.places.get(key) === making) state.places.delete(key); },
+      () => { if (state.places.get(key) === making) state.places.delete(key); });
+    return making;
+  }
+
+  /** The vetting of this place an earlier run of this call made, when it may be reused (checked again before the process starts: `current`). */
+  private async reusable(call: VcsCall, place: VcsPlace): Promise<Vetting | undefined> {
+    const state = this.callVetting(call);
+    const vetting = await state.places.get(placeKey(place))?.catch(() => undefined);
+    return vetting && vetting.fingerprint !== null && vetting.generation === state.generation ? vetting : undefined;
+  }
+
+  /**
+   * Makes both checks: the configuration's files fingerprinted before, the configuration listed (one process: which filters to turn off,
+   * whether it includes other files, which files Git read), the real top level read (one process), the files fingerprinted again. Only the
+   * keys and the origins of the listing are kept: no configuration value leaves this function (C-02).
+   */
+  private async inspect(call: VcsCall, place: VcsPlace, generation: number): Promise<Vetting> {
+    const fixed = configFiles(place, await this.configLocations());
+    const before = await fingerprintOf(fixed);
+    const listing = await this.probe(call, place, ["config", "--null", "--list", "--show-origin"]);
+    if (listing.exit_code !== 0 && listing.exit_code !== 1) throw vcsErrors.unavailable("读不到仓库的过滤器配置");
+    const facts = configFacts(listing.stdout, place.root);
+    await this.topLevel(call, place);
+    const watched = [...fixed, ...facts.files.filter(file => !fixed.includes(file))];
+    const after = await fingerprintOf(watched);
+    // Reused only when every file Git read was fingerprinted before the listing too: one known only from it (an include, or a system file
+    // this Git did not say where it keeps) could have changed between the listing and its fingerprint.
+    const steady = watched.length === fixed.length && after.every((value, index) => value === before[index]);
+    const filters = facts.drivers.flatMap(driver => [[`${driver}.clean`, ""], [`${driver}.smudge`, ""], [`${driver}.process`, ""], [`${driver}.required`, "false"]] as const);
+    return Object.freeze({ filters, fingerprint: steady && !facts.includes ? after.join("\n") : null, watched, generation });
+  }
+
+  /** Only the top level, never stored: a write that changes the repository anyway and turns no filter off checks just this, as before. */
+  private async topLevelOnly(call: VcsCall, place: VcsPlace): Promise<Vetting> {
+    await this.topLevel(call, place);
+    return Object.freeze({ filters: [], fingerprint: null, watched: [], generation: this.callVetting(call).generation });
+  }
+
+  /** Right before a process starts: a reused vetting is still this generation's and every file it watched is the same (link and target). */
+  private async current(call: VcsCall, place: VcsPlace, vetting: Vetting): Promise<boolean> {
+    if (vetting.fingerprint === null) return true;
+    const state = this.callVetting(call);
+    if (vetting.generation === state.generation && (await fingerprintOf(vetting.watched)).join("\n") === vetting.fingerprint) return true;
+    const key = placeKey(place), stored = state.places.get(key);
+    if (stored && await stored.catch(() => undefined) === vetting && state.places.get(key) === stored) state.places.delete(key);
+    return false;
+  }
+
+  /** A write of this call that may change the configuration, the work tree or HEAD: what the call vetted before it is vetted again after. */
+  private async effect<T>(call: VcsCall, write: () => Promise<T>): Promise<T> {
+    const state = this.callVetting(call);
+    state.generation++;
+    state.places.clear();
+    try { return await write(); }
+    finally {
+      state.generation++;
+      state.places.clear();
+    }
+  }
+
+  private configLocations(): Promise<ConfigLocations> {
+    if (!this.locations) {
+      const asking = this.askConfigLocations();
+      this.locations = asking;
+      // A run that failed to start (a deadline, a missing program) is asked again; a Git too old for `git var` answers once.
+      asking.catch(() => { if (this.locations === asking) this.locations = undefined; });
+    }
+    return this.locations;
+  }
+
+  private async askConfigLocations(): Promise<ConfigLocations> {
+    const environment = this.environment(), cwd = await this.tempRoot();
+    const ask = async (name: string) => {
+      const result = await this.process({ program: "git", argv: ["var", name], cwd, env: vcsEnvironment(environment, { ceiling: cwd, configuration: [] }),
+        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+      return result.exit_code === 0 ? result.stdout.split("\n").filter(Boolean).map(file => path.resolve(cwd, file)) : null;
+    };
+    const [system, global] = await Promise.all([ask("GIT_CONFIG_SYSTEM"), ask("GIT_CONFIG_GLOBAL")]);
+    const home = environment.HOME, xdg = environment.XDG_CONFIG_HOME;
+    const fallback = [...(xdg ? [path.join(xdg, "git", "config")] : home ? [path.join(home, ".config", "git", "config")] : []), ...(home ? [path.join(home, ".gitconfig")] : [])];
+    return Object.freeze({ system: system?.[0] ?? null, global: global?.length ? global : fallback });
   }
 
   private async remotes(call: VcsCall, place: VcsPlace): Promise<string[]> {
@@ -452,18 +579,33 @@ class VcsExecutor {
       // Reading never runs a program the repository configures: hooks, content filters and signature programs are off (S-53).
       if (!writing) configuration.push(...NO_HOOKS, ...NO_SIGNATURES);
       else if (presets.hooks) configuration.push(...NO_HOOKS);
-      if (plan.program === "git" && (!writing || presets.filters)) configuration.push(...await this.noContentFilters(call, place));
+      const filtersOff = plan.program === "git" && (!writing || presets.filters);
+      // A write that may change configuration, work tree or HEAD; the three that only fill a scratch index and the object store change none.
+      const effecting = writing && plan.scratchIndex !== "required";
       await this.substitute(call, plan, place, argv, presets.pinned, configuration);
       if (plan.stdin === "index-info") checkIndexInfo(input.stdin as string, await this.objectFormat(call, place), call.review?.reviewed ?? new Set());
-      await this.topLevel(call, place);
+      // The two S-53 checks (real top level, configured filters), once per call and place; a run that turns no filter off (gh, a write
+      // without the preset) checks only the top level when nothing is vetted yet, as it always did.
+      const vet = (fresh: boolean) => filtersOff ? this.vet(call, place, fresh)
+        : (fresh ? Promise.resolve(undefined) : this.reusable(call, place)).then(known => known ?? this.topLevelOnly(call, place));
+      let vetting = await vet(false);
       await this.gate(call);
       // The directory is still the one resolved: same real path and the same repository, read as files again after the wait.
       await this.recheck(place);
+      // What was vetted still holds: no write of this call since, every configuration file the same. Otherwise both checks again, now.
+      if (!(await this.current(call, place, vetting))) {
+        vetting = await vet(true);
+        await this.gate(call);
+        await this.recheck(place);
+      }
+      if (filtersOff) configuration.push(...vetting.filters);
       const env = vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration, ...(indexFile ? { indexFile } : {}) });
       started = true;
-      const result = await this.process({ program: plan.program, argv: plan.program === "git" ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
+      const program = plan.program;
+      const start = () => this.process({ program, argv: program === "git" ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
         ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}), timeout_ms: writing ? VCS_WRITE_TIMEOUT_MS : VCS_READ_TIMEOUT_MS,
         ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
+      const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });
       return Object.freeze({ exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr });
     } catch (error) {
@@ -632,7 +774,8 @@ class VcsExecutor {
     const scratchIndex = this.scratchIndexPath(call, input.scratch_index)!;
     const live = path.join(place.gitdir, "index");
     const liveBytes = await indexBytes(live);
-    if ((liveBytes === null ? null : vcsFingerprint(liveBytes)) !== input.expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
+    const expected = input.expected;
+    if ((liveBytes === null ? null : vcsFingerprint(liveBytes)) !== expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
     const next = await indexBytes(scratchIndex);
     if (!next) throw vcsErrors.scratch_invalid("准备好的暂存区不存在");
     // The bytes that are published are the ones checked: a copy no run can name, so another run of this execution writing the scratch index
@@ -650,10 +793,10 @@ class VcsExecutor {
         if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
       }
     } finally { await rm(copy, { recursive: true, force: true }); }
-    await replaceIndex(live, next, input.expected, async () => {
+    await this.effect(call, () => replaceIndex(live, next, expected, async () => {
       await this.gate(call);
       await this.recheck(place);
-    });
+    }));
   }
 
   private async entries(call: VcsCall, place: VcsPlace, indexFile: string, exists: boolean): Promise<Map<string, string[]>> {
@@ -700,10 +843,10 @@ class VcsExecutor {
       const file: PluginVcsReviewedFile = { path: name, before_fingerprint: before, after_text: text, after_mode: afterMode };
       return file;
     });
-    await writeFiles(place.root, files, async () => {
+    await this.effect(call, () => writeFiles(place.root, files, async () => {
       await this.gate(call);
       await this.recheck(place);
-    });
+    }));
   }
 
   async allocate(call: VcsCall, input: unknown): Promise<PluginVcsDirectory> {
@@ -712,11 +855,56 @@ class VcsExecutor {
     const place = await this.place(call, { workspace_id: input.workspace_id }, true);
     if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在输出目录下");
     await this.gate(call);
-    const name = input.name;
-    await allocateDerived(place.output, this.options.install_id, name, () => this.alive(call));
+    const name = input.name, output = place.output;
+    await this.effect(call, () => allocateDerived(output, this.options.install_id, name, () => this.alive(call)));
     call.allocated.add(name);
     return Object.freeze({ workspace_id: place.workspace_id!, derived: name });
   }
+}
+
+/** A place as the checks see it: its real path, its repository and the form it was named by. */
+const placeKey = (place: VcsPlace) => [place.kind, place.root, place.gitdir, place.workspace_id ?? "", place.derived ?? ""].join("\0");
+
+/**
+ * The configuration files Git reads for this place, or would read once they exist: the repository's own (shared and per work tree), and
+ * this machine's global and system files where this Git says they are.
+ */
+function configFiles(place: VcsPlace, locations: ConfigLocations): string[] {
+  const common = path.basename(path.dirname(place.gitdir)) === "worktrees" ? path.dirname(path.dirname(place.gitdir)) : place.gitdir;
+  return [...new Set([path.join(common, "config"), path.join(common, "config.worktree"), path.join(place.gitdir, "config.worktree"), ...locations.global,
+    ...(locations.system ? [locations.system] : [])])];
+}
+
+/**
+ * From `git config --null --list --show-origin`: the filter drivers configured, whether any file includes another, and every file read. Only
+ * keys and origins are looked at; a value (a URL with a token, a helper's arguments) is never kept, logged or put in an error (C-02).
+ */
+function configFacts(listing: string, root: string): { drivers: string[]; includes: boolean; files: string[] } {
+  const tokens = listing.split("\0"), drivers = new Set<string>(), files = new Set<string>();
+  let includes = false;
+  for (let index = 0; index + 1 < tokens.length; index += 2) {
+    const origin = tokens[index]!, entry = tokens[index + 1]!, newline = entry.indexOf("\n");
+    const key = newline < 0 ? entry : entry.slice(0, newline);
+    if (origin.startsWith("file:")) files.add(path.resolve(root, origin.slice("file:".length)));
+    const driver = /^(filter\..+)\.(?:clean|smudge|process|required)$/iu.exec(key)?.[1];
+    if (driver) drivers.add(driver);
+    if (/^include(?:if\..*)?\.path$/iu.test(key)) includes = true;
+  }
+  return { drivers: [...drivers], includes, files: [...files] };
+}
+
+/** Each file as the path itself (`lstat`: a link) and as what it leads to (`stat`: the target), absent ones included. */
+async function fingerprintOf(files: readonly string[]): Promise<string[]> {
+  const of = async (read: () => Promise<BigIntStats>) => {
+    try {
+      const found = await read();
+      return `${found.dev}:${found.ino}:${found.mode}:${found.size}:${found.mtimeNs}:${found.ctimeNs}`;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      return code === "ENOENT" || code === "ENOTDIR" ? "absent" : `unreadable:${code ?? "unknown"}`;
+    }
+  };
+  return Promise.all(files.map(async file => `${await of(() => lstat(file, { bigint: true }))}|${await of(() => stat(file, { bigint: true }))}`));
 }
 
 function sourceRunOf(value: unknown): PluginVcsSourceRun {

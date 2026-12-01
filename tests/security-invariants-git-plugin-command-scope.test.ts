@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { rmSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, lstat, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -565,7 +565,7 @@ test("S-53 S-git-plugin-command-scope ⑤ the two checks run once per call and p
   assert.equal(await v.cost(() => client.run({ ...v.diff, directory: derived })), one, "a derived folder");
 });
 
-test("S-53 S-git-plugin-command-scope ⑤ checked once, still refused: within one call a filter added to the repository, a global configuration whose link target changes or that appears, a moved work tree and an included file are all seen before the next run", async t => {
+test("S-53 S-git-plugin-command-scope ⑤ checked once, still refused: within one call a filter added to the repository, a global configuration whose link target changes or that appears, a commondir that appears, a moved work tree and an included file are all seen before the next run", async t => {
   const v = await vetFixture(t);
   const client = v.call();
   assert.equal((await client.run(v.diff)).exit_code, 0);
@@ -601,6 +601,16 @@ test("S-53 S-git-plugin-command-scope ⑤ checked once, still refused: within on
   await mkdir(path.join(v.home, ".config", "git"), { recursive: true });
   await writeFile(path.join(v.home, ".config", "git", "config"), filter("xdg"));
   await turnedOff("xdg", "global configuration that appeared");
+  // A commondir that appears in the repository's own .git moves where Git reads the shared configuration (Git honors it there too):
+  // a copy of the repository's .git whose configuration names a filter, seen before the next run and turned off.
+  await held("commondir");
+  const shared = path.join(v.root, "shared.git");
+  await cp(path.join(v.repo, ".git"), shared, { recursive: true });
+  await git(v.root, "--git-dir", shared, "config", "filter.common.clean", `sh -c 'touch ${path.join(v.root, "ran-common")}; cat'`);
+  marks.push(path.join(v.root, "ran-common"));
+  await writeFile(path.join(v.repo, ".git", "commondir"), `${shared}\n`);
+  await turnedOff("common", "a commondir that appeared");
+  await rm(path.join(v.repo, ".git", "commondir"));
   // core.worktree moving the work tree after the check: refused, nothing starts.
   await held("moved work tree");
   await git(v.repo, "config", "core.worktree", path.join(v.root, "elsewhere"));

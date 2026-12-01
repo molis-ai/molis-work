@@ -883,12 +883,14 @@ const placeKey = (place: VcsPlace) => [place.kind, place.root, place.gitdir, pla
 
 /**
  * The configuration files Git reads for this place, or would read once they exist: the repository's own (shared and per work tree), and
- * this machine's global and system files where this Git says they are.
+ * this machine's global and system files where this Git says they are. `<gitdir>/commondir` is watched too: Git honors it in a main
+ * repository's `.git` as well, and one that appears moves where the shared configuration is read from (then the listing names a file
+ * outside these, and the place is not reused).
  */
 function configFiles(place: VcsPlace, locations: ConfigLocations): string[] {
   const common = path.basename(path.dirname(place.gitdir)) === "worktrees" ? path.dirname(path.dirname(place.gitdir)) : place.gitdir;
-  return [...new Set([path.join(common, "config"), path.join(common, "config.worktree"), path.join(place.gitdir, "config.worktree"), ...locations.global,
-    ...locations.system])];
+  return [...new Set([path.join(common, "config"), path.join(common, "config.worktree"), path.join(place.gitdir, "config.worktree"),
+    path.join(place.gitdir, "commondir"), ...locations.global, ...locations.system])];
 }
 
 /**

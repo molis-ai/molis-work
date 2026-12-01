@@ -10,7 +10,6 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 function manifest() {
   return {
-    schema_version: 1, host_api_version: 1,
     plugin_id: "com.example.notes", version: "1.0.0", name: "Notes", kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],

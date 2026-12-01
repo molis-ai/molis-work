@@ -20,7 +20,7 @@ export interface LocalPackageSignResult {
 /** The Host's plugin-install provider signs a content package and holds an ordinary installation preview. */
 export const localPackageSignAction: ActionDefinition<LocalPackageSignInput, LocalPackageSignResult> = {
   capability_id: "plugins.local_packages.sign",
-  version: /* @version action.plugins.local_packages.sign */ 1,
+  version: 1,
   operation: "command",
   action: {
     title: "签名内容包",

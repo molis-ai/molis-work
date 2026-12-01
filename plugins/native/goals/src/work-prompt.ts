@@ -10,7 +10,7 @@ import { GOALS_PLUGIN_ID } from "./identity.js";
  */
 export const goalsWorkPromptAction = defineWorkTerminalPromptAction(
   "goals.work_prompt",
-  /* @version action.goals.work_prompt */ 1,
+  1,
   "goal",
   "读取目标的工作终端推进指令",
   ["goals:read"],

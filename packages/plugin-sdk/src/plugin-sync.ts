@@ -7,7 +7,7 @@ import { syncError } from "./sync-errors.js";
 export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaration {
   const object = syncRecord(value);
   exactKeys(object, ["protocol_version", "collections"]);
-  if (object.protocol_version !== /* @version sync.protocol */ 1 || !Array.isArray(object.collections)
+  if (object.protocol_version !== 1 || !Array.isArray(object.collections)
     || !object.collections.length || object.collections.length > 100) fail("同步声明须包含 1–100 个集合");
   const ids = new Set<string>();
   const collections = object.collections.map((item): PluginSyncCollection => {
@@ -25,7 +25,7 @@ export function parsePluginSyncDeclaration(value: unknown): PluginSyncDeclaratio
     const sections = row.sections !== undefined ? parseSyncSections(row.sections) : undefined;
     return Object.freeze({ ...(row.database !== undefined ? {database: row.database as "home" | "project" | "partition"} : {}), id: row.id, title: row.title, schema_version: Number(row.schema_version), requires: Object.freeze([...row.requires]) as readonly string[], ...(sections ? {sections} : {}), ...(row.tracking !== undefined ? {tracking: parseSyncTracking(row.tracking)} : {}), ...(row.aggregates !== undefined ? {aggregates: parseSyncAggregates(row.aggregates)} : {}), ...(row.approval_outcomes !== undefined ? {approval_outcomes: parseApprovalOutcomes(row.approval_outcomes, sections)} : {}) });
   });
-  const result = Object.freeze({ protocol_version: /* @version sync.protocol */ 1, collections: Object.freeze(collections) });
+  const result = Object.freeze({ protocol_version: 1, collections: Object.freeze(collections) });
   // Validate every node, including currently unselected collections.
   expand(result, [...ids]);
   return result;

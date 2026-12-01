@@ -4,9 +4,9 @@ import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, Re
 import type { ContractDescriptor } from "../platform/package.js";
 
 export const servicesProjectApprovalsContract = {
-  contractId: /* @version contract.io.molis.work.service.project-approvals "io.molis.work.service.project-approvals.v{version}" */ "io.molis.work.service.project-approvals.v1",
+  contractId: "io.molis.work.service.project-approvals.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.project-approvals */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/agent-approval/spec.md",
 } as const satisfies ContractDescriptor;
@@ -78,8 +78,8 @@ export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER
 } } as const;
 
 export const trustedReviewActions = {
-  read: { capability_id: "project.approvals.request.read", version: /* @version action.project.approvals.request.read */ 1 },
-  decide: { capability_id: "project.approvals.request.decide", version: /* @version action.project.approvals.request.decide */ 1 },
+  read: { capability_id: "project.approvals.request.read", version: 1 },
+  decide: { capability_id: "project.approvals.request.decide", version: 1 },
 } as const;
 
 /** A historical rule follows the object owner's publisher, across reinstall by that same publisher. */
@@ -144,8 +144,8 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
 } as const;
 
 export const projectApprovalRuleActions = {
-  read: { capability_id: "project.approvals.rules.read", version: /* @version action.project.approvals.rules.read */ 1 },
-  change: { capability_id: "project.approvals.rules.change", version: /* @version action.project.approvals.rules.change */ 1 },
+  read: { capability_id: "project.approvals.rules.read", version: 1 },
+  change: { capability_id: "project.approvals.rules.change", version: 1 },
 } as const;
 
 export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {

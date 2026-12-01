@@ -531,7 +531,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
 ];
 
 function blockFixture(): BlockFixture {
-  return { ...declarationManifest(), ui: { contributions: [] }, schema_version: 1, host_api_version: 1 };
+  return { ...declarationManifest(), ui: { contributions: [] }};
 }
 
 test("N26: each extended declaration is read in the current format and refused with an unsupported format", () => {

@@ -75,7 +75,7 @@ async function runHomeSnapshotUnderOwner(
           });
       }
     const manifest: HomeSnapshotManifest = {
-      schema_version: /* @version format.home.snapshot.manifest */ 1,
+      schema_version: 1,
       space_digest: scope,
       product_version: PRODUCT_VERSION,
       created_at: new Date().toISOString(),

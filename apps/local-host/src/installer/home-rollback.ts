@@ -26,8 +26,8 @@ export const rollbackErrors = defineErrorCodes("installer.rollback", {
 const PREVIOUS = path.join("releases", "previous");
 const RECORD = "rollback.json", INSTALLATION = "installation.json";
 const HOLD = path.join("config", "rollback-hold.json");
-const RECORD_SCHEMA_VERSION = /* @version format.home.release.rollback */ 1;
-const HOLD_SCHEMA_VERSION = /* @version format.home.release.rollback_hold */ 1;
+const RECORD_SCHEMA_VERSION = 1;
+const HOLD_SCHEMA_VERSION = 1;
 const MAXIMUM_BYTES = 64 * 1024;
 
 interface RollbackRecord {

@@ -36,7 +36,7 @@ export interface FeedReaderData {
   readonly inbox_active: boolean;
   readonly promote_available: boolean;
 }
-export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", version: /* @version action.inbox.list */ 1 } as const;
+export const FEED_STAGE_INBOX_READ = { capability_id: "inbox.list", version: 1 } as const;
 const snapshotSchema = { type: "object", properties: { sources: rows(["source_id"]), feed_items: { type: "array", items: item },
   facets: rows(["source_id", "label", "count"]), offset: { type: "integer", minimum: 0 }, next_offset: { type: ["integer", "null"], minimum: 0 }, runs: rows(["run_id"]), out_rules: rows(["rule_id"]) }, required: ["sources", "feed_items", "runs", "out_rules", "offset", "next_offset", "facets"], additionalProperties: false };
 const connectionsSchema = { type: "object", properties: {
@@ -45,32 +45,32 @@ const connectionsSchema = { type: "object", properties: {
   others: { type: "array", maxItems: 64, items: { type: "object", properties: { service_id: { type: "string" }, title: { type: "string" }, bound: { type: "boolean" } }, required: ["service_id", "title", "bound"] } } },
   required: ["github", "gmail"] };
 
-const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", /* @version action.feed.goals.context */ 1, "读取 Goal 关联材料",
+const linkedContext = define<{ goal_id: string; item_id?: string }, { source_context: string } | null>("feed.goals.context", 1, "读取 Goal 关联材料",
   "只读取 Context Ledger 中仍与指定 Goal 关联的 Feed 原文；不能通过材料 ID 注入未关联内容",
   { ...empty, properties: { goal_id: { type: "string", minLength: 1 }, item_id: { type: "string", minLength: 1 } }, required: ["goal_id"] },
   { anyOf: [{ type: "object", properties: { source_context: { type: "string" } }, required: ["source_context"], additionalProperties: false }, { type: "null" }] });
 
 export const feedQueryActions = {
-  stage: define<Record<string, string>, FeedStageData>("feed.stage.read", /* @version action.feed.stage.read */ 1, "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", feedPageSchema,
+  stage: define<Record<string, string>, FeedStageData>("feed.stage.read", 1, "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", feedPageSchema,
     { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name", "feed_url", "category", "category_label", "limitations"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" } },
       required: ["snapshot", "source_messages", "source_catalog", "connector_auth", "attention_entries", "source_presentations"], additionalProperties: false },
     ["feed:read", "inbox:read", "evidence:read", "sources:pull_public_feed", "sources:pull_connector"]),
-  reader: define<{ object_id: string; material_offset?: string }, FeedReaderData>("feed.items.reader", /* @version action.feed.items.reader */ 1, "读取 Feed 阅读器", "读取一条消息的正文、有效捕捉建议及当前可用的处置",
+  reader: define<{ object_id: string; material_offset?: string }, FeedReaderData>("feed.items.reader", 1, "读取 Feed 阅读器", "读取一条消息的正文、有效捕捉建议及当前可用的处置",
     { ...empty, properties: { material_offset: { type: "string", pattern: "^(0|[1-9][0-9]*)$" }, object_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["object_id"] },
     { type: "object", properties: { material_offset: { type: "integer" }, material_next_offset: { type: ["integer", "null"] }, item, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
       required: ["item", "inbox_active", "promote_available", "material_offset", "material_next_offset"], additionalProperties: false }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
-    required_actions: [{ capability_id: "goals.contract.read", version: /* @version action.goals.contract.read */ 1 }] } },
-  snapshot: define<Record<string, string>, FeedDirectorySnapshot>("feed.snapshot", /* @version action.feed.snapshot */ 1, "读取 Feed 面板",
+    required_actions: [{ capability_id: "goals.contract.read", version: 1 }] } },
+  snapshot: define<Record<string, string>, FeedDirectorySnapshot>("feed.snapshot", 1, "读取 Feed 面板",
     "分页读取当前项目的消息元数据；正文与材料经单项读取，Inbox 事项由 Inbox 自己授权读取",
     feedPageSchema,
     snapshotSchema),
-  item: define<{ item_id: string }, { item: FeedItemRecord }>("feed.items.get", /* @version action.feed.items.get */ 1, "读取 Feed 消息",
+  item: define<{ item_id: string }, { item: FeedItemRecord }>("feed.items.get", 1, "读取 Feed 消息",
     "读取一条消息的当前内容，包含仍可读取的原始材料正文",
     { ...empty, properties: { item_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["item_id"] },
     { type: "object", properties: { item }, required: ["item"], additionalProperties: false }),
-  connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", /* @version action.feed.connections.status */ 1, "Feed 连接状态",
+  connections: define<Record<string, never>, ConnectorAuthStatus>("feed.connections.status", 1, "Feed 连接状态",
     "读取本机是否已连上 GitHub、Gmail 账号，不包含令牌", empty,
     connectionsSchema),
 } as const;

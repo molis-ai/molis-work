@@ -11,10 +11,10 @@ const define = <I, O>(capability_id: string, version: number, title: string, des
     permissions: [], subject_kinds: [], execution: { timeout_ms: 10_000, cost: "none" }, input_schema: input, output_schema: output }, version);
 /** Stable ids preserve already-published contracts; Schedule now owns their implementation and declaration. */
 export const reminderActions = {
-  add: define<ReminderInput, { reminderId: string }>("reminders.add", /* @version action.reminders.add */ 1, "到点提醒", "由 Schedule 在设定时间把提醒放入收件箱，不运行插件代码；每日和每周为固定间隔，每个安装最多 200 条",
+  add: define<ReminderInput, { reminderId: string }>("reminders.add", 1, "到点提醒", "由 Schedule 在设定时间把提醒放入收件箱，不运行插件代码；每日和每周为固定间隔，每个安装最多 200 条",
     object({ at: { type: "string", format: "date-time" }, text: { type: "string", minLength: 1, maxLength: 200 }, repeat: { enum: ["none", "daily", "weekly"] } }, ["at", "text"]),
     object({ reminderId: { type: "string" } })),
-  cancel: define<{ reminderId: string }, { cancelled: boolean }>("reminders.cancel", /* @version action.reminders.cancel */ 1, "取消提醒", "只能取消当前插件安装创建的提醒；已投递的一次性提醒返回 false",
+  cancel: define<{ reminderId: string }, { cancelled: boolean }>("reminders.cancel", 1, "取消提醒", "只能取消当前插件安装创建的提醒；已投递的一次性提醒返回 false",
     object({ reminderId: { type: "string", minLength: 1, maxLength: 100 } }), object({ cancelled: { type: "boolean" } })),
 };
 export const REMINDER_ACTIONS = Object.values(reminderActions);

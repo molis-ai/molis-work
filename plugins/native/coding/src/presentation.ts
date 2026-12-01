@@ -6,9 +6,9 @@ import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionStore } from "./store.js";
 
-const rawValues = definePresentationValuesAction("coding.presentation.values", /* @version action.coding.presentation.values */ 1, ["coding_session"], "编码会话显示字段", ["artifact:read"]);
+const rawValues = definePresentationValuesAction("coding.presentation.values", 1, ["coding_session"], "编码会话显示字段", ["artifact:read"]);
 const values = { ...rawValues, action: { ...rawValues.action, title_text: { key: "coding.action.presentation-values.title" }, description_text: { key: "coding.action.presentation-values.description" } } };
-const rawOverview = definePresentationOverviewAction("coding.presentation.overview", /* @version action.coding.presentation.overview */ 1, "编码会话首页概况", ["artifact:read"]);
+const rawOverview = definePresentationOverviewAction("coding.presentation.overview", 1, "编码会话首页概况", ["artifact:read"]);
 const overview = { ...rawOverview, action: { ...rawOverview.action, title_text: { key: "coding.action.presentation-overview.title" }, description_text: { key: "coding.action.presentation-overview.description" } } };
 const { capability_id, version } = codingCreateSessionAction;
 const start = { capability_id, version };

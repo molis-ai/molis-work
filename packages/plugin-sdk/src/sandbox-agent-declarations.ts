@@ -89,8 +89,8 @@ export function sandboxAgentDeclarations(manifest: Pick<SandboxPackageManifest, 
   });
   return {
     ...(roles.length ? { agent: {
-      roles: roles.map(({ row, entry_id, prompt_id }) => ({ role_id: entry_id, version: /* @version format.sandbox.agent-role */ 1, name: row.name, workspace: "none" as const, prompts: [prompt_id] })),
-      prompts: roles.map(({ prompt_id }) => ({ prompt_id, version: /* @version format.sandbox.agent-prompt */ 1, layer: "role" as const })),
+      roles: roles.map(({ row, entry_id, prompt_id }) => ({ role_id: entry_id, version: 1, name: row.name, workspace: "none" as const, prompts: [prompt_id] })),
+      prompts: roles.map(({ prompt_id }) => ({ prompt_id, version: 1, layer: "role" as const })),
     } } : {}),
     ...(manifest.methods?.length ? { methods: structuredClone(manifest.methods) } : {}),
   };
@@ -109,7 +109,7 @@ export function assertSandboxAgentDefinition(definition: Pick<PluginDefinition, 
   if (JSON.stringify(expected.agent) !== JSON.stringify(agent) || prompts.length !== roles.length || bodies.length !== methods.length) invalid("沙箱只接受包内派生的文字角色与包里声明的方法");
   for (const [index, role] of roles.entries()) {
     const prompt = prompts.find(item => item.prompt_id === role.prompts?.[0]);
-    if (!prompt || prompt.version !== /* @version format.sandbox.agent-prompt */ 1 || prompt.layer !== "role" || prompt.user_revision !== undefined
+    if (!prompt || prompt.version !== 1 || prompt.layer !== "role" || prompt.user_revision !== undefined
       || Object.keys(prompt).some(key => !["prompt_id", "version", "layer", "body"].includes(key))
       || definition.agent_prompt_names?.[prompt.prompt_id]?.title !== wire.agent?.[index]?.name) invalid("沙箱角色正文与派生声明不符");
   }

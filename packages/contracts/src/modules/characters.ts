@@ -77,16 +77,16 @@ export { characterErrors } from "./characters-errors.js";
 import type { ContractDescriptor } from "../platform/package.js";
 
 export const modulesCharactersContract = {
-  contractId: /* @version contract.io.molis.work.module.characters "io.molis.work.module.characters.v{version}" */ "io.molis.work.module.characters.v1", kind: "module", schemaVersion: /* @version contract.io.molis.work.module.characters */ 1,
+  contractId: "io.molis.work.module.characters.v1", kind: "module", schemaVersion: 1,
   maturity: "partial", ssot: "specs/coding-plugin/spec.md",
 } as const satisfies ContractDescriptor;
 
-export const CHARACTER_ARTIFACT_TYPE = /* @version type.character.definition "character.definition.v{version}" */ "character.definition.v1";
+export const CHARACTER_ARTIFACT_TYPE = "character.definition.v1";
 export const CHARACTER_PLUGIN_ID = "system.characters";
 export const CHARACTER_PUBLISHER_SIGNATURE = "official-characters-binding";
 
 /** How a published Character reads in the 成果库; Characters answers it, the 成果库 and the Host's producer table name it. */
-export const characterArtifactPreviewAction = defineArtifactPreviewAction("characters.artifacts.preview", /* @version action.characters.artifacts.preview */ 1, "角色", ["artifact:read"]);
+export const characterArtifactPreviewAction = defineArtifactPreviewAction("characters.artifacts.preview", 1, "角色", ["artifact:read"]);
 
 /**
  * What Characters writes to the 成果库, declared the way a Manifest's `artifacts.produces` would be: Characters is part of the
@@ -94,7 +94,7 @@ export const characterArtifactPreviewAction = defineArtifactPreviewAction("chara
  */
 export const CHARACTER_ARTIFACT_PRODUCER = {
   plugin_id: CHARACTER_PLUGIN_ID, name: "Characters", binding_signature: CHARACTER_PUBLISHER_SIGNATURE,
-  produces: [{ artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: /* @version type.character.definition */ 1, title: "角色", searchable_fields: ["instructions"],
+  produces: [{ artifact_type_id: CHARACTER_ARTIFACT_TYPE, schema_version: 1, title: "角色", searchable_fields: ["instructions"],
     preview: { capability_id: characterArtifactPreviewAction.capability_id, version: characterArtifactPreviewAction.version } }],
 } as const;
 
@@ -213,29 +213,29 @@ export const characterRoleActions: {
   restore: ActionDefinition<CharacterRestoreInput, { role: CharacterRole }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  signedTemplates: roleAction("characters.roles.templates.list", /* @version action.characters.roles.templates.list */ 1, "query", "随包角色", "列出此项目可采用的签名插件角色", ["user"], {
+  signedTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目可采用的签名插件角色", ["user"], {
     input: closedObjectSchema({}), output: closedObjectSchema({ templates: { type: "array", items: closedObjectSchema({ ...signedTemplateRef, name: observation, purpose: observation }) } }) }),
-  adoptSigned: roleAction("characters.roles.templates.adopt", /* @version action.characters.roles.templates.adopt */ 1, "command", "采用随包角色", "从选定安装的签名正文创建项目角色", ["user"], {
+  adoptSigned: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "从选定安装的签名正文创建项目角色", ["user"], {
     input: closedObjectSchema({ ...signedTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  fromTemplate: roleAction("characters.from_template", /* @version action.characters.from_template */ 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
+  fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  read: roleAction("characters.roles.read", /* @version action.characters.roles.read */ 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
+  read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
-  list: roleAction("characters.roles.list", /* @version action.characters.roles.list */ 1, "query", "角色列表",
+  list: roleAction("characters.roles.list", 1, "query", "角色列表",
     "一次读出我的角色（当前版本、几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
-  resolve: roleAction("characters.roles.resolve", /* @version action.characters.roles.resolve */ 1, "query", "新任务由哪个角色来做",
+  resolve: roleAction("characters.roles.resolve", 1, "query", "新任务由哪个角色来做",
     "按「这一次 → 项目默认 → 我的默认 → 助理自己」得出新任务的角色和要存在任务上的稳定选择；这一次另选的角色不能用时拒绝并说原因，不换成别的", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  versions: roleAction("characters.versions.read", /* @version action.characters.versions.read */ 1, "query", "角色的版本", "读一个角色保存过的固定版本与各版内容，最新的在前", VERSION_READERS, CHARACTER_ROLE_SCHEMAS.versions),
-  memberAdd: roleAction("characters.members.add", /* @version action.characters.members.add */ 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
-  memberSave: roleAction("characters.members.save", /* @version action.characters.members.save */ 1, "command", "保存项目角色的修改",
+  versions: roleAction("characters.versions.read", 1, "query", "角色的版本", "读一个角色保存过的固定版本与各版内容，最新的在前", VERSION_READERS, CHARACTER_ROLE_SCHEMAS.versions),
+  memberAdd: roleAction("characters.members.add", 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
+  memberSave: roleAction("characters.members.save", 1, "command", "保存项目角色的修改",
     "仅保存给出的节。提供已确认的原件草稿修订号时，同时修改原件并恢复这些节的跟随；否则只改本项目", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
-  memberSection: roleAction("characters.members.section", /* @version action.characters.members.section */ 1, "command", "恢复跟随或保持本项目的",
+  memberSection: roleAction("characters.members.section", 1, "command", "恢复跟随或保持本项目的",
     "本项目改过的一节：恢复跟随原件（存成新的一版），或确认保持本项目的写法（不再提示原件的这次改动）", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
-  memberState: roleAction("characters.members.state", /* @version action.characters.members.state */ 1, "command", "启用、停用或移出本项目的角色",
+  memberState: roleAction("characters.members.state", 1, "command", "启用、停用或移出本项目的角色",
     "只改本项目里的这个角色；移出不删原件；已开始的任务照旧用原来的版本", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState),
-  restore: roleAction("characters.versions.restore", /* @version action.characters.versions.restore */ 1, "command", "恢复角色的某一版",
+  restore: roleAction("characters.versions.restore", 1, "command", "恢复角色的某一版",
     "把某一版存成新的一版；提供已确认的原件草稿修订号时，一并恢复成员与原件", WRITERS, CHARACTER_ROLE_SCHEMAS.restore),
-  defaults: roleAction("characters.defaults.set", /* @version action.characters.defaults.set */ 1, "command", "设默认角色",
+  defaults: roleAction("characters.defaults.set", 1, "command", "设默认角色",
     "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };
 

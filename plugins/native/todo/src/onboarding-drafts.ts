@@ -21,11 +21,11 @@ const define = <I, O>(name: string, version: number, title: string, description:
   createActionDefinition<I, O>(`todo.onboarding.${name}`, operation, { title, description, scope: "project", audiences: ["user"], permissions: [...permissions],
     subject_kinds: [TODO_BATCH_SUBJECT_KIND], input_schema: input as ActionDefinition["action"]["input_schema"], output_schema: output as ActionDefinition["action"]["output_schema"], ...extra }, version);
 
-const get = { capability_id: "todo.onboarding.get", version: /* @version action.todo.onboarding.get */ 1 } as const;
-const keep = { capability_id: "todo.onboarding.keep", version: /* @version action.todo.onboarding.keep */ 1 } as const;
+const get = { capability_id: "todo.onboarding.get", version: 1 } as const;
+const keep = { capability_id: "todo.onboarding.keep", version: 1 } as const;
 
 export const todoOnboardingActions = {
-  draft: define<InferActionInput<typeof ONBOARDING_DRAFT_INPUT_SCHEMA>, { batch: OnboardingDraftBatch }>("draft", /* @version action.todo.onboarding.draft */ 1, "从上手材料起草待办",
+  draft: define<InferActionInput<typeof ONBOARDING_DRAFT_INPUT_SCHEMA>, { batch: OnboardingDraftBatch }>("draft", 1, "从上手材料起草待办",
     "上手时读给定材料，起草一份待你确认的待办；不直接新建待办，同一请求标识重试返回同一份", "command", ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA,
     ["todo:read", "todo:write", "model:invoke"], { execution: { cost: "metered" }, scheduling: "concurrent",
       intake: { intake_id: "onboarding.drafts", item_kind: TODO_BATCH_SUBJECT_KIND, accepts: [{ kind: "drafts", get, keep }] } }),

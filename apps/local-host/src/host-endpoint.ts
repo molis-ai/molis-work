@@ -12,7 +12,7 @@ import { hostLog } from "./host-log.js";
  * control token a Host of another Home refuses, the desktop's `/health` challenge), and one whose process is gone is taken as none.
  */
 const ENDPOINT_FILE = "endpoint.json";
-const ENDPOINT_SCHEMA_VERSION = /* @version format.home.run.endpoint */ 1;
+const ENDPOINT_SCHEMA_VERSION = 1;
 
 export const DEFAULT_HOST_PORT = 4173;
 export const SPARE_HOST_PORT_MIN = 4174;

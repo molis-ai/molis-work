@@ -85,10 +85,10 @@ export const goalsDemoSeedAction = createActionDefinition<InferActionInput<typeo
     required: ["seeded"],
     additionalProperties: false,
   },
-}, /* @version action.goals.demo.seed */ 1);
+}, 1);
 
 async function versions(act: GoalsDemoAct, goalId: string) {
-  const state = await act<{ config: { version: number }; agreement: { version: number } }>("goals.state.read", /* @version action.goals.state.read */ 1, { goal_id: goalId });
+  const state = await act<{ config: { version: number }; agreement: { version: number } }>("goals.state.read", 1, { goal_id: goalId });
   return {
     expected_config_version: state.config.version,
     expected_agreement_version: state.agreement.version,
@@ -100,7 +100,7 @@ function writeContext(goalId: string, key: string) {
 }
 
 async function ensureConfigured(act: GoalsDemoAct, goalId: string, key: string) {
-  await act("goals.events.configure", /* @version action.goals.events.configure */ 1, {
+  await act("goals.events.configure", 1, {
     ...writeContext(goalId, `${key}-configure`),
     expected_version: 0,
     types: [DELIVERY_TYPE],
@@ -115,7 +115,7 @@ async function reportProgress(
   result: string,
   nextStep: string,
 ) {
-  await act("goals.events.report", /* @version action.goals.events.report */ 1, {
+  await act("goals.events.report", 1, {
     ...writeContext(goalId, `${key}-report`),
     events: [{
       type_id: "lifecycle",
@@ -498,7 +498,7 @@ const DEMO_DEPENDENCIES: Record<string, string[]> = {
 
 async function createDemoGoals(act: GoalsDemoAct): Promise<void> {
   for (const goal of DEMO_GOALS) {
-    await act("goals.create", /* @version action.goals.create */ 1, {
+    await act("goals.create", 1, {
       goal_id: goal.goal_id,
       title: goal.title,
       outcome: goal.outcome,
@@ -529,13 +529,13 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
 
   await createDemoGoals(act);
 
-  await act("goals.note", /* @version action.goals.note */ 1, {
+  await act("goals.note", 1, {
     goal_id: "RELEASE",
     body: "接入 Runtime 后必须新开会话；继续使用接入前的会话会让人误以为安装失败。",
     idempotency_key: "demo-release-note",
   });
 
-  await act("goals.trash.set", /* @version action.goals.trash.set */ 1, {
+  await act("goals.trash.set", 1, {
     goal_id: "AUTO-CONNECT",
     trashed: true,
     user_confirmed: true,
@@ -543,13 +543,13 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
     idempotency_key: "demo-trash-auto-connect",
   });
 
-  await act("goals.events.configure", /* @version action.goals.events.configure */ 1, {
+  await act("goals.events.configure", 1, {
     ...writeContext("CORE", "demo-core-configure"),
     expected_version: 0,
     types: [DELIVERY_TYPE],
     requirement_bindings: [{ type_id: "lifecycle", requirement_id: "CORE-C1" }],
   });
-  await act("goals.events.report", /* @version action.goals.events.report */ 1, {
+  await act("goals.events.report", 1, {
     ...writeContext("CORE", "demo-core-report"),
     events: [{
       type_id: "lifecycle",
@@ -563,14 +563,14 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
       next_actor: "当前用户",
     },
   });
-  await act("goals.note", /* @version action.goals.note */ 1, {
+  await act("goals.note", 1, {
     goal_id: "CORE",
     body: "演示项目用当前事件记录说明这项工作为什么可以算完成。",
     idempotency_key: "demo-core-note",
   });
   const coreAccept = await deliver("CORE", "demo-core", "可用的生命周期记录", ["CORE-C1"]);
 
-  await act("goals.note", /* @version action.goals.note */ 1, {
+  await act("goals.note", 1, {
     goal_id: "INTERFACES",
     body: "升级前应先看到安全说明：能保留的旧数据明确列出，不能可靠迁移的内容提示重新整理。",
     idempotency_key: "demo-interfaces-note",
@@ -597,7 +597,7 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
   );
 
   await ensureConfigured(act, "DECIDE", "demo-decide");
-  await act("goals.decisions.request", /* @version action.goals.decisions.request */ 1, {
+  await act("goals.decisions.request", 1, {
     ...writeContext("DECIDE", "demo-decide-ask"),
     question: "第一次打开项目时，默认落在 Goal 列表还是默认打开一条 Session？",
     options: [
@@ -609,7 +609,7 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
   });
 
   await ensureConfigured(act, "RISK", "demo-risk");
-  await act("goals.concerns.apply", /* @version action.goals.concerns.apply */ 1, {
+  await act("goals.concerns.apply", 1, {
     ...writeContext("RISK", "demo-risk-open"),
     action: "open",
     title: "README 仍指向已撤掉的启动命令",
@@ -630,14 +630,14 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
   const graphAccept = await deliver("GRAPH", "demo-graph", "画布关系已经可扫", ["GRAPH-C1"]);
 
   await ensureConfigured(act, "DROPPED", "demo-dropped");
-  await act("goals.closure.submit", /* @version action.goals.closure.submit */ 1, {
+  await act("goals.closure.submit", 1, {
     ...writeContext("DROPPED", "demo-dropped-cancel"),
     kind: "cancel",
     reason: "旧会话读不到新接入，会让人误以为安装失败",
     ...await versions(act, "DROPPED"),
   });
 
-  await act("goals.active.set", /* @version action.goals.active.set */ 1, {
+  await act("goals.active.set", 1, {
     goal_id: "V1",
     reason: "演示项目从第一个目标开始",
     idempotency_key: "demo-active-goal",
@@ -647,25 +647,25 @@ async function seedPhaseOne(act: GoalsDemoAct, providerId: string): Promise<Goal
 }
 
 async function seedPhaseTwo(act: GoalsDemoAct): Promise<void> {
-  await act("goals.closure.submit", /* @version action.goals.closure.submit */ 1, {
+  await act("goals.closure.submit", 1, {
     ...writeContext("CORE", "demo-core-close"),
     kind: "complete",
     result: "可用的生命周期记录",
     reason: "约定要求已有支持事实，演示收尾",
     ...await versions(act, "CORE"),
   });
-  await act("goals.deliverables.add", /* @version action.goals.deliverables.add */ 1, {
+  await act("goals.deliverables.add", 1, {
     goal_id: "CORE",
     reference: { artifact_id: DEMO_CORE_ARTIFACT_ID, version: 2 },
   });
-  await act("goals.closure.submit", /* @version action.goals.closure.submit */ 1, {
+  await act("goals.closure.submit", 1, {
     ...writeContext("GRAPH", "demo-graph-close"),
     kind: "complete",
     result: "画布关系已经可扫",
     reason: "演示收尾，把已完成关系图移出日常列表",
     ...await versions(act, "GRAPH"),
   });
-  await act("goals.archive.set", /* @version action.goals.archive.set */ 1, {
+  await act("goals.archive.set", 1, {
     goal_id: "GRAPH",
     archived: true,
     reason: "画布关系已经可扫，退出日常工作列表",

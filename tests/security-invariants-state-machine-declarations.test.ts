@@ -22,7 +22,7 @@ const transitions = {
   finish: { from: ["active"], to: "closed", trigger: { capability_id: "state-probe.finish", version: 1 } },
 } as const;
 const manifest: PluginManifest = {
-  schema_version: 1, host_api_version: 1, plugin_id: pluginId, name: "State probe", version: "1.0.0", kind: "app",
+  plugin_id: pluginId, name: "State probe", version: "1.0.0", kind: "app",
   publisher: { publisher_id: "state-probe", signature: "fixture" },
   entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
   permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },

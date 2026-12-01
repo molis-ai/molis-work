@@ -108,12 +108,12 @@ export interface WorkExecutorRoleContract {
  * number here (§4), and the Assistant follows in the same change.
  */
 const ROLE_TYPE_VERSIONS: Readonly<Record<WorkExecutorRole, { readonly input: number; readonly output: number }>> = {
-  state: { input: /* @version type.molis.work-executor.state.input */ 1, output: /* @version type.molis.work-executor.state.output */ 1 },
-  "session.open": { input: /* @version type.molis.work-executor.session.open.input */ 1, output: /* @version type.molis.work-executor.session.open.output */ 1 },
-  "session.read": { input: /* @version type.molis.work-executor.session.read.input */ 1, output: /* @version type.molis.work-executor.session.read.output */ 1 },
-  "session.update": { input: /* @version type.molis.work-executor.session.update.input */ 1, output: /* @version type.molis.work-executor.session.update.output */ 1 },
-  "run.start": { input: /* @version type.molis.work-executor.run.start.input */ 1, output: /* @version type.molis.work-executor.run.start.output */ 1 },
-  "run.control": { input: /* @version type.molis.work-executor.run.control.input */ 1, output: /* @version type.molis.work-executor.run.control.output */ 1 },
+  state: { input: 1, output: 1 },
+  "session.open": { input: 1, output: 1 },
+  "session.read": { input: 1, output: 1 },
+  "session.update": { input: 1, output: 1 },
+  "run.start": { input: 1, output: 1 },
+  "run.control": { input: 1, output: 1 },
 };
 const role = (name: WorkExecutorRole, operation: "query" | "command", input_schema: ActionSchema, output_schema: ActionSchema): WorkExecutorRoleContract =>
   ({ operation, input_type: `molis.work-executor.${name}.input.v${ROLE_TYPE_VERSIONS[name].input}`, output_type: `molis.work-executor.${name}.output.v${ROLE_TYPE_VERSIONS[name].output}`, input_schema, output_schema });

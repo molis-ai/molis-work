@@ -24,9 +24,9 @@ export type {
 // and the actions for querying records, evidence and coverage, configuring uses and retention, inspecting space and running clean-up.
 
 export const servicesObservationContract = {
-  contractId: /* @version contract.io.molis.work.service.observation "io.molis.work.service.observation.v{version}" */ "io.molis.work.service.observation.v1",
+  contractId: "io.molis.work.service.observation.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.observation */ 1,
+  schemaVersion: 1,
   maturity: "implemented",
   ssot: "specs/observation-collection/contract-design.md",
 } as const satisfies ContractDescriptor;
@@ -530,7 +530,7 @@ export const observationActions = {
    */
   report: {
     capability_id: "observation.report",
-    version: /* @version action.observation.report */ 1,
+    version: 1,
     operation: "command",
     action: { title: "记下工作过程", description: "把界面阶段或插件自己的事实记进本机的工作记录；只记调用方自己的事实，不改任何业务内容",
       kind: "operation", scope: "home", effect: "write", audiences: ["user", "plugin"], permissions: [], subject_kinds: [],
@@ -544,7 +544,7 @@ export const observationActions = {
   /** Query stored work records by work, object, time, version or incremental `seq` cursor (§16.2). */
   recordsQuery: {
     capability_id: "observation.records.query",
-    version: /* @version action.observation.records.query */ 1,
+    version: 1,
     operation: "query",
     action: { title: "查询工作记录", description: "按工作、对象、时间、版本或增量游标查询工作记录，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
@@ -564,7 +564,7 @@ export const observationActions = {
   /** Unseal or resolve the evidence items of one record, gated by use switches and project reach (§16.2). */
   evidenceGet: {
     capability_id: "observation.evidence.get",
-    version: /* @version action.observation.evidence.get */ 1,
+    version: 1,
     operation: "query",
     action: { title: "读取工作记录证据", description: "按记录编号读取证据快照或核对主人版本引用，遵守用途开关与跨项目边界",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
@@ -582,7 +582,7 @@ export const observationActions = {
   /** Read coverage entries and gaps across entries, plugins, background flows and platform versions (§16.2). */
   coverageGet: {
     capability_id: "observation.coverage.get",
-    version: /* @version action.observation.coverage.get */ 1,
+    version: 1,
     operation: "query",
     action: { title: "查看记录覆盖与缺口", description: "查看各入口、插件与后台任务的采集覆盖状态、截止时间与缺口，区分无活动与缺记录",
       kind: "query", scope: "home", effect: "read", audiences: ["user", "agent", "workflow", "plugin", "mcp"], permissions: [], subject_kinds: [],
@@ -611,7 +611,7 @@ export const observationActions = {
   /** Read the person's work-record management settings: recording state, uses, retention and space reminder (§16.2). */
   settingsGet: {
     capability_id: "observation.settings.get",
-    version: /* @version action.observation.settings.get */ 1,
+    version: 1,
     operation: "query",
     action: { title: "读取工作记录设置", description: "读取工作记录的暂停状态、用途开关、自动清理期限与容量提醒线",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -622,7 +622,7 @@ export const observationActions = {
   /** Update the person's work-record management settings (§16.2). */
   settingsSet: {
     capability_id: "observation.settings.set",
-    version: /* @version action.observation.settings.set */ 1,
+    version: 1,
     operation: "command",
     action: { title: "更新工作记录设置", description: "暂停或继续记录、切换用途开关；期限与容量提醒线经 observation.preferences.write 保存",
       kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -642,7 +642,7 @@ export const observationActions = {
   /** Inspect actual disk space used by work records and evidence snapshots, grouped by record kind and project (§16.2). */
   spaceGet: {
     capability_id: "observation.space.get",
-    version: /* @version action.observation.space.get */ 1,
+    version: 1,
     operation: "query",
     action: { title: "查看工作记录占用", description: "查看工作记录与证据快照的实际占用、按记录种类与项目的分布及容量提醒状态",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -667,7 +667,7 @@ export const observationActions = {
   /** Preview how many records and bytes a manual clean-up will remove, and what it affects (§16.2). */
   cleanupPreview: {
     capability_id: "observation.cleanup.preview",
-    version: /* @version action.observation.cleanup.preview */ 1,
+    version: 1,
     operation: "query",
     action: { title: "预览清理工作记录", description: "按时间范围、项目与记录种类预览将清理的条数、空间大小与对报告及评测的影响",
       kind: "query", scope: "home", effect: "read", audiences: ["user"], permissions: [], subject_kinds: [],
@@ -690,7 +690,7 @@ export const observationActions = {
   /** Execute a manual clean-up in one transaction: remove records, collect unreferenced snapshots, and record an `expired` gap (§16.2). */
   cleanupApply: {
     capability_id: "observation.cleanup.apply",
-    version: /* @version action.observation.cleanup.apply */ 1,
+    version: 1,
     operation: "command",
     action: { title: "执行清理工作记录", description: "按选定范围清理工作记录并回收不再引用的证据快照，记下到期清除缺口，不删除任何原业务内容",
       kind: "operation", scope: "home", effect: "write", audiences: ["user"], permissions: [], subject_kinds: [],

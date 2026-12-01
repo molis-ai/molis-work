@@ -65,7 +65,7 @@ export interface SecretStoreBackendInfo {
   formatVersion: number;
 }
 
-const FORMAT_VERSION = /* @version format.secret-store.map */ 1;
+const FORMAT_VERSION = 1;
 const FORMAT_UPGRADES: readonly VersionedFileStep[] = [];
 const ALG = "aes-256-gcm" as const;
 const KEYCHAIN_SERVICE = "com.molis.work.feed.secretstore";
@@ -75,7 +75,7 @@ const ENV_KEY_SALT = "molis-work-secretstore-v1";
 
 /** On-disk sealed entry. */
 interface SealedEnvelope {
-  v: /* @version format.secret-store.envelope */ 1;
+  v: 1;
   alg: typeof ALG;
   iv: string;
   tag: string;
@@ -313,7 +313,7 @@ function sealEnvelope(plaintext: string, key: Buffer, aad?: Buffer): string {
   ]);
   const tag = cipher.getAuthTag();
   const sealed: SealedEnvelope = {
-    v: /* @version format.secret-store.envelope */ 1,
+    v: 1,
     alg: ALG,
     iv: iv.toString("base64"),
     tag: tag.toString("base64"),
@@ -330,7 +330,7 @@ const invalidSecretEntry = () => secretEntryErrors.secret_entry_invalid("本机�
 function readSealedEnvelope(sealed: string) {
   try {
     const raw: unknown = JSON.parse(Buffer.from(sealed, "base64").toString("utf8"));
-    if (isRecord(raw) && raw.v === /* @version format.secret-store.envelope */ 1 && raw.alg === ALG
+    if (isRecord(raw) && raw.v === 1 && raw.alg === ALG
       && typeof raw.iv === "string" && typeof raw.tag === "string" && typeof raw.ct === "string") {
       const iv = Buffer.from(raw.iv, "base64"), tag = Buffer.from(raw.tag, "base64");
       if (iv.length === 12 && tag.length === 16) return { iv, tag, ciphertext: raw.ct };
@@ -408,7 +408,7 @@ function openSnapshotEnvelope(sealed: string, key: Buffer, message: string, aad?
 }
 
 export interface SealedSecretsSnapshotInspection {
-  version: /* @version format.secret-store.map */ 1;
+  version: 1;
   backend: SecretStoreBackendKind;
   entries: number;
   key_reference: { location: string; sha256: string } | null;
@@ -489,7 +489,7 @@ export function readExistingSecret(homeDirectory: string, authRef: string): stri
 }
 
 export interface SealedHomePayload {
-  schema_version: /* @version format.secret-store.home-payload */ 1;
+  schema_version: 1;
   backend: SecretStoreBackendKind;
   key_reference: NonNullable<SealedSecretsSnapshotInspection["key_reference"]>;
   ciphertext: string;
@@ -526,14 +526,14 @@ export function sealExistingHomePayload(homeDirectory: string, binding: string, 
     throw snapshotErrors.invalid("密封数据需要现行凭据库、明确的主人绑定与正文");
   }
   const master = openSnapshotFile(home, file).master ?? payloadMaster(home, file.backend);
-  const body = JSON.stringify({ schema_version: /* @version format.secret-store.home-payload */ 1, home, binding, contents });
-  return { schema_version: /* @version format.secret-store.home-payload */ 1, backend: master.kind, key_reference: masterReference(master), ciphertext: sealEnvelope(body, master.key, homePayloadAad(home, binding)) };
+  const body = JSON.stringify({ schema_version: 1, home, binding, contents });
+  return { schema_version: 1, backend: master.kind, key_reference: masterReference(master), ciphertext: sealEnvelope(body, master.key, homePayloadAad(home, binding)) };
 }
 
 /** Opens a previously sealed owner payload even when the live vault has been lost or damaged. */
 export function openExistingHomePayload(homeDirectory: string, binding: string, payload: unknown): string {
   const home = payloadHome(homeDirectory);
-  if (!isRecord(payload) || payload.schema_version !== /* @version format.secret-store.home-payload */ 1 || !isSecretStoreBackend(payload.backend)
+  if (!isRecord(payload) || payload.schema_version !== 1 || !isSecretStoreBackend(payload.backend)
     || typeof payload.ciphertext !== "string" || !payload.ciphertext || !isRecord(payload.key_reference)
     || typeof binding !== "string" || !binding) throw snapshotErrors.invalid("密封数据格式或主人绑定无效");
   const master = payloadMaster(home, payload.backend), reference = masterReference(master);
@@ -543,7 +543,7 @@ export function openExistingHomePayload(homeDirectory: string, binding: string, 
   const text = openSnapshotEnvelope(payload.ciphertext, master.key, "原密钥与密封数据不匹配，或密文已损坏", homePayloadAad(home, binding));
   let body: unknown;
   try { body = JSON.parse(text); } catch { throw snapshotErrors.invalid("密封数据正文格式无效"); }
-  if (!isRecord(body) || body.schema_version !== /* @version format.secret-store.home-payload */ 1 || body.home !== home || body.binding !== binding || typeof body.contents !== "string") {
+  if (!isRecord(body) || body.schema_version !== 1 || body.home !== home || body.binding !== binding || typeof body.contents !== "string") {
     throw snapshotErrors.integrity_failed("密封数据不属于当前 Home 或主人");
   }
   return body.contents;

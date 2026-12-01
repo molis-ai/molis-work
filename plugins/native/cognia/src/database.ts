@@ -5,7 +5,7 @@ import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-co
  * must already be at its version. Each partition it is enabled in keeps its own copy (`<partition>/libraries/cognia.db`,
  * specs/unified-partition-plugins §4.2, batch 108); deleting a project takes the whole file.
  */
-export const COGNIA_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "cognia", read_permission: "cognia:read", write_permission: "cognia:write", version: /* @version database.cognia_database */ 1, schema: `
+export const COGNIA_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "cognia", read_permission: "cognia:read", write_permission: "cognia:write", version: 1, schema: `
   CREATE TABLE cognia_domains (id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE);
   CREATE TABLE cognia_sources (id TEXT PRIMARY KEY,body TEXT NOT NULL);
   CREATE TABLE cognia_materials (id TEXT PRIMARY KEY,source_id TEXT NOT NULL,path TEXT NOT NULL,updated_at TEXT NOT NULL,body TEXT NOT NULL,UNIQUE(source_id,path));

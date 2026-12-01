@@ -20,8 +20,8 @@ export const missedPullRunId = (sourceId: string, plannedAt: string) => `pull:${
 const FEED_SURFACE = "feed";
 
 export const feedRunsActions = {
-  overview: defineRunsOverviewAction("feed.runs.overview", /* @version action.feed.runs.overview */ 1, "Feed 来源的拉取概况", ["feed:read"], "project"),
-  decide: defineRunDecisionAction("feed.runs.decide", /* @version action.feed.runs.decide */ 1, "处理错过的拉取", ["feed:read", "feed:write"], "project"),
+  overview: defineRunsOverviewAction("feed.runs.overview", 1, "Feed 来源的拉取概况", ["feed:read"], "project"),
+  decide: defineRunDecisionAction("feed.runs.decide", 1, "处理错过的拉取", ["feed:read", "feed:write"], "project"),
 };
 
 export function feedRunsOverview(feed: FeedApplication, projectId: string, window: RunsWindow): RunsOverview {

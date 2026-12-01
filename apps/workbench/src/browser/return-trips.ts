@@ -29,7 +29,7 @@ export type ReturnCarry = { draft_key?: string; step?: string; object?: { kind: 
 export type ReturnStatus = "ready" | "not_ready";
 /** `met_at_open` is null until the need is read back once after the trip opened (a save before that is not taken as already met). */
 export interface ReturnTrip {
-  v: /* @version format.workbench.return-trip */ 1; id: string; window: string; project: string; from: ReturnFrom; claim: boolean; need: ReturnNeed; met_at_open: boolean | null;
+  v: 1; id: string; window: string; project: string; from: ReturnFrom; claim: boolean; need: ReturnNeed; met_at_open: boolean | null;
   carry?: ReturnCarry; cover: string; opened_at: number; expires_at: number; outcome?: { status: ReturnStatus; at: number };
 }
 export type ReturnClaimAnswer = { status: ReturnStatus; carry: ReturnCarry } | { open: string } | null;
@@ -131,7 +131,7 @@ export function returnNeed(value: unknown): ReturnNeed | null {
 /** A stored trip exactly in its version-1 shape; anything else (another version, a name more, an address) is dropped whole. */
 export function returnTrip(value: unknown): ReturnTrip | null {
   const trip = returnRecord(value, "v id window project from claim need met_at_open carry? cover opened_at expires_at outcome?");
-  if (!trip || trip.v !== /* @version format.workbench.return-trip */ 1) return null;
+  if (!trip || trip.v !== 1) return null;
   const from = returnFrom(trip.from), need = returnNeed(trip.need), carry = returnCarry(trip.carry);
   const outcome = trip.outcome === undefined ? undefined : returnRecord(trip.outcome, "status at");
   const id = RETURN_TRIP_RULES.id;
@@ -327,7 +327,7 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
   /** Opens a trip, replacing one from the same place; the ninth of a project pushes out the oldest. */
   const open = (input: { id?: string; from: unknown; need: unknown; carry?: unknown; claim: boolean; cover: string }): ReturnTrip | null => {
     const now = env.now();
-    const trip = returnTrip({ v: /* @version format.workbench.return-trip */ 1, id: input.id ?? env.newId(), window: env.window, project: env.project, from: input.from, claim: input.claim,
+    const trip = returnTrip({ v: 1, id: input.id ?? env.newId(), window: env.window, project: env.project, from: input.from, claim: input.claim,
       need: input.need, met_at_open: null, ...(input.carry === undefined ? {} : { carry: input.carry }), cover: input.cover, opened_at: now, expires_at: now + RETURN_TRIP_RULES.openMs });
     if (!trip) return null;
     const source = returnSource(trip.from), before = list();

@@ -5,8 +5,8 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { InboxActionPorts } from "./actions.js";
 import { briefsOf, inboxOrigin, sameInboxEntry, type InboxContentPorts } from "./content-actions.js";
 
-const values = definePresentationValuesAction("inbox.presentation.values", /* @version action.inbox.presentation.values */ 1, ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
-const overview = definePresentationOverviewAction("inbox.presentation.overview", /* @version action.inbox.presentation.overview */ 1, "Inbox 首页概况", ["inbox:read"]);
+const values = definePresentationValuesAction("inbox.presentation.values", 1, ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
+const overview = definePresentationOverviewAction("inbox.presentation.overview", 1, "Inbox 首页概况", ["inbox:read"]);
 export const inboxPresentationActions = [values, overview];
 
 export const inboxPresentation = {

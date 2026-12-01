@@ -6,7 +6,7 @@ import type { AutomationPreference, AutomationPreferenceInput, AutomationPrefere
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createAtomicFileDocument, readVersionedFile, type VersionedFile } from "@molis-ai/molis-work-storage";
 
-const version = /* @version format.automation.recommendations */ 1;
+const version = 1;
 export const AUTOMATION_PREFERENCES_PATH = "config/automation-recommendations.json";
 const choices = new Set(["ignored", "already-have", "hidden"]);
 const empty: AutomationPreferences = { revision: "absent", choices: [] };

@@ -28,8 +28,8 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
 const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
 const computerRecordActions = {
-  entries: defineFileEntriesAction("computer.records.entries", /* @version action.computer.records.entries */ 1, kinds, "电脑操作记录", [], "home"),
-  content: defineFileContentAction("computer.records.content", /* @version action.computer.records.content */ 1, kinds, "电脑操作记录", [], "home"),
+  entries: defineFileEntriesAction("computer.records.entries", 1, kinds, "电脑操作记录", [], "home"),
+  content: defineFileContentAction("computer.records.content", 1, kinds, "电脑操作记录", [], "home"),
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };

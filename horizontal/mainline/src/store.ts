@@ -10,7 +10,7 @@ import { openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline 
 // state or body. Every query names the owner and the project, so another person's or another project's rows are never read.
 
 /** The store's one current schema (repository-anti-corruption §4.1). */
-export const MAINLINE_BASELINE: SqliteBaseline = { version: /* @version database.mainline_baseline */ 1, schema: `
+export const MAINLINE_BASELINE: SqliteBaseline = { version: 1, schema: `
 CREATE TABLE mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
   name TEXT, source_kind TEXT, source_id TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (owner_actor_id, project_id, item_id),

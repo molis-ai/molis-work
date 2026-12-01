@@ -8,7 +8,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
  * written in the same transaction (`overview.ts`); its reminder column is what makes a reminder ring.
  */
 export const TODO_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "todo", deletion: { label: { key: "todo.project-deletion.data" }, order: 60 },
-  version: /* @version database.todo_database */ 1, read_permission: "todo:read", write_permission: "todo:write", schema: `
+  version: 1, read_permission: "todo:read", write_permission: "todo:write", schema: `
   CREATE TABLE todo_items (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

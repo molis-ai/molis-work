@@ -25,7 +25,7 @@ export const feedDemoSeedAction = createActionDefinition<InferActionInput<typeof
   scheduling: "concurrent", subject_kinds: ["project"], audiences: ["workflow"], permissions: ["feed:write", "storage:private", "sources:pull_public_feed", "attention:write", "context-ledger:write", "artifact:write"],
   input_schema: demoInput,
   output_schema: { type: "object", properties: { seeded: { type: "boolean" } }, required: ["seeded"], additionalProperties: false },
-}, /* @version action.feed.demo.seed */ 1);
+}, 1);
 
 /** Called in one Feed write transaction. Source deletion retains the row, so a deleted sample is never resurrected. */
 export function seedFeedDemo(feed: FeedApplication, sources: FeedSourceService, projectId: string): { seeded: boolean } {

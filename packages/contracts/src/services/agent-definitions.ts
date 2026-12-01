@@ -12,9 +12,9 @@ export type { PromptOverridePolicy } from "../platform/model-prompts.js";
  * to widen what a role may do: directories, tools, actions and reviews are enforced by the Host in code.
  */
 export const servicesAgentDefinitionsContract = {
-  contractId: /* @version contract.io.molis.work.service.agent-definitions "io.molis.work.service.agent-definitions.v{version}" */ "io.molis.work.service.agent-definitions.v1",
+  contractId: "io.molis.work.service.agent-definitions.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.agent-definitions */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/archive/system-assistant/spec.md",
 } as const satisfies ContractDescriptor;
@@ -228,7 +228,7 @@ export const PROMPT_OVERRIDES_FILE_MAX_ROWS = 200;
 /** The person's own edits of prompts, never a package and never installed. Also the `prompt_overrides` part of a kit pack file. */
 export interface PromptOverridesFile {
   format: "molis.prompt-overrides";
-  format_version: /* @version format.agent-definitions.prompt-overrides */ 1;
+  format_version: 1;
   exported_at: string;
   /** At most `PROMPT_OVERRIDES_FILE_MAX_ROWS`; each `body` at most `AGENT_PROMPT_MAX_CHARS`. `title` is a reminder only. */
   overrides: Array<{ owner_id: string; prompt_id: string; title: string; base_version: number; body: string }>;

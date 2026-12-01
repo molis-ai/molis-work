@@ -74,10 +74,10 @@ export function renderMcp(page: Page) {
 
 
 const BUILTIN_METHOD_WORDS: Readonly<Record<string, { version: number; name: string; description: string }>> = {
-  "coding-review-change": { version: /* @version method.coding-review-change */ 2, name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
-  "coding-diagnose-fix": { version: /* @version method.coding-diagnose-fix */ 2, name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
-  "coding-implement-change": { version: /* @version method.coding-implement-change */ 2, name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
-  "coding-git-delivery": { version: /* @version method.coding-git-delivery */ 2, name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
+  "coding-review-change": { version: 2, name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
+  "coding-diagnose-fix": { version: 2, name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
+  "coding-implement-change": { version: 2, name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
+  "coding-git-delivery": { version: 2, name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
 };
 
 function methodWords(page: Page, skill: SkillChoice) {

@@ -13,11 +13,11 @@ import type { RiskStore } from "./store.js";
  * nothing translated is stored in Schedule.
  */
 export const SCHEDULE_TASKS = {
-  list: { capability_id: "schedule.tasks.list", version: /* @version action.schedule.tasks.list */ 1 },
-  create: { capability_id: "schedule.tasks.create", version: /* @version action.schedule.tasks.create */ 1 },
-  update: { capability_id: "schedule.tasks.update", version: /* @version action.schedule.tasks.update */ 1 },
-  enabled: { capability_id: "schedule.tasks.enabled", version: /* @version action.schedule.tasks.enabled */ 1 },
-  archive: { capability_id: "schedule.tasks.archive", version: /* @version action.schedule.tasks.archive */ 1 },
+  list: { capability_id: "schedule.tasks.list", version: 1 },
+  create: { capability_id: "schedule.tasks.create", version: 1 },
+  update: { capability_id: "schedule.tasks.update", version: 1 },
+  enabled: { capability_id: "schedule.tasks.enabled", version: 1 },
+  archive: { capability_id: "schedule.tasks.archive", version: 1 },
 } as const satisfies Record<string, ActionReference>;
 
 /** The part of a Schedule task the review reads; Schedule's own type stays Schedule's. */
@@ -60,15 +60,15 @@ const define = <O>() => <const S extends ActionSchema>(name: string, version: nu
   }, version);
 
 export const riskReviewActions = {
-  get: define<{ state: "ok" | "unavailable"; review: RiskReview | null }>()("get", /* @version action.risk.review.get */ 1, "读风险的复查",
+  get: define<{ state: "ok" | "unavailable"; review: RiskReview | null }>()("get", 1, "读风险的复查",
     "读这条风险在 Schedule 里的复查：什么时候、开着还是暂停、上一轮的结果或没跑成的原因，以及这个任务能读什么（没开读取授权的任务读不到风险）。没安排过时 review 为 null；项目没启用 Schedule 或调用者够不到它时 state 为 unavailable。",
     "query", object({ risk_id: id }), object({ state: { enum: ["ok", "unavailable"] }, review: nullableSchema(review) })),
-  schedule: define<{ review: RiskReview }>()("schedule", /* @version action.risk.review.schedule */ 1, "安排或改期风险复查",
+  schedule: define<{ review: RiskReview }>()("schedule", 1, "安排或改期风险复查",
     "在 Schedule 里给这条风险安排一次复查（at：带时区的具体时刻，一年以内）；已有复查时改到新时间并重新打开。focus 写这次要看什么，缺省用风险的描述。到点那一轮要读风险，需要人在任务授权页给这个任务开读取授权。",
     "command", object({ risk_id: id, at: { type: "string", maxLength: 64 }, focus: { type: "string", maxLength: RISK_LIMITS.note } }, ["risk_id", "at"]), object({ review })),
-  enabled: define<{ review: RiskReview }>()("enabled", /* @version action.risk.review.enabled */ 1, "暂停或恢复风险复查",
+  enabled: define<{ review: RiskReview }>()("enabled", 1, "暂停或恢复风险复查",
     "暂停后到点不跑；恢复只对还没到时间的复查有效，过了时间的请重新安排。", "command", object({ risk_id: id, enabled: { type: "boolean" } }), object({ review })),
-  cancel: define<{ cancelled: boolean }>()("cancel", /* @version action.risk.review.cancel */ 1, "取消风险复查",
+  cancel: define<{ cancelled: boolean }>()("cancel", 1, "取消风险复查",
     "取消这条风险的复查：Schedule 归档任务、不再唤醒，已有的结果留在 Schedule 的记录里。没有复查时 cancelled 为 false。", "command", object({ risk_id: id }),
     object({ cancelled: { type: "boolean" } })),
 };

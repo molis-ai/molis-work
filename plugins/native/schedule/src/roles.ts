@@ -17,7 +17,7 @@ export const scheduleAgentManifest: AgentManifest = {
   roles: [
     {
       role_id: SCHEDULE_READER_ROLE,
-      version: /* @version role.schedule.reader */ 1,
+      version: 1,
       name: "只读执行",
       execution: "read-only",
       prompts: ["schedule-base", "schedule-reader"],
@@ -25,7 +25,7 @@ export const scheduleAgentManifest: AgentManifest = {
     },
     {
       role_id: SCHEDULE_BRIEF_ROLE,
-      version: /* @version role.brief */ 1,
+      version: 1,
       name: "读数据执行",
       execution: "read-only",
       workspace: "business",
@@ -34,27 +34,27 @@ export const scheduleAgentManifest: AgentManifest = {
     },
   ],
   prompts: [
-    { prompt_id: "schedule-base", version: /* @version prompt.schedule-base */ 2, layer: "base" },
-    { prompt_id: "schedule-reader", version: /* @version prompt.schedule-reader */ 2 },
-    { prompt_id: "schedule-brief", version: /* @version prompt.schedule-brief */ 2 },
+    { prompt_id: "schedule-base", version: 2, layer: "base" },
+    { prompt_id: "schedule-reader", version: 2 },
+    { prompt_id: "schedule-brief", version: 2 },
   ],
 };
 
 export const schedulePrompts: readonly AgentPromptText[] = [
   {
     prompt_id: "schedule-base",
-    version: /* @version prompt.schedule-base */ 2,
+    version: 2,
     layer: "base",
     ...promptBody("schedule-base"),
   },
   {
     prompt_id: "schedule-reader",
-    version: /* @version prompt.schedule-reader */ 2,
+    version: 2,
     ...promptBody("schedule-reader"),
   },
   {
     prompt_id: "schedule-brief",
-    version: /* @version prompt.schedule-brief */ 2,
+    version: 2,
     ...promptBody("schedule-brief"),
   },
 ];

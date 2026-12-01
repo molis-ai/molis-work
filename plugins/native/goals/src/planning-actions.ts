@@ -9,9 +9,9 @@ export interface GoalsPlanningActionPorts {
 }
 /** What Goals works out over its own Goals and relations: the reach of a change, and whether the relation graph holds. */
 export const goalsPlanningActions = {
-  planningImpact: goalAction<{ changed_goal_ids: string[] }, ReturnType<GoalsPlanningApi["analyzeChange"]>>("goals.planning.impact", /* @version action.goals.planning.impact */ 1, "分析目标变更影响", "只读计算受影响的上层目标、下游消费者、相邻依赖、可复用工作和审查顺序；不会修改目标树", "query",
+  planningImpact: goalAction<{ changed_goal_ids: string[] }, ReturnType<GoalsPlanningApi["analyzeChange"]>>("goals.planning.impact", 1, "分析目标变更影响", "只读计算受影响的上层目标、下游消费者、相邻依赖、可复用工作和审查顺序；不会修改目标树", "query",
     object({ changed_goal_ids: array(identifier) }), planningImpactSchema),
-  planningGraph: goalAction<Record<string, never>, ReturnType<GoalsPlanningApi["validateBoardGraph"]>>("goals.planning.graph.check", /* @version action.goals.planning.graph.check */ 1, "检查目标关系图", "只读检查缺失引用、重复关系、父子循环、依赖循环和组合执行循环", "query",
+  planningGraph: goalAction<Record<string, never>, ReturnType<GoalsPlanningApi["validateBoardGraph"]>>("goals.planning.graph.check", 1, "检查目标关系图", "只读检查缺失引用、重复关系、父子循环、依赖循环和组合执行循环", "query",
     object({}), object({ issues: array(planningGraphIssueSchema), observed_event_cursor: count })),
 } as const;
 

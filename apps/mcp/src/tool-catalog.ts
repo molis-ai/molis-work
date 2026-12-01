@@ -6,7 +6,7 @@ import { CONTEXT_TOOLS } from "./context-tools.js";
  * Platform MCP tools only: connecting a Runtime to a project, and the trusted management entry's own tools. Every
  * capability is an action tool, discovered from the action catalog and granted per client (Local Host assembles them).
  */
-const SERVER_INFO = { name: "molis-work-mcp", version: /* @version identity.mcp.server */ "1.0.0" };
+const SERVER_INFO = { name: "molis-work-mcp", version: "1.0.0" };
 
 
 /** Every tool a management client lists: the review tools, then the connection tools. No plugin declares management tools (44B). */

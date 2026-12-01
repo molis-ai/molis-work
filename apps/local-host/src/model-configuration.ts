@@ -22,7 +22,7 @@ export interface ConsumerModelConfigurationPort {
   save(input: PluginModelConfigurationInput): PluginModelConfigurationView;
 }
 export const modelConfigurationInvalid = errors.model_configuration_invalid;
-const MODEL_PREFERENCE_SCHEMA_VERSION = /* @version format.model.preference */ 1;
+const MODEL_PREFERENCE_SCHEMA_VERSION = 1;
 const MODEL_PREFERENCE_UPGRADES: readonly VersionedFileStep[] = [];
 export interface ModelPreferenceFile {
   schema_version: typeof MODEL_PREFERENCE_SCHEMA_VERSION;

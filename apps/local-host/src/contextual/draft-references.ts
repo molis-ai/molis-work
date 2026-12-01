@@ -8,9 +8,9 @@ const purpose = { type: "string", minLength: 1, maxLength: 120 } as const;
 const define = <O>() => <const S extends ActionSchema>(name: string, version: number, input: S, output: ActionSchema) =>
   createActionDefinition<InferActionInput<S>, O>(name, "command", { title: "交接一次性页面草稿", description: "只为当前用户和项目暂存文字；引用按用途校验、限时且只消费一次，不保存业务事实", kind: "operation", scope: "project", audiences: ["user"], permissions: [DRAFT_REFERENCE_PERMISSION], subject_kinds: [], input_schema: input, output_schema: output }, version);
 export const draftReferenceActions = {
-  issue: define<{ reference: string; expires_at: string }>()("contextual.draft_reference.issue", /* @version action.contextual.draft_reference.issue */ 1,
+  issue: define<{ reference: string; expires_at: string }>()("contextual.draft_reference.issue", 1,
     objectSchema({ purpose, text: { type: "string", minLength: 1, maxLength: 4000 } } as const), objectSchema({ reference: { type: "string" }, expires_at: { type: "string" } })),
-  take: define<{ text: string }>()("contextual.draft_reference.take", /* @version action.contextual.draft_reference.take */ 1,
+  take: define<{ text: string }>()("contextual.draft_reference.take", 1,
     objectSchema({ purpose, reference: { type: "string", minLength: 1, maxLength: 80 } } as const), objectSchema({ text: { type: "string", maxLength: 4000 } })),
 };
 

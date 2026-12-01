@@ -44,7 +44,7 @@ export async function runLocalPluginDevelopment(input: {
 }): Promise<PluginDevelopmentResult> {
   const directory = resolve(input.state_directory);
   const markerName = ".molis-work-plugin-development.json";
-  const marker = { kind: "molis-work-plugin-development", schema_version: /* @version format.plugin.development-marker */ 1 };
+  const marker = { kind: "molis-work-plugin-development", schema_version: 1 };
   // A state directory that is already there is judged before the plugin directory is read: a nonempty ordinary directory or an unsupported
   // marker is refused without opening the plugin's code or manifest. A missing state directory is still created only after the language check,
   // so a wrong `--locale` leaves nothing behind.

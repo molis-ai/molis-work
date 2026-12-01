@@ -187,7 +187,7 @@ export interface PluginManifest {
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
   /** The current Manifest format; all plugins declare version 1. */
-  schema_version: /* @version manifest.schema */ 1;
+  schema_version: 1;
   plugin_id: string;
   version: string;
   name: string;
@@ -199,7 +199,7 @@ export interface PluginManifest {
     /** Signature identity. A changed value creates a different Plugin identity. */
     signature: string;
   };
-  host_api_version: /* @version host.api */ 1;
+  host_api_version: 1;
   /** One sentence for the plugin market and the page heading, at most 120 characters once trimmed. Without one the market lists the plugin by its name. */
   summary?: string;
   /** The displayed summary, independent of the Manifest name and view title. */

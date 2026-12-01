@@ -122,7 +122,7 @@ function projectRig(t: TestContext, stop: (context: PluginStartContext) => Promi
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { hostIds: ISOLATED_HOST_IDS, releaseIds: HOST_STAND_IN_IDS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const id = "com.example.projectstop", starts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name: "projectstop", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_id: id, version: "1.0.0", name: "projectstop", kind: "app",
     publisher: { publisher_id: "example", signature: "project-stop" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
   async start(context) { starts.push(context); return { kind: "app" }; }, stop };

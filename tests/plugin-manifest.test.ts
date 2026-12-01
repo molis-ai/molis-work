@@ -39,8 +39,6 @@ const PLUGIN_ID = "io.molis.work.coding";
 
 function currentManifest(): Record<string, unknown> {
   return {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: PLUGIN_ID,
     version: "0.1.0",
     name: "Coding",
@@ -141,7 +139,7 @@ test("N26 D0325 SDK parsing, author assertion and Runtime share the version refu
     ]) assert.throws(read, (error: unknown) => {
       if (!(error instanceof ActionError) || error.code !== "plugin.manifest_version_invalid" || error.kind !== "invalid") return false;
       assert.equal(error.message, "Plugin Manifest 版本不受支持");
-      assert.deepEqual(error.details, { found: { schema_version, host_api_version }, expected: { schema_version: 1, host_api_version: 1 } });
+      assert.deepEqual(error.details, { found: { schema_version, host_api_version }, expected: { } });
       return true;
     });
   }
@@ -314,8 +312,6 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
 
 test("V16 a plugin id is a lowercase dotted reverse-domain name: one with capitals is rejected, any such name is accepted", () => {
   const manifest = {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: "Com.Example.Notes",
     version: "1.0.0",
     name: "Notes",

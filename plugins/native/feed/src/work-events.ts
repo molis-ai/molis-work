@@ -2,7 +2,7 @@ import { defineWorkEventsAction, withinWorkEventWindow, assertWorkEventWindow, t
 import type { FeedApplication } from "./application.js";
 import type { FeedHydrate } from "./item-hydration.js";
 
-export const feedWorkEventsAction = defineWorkEventsAction("feed.events", /* @version action.feed.events */ 1, ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"]);
+export const feedWorkEventsAction = defineWorkEventsAction("feed.events", 1, ["feed_item", "source"], "Feed 事件", ["feed:read", "inbox:read"]);
 const organization = new Set(["github", "gmail", "youtube_channel"]);
 export function createFeedHomeEventsHandler(feed: FeedApplication, board: string, hydrate: FeedHydrate,
   readSubject?: (subject: ActionSubject, caller: ActionCallContext) => Promise<ActionSubjectContext>) {

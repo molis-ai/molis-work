@@ -1,6 +1,4 @@
 {
-  "schema_version": 1,
-  "host_api_version": 1,
   "plugin_id": "com.example.notes",
   "version": "2.0.0",
   "name": "Local Plugin Sample",

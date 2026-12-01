@@ -28,7 +28,7 @@ export function browserSurfacesFor(owner: object): BrowserSurfaceProvider | unde
 }
 
 /** Sites the person allowed without asking, or blocked outright; kept per Home beside the browser's own profile. */
-const BROWSER_SITES_VERSION = /* @version format.browser.site-decisions */ 1;
+const BROWSER_SITES_VERSION = 1;
 const BROWSER_SITES_UPGRADES: readonly VersionedFileStep[] = [];
 
 function parseBrowserSites(value: unknown): { sites: SurfaceSiteDecision[]; assistant: boolean } {

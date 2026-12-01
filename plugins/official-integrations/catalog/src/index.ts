@@ -22,8 +22,8 @@ import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
 const languages = { default: "zh", available: ["zh", "en", "ja"] } as const;
 
 /** The version of the two types every catalog connector provides. The catalog's own manifest.json moves with the same two entries. */
-const CONNECTOR_DRIVER_VERSION = /* @version type.connector.driver.catalog */ 1;
-const SIGNAL_ADAPTER_VERSION = /* @version type.signal.adapter.catalog */ 1;
+const CONNECTOR_DRIVER_VERSION = 1;
+const SIGNAL_ADAPTER_VERSION = 1;
 
 /**
  * The document sources the 成果库 can import through a connected service, the service each reads with, and the ways of connecting its
@@ -101,18 +101,16 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
   const spec = getCatalogSpec(connectorId);
   const integrations = catalogIntegrations(connectorId);
   return {
-    schema_version: /* @version manifest.schema */ 1,
     plugin_id: `io.molis.work.integration.${connectorId}`,
     // 1.1.0: the account check moved to the connector action `connectors.account.read`.
     // 1.2.0: declares its connection service and what it does with it (`connection_services`, `integrations`, and for a document
     // import the ways of connecting it reads with).
     // 1.3.0: a service that connects by OAuth declares its flow as data (W5-11).
-    version: /* @version plugin.integration-catalog.connectors */ "1.4.0",
+    version: "1.4.0",
     name: spec.title,
     ...(connectorId === "feishu" ? { name_text: { key: "feishu.connection.title" } } : connectorId === "wechat" ? { name_text: { key: "wechat.directory.name" } } : {}),
     kind: "integration",
     publisher: { publisher_id: "io.adeptify", signature: "adeptify-official-signature-v1" },
-    host_api_version: /* @version host.api */ 1,
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [
       ...[spec.permission_host, ...(spec.additional_permission_hosts ?? [])].map(host => ({
@@ -128,7 +126,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
     ],
     capabilities: {
       provides: [`connector.driver.${connectorId}.v${CONNECTOR_DRIVER_VERSION}`, `signal.adapter.${connectorId}.v${SIGNAL_ADAPTER_VERSION}`],
-      consumes: [/* @version type.connector.host "connector.host.v{version}" */ "connector.host.v1", /* @version type.listener.host "listener.host.v{version}" */ "listener.host.v1", /* @version type.signals.command "signals.command.v{version}" */ "signals.command.v1"],
+      consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [`settings.integration.${connectorId}`], locales: languages },

@@ -32,7 +32,7 @@ function skill(over: Json = {}): Json {
 /** The smallest plugin with only declarations that parses, with `over` laid over its top-level keys. */
 function contentManifest(over: Json = {}): Json {
   return {
-    schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.meeting-skills", version: "1.0.0", name: "会议技能", kind: "content",
+    plugin_id: "io.molis.work.meeting-skills", version: "1.0.0", name: "会议技能", kind: "content",
     publisher: { publisher_id: "example", signature: "example-signature" },
     entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
@@ -45,7 +45,7 @@ const file = (path: string, content: string | Buffer) => ({ path, content_base64
 /** A content package whose files are exactly what `manifest` declares, before `files` replaces them. */
 function contentPackage(manifest: Json = contentManifest(), files?: Array<{ path: string; content_base64: string }>): Json {
   return {
-    schema_version: 1, manifest,
+    manifest,
     files: files ?? [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(manifest)), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)],
   };
 }

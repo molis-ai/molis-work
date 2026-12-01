@@ -88,8 +88,8 @@ export function reviewSettlementForwarder(hostEvents: Pick<PluginHostEvents, "no
       unsubscribe?.(); current = next;
       unsubscribe = next?.(settlement => {
         const { recipient, payload, changed } = settlement;
-        if (payload && recipient) hostEvents.notify(recipient, { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: /* @version event.host.review.settled */ 1, payload, correlation_id: payload.review_id });
-        if (changed) hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: /* @version event.host.workspace.changed */ 1, payload: changed });
+        if (payload && recipient) hostEvents.notify(recipient, { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1, payload, correlation_id: payload.review_id });
+        if (changed) hostEvents.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: changed });
       });
     },
     stop(): void {

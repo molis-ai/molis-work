@@ -67,10 +67,10 @@ function action<I, O>(name: string, version: number, title: string, operation: "
     effect: operation === "query" ? "read" : "write", input_schema, output_schema: { type: "object" } } };
 }
 export const agentAuthorizationActions = {
-  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", /* @version action.agent.authorizations.list */ 1, "查看授权", "query",
+  list: action<AuthorizationFilter, AuthorizationList>("agent.authorizations.list", 1, "查看授权", "query",
     object({ project_id: { anyOf: [id, { type: "null" }] }, owners: { type: "array", uniqueItems: true, items: owner }, client_id: id }, [])),
-  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", /* @version action.agent.authorizations.read */ 1, "查看授权详情", "query", object(key)),
-  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", /* @version action.agent.authorizations.change */ 1, "收紧授权", "command",
+  read: action<AuthorizationKey, AuthorizationDetail>("agent.authorizations.read", 1, "查看授权详情", "query", object(key)),
+  change: action<AuthorizationChange, AuthorizationDetail>("agent.authorizations.change", 1, "收紧授权", "command",
     { oneOf: [
       mutation({ const: "work-delegation" }, { const: "narrow" }, { keep: { type: "array", maxItems: 24, items: scope } }),
       mutation({ const: "work-delegation" }, { enum: ["revoke", "confirm", "read-only", "settle"] }),

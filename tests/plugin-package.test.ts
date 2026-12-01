@@ -16,12 +16,12 @@ function packageFixture() {
   const spki = keys.publicKey.export({ type: "spki", format: "der" });
   const identity = `ed25519:sha256:${createHash("sha256").update(spki).digest("hex")}`;
   const manifest: PluginManifest = {
-    schema_version: 1, host_api_version: 1, plugin_id: "com.example.package-trust", version: "1.0.0", name: "Package trust fixture", kind: "app",
+    plugin_id: "com.example.package-trust", version: "1.0.0", name: "Package trust fixture", kind: "app",
     publisher: { publisher_id: "developer", signature: identity }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   };
   const bundle: PluginPackageBundle = {
-    payload: { schema_version: 1, manifest, files: [
+    payload: { manifest, files: [
       { path: "index.mjs", content_base64: Buffer.from("export default {};").toString("base64") },
       { path: "manifest.json", content_base64: Buffer.from(JSON.stringify(manifest)).toString("base64") },
     ] }, signature: null, publisher_key: null,

@@ -89,7 +89,7 @@ export async function packPluginProject(directory: string, output: string): Prom
   const manifest = JSON.parse(Buffer.from(files.find(file => file.path === "manifest.json")!.content_base64, "base64").toString("utf8")) as unknown;
   // The Manifest already says which language files ship; package.json does not have to repeat them.
   await packDeclaredLocales(parsePluginPackageManifest(manifest), files, read);
-  const bundle = parsePluginPackage({ payload: { schema_version: /* @version format.plugin.package */ 1, manifest, files }, signature: null, publisher_key: null });
+  const bundle = parsePluginPackage({ payload: { manifest, files }, signature: null, publisher_key: null });
   await writePluginPackageFile(output, bundle);
   return bundle;
 }

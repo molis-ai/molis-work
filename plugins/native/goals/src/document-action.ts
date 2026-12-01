@@ -12,7 +12,7 @@ const acceptance = nullable(object({ subject: object({ provider_id: text, subjec
   requirements: array(object({ id: text, statement: text, requires_person: boolean, person: enumeration(["accepted", "returned", "pending", "not_needed"]), satisfied: boolean })),
   counts: object({ total: count, verified: count, needs_person: count, accepted: count, satisfied: count }), unhung: strings,
   outcome_changed_after_acceptance: boolean, changed_after_completion: boolean }));
-export const goalDocumentAction = goalAction<{ goal_id: string }, GoalEventDocumentView>("goals.document.read", /* @version action.goals.document.read */ 1, "读取目标正文",
+export const goalDocumentAction = goalAction<{ goal_id: string }, GoalEventDocumentView>("goals.document.read", 1, "读取目标正文",
   "读取指定目标的当前状态、完整历史首屏及游标、原始说明和关系；保留归档及回收站历史，不启动工作或变更已采用要求", "query",
   object({ goal_id: identifier }), object({ state: goalStateSchema, timeline: goalHistoryPageSchema,
     description: object({ title: text, outcome: text, why: text, business_logic: text, in_scope: strings, out_of_scope: strings,

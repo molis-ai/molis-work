@@ -181,8 +181,6 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const makeManifest = (pluginId: string, signature: string, homeDb: HomePluginDatabaseDeclaration): PluginManifest => ({
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: pluginId,
     version: "1.0.0",
     name: pluginId,
@@ -420,7 +418,7 @@ test("S-plugin-data plugins.data refuses non-person, delegated, quarantined, uno
   };
 
   const homeSandboxFilesManifest: PluginManifest = {
-    schema_version: 1, host_api_version: 1, plugin_id: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
+    plugin_id: homeSandboxFilesId, version: "1.0.0", name: "Home Sandbox Files",
     kind: "app", publisher: { publisher_id: "third-party", signature: "sig-home-sandbox-files" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [

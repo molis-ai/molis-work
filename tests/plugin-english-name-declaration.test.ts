@@ -16,7 +16,7 @@ const LEDGER = "io.molis.work.ledger", STAGE = "io.molis.work.stage";
 const view = (pluginId: string, id: string, slot: string, title: string, extra: Record<string, unknown> = {}) =>
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
-  schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
+  plugin_id: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: "example-signature" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },

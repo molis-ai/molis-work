@@ -4,7 +4,7 @@ import type { AgentDelegationMode, AgentDelegationSelection, AgentDelegationStat
 import { validDelegationScope } from "./delegation-scopes.js";
 import { agentErrors } from "./errors.js";
 
-export const WORK_DELEGATION_SCHEMA_VERSION = /* @version format.agent.work-delegation */ 1;
+export const WORK_DELEGATION_SCHEMA_VERSION = 1;
 export interface StoredDelegationState extends AgentDelegationState { readonly schema: typeof WORK_DELEGATION_SCHEMA_VERSION; readonly submission_id: string }
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value === value.trim();
 const integer = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value > 0;

@@ -101,7 +101,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   const create = answering(goalEntryActions.create, { type: "object", required: ["goal", "replayed"] });
   const confirm = answering(goalEntryActions.inputsConfirm, { type: "object", required: ["binding", "replayed"] });
   const goals = new Set(known);
-  return { manifest: { schema_version: 1, host_api_version: 1, plugin_id: "io.molis.work.goals", name: "Goals (test)", version: "1.0.0", kind: "app",
+  return { manifest: { plugin_id: "io.molis.work.goals", name: "Goals (test)", version: "1.0.0", kind: "app",
     publisher: { publisher_id: "example", signature: "fixture-goals" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "The Goal contract and the promotion" })), capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [contract, goalEntryActions.directoryItem, create, confirm] },

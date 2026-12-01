@@ -75,7 +75,7 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
       : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }
 
-export const REVIEW_DECISION_SCHEMA_VERSION = /* @version format.agent.review-decision */ 1;
+export const REVIEW_DECISION_SCHEMA_VERSION = 1;
 interface SavedDecision extends StoredReviewDecision { schema: typeof REVIEW_DECISION_SCHEMA_VERSION; submission_id: string }
 
 /** One immutable encrypted fact per original operation, including its provenance. Never replays delivery. */

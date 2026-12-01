@@ -15,9 +15,9 @@ import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, 
 
 /** Public drafts and adoption records. Signed scene packages and three-way upgrades belong to batch 45. */
 export const servicesBlueprintsContract = {
-  contractId: /* @version contract.io.molis.work.service.blueprints "io.molis.work.service.blueprints.v{version}" */ "io.molis.work.service.blueprints.v1",
+  contractId: "io.molis.work.service.blueprints.v1",
   kind: "service",
-  schemaVersion: /* @version contract.io.molis.work.service.blueprints */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "specs/scene-and-page-contract/spec.md",
 } as const satisfies ContractDescriptor;
@@ -321,15 +321,15 @@ export const blueprintActions: {
   remove: ActionDefinition<BlueprintAdoptionUndoInput, BlueprintAdoptionUndoResult<"remove">>;
   packSave: ActionDefinition<BlueprintPackSaveInput, BlueprintPackSaveResult>;
 } = {
-  library: blueprintAction("blueprints.library.read", /* @version action.blueprints.library.read */ 1, "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
-  draftSave: blueprintAction("blueprints.drafts.save", /* @version action.blueprints.drafts.save */ 1, "保存场景草稿", "保存场景正文的新稿或按修订保存现有草稿", "command", drafting, saveDraftInput, draftResult, false),
-  draftRead: blueprintAction("blueprints.drafts.read", /* @version action.blueprints.drafts.read */ 1, "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
-  preview: blueprintAction("blueprints.adoption.preview", /* @version action.blueprints.adoption.preview */ 1, "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
-  apply: blueprintAction("blueprints.adoption.apply", /* @version action.blueprints.adoption.apply */ 1, "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
-  read: blueprintAction("blueprints.adoption.read", /* @version action.blueprints.adoption.read */ 1, "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),
-  revert: blueprintAction("blueprints.adoption.revert", /* @version action.blueprints.adoption.revert */ 1, "撤销场景采用", "按各主人当前凭据尝试恢复本次采用改过的部分", "command", person, undoInput, undoOutput("revert")),
-  remove: blueprintAction("blueprints.adoption.remove", /* @version action.blueprints.adoption.remove */ 1, "移除已采用场景", "解除本次场景绑定并回报各部分实际结果", "command", person, undoInput, undoOutput("remove")),
-  packSave: blueprintAction("blueprints.packs.save", /* @version action.blueprints.packs.save */ 1, "另存个人场景包", "将固定草稿或采用的快照另存为个人场景包并返回安装预览", "command", person, packInput, packResult),
+  library: blueprintAction("blueprints.library.read", 1, "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
+  draftSave: blueprintAction("blueprints.drafts.save", 1, "保存场景草稿", "保存场景正文的新稿或按修订保存现有草稿", "command", drafting, saveDraftInput, draftResult, false),
+  draftRead: blueprintAction("blueprints.drafts.read", 1, "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
+  preview: blueprintAction("blueprints.adoption.preview", 1, "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
+  apply: blueprintAction("blueprints.adoption.apply", 1, "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
+  read: blueprintAction("blueprints.adoption.read", 1, "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),
+  revert: blueprintAction("blueprints.adoption.revert", 1, "撤销场景采用", "按各主人当前凭据尝试恢复本次采用改过的部分", "command", person, undoInput, undoOutput("revert")),
+  remove: blueprintAction("blueprints.adoption.remove", 1, "移除已采用场景", "解除本次场景绑定并回报各部分实际结果", "command", person, undoInput, undoOutput("remove")),
+  packSave: blueprintAction("blueprints.packs.save", 1, "另存个人场景包", "将固定草稿或采用的快照另存为个人场景包并返回安装预览", "command", person, packInput, packResult),
 };
 
 function blueprintAction<Input, Output>(capability_id: string, actionVersion: number, title: string, description: string,

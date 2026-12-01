@@ -22,7 +22,7 @@ const view = (owner: AgentSkillOwner, server: AgentMcpServerView) => ({
 const managedCatalog = async (library: AgentMcpLibrary | undefined, caller: Pick<ActionCallContext, "project_id">) =>
   (await library?.catalog?.() ?? []).filter(({ owner }) => !caller.project_id || owner.project_id === caller.project_id);
 /** Coding saves the selected account on the MCP configuration. Report those same records, including disabled ones. */
-export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", /* @version action.connectors.project_mcp.usages */ 1,
+export const projectMcpUsages = defineConnectorUsagesAction("connectors.project_mcp.usages", 1,
   "项目外部工具使用的连接", ["connectors:management:read"], "home");
 
 export function projectMcpUsagesHandler(home: string, port: ProjectMcpManagementPort,

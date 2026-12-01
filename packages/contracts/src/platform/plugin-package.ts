@@ -38,7 +38,7 @@ export interface SandboxAgentBody {
 }
 
 export interface PluginPackagePayload {
-  schema_version: /* @version format.plugin.package */ 1;
+  schema_version: 1;
   manifest: PluginPackageManifest;
   files: PluginPackageFile[];
 }

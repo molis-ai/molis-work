@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import type { VersionedFile } from "@molis-ai/molis-work-storage";
 
 export const UI_LOCALE_RELATIVE_PATH = join("config", "ui-locale.json");
-const SCHEMA_VERSION = /* @version format.ui.last-locale */ 1;
+const SCHEMA_VERSION = 1;
 
 /** The same file for the upgrade process (upgrade-chain-design §2.6): its version, steps and a strict read of the current format. */
 export const UI_LOCALE_FILE: VersionedFile<{ readonly locale: string }> = {

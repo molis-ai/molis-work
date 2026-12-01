@@ -12,10 +12,10 @@ import type { BriefStore } from "./store.js";
 /** The main-area view that is the project's brief: its versions, bases and revisions. The home shows its sentences (`overview.lede`). */
 export const WORK_BRIEF_VIEW_ID = "brief";
 
-const values = definePresentationValuesAction("work-brief.presentation.values", /* @version action.work-brief.presentation.values */ 1, [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
-const overview = definePresentationOverviewAction("work-brief.presentation.overview", /* @version action.work-brief.presentation.overview */ 1, "简报首页概况", [...WORK_BRIEF_READ]);
-const subjectReader = defineSubjectContextAction("work-brief.subject.read", /* @version action.work-brief.subject.read */ 1, BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
-const entries = defineSearchEntriesAction("work-brief.search.entries", /* @version action.work-brief.search.entries */ 1,
+const values = definePresentationValuesAction("work-brief.presentation.values", 1, [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
+const overview = definePresentationOverviewAction("work-brief.presentation.overview", 1, "简报首页概况", [...WORK_BRIEF_READ]);
+const subjectReader = defineSubjectContextAction("work-brief.subject.read", 1, BRIEF_KIND, "简报", [...WORK_BRIEF_READ]);
+const entries = defineSearchEntriesAction("work-brief.search.entries", 1,
   [{ kind: BRIEF_KIND, title: "简报", surface: WORK_BRIEF_PROJECT_PLUGIN_ID }], "简报", [...WORK_BRIEF_READ]);
 const subject = { ...subjectReader, action: { ...subjectReader.action, execution: { cost: "none" as const } } };
 export const workBriefPresentationActions = [values, overview, entries, subject];

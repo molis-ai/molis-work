@@ -218,7 +218,7 @@ export class PublicSourceSync {
         empty: result.materials.length === 0,
         error_code: errorCode,
         receipt: withReceiptContentRefs({
-          schema: /* @version type.molis-work-feed-collection-receipt "molis-work-feed-collection-receipt-v{version}" */ "molis-work-feed-collection-receipt-v1",
+          schema: "molis-work-feed-collection-receipt-v1",
           intent_fingerprint: result.intent_fingerprint,
           requirement_met: result.requirement_met,
           receipts: structuredClone(result.receipts),

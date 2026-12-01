@@ -145,8 +145,6 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     [...sessions.values()].find(row => row.project_id === projectId && row.runtime_session_id === runtimeSessionId);
 
   const manifest: PluginManifest = {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: pluginId,
     version: "1.0.0",
     name,

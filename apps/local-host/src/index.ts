@@ -465,7 +465,6 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 /** Space-isolated HTTP dispatcher for embedders that supply their own Host surface lifecycle. */
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
-export { verifySyncPluginDistribution } from "./sync-distribution.js";
 
 export {connectResidentAccount,ACCOUNT_CONNECT_PATH,type ResidentAccountConnection} from "./resident-account-connection.js";
 

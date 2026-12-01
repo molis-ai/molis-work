@@ -54,8 +54,6 @@ PluginRuntime 使用注入的 repository 和 executor；启动或恢复产生新
 
 ## 本地开发
 
-`privateValueReplicaOwner` 将可信 `PrivateValueReplicationOwner` 接到共同 SQLite replica：Runtime 只选择自己拥有的 `plugin_private_values` 中固定前缀/key，业务 owner 只解释 JSON。`installPrivateValueReplicationJournal` 根据明确的数组/身份字段选择器在原 KV CAS 事务里记录逐项变化，其他私有 key 和未改变的对象不入队；不同连接也由同一 SQLite 触发器记账。`validatePrivateValueReplication` 在创建目标项目前纯检查完整 envelope 和业务内容。替换及墓碑仅交给对应对象的 owner 恢复，保留其他对象与本机高水位；不授予安装或执行权限。这些端口不自动注册同步或启动实例。
-
 以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
 
 ```bash

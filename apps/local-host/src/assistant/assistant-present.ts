@@ -132,10 +132,10 @@ export function stopInWords(reason: string, workBudget?: number): string {
   return localizeWebErrorMessage(reason.trim(), "common.error.internal");
 }
 
-/** A returned Memory tool can mean a pending candidate or no change; only its bounded receipt says which. */
+/** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
 function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantActivity, "verb" | "target" | "state" | "detail">> {
   if (item.state !== "completed" || !["remember", "suggest-memory", "forget-memory"].includes(item.name)) return {};
-  if (!item.output || item.output_truncated || item.output.length > 16_384) return { state: "unknown" };
+  if (!item.output || item.output_truncated) return { state: "unknown" };
   let result: unknown;
   try { result = JSON.parse(item.output); } catch { return { state: "unknown" }; }
   if (!result || typeof result !== "object" || Array.isArray(result)) return { state: "unknown" };

@@ -55,6 +55,25 @@ function unboundSubject(subjectKey: string): boolean {
   return subjectKey === "system:unbound" || subjectKey === "subagent" || subjectKey === "scheduled_task" || subjectKey === "workflow";
 }
 
+const text = (value: unknown): string => {
+  if (typeof value !== "string") throw new Error("permission_grants row out of shape");
+  return value;
+};
+const textOrNull = (value: unknown): string | null => (value === null ? null : text(value));
+
+/** A stored row read back: the table's CHECK constraints already hold the values, this only gives them their types. */
+function rowOf(raw: Record<string, unknown>): Row {
+  const effect = text(raw.effect), origin = text(raw.origin);
+  if ((effect !== "allow" && effect !== "deny") || (origin !== "action_as_grant" && origin !== "explicit_grant")) {
+    throw new Error("permission_grants row out of shape");
+  }
+  return {
+    grant_id: text(raw.grant_id), scope_key: text(raw.scope_key), subject_key: text(raw.subject_key), capability: text(raw.capability), effect, origin,
+    source: textOrNull(raw.source), subject_label_json: textOrNull(raw.subject_label_json), coverage_json: textOrNull(raw.coverage_json),
+    created_at: text(raw.created_at),
+  };
+}
+
 function scopeOf(key: string): PermissionScope {
   return key === "home" ? { kind: "home" } : { kind: "partition", partitionId: key.slice("partition:".length) };
 }
@@ -88,18 +107,26 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loaded = false;
   options.invalidations?.(() => { loaded = false; });
 
-  const withDb = <T>(work: (db: DatabaseSync) => T): T => options.database(db => { load(db); return work(db); });
+  const withDb = <T>(work: (db: DatabaseSync) => T): T => options.database(db => {
+    load(db);
+    return work(db);
+  });
   function load(db: DatabaseSync) {
     if (loaded) return;
-    index = new Map(); byId = new Map();
-    for (const row of db.prepare("SELECT * FROM permission_grants").all() as unknown as Row[]) remember(row);
+    index = new Map();
+    byId = new Map();
+    for (const raw of db.prepare("SELECT * FROM permission_grants").all()) remember(rowOf(raw));
     loaded = true;
   }
   /** The index as it is; the library is read only on first use and after an invalidation. */
-  const current = () => { if (!loaded) withDb(() => undefined); };
+  const current = () => {
+    if (!loaded) withDb(() => undefined);
+  };
   function remember(row: Row) {
     const key = keyOf(row.scope_key, row.subject_key, row.capability), slot = index.get(key) ?? {};
-    slot[row.effect] = row; index.set(key, slot); byId.set(row.grant_id, row);
+    slot[row.effect] = row;
+    index.set(key, slot);
+    byId.set(row.grant_id, row);
   }
   function forget(row: Row) {
     const key = keyOf(row.scope_key, row.subject_key, row.capability), slot = index.get(key);
@@ -139,7 +166,14 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   }
   const transaction = <T>(db: DatabaseSync, work: () => T): T => {
     db.exec("BEGIN IMMEDIATE");
-    try { const result = work(); db.exec("COMMIT"); return result; } catch (error) { db.exec("ROLLBACK"); throw error; }
+    try {
+      const result = work();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   };
   const write = <T>(work: (db: DatabaseSync) => T): T => withDb(db => transaction(db, () => work(db)));
 
@@ -177,14 +211,20 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined) {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
     write(db => {
-      if (effect) { store(db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect); return; }
+      if (effect) {
+        store(db, { scope, subjectKey, capability, origin: "action_as_grant", source: "ui_toggle" }, effect);
+        return;
+      }
       const slot = index.get(keyOf(permissionScopeKey(scope), subjectKey, capability));
       if (slot?.allow) remove(db, slot.allow);
     });
   }
 
   const service: PermissionService = {
-    check: (request, facts = {}) => { current(); return evaluatePermission(request, facts, lookup, options.floors); },
+    check: (request, facts = {}) => {
+      current();
+      return evaluatePermission(request, facts, lookup, options.floors);
+    },
     endCall: (callId) => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); },
     recordGrant,
     recordActionGrant: (facts, input) => {
@@ -214,7 +254,10 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
       return Promise.resolve();
     },
     patchToggle: async (input) => {
-      if (input.enabled) { await recordGrant({ scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" }); return; }
+      if (input.enabled) {
+        await recordGrant({ scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" });
+        return;
+      }
       write(db => {
         const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
         // Turning local file or network access off is kept as an explicit deny, so a reinstall never turns it back on by itself.
@@ -224,7 +267,11 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
     },
     revoke: (grantId) => {
       const once = onceGrants.get(grantId);
-      if (once) { onceGrants.delete(grantId); emit({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }); return Promise.resolve(); }
+      if (once) {
+        onceGrants.delete(grantId);
+        emit({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId });
+        return Promise.resolve();
+      }
       write(db => {
         const row = byId.get(grantId);
         if (!row) return;
@@ -234,27 +281,42 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
       });
       return Promise.resolve();
     },
-    onRevoked: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    onRevoked: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
     revocationSignal: (filter, done) => {
       const controller = new AbortController();
       const stop = service.onRevoked(event => {
         if ((filter.scopeKey === undefined || filter.scopeKey === event.scopeKey) && (filter.subjectKey === undefined || filter.subjectKey === event.subjectKey)
-          && (filter.capability === undefined || filter.capability === event.capability)) { stop(); controller.abort(event); }
+          && (filter.capability === undefined || filter.capability === event.capability)) {
+          stop();
+          controller.abort(event);
+        }
       });
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
     },
     listGrants: async (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
       const where: string[] = [], values: string[] = [];
-      if (query.scopeKey !== undefined) { where.push("scope_key = ?"); values.push(query.scopeKey); }
-      if (query.subjectKey !== undefined) { where.push("subject_key = ?"); values.push(query.subjectKey); }
-      if (query.capabilityPrefix !== undefined) { where.push("substr(capability, 1, length(?)) = ?"); values.push(query.capabilityPrefix, query.capabilityPrefix); }
-      if (query.effect !== undefined) { where.push("effect = ?"); values.push(query.effect); }
-      if (page?.cursor) { const [at, id] = decodeCursor(page.cursor); where.push("(created_at > ? OR (created_at = ? AND grant_id > ?))"); values.push(at, at, id); }
+      const filter = (clause: string, ...bound: string[]) => {
+        where.push(clause);
+        values.push(...bound);
+      };
+      if (query.scopeKey !== undefined) filter("scope_key = ?", query.scopeKey);
+      if (query.subjectKey !== undefined) filter("subject_key = ?", query.subjectKey);
+      if (query.capabilityPrefix !== undefined) filter("substr(capability, 1, length(?)) = ?", query.capabilityPrefix, query.capabilityPrefix);
+      if (query.effect !== undefined) filter("effect = ?", query.effect);
+      if (page?.cursor) {
+        const [at, id] = decodeCursor(page.cursor);
+        filter("(created_at > ? OR (created_at = ? AND grant_id > ?))", at, at, id);
+      }
       const size = page?.page_size;
       if (size !== undefined && !(Number.isInteger(size) && size >= 1)) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
       const rows = db.prepare(`SELECT * FROM permission_grants${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at, grant_id`
-        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values) as unknown as Row[];
+        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values).map(rowOf);
       const more = size !== undefined && rows.length > size;
       const items = more ? rows.slice(0, -1) : rows;
       return { items: items.map(record), next_cursor: more ? encodeCursor(items.at(-1)!) : null };

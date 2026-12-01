@@ -6,7 +6,7 @@ import { createPermissionService, PERMISSIONS_BASELINE, PERMISSIONS_STORE, type 
  * The C-02..C-07 floors the service checks first. Their one implementation is being placed (batch 113, T line's table); until it is wired
  * here no floor is added at this layer, and every existing refusal stays where it is today.
  */
-const floors: PermissionFloors = () => undefined;
+const floors: PermissionFloors = { anyone: () => undefined, credentialPath: () => false };
 
 const services = new Map<string, PermissionService>();
 

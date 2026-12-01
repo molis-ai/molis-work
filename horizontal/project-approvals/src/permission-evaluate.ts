@@ -43,16 +43,32 @@ export interface GrantLookup {
 }
 
 /** Layer 0 floors that need the filesystem or a policy table (C-02..C-07); the one implementation lives elsewhere and is handed in. */
-export type PermissionFloors = (request: PermissionCheckRequest) => PermissionDenyFloor | undefined;
+export interface PermissionFloors {
+  /** Floors that hold for every subject, the person included: a path out of its root or through a link, and the other C-02..C-07 refusals. */
+  readonly anyone: (request: PermissionCheckRequest) => PermissionDenyFloor | undefined;
+  /** Whether the request names a credential file (the C-03 list, contract `isCredentialPath`); held only against subjects other than the person. */
+  readonly credentialPath: (request: PermissionCheckRequest) => boolean;
+}
 
 /**
- * Who the in-scope defaults (steps 3–4) are for: the enabled parts of one scope (§2.4 table). An outside MCP server, a site and a desktop
- * application pass only on a lasting grant; an outside client calling in (`mcp_client`) only once the person enabled it here (BLIND-14).
+ * Who the credential list stops (user 12-01, "只拦 AI 和插件"): every subject but the person acting directly, so a `.env` or a certificate the
+ * person picks is read and imported as usual, while an assistant, plugin or outside tool asking for the same path is refused. "The person" is
+ * the trusted call context's, never the input's (C-05).
+ */
+export function credentialFloorApplies(facts: PermissionCallFacts): boolean {
+  return facts.directHuman !== true;
+}
+
+/**
+ * Who the in-scope defaults (steps 3–4) are for: the enabled parts of one scope (§2.4 table). A site and a desktop application pass only on
+ * a lasting grant. An outside MCP server the person added here (§2.3 ⑤, its adding is the grant for the whole server) and an outside client
+ * calling in (`mcp_client`, BLIND-14) are in scope only while the Host's record says the person enabled them: `enabled` is the Host's, never
+ * the caller's.
  */
 function inScope(request: PermissionCheckRequest, facts: PermissionCallFacts): boolean {
   const kind = request.subject.kind;
-  if (kind === "mcp" || kind === "browser" || kind === "desktop_app") return false;
-  if (kind === "mcp_client") return facts.enabled === true;
+  if (kind === "browser" || kind === "desktop_app") return false;
+  if (kind === "mcp" || kind === "mcp_client") return facts.enabled === true;
   return !(kind === "system" && (request.scope.kind !== "partition" || request.scope.partitionId !== facts.systemPartition));
 }
 
@@ -73,7 +89,10 @@ function folderOf(request: PermissionCheckRequest, facts: PermissionCallFacts): 
 /** Whether the personal space has ticked `other` (or every space) under its switch. */
 function personalAllows(other: string, grants: GrantLookup): boolean {
   const scope = permissionScopeKey({ kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }), subject = spaceSubjectKey(PERSONAL_SPACE_PROJECT_ID);
-  const on = (capability: string) => { const found = grants.find(scope, subject, capability); return Boolean(found.allow && !found.deny); };
+  const on = (capability: string) => {
+    const found = grants.find(scope, subject, capability);
+    return Boolean(found.allow && !found.deny);
+  };
   return on(capabilities.spaceCross) && (on(capabilities.spaceUse(other)) || on(capabilities.spaceUse("all")));
 }
 
@@ -97,8 +116,8 @@ function crossFloor(request: PermissionCheckRequest, facts: PermissionCallFacts,
  */
 export function evaluatePermission(request: PermissionCheckRequest, facts: PermissionCallFacts, grants: GrantLookup, floors: PermissionFloors): PermissionDecision {
   const scopeKey = permissionScopeKey(request.scope), subjectKey = subjectKeyOf(request.subject), { capability, effect } = request;
-  // 0. Safety floors hold for everyone, the person included.
-  const floor = floors(request);
+  // 0. Safety floors: path and link escapes for everyone, the person included; the credential list for everyone but the person.
+  const floor = floors.anyone(request) ?? (credentialFloorApplies(facts) && floors.credentialPath(request) ? "C-03" : undefined);
   if (floor) return deny(floor, "floor");
   const crossing = crossFloor(request, facts, grants);
   if (crossing) return crossing;
@@ -129,7 +148,8 @@ export function evaluatePermission(request: PermissionCheckRequest, facts: Permi
   // 4. A file write or a command inside a project folder: the efficient workspace lets it through, the cautious tier asks.
   if (partition !== undefined && touchesFolder && (effect === "exec" || effect === "local_write")) {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
-    if (tier.allow && !tier.deny && defaults) return { verdict: "allow", via: "tier_default" };
+    // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
+    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", via: "tier_default" };
   }
   if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
   // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.

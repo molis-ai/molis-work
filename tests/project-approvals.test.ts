@@ -7,7 +7,7 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_BASELINE,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionCallFacts, type PermissionFloors } from "@molis-ai/molis-work-service-project-approvals";
 import { capability, type EffectClass, type PermissionCheckRequest, type PermissionRevokedEvent, type PermissionScope,
-  type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
+  type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
@@ -328,10 +328,10 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
 
 // ---- The unified permission service (batch 113-3 ①, specs/slimming-and-unified-permissions §2.2–§2.4) -------------------------------
 
-/** A stand-in for the one C-03 path floor (its single implementation is placed elsewhere); here only so the order around it is tested. */
-const testFloors: PermissionFloors = request => {
-  const path = request.resourcePath ?? "";
-  return /\/\.ssh\/|\/\.env$|(^|\/)\.\.(\/|$)/u.test(path) ? "C-03" : undefined;
+/** Stand-ins for the one C-03 path floor and credential list (their single implementations are placed elsewhere); here only so the order around them is tested. */
+const testFloors: PermissionFloors = {
+  anyone: request => /(^|\/)\.\.(\/|$)/u.test(request.resourcePath ?? "") ? "C-03" : undefined,
+  credentialPath: request => /\/\.ssh\/|\/\.env$/u.test(request.resourcePath ?? ""),
 };
 const p1: PermissionScope = { kind: "partition", partitionId: "p1" };
 const plugin: PermissionSubject = { kind: "plugin", pluginUuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" };
@@ -386,9 +386,8 @@ test("权限服务 C-05：本人与确认只认宿主签发的事实，请求里
 test("权限服务：本人直接操作也挡在地板、显式拒绝、插件停用与只读目录写之后", async (t) => {
   const { open } = permissionLibrary(t), service = open(), human = { directHuman: true, userConfirmed: true } satisfies PermissionCallFacts;
   await service.recordGrant({ scope: p1, subjectKey: "human", capability: capability.dirRead("d1"), origin: "explicit_grant" });
-  const secret = ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { resourcePath: "/Users/someone/.ssh/id_ed25519" });
-  assert.deepEqual(service.check(secret, human), { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" }, "地板先于任何授权");
-  assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { resourcePath: "/repo/../etc/passwd" }), human).verdict, "deny");
+  assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read", { resourcePath: "/repo/../etc/passwd" }), human),
+    { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" }, "路径越界的地板先于任何授权，本人也挡");
   await service.recordGrant({ scope: p1, subjectKey: "human", capability: capability.action("notes.purge"), origin: "explicit_grant", effect: "deny" });
   assert.equal(service.check(ask(p1, { kind: "human" }, capability.action("notes.purge"), "destructive"), human).verdict, "deny");
   assert.equal(service.check(ask(p1, plugin, capability.action("notes.read"), "read"), { enabled: false }).verdict, "deny");
@@ -398,6 +397,23 @@ test("权限服务：本人直接操作也挡在地板、显式拒绝、插件�
   assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirRead("d1"), "read"), human).verdict, "allow", "只读目录照常可读");
   await service.setDirectoryAccess("p1", "d1", "read-write");
   assert.equal(service.check(write, human).verdict, "allow");
+});
+
+test("权限服务 C-03：凭据名单只拦 AI、插件与外部工具；本人亲手选的同一个凭据文件照常可读（用户 12-01）", async (t) => {
+  const { open } = permissionLibrary(t), service = open();
+  const paths = ["/Users/someone/.ssh/id_ed25519", "/repo/.env"];
+  for (const path of paths) {
+    const read = (subject: PermissionSubject) => ask(p1, subject, capability.dirRead("d1"), "read", { resourcePath: path });
+    assert.equal(service.check(read({ kind: "human" }), { directHuman: true }).verdict, "allow", `本人亲手选 ${path} 可读`);
+    for (const subject of [plugin, { kind: "assistant" }, { kind: "mcp", serverId: "github" }, { kind: "mcp_client", clientId: "c1" }] satisfies PermissionSubject[]) {
+      await service.recordGrant({ scope: p1, subjectKey: subjectKeyOf(subject), capability: capability.dirRead("d1"), origin: "explicit_grant" });
+      assert.deepEqual(service.check(read(subject), { enabled: true }), { verdict: "deny", floorId: "C-03", reasonKey: "permissions.deny.floor" },
+        `${subject.kind} 读 ${path} 被拒，长期授权也不能越过`);
+    }
+    // "The person" comes from the trusted call context only: a human subject without it (delegated, a scene, or forged in input) is refused too.
+    await service.recordGrant({ scope: p1, subjectKey: "human", capability: capability.dirRead("d1"), origin: "explicit_grant" });
+    assert.equal(service.check(read({ kind: "human" })).verdict, "deny", "没有可信上下文证明是本人，按非本人拒");
+  }
 });
 
 test("权限服务：目录内的写与命令跟项目信任档走，改回谨慎即时撤权", async (t) => {
@@ -527,14 +543,14 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
   assert.equal(service.check(ask(p1, { kind: "plugin", pluginUuid: successor }, capability.action("notes.a"), "external_send")).verdict, "allow");
 });
 
-test("权限服务：外部主体不吃同域默认放行——未启用的 MCP 客户端读写都不放行，启用后放行；外部服务、网站、桌面应用只认长期授权", async (t) => {
+test("权限服务：外部主体——本人启用的 MCP 客户端与本人加的 MCP 服务继承同域读写，没启用的不放行；网站、桌面应用只认长期授权", async (t) => {
   const { open } = permissionLibrary(t), service = open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
   const read = ask(p1, client, capability.action("notes.read"), "read"), save = ask(p1, client, capability.action("notes.save"), "local_write");
   assert.equal(service.check(read).verdict, "prompt");
   assert.equal(service.check(save).verdict, "prompt");
   assert.equal(service.check(read, { enabled: false }).verdict, "deny");
   assert.deepEqual(service.check(read, { enabled: true }), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
-  for (const subject of [{ kind: "mcp", serverId: "github" }, { kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
+  for (const subject of [{ kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
     assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read"), { enabled: true }).verdict, "prompt", subject.kind);
   }
   await service.setProjectTrustTier("p1", "workspace-auto");
@@ -543,6 +559,21 @@ test("权限服务：外部主体不吃同域默认放行——未启用的 MCP 
   assert.equal(service.check(save).verdict, "allow");
   await service.revoke(grantId);
   assert.equal(service.check(save).verdict, "prompt", "撤销后即时失效");
+});
+
+test("权限服务 C-08 C-09：本人加的 MCP 服务按整个服务授权——读工具不弹卡，外发与删除照旧弹卡，停用后拒，启用只认宿主记录", async (t) => {
+  const { open } = permissionLibrary(t), service = open(), server: PermissionSubject = { kind: "mcp", serverId: "github" };
+  const tool = (name: string, effect: EffectClass) => ask(p1, server, capability.mcpTool("github", name), effect);
+  for (const name of ["list_issues", "get_file", "search_code"]) {
+    assert.deepEqual(service.check(tool(name, "read"), { enabled: true }), { verdict: "allow", via: "scope_default" }, `加服务后读工具 ${name} 不弹卡`);
+  }
+  assert.equal(service.check(tool("update_note", "local_write"), { enabled: true }).verdict, "allow", "本地写同样按同域默认放行");
+  assert.equal(service.check(tool("create_issue", "external_send"), { enabled: true }).verdict, "prompt", "外发照旧弹卡（C-08）");
+  assert.equal(service.check(tool("delete_repo", "destructive"), { enabled: true }).verdict, "prompt", "删除照旧弹卡（C-08）");
+  assert.deepEqual(service.check(tool("list_issues", "read"), { enabled: false }), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" }, "停用后拒");
+  assert.equal(service.check(tool("list_issues", "read")).verdict, "prompt", "没有宿主记录说本人启用过，就不默认放行");
+  await service.setProjectTrustTier("p1", "workspace-auto");
+  assert.equal(service.check(ask(p1, server, capability.exec("ls"), "exec", { resourcePath: "/repo" }), { enabled: true, dirId: "d1" }).verdict, "prompt", "信任档不给外部服务");
 });
 
 test("权限服务：显式拒绝只由本人针对这一项的操作解除，安装同意、新建任务与复制过来的允许都解不开", async (t) => {

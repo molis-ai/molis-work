@@ -82,6 +82,9 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     assert.equal(answer.source.source_id, WEB_SEARCH_BUILTIN_SOURCE);
     assert.deepEqual(answer.results, [{ title: "Interview research", url: "https://research.example/interviews", snippet: "Original evidence" }]);
     assert.equal((await search.settings()).last_use?.source_id, WEB_SEARCH_BUILTIN_SOURCE);
+    // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
+    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn"); }), { code: "actions.forbidden" });
+    assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
   } finally {
     await host.close();
     if (before === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = before;

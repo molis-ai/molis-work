@@ -165,8 +165,11 @@ async function connectedSearch(home: string, source: WebSearchSourceView, query:
  * search layer's own AnySearch adapter. Nothing is stored and no result page is fetched: the snippet is the one AnySearch returns.
  */
 async function anySearch(query: string, count: number, call: { signal: AbortSignal; beforeEffect(): Promise<void> }): Promise<WebSearchResult[]> {
-  const transport = createAnySearchTransport({ beforeDispatch: async () => { await call.beforeEffect(); call.signal.throwIfAborted(); },
-    assertCurrent: () => call.signal.throwIfAborted() });
+  // The adapter turns whatever the transport throws into its own error, so a refusal of this call (lost authority) is kept here as it is.
+  let refused: unknown;
+  const transport = createAnySearchTransport({ beforeDispatch: async () => {
+    try { await call.beforeEffect(); call.signal.throwIfAborted(); } catch (error) { refused ??= error; throw error; }
+  }, assertCurrent: () => call.signal.throwIfAborted() });
   const execute = (request: SearchProviderExecutionRequest) => transport.execute({ appId: "molis-work", signal: call.signal,
     binding: { providerId: "anysearch", providerVersion: ANYSEARCH_PROVIDER.descriptor.version, bindingRevision: 1, transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
       transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID },
@@ -174,20 +177,20 @@ async function anySearch(query: string, count: number, call: { signal: AbortSign
   try {
     const { candidates } = await ANYSEARCH_PROVIDER.search!({ lane: { id: "web", query: query.slice(0, 2000) }, limit: count, signal: call.signal }, { execute });
     call.signal.throwIfAborted();
-    return candidates.slice(0, count).map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
+    return candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
+      .map(item => ({ title: item.title, url: item.url, snippet: snippetOf(item.snippet, query) }));
   } catch (error) {
     call.signal.throwIfAborted();
+    if (refused !== undefined) throw refused;
     if (error instanceof SearchError && error.code === "rate_limited") throw webSearchErrors.rate_limited("AnySearch 说查得太快了，稍后再试");
-    if (error instanceof ActionError) throw error;
     throw webSearchErrors.provider("AnySearch 这次没有返回结果，稍后再试");
   } finally {
     await transport.shutdown?.().catch(() => undefined);
   }
 }
 
-/** The paragraph of the page that says most about the query, without images, link targets or headings marks; at most 300 characters. */
+/** The paragraph of the result text that says most about the query, without images, link targets or headings marks; at most 300 characters. */
 function snippetOf(markdown: string, query: string): string {
-  if (/^\s*(?:extract_failed\b|Unable to extract content from the URL\.)/iu.test(markdown)) return "";
   const text = markdown.replace(/!\[[^\]]*\]\([^)]*\)/gu, "").replace(/\[([^\]]*)\]\([^)]*\)/gu, "$1").replace(/^[ \t]*#{1,6}[ \t]*/gmu, "");
   const terms = new Set(query.toLowerCase().match(/[a-z][a-z0-9+-]{2,}/gu) ?? []);
   for (const phrase of query.match(/[\p{Script=Han}]+/gu) ?? []) for (let index = 0; index + 1 < phrase.length; index++) terms.add(phrase.slice(index, index + 2));

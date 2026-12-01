@@ -38,7 +38,7 @@ for (const directory of await folders(join(root, "packages/system-skills"))) {
   if (!await readSystemPackChoice(directory)) throw new Error(`${directory}: a pack in packages/system-skills writes system.default_state`);
   const { draft, file } = await packSystemPack(directory, systemOut);
   systemFiles.add(basename(file));
-  process.stdout.write(`system pack: ${draft.manifest.plugin_id} ${draft.manifest.version} -> ${file}\n`);
+  process.stdout.write(`system pack: ${draft.manifest.plugin_uuid} ${draft.manifest.version} -> ${file}\n`);
 }
 await pruneStaleEntries(systemOut, systemFiles);
 
@@ -47,6 +47,6 @@ for (const directory of await folders(join(root, "plugins/content"))) {
   if (await readSystemPackChoice(directory)) throw new Error(`${directory}: a pack that comes with the system lives in packages/system-skills`);
   const { draft, file } = await packBundledDraft(directory, bundledOut);
   bundledFiles.add(basename(file));
-  process.stdout.write(`bundled draft: ${draft.manifest.plugin_id} ${draft.manifest.version} -> ${file}\n`);
+  process.stdout.write(`bundled draft: ${draft.manifest.plugin_uuid} ${draft.manifest.version} -> ${file}\n`);
 }
 await pruneStaleEntries(bundledOut, bundledFiles);

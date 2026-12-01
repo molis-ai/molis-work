@@ -46,7 +46,7 @@ async function replayPackage(sample) {
   try {
     const file = path.resolve(path.dirname(corpusFile), sample.source.path), upgradedFile = path.resolve(path.dirname(corpusFile), sample.source.upgrade_path);
     const { bundle } = verifyPluginPackageSignature(JSON.parse(readFileSync(file, "utf8")));
-    const manifest = bundle.payload.manifest, pluginId = manifest.plugin_id, publisher = manifest.publisher.signature;
+    const manifest = bundle.payload.manifest, pluginId = manifest.plugin_uuid, publisher = manifest.publisher.signature;
     steps.load = { plugin_id: pluginId, version: manifest.version, publisher };
     mkdirSync(home);
     const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: `Replay ${sample.id}`, actor_id: "owner" }));
@@ -142,7 +142,7 @@ async function replay(sample) {
     mkdirSync(home);
     const factory = await loadFactory(sample, scratch), definition = factory();
     parsePluginManifest(JSON.parse(JSON.stringify(definition.manifest)));
-    steps.load = { plugin_id: definition.manifest.plugin_id, version: definition.manifest.version };
+    steps.load = { plugin_id: definition.manifest.plugin_uuid, version: definition.manifest.version };
 
     // A built-in is replayed in its own slot: the Host already runs the shipped copy under the plugin's id (one id is one plugin, and
     // its actions are registered once), so the packed copy must be that same plugin, and it comes in as the installation's upgrade.
@@ -160,8 +160,8 @@ async function replay(sample) {
       const offered = (await client.discover(owner)).find(view => view.capability_id === sample.action.capability_id && view.version === sample.action.version);
       if (!offered) {
         const platform = await host.withProject(ref, runtime => runningProjectPlatform(runtime.store, project.project_id));
-        const record = platform?.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_id);
-        const state = platform?.supervisor.state(definition.manifest.plugin_id);
+        const record = platform?.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);
+        const state = platform?.supervisor.state(definition.manifest.plugin_uuid);
         throw new Error(`${sample.action.capability_id}@${sample.action.version} is not in the project's action directory (installation ${record ? `${record.state}${record.last_error_code ? `, ${record.last_error_code}` : ""}` : "missing"}; supervisor ${state ? `${state.status}${state.code ? `, ${state.code}` : ""}${state.message ? `: ${state.message}` : ""}` : "has no state"})`);
       }
       const result = await client.invoke(owner, sample.action, sample.action.input);
@@ -173,13 +173,13 @@ async function replay(sample) {
     steps.run = await invoke();
     const platform = await host.withProject(ref, runtime => runningProjectPlatform(runtime.store, project.project_id));
     if (builtIn) {
-      const shipped = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_id);
-      if (shipped?.version !== definition.manifest.version) throw new Error(`the packed ${definition.manifest.plugin_id} is ${definition.manifest.version}, the Host ships ${shipped?.version}`);
+      const shipped = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);
+      if (shipped?.version !== definition.manifest.version) throw new Error(`the packed ${definition.manifest.plugin_uuid} is ${definition.manifest.version}, the Host ships ${shipped?.version}`);
     }
     const upgraded = nextVersion(definition);
     if (!builtIn) installed.add(upgraded);
-    await platform.upgrade(definition.manifest.plugin_id, upgraded);
-    const record = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_id);
+    await platform.upgrade(definition.manifest.plugin_uuid, upgraded);
+    const record = platform.runtime.list().find(item => item.plugin_id === definition.manifest.plugin_uuid);
     if (record?.version !== upgraded.manifest.version || record.state !== "running") throw new Error(`after the upgrade the installation is ${record?.state} at ${record?.version}${record?.last_error_code ? ` (${record.last_error_code})` : ""}`);
     steps.upgrade = { from: definition.manifest.version, to: record.version };
     steps.run_after_upgrade = await invoke();

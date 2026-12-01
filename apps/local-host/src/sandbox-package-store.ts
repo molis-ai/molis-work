@@ -104,9 +104,9 @@ export class SandboxPackageStore {
       const path = join(root, name, BUNDLE_FILE);
       try {
         if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-        const manifest = (JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as { payload?: { manifest?: { plugin_id?: unknown; publisher?: { signature?: unknown }; runtime?: { scope?: unknown } } } }).payload?.manifest;
+        const manifest = (JSON.parse(readSnapshotFile(path, 64 * 1024 * 1024).toString('utf8')) as { payload?: { manifest?: { plugin_uuid?: unknown; publisher?: { signature?: unknown }; runtime?: { scope?: unknown } } } }).payload?.manifest;
         // Another publisher's plugin under the same id is another plugin, with its own range (BL-586).
-        if (manifest?.plugin_id === pluginId && manifest.publisher?.signature === keyId) {
+        if (manifest?.plugin_uuid === pluginId && manifest.publisher?.signature === keyId) {
           return manifest.runtime?.scope === 'home' ? 'home' : 'project';
         }
       } catch { /* not a package directory */ }

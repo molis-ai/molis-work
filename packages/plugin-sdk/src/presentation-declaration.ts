@@ -61,7 +61,7 @@ interface ObjectContext {
  * The problems of a Manifest's `presentation`, empty when it has none or it is right. `catalog` answers for each action an object names;
  * left out, it is this Manifest's own actions. The overview action and the `start` it offers are always this Manifest's own (SSC-18).
  */
-export function validatePresentationDeclaration(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_id?: unknown; readonly ui?: unknown },
+export function validatePresentationDeclaration(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown },
   catalog: PresentationCatalog = presentationCatalog(manifest.actions)): string[] {
   const declaration = manifest.presentation;
   if (declaration === undefined) return [];
@@ -75,7 +75,7 @@ export function validatePresentationDeclaration(manifest: { readonly presentatio
     declaration.objects.forEach((object, index) => problems.push(...objectProblems(object, `presentation.objects[${index}]`, context)));
   }
   if (declaration.overview !== undefined) problems.push(...overviewProblems(declaration.overview, actions, manifest.ui));
-  return [...problems, ...wordProblems(declaration, manifest.plugin_id)];
+  return [...problems, ...wordProblems(declaration, manifest.plugin_uuid)];
 }
 
 /**

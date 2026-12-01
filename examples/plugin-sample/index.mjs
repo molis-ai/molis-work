@@ -23,7 +23,8 @@ export default definePlugin({
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
     const artifactId = context.install_id + ":sample-result";
-    const definition = name => manifest.actions.find(action => action.capability_id === manifest.plugin_id + "." + name);
+    // Action names are the sample's own words, not derived from its UUID.
+    const definition = name => manifest.actions.find(action => action.capability_id === "com.example.notes." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
     function savedCount() {
       const value = storage.get("saved-count");
@@ -77,7 +78,7 @@ export default definePlugin({
     };
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.project_database, manifest.plugin_id);
+    const notes = sampleNotes(storage, services.project_database, manifest.plugin_uuid);
     const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [

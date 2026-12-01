@@ -797,7 +797,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     assert.equal(connected.sources.docimport, true, "its connection makes the source connected");
     assert.deepEqual(connected.connections.filter(row => row.connection_id === connection).map(row => row.service_id), ["docimport-service"],
       "and the action lists the attached service's connection as a candidate");
-    await registry.detach(manifest.plugin_id);
+    await registry.detach(manifest.plugin_uuid);
     const detached = await sources();
     assert.equal(Object.hasOwn(detached.sources, "docimport"), false, "a detached package's source leaves the action's list");
     assert.deepEqual(detached.connections.filter(row => row.connection_id === connection), [], "and its connection is no candidate");

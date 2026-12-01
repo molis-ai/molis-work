@@ -21,7 +21,7 @@ export function permissionServiceFor(home: string): PermissionService {
     service = createPermissionService({
       database: work => withHeldHomeSqlite(home, PERMISSIONS_STORE, PERMISSIONS_BASELINE, db => work(db), {}),
       // A Home restore releases the Home's connections before it replaces files: read the grants again on next use.
-      invalidations: stale => onHeldHomeSqliteReleased(released => { if (resolve(released) === key) stale(); }),
+      invalidations: stale => onHeldHomeSqliteReleased(covers => { if (covers(home)) stale(); }),
       floors,
     });
     services.set(key, service);

@@ -32,7 +32,7 @@ const SERVICE = service("example-feed", { origins: ["https://api.example-feed.co
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    schema_version: 1, host_api_version: 1, plugin_id: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
+    plugin_id: PLUGIN_ID, version: "1.0.0", name: "Feed probe", kind: "integration",
     publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }],
@@ -53,7 +53,7 @@ function contract(names: Array<keyof typeof SANDBOX_INTEGRATION_OPERATIONS> = ["
 const file = (path: string, value: unknown) => ({ path, content_base64: Buffer.from(typeof value === "string" ? value : JSON.stringify(value)).toString("base64") });
 function payload(options: { manifest?: PluginManifest; contract?: unknown; extra?: Array<ReturnType<typeof file>> } = {}): PluginPackagePayload {
   const declared = options.manifest ?? manifest();
-  return { schema_version: 1, manifest: declared, files: [file("manifest.json", declared), file("contract.json", options.contract ?? contract()), file("plugin.mjs", "export const operations = {};"), ...(options.extra ?? [])] };
+  return { manifest: declared, files: [file("manifest.json", declared), file("contract.json", options.contract ?? contract()), file("plugin.mjs", "export const operations = {};"), ...(options.extra ?? [])] };
 }
 const refusedWith = (pattern: RegExp) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
 

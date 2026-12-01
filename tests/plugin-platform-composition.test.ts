@@ -51,8 +51,6 @@ function manifestFor(input: {
   const hasOutputs = (input.outputs ?? []).length > 0;
   const hasInputs = (input.inputs ?? []).length > 0;
   return {
-    schema_version: 1,
-    host_api_version: 1,
     plugin_id: input.id,
     version: "1.0.0",
     name: input.id,

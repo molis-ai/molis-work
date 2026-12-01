@@ -461,7 +461,7 @@ test("PEQ-17 work terminals refuse mid-flight regrant revocation, kill live proc
   const projectPromptAction = defineWorkTerminalPromptAction(`${PROBE_PLUGIN_ID}.prompt`, 1, "probe_item", "探针对象", ["probe:prompt"]);
   const projectProbe: PluginDefinition = {
     manifest: {
-      schema_version: 1, host_api_version: 1, plugin_id: PROBE_PLUGIN_ID, version: "1.0.0", name: "WT Probe", kind: "app",
+      plugin_id: PROBE_PLUGIN_ID, version: "1.0.0", name: "WT Probe", kind: "app",
       publisher: { publisher_id: "example", signature: "wt-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
       permissions: [
         { permission: "storage:private", reason: "private storage" },

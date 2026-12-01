@@ -9,19 +9,19 @@ declare const RISK_CSS: string;
 
 /** The risk actions the page calls, by the versions the Manifest declares. */
 const VERSIONS: Readonly<Record<string, number>> = {
-  "risk.list": /* @version action.risk.list */ 1,
-  "risk.get": /* @version action.risk.get */ 1,
-  "risk.create": /* @version action.risk.create */ 1,
-  "risk.update": /* @version action.risk.update */ 1,
-  "risk.status.set": /* @version action.risk.status.set */ 1,
-  "risk.links.add": /* @version action.risk.links.add */ 1,
-  "risk.links.remove": /* @version action.risk.links.remove */ 1,
-  "risk.notes.add": /* @version action.risk.notes.add */ 1,
-  "risk.review.get": /* @version action.risk.review.get */ 1,
-  "risk.review.schedule": /* @version action.risk.review.schedule */ 1,
-  "risk.review.enabled": /* @version action.risk.review.enabled */ 1,
-  "risk.review.cancel": /* @version action.risk.review.cancel */ 1,
-  "search.references": /* @version action.search.references */ 1,
+  "risk.list": 1,
+  "risk.get": 1,
+  "risk.create": 1,
+  "risk.update": 1,
+  "risk.status.set": 1,
+  "risk.links.add": 1,
+  "risk.links.remove": 1,
+  "risk.notes.add": 1,
+  "risk.review.get": 1,
+  "risk.review.schedule": 1,
+  "risk.review.enabled": 1,
+  "risk.review.cancel": 1,
+  "search.references": 1,
 };
 
 export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };

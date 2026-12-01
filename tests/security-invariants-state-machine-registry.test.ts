@@ -34,7 +34,7 @@ const machineOf = (pluginId: string, states: StateMachineDeclaration["states"] =
 
 function manifestOf(pluginId: string, machines?: readonly unknown[], version = "1.0.0"): PluginManifest {
   return {
-    schema_version: 1, host_api_version: 1, plugin_id: pluginId, name: pluginId, version, kind: "app",
+    plugin_id: pluginId, name: pluginId, version, kind: "app",
     publisher: { publisher_id: "state-registry", signature: "state-registry-fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },

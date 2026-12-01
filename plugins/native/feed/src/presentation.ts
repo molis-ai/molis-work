@@ -4,8 +4,8 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
 import { sourceDeletedAt, type SourceQuery, type SourceRecord } from "./contract/sources.js";
 import { feedPresentationRecords } from "./store/presentation.js";
 
-const values = definePresentationValuesAction("feed.presentation.values", /* @version action.feed.presentation.values */ 1, ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
-const overview = definePresentationOverviewAction("feed.presentation.overview", /* @version action.feed.presentation.overview */ 1, "Feed 首页概况", ["feed:read"]);
+const values = definePresentationValuesAction("feed.presentation.values", 1, ["feed_item", "source"], "Feed 显示字段", ["feed:read"]);
+const overview = definePresentationOverviewAction("feed.presentation.overview", 1, "Feed 首页概况", ["feed:read"]);
 export const feedPresentationActions = [values, overview];
 
 const fields = [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" },

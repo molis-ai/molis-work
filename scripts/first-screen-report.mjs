@@ -42,7 +42,7 @@ import { currentRows, readManifest, registeredPaths } from "./first-screen/manif
 const ROOT = resolve(import.meta.dirname, "..");
 const QUIET_MS = 1_500;
 const SETTLE_LIMIT_MS = 8_000;
-const UI_TEXT_CONTEXT = /* @version protocol.ui.text-context "molis.work.ui-text.v{version}" */ "molis.work.ui-text.v1";
+const UI_TEXT_CONTEXT = "molis.work.ui-text.v1";
 
 const bytes = (text) => Buffer.byteLength(text, "utf8");
 const gzip = (text) => gzipSync(text, { level: 9 }).length;

@@ -9,7 +9,7 @@ import { GOALS_GOVERNANCE_SQL, GOALS_TREE_EFFECTS_SQL } from "./project-database
  */
 export const GOALS_PROJECT_DATABASE: PluginDatabaseDeclaration = {
   store_name: "goals",
-  version: /* @version database.goals_project_database */ 1,
+  version: 1,
   upgrades: [],
   schema: [
     GOALS_BOARDS_SQL,

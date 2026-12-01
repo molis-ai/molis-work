@@ -3,8 +3,8 @@ import { inputSchemaFor } from "../platform/action-input.js";
 import { ACTION_REFERENCE_SCHEMA, type ActionDefinition, type ActionReference } from "../platform/actions.js";
 
 /** Each consumer reports its own live saved references; this is not a second binding store. */
-export const CONNECTOR_USAGES_INPUT_TYPE = /* @version type.molis.connector-usages.input "molis.connector-usages.input.v{version}" */ "molis.connector-usages.input.v1";
-export const CONNECTOR_USAGES_OUTPUT_TYPE = /* @version type.molis.connector-usages.output "molis.connector-usages.output.v{version}" */ "molis.connector-usages.output.v1";
+export const CONNECTOR_USAGES_INPUT_TYPE = "molis.connector-usages.input.v1";
+export const CONNECTOR_USAGES_OUTPUT_TYPE = "molis.connector-usages.output.v1";
 export interface ConnectorUsagesInput { connection_id: string }
 export interface ConnectorUsage {
   usage_id: string; title: string; detail?: string; enabled: boolean;
@@ -30,8 +30,8 @@ export function defineConnectorUsagesAction(id: string, version: number, title: 
  * Each consumer declares its own switch, paired with its usages read; `connectors.usages.switch@1` reaches it only as a
  * nested call carrying the person's own context. Only a person decides which account a plugin or model uses.
  */
-export const CONNECTOR_USAGES_SWITCH_INPUT_TYPE = /* @version type.molis.connector-usages-switch.input "molis.connector-usages-switch.input.v{version}" */ "molis.connector-usages-switch.input.v1";
-export const CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE = /* @version type.molis.connector-usages-switch.output "molis.connector-usages-switch.output.v{version}" */ "molis.connector-usages-switch.output.v1";
+export const CONNECTOR_USAGES_SWITCH_INPUT_TYPE = "molis.connector-usages-switch.input.v1";
+export const CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE = "molis.connector-usages-switch.output.v1";
 export interface ConnectorUsagesSwitchInput {
   from_connection_id: string; to_connection_id: string;
   /** `usage_id`s this consumer reported for `from_connection_id`; absent means all of them. */

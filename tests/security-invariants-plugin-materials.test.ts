@@ -246,8 +246,6 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
   };
   const definition: PluginDefinition = {
     manifest: {
-      schema_version: 1,
-      host_api_version: 1,
       plugin_id: "com.example.materialsqueryprobe",
       version: "1.0.0",
       name: "materialsqueryprobe",

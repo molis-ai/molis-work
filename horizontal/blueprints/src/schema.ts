@@ -3,7 +3,7 @@ import { blueprintConfigJournal } from './replication.js';
 
 export const BLUEPRINTS_STORE = "blueprints";
 export const BLUEPRINTS_BASELINE: SqliteBaseline = {
-  version: /* @version database.blueprints_baseline */ 1,
+  version: 1,
   schema: `
     CREATE TABLE blueprint_drafts (
       draft_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT, revision INTEGER NOT NULL,

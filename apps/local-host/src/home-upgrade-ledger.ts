@@ -11,10 +11,10 @@ export const hasInstalledPluginUpgrade = (home: string): boolean =>
 export const isInstalledPluginUpgradeRun = (runId: string): boolean => INSTALLED_RUN_ID.test(runId);
 const LEDGER = "ledger.json";
 const STAMP = "state.json";
-const LEDGER_SCHEMA_VERSION = /* @version format.home.upgrade.ledger */ 1;
-const STAMP_SCHEMA_VERSION = /* @version format.home.upgrade.state */ 1;
+const LEDGER_SCHEMA_VERSION = 1;
+const STAMP_SCHEMA_VERSION = 1;
 const NOTICE = "notice.json";
-const NOTICE_SCHEMA_VERSION = /* @version format.home.upgrade.notice */ 1;
+const NOTICE_SCHEMA_VERSION = 1;
 const MAXIMUM_BYTES = 16 * 1024 * 1024;
 const RUN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const SHA256 = /^[0-9a-f]{64}$/;

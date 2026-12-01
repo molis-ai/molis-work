@@ -3,22 +3,22 @@ import type { Failure, JellyHost } from "./types.js";
 const uiText = globalThis.t;
 /** The page's own actions and the versions it was written for. */
 const VERSIONS = {
-  "jelly.calendar.list": /* @version action.jelly.calendar.list */ 1,
-  "jelly.item.get": /* @version action.jelly.item.get */ 1,
-  "jelly.note.days": /* @version action.jelly.note.days */ 1,
-  "jelly.note.list": /* @version action.jelly.note.list */ 1,
-  "jelly.note.get": /* @version action.jelly.note.get */ 1,
-  "jelly.item.create": /* @version action.jelly.item.create */ 1,
-  "jelly.item.update": /* @version action.jelly.item.update */ 1,
-  "jelly.item.delete": /* @version action.jelly.item.delete */ 1,
-  "jelly.series.create": /* @version action.jelly.series.create */ 1,
-  "jelly.series.update": /* @version action.jelly.series.update */ 1,
-  "jelly.series.delete": /* @version action.jelly.series.delete */ 1,
-  "jelly.category.save": /* @version action.jelly.category.save */ 1,
-  "jelly.category.delete": /* @version action.jelly.category.delete */ 1,
-  "jelly.note.save": /* @version action.jelly.note.save */ 1,
-  "jelly.note.delete": /* @version action.jelly.note.delete */ 1,
-  "jelly.restore": /* @version action.jelly.restore */ 1,
+  "jelly.calendar.list": 1,
+  "jelly.item.get": 1,
+  "jelly.note.days": 1,
+  "jelly.note.list": 1,
+  "jelly.note.get": 1,
+  "jelly.item.create": 1,
+  "jelly.item.update": 1,
+  "jelly.item.delete": 1,
+  "jelly.series.create": 1,
+  "jelly.series.update": 1,
+  "jelly.series.delete": 1,
+  "jelly.category.save": 1,
+  "jelly.category.delete": 1,
+  "jelly.note.save": 1,
+  "jelly.note.delete": 1,
+  "jelly.restore": 1,
 } as const;
 export type JellyAction = keyof typeof VERSIONS;
 

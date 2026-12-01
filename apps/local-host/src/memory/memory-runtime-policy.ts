@@ -44,8 +44,8 @@ const ACTIONS = ["save", "propose", "accept", "promote", "read", "manage-read", 
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`), intersected below with the person's live scope switches. */
 function declaredPolicy(scenes: readonly string[]): Options["policy"] {
   return {
-  version: /* @version policy.memory.config */ 1, preset: "manual",
-  taxonomy: { version: /* @version policy.memory.taxonomy */ 1,
+  version: 1, preset: "manual",
+  taxonomy: { version: 1,
     scenes: { values: scenes.map(id => ({ id, label: id })) },
     kinds: { values: ["preference", "convention", "fact", "experience", "habit", "project-decision"].map(id => ({ id, label: id })) },
     lifecycles: { values: [{ id: "long-term", label: "长期", retention: "persistent" },

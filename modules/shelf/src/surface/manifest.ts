@@ -15,10 +15,8 @@ export const SHELF_PROJECT_PLUGIN_ID = "shelf";
 
 /** One Home instance of the Host's own build, never installed or switched off; it holds every permission it declares. */
 export const shelfManifest: PluginManifest = {
-  schema_version: /* @version manifest.schema */ 1,
-  host_api_version: /* @version host.api */ 1,
   plugin_id: SHELF_PLUGIN_ID,
-  version: /* @version product.release */ "0.1.0",
+  version: "0.1.0",
   name: "Shelf", name_text: { key: "shelf.directory.name" },
   summary: "把文件放上来处理副本，原件不动。", summary_text: { key: "shelf.directory.summary" },
   kind: "native",
@@ -50,7 +48,7 @@ export const shelfManifest: PluginManifest = {
   local_tools: SHELF_LOCAL_TOOLS,
   settings_entries: shelfSettings,
   actions: [shelfPreferences.read, shelfPreferences.write, ...SHELF_ACTIONS, ...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS],
-  sync:{protocol_version:/* @version sync.protocol */ 1,collections:[{id:'copies',title:'材料、结果与终态任务',schema_version:/* @version sync.collection.shelf.copies */ 1,requires:[]}]},
+  sync:{protocol_version:1,collections:[{id:'copies',title:'材料、结果与终态任务',schema_version:1,requires:[]}]},
   // Shelf names no plugin's types: it reads the 成果 and process items their producers mark `copy_out`, which the Host gives it on each call.
   // What Shelf saves into a project is an imported document there.
   artifacts: { produces: [], consumes: [] },

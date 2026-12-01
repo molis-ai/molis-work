@@ -53,7 +53,7 @@ const EVALUATION_V1_SCHEMA_SQL = `
 `;
 
 export const EVALUATION_BASELINE: SqliteBaseline = {
-  version: /* @version database.evaluation_baseline */ 1,
+  version: 1,
   schema: EVALUATION_V1_SCHEMA_SQL,
 };
 

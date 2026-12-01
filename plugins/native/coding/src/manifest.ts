@@ -54,10 +54,8 @@ export const CODING_PROJECT_PLUGIN_ID = "coding";
  * Their absence never blocks an ordinary task.
  */
 export const codingManifest: PluginManifest = {
-  schema_version: /* @version manifest.schema */ 1,
-  host_api_version: /* @version host.api */ 1,
   plugin_id: CODING_PLUGIN_ID,
-  version: /* @version product.release */ "0.1.0",
+  version: "0.1.0",
   name: "Coding",
   sync: codingSync,
   summary: "与 Agent 协作编写代码，完整记录每一轮。", summary_text: { key: "coding.directory.summary" },
@@ -126,7 +124,7 @@ export const codingManifest: PluginManifest = {
   },
   // The run report is the version people keep; plans, goal context, change sets and diagrams are exchange data.
   artifacts: {
-    produces: [{ artifact_type_id: CODING_REPORT_TYPE, schema_version: /* @version type.coding.report */ 1, title: "Coding 执行报告", title_text: { key: "coding.artifacts.type-title" }, searchable_fields: ["task", "model_answer", "body_markdown"], preview: { capability_id: "coding.artifacts.preview", version: /* @version action.coding.artifacts.preview */ 1 }, copy_out: true }],
+    produces: [{ artifact_type_id: CODING_REPORT_TYPE, schema_version: 1, title: "Coding 执行报告", title_text: { key: "coding.artifacts.type-title" }, searchable_fields: ["task", "model_answer", "body_markdown"], preview: { capability_id: "coding.artifacts.preview", version: 1 }, copy_out: true }],
     consumes: [CODING_REPORT_TYPE].map(artifact_type_id => ({ artifact_type_id, schema_version: CODING_ARTIFACT_SCHEMA_VERSIONS[artifact_type_id]! })),
   },
   // A change set is text a person may copy out of the project (Shelf takes it); the rest stays exchange data.
@@ -139,22 +137,22 @@ export const codingManifest: PluginManifest = {
     // What a round takes from elsewhere is picked from project knowledge (specs/project-knowledge §9), not wired in by port.
     inputs: [],
     outputs: [
-      { port: "changeset", artifact_type_id: CODING_CHANGESET_TYPE, schema_version: /* @version type.coding.changeset */ 1 },
-      { port: "report", artifact_type_id: CODING_REPORT_TYPE, schema_version: /* @version type.coding.report */ 1 },
-      { port: "diagram", artifact_type_id: CODING_DIAGRAM_TYPE, schema_version: /* @version type.coding.diagram */ 1 },
+      { port: "changeset", artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1 },
+      { port: "report", artifact_type_id: CODING_REPORT_TYPE, schema_version: 1 },
+      { port: "diagram", artifact_type_id: CODING_DIAGRAM_TYPE, schema_version: 1 },
     ],
   },
   events: {
     // What Coding tells the project: a file under the workspace changed, and a
     // prepared change set no longer matches what is on disk.
     publishes: [
-      { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: /* @version event.io.molis.work.coding.run-updated */ 1 },
-      { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: /* @version event.io.molis.work.coding.file-changed */ 1 },
-      { event_type_id: CODING_WORKSPACE_INVALIDATED_EVENT, type_version: /* @version event.io.molis.work.coding.workspace-invalidated */ 1 },
-      { event_type_id: CODING_PREFERENCE_EVENT, type_version: /* @version event.io.molis.work.coding.preference */ 1 },
+      { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1 },
+      { event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1 },
+      { event_type_id: CODING_WORKSPACE_INVALIDATED_EVENT, type_version: 1 },
+      { event_type_id: CODING_PREFERENCE_EVENT, type_version: 1 },
     ],
     // What the Host tells Coding alone: one of its sessions may go on by itself now (result return).
-    subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: /* @version event.host.agent.continuation.ready */ 1 }],
+    subscribes: [{ event_type_id: HOST_AGENT_CONTINUATION_READY_EVENT, type_version: 1 }],
   },
   agent: codingAgentManifest,
   databases: { project: CODING_PROJECT_DATABASE },

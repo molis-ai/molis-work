@@ -71,7 +71,7 @@ function reclaim(directory: string, build: AgentBuild, version: number, signer: 
     if (!original?.equals(Buffer.from(file.content_base64, 'base64'))) throw new Error('发布目录与签名内容不符，保留待检查');
   }
   const original: unknown = JSON.parse(readFileSync(join(directory, SANDBOX_PACKAGE_FILES.manifest), 'utf8'));
-  if (!isDeepStrictEqual(original, { version: /* @version format.builder.build-manifest */ 1, pluginId: kept.contract.pluginId, revision: kept.contract.revision, effects: effectsFromContract(kept.contract) })) throw new Error('发布构建清单不符，保留待检查');
+  if (!isDeepStrictEqual(original, { version: 1, pluginId: kept.contract.pluginId, revision: kept.contract.revision, effects: effectsFromContract(kept.contract) })) throw new Error('发布构建清单不符，保留待检查');
   control.assertCurrent();
   if (control.referenced(directory)) throw new Error('发布目录已被另一发布引用');
   rmSync(directory, { recursive: true });
@@ -107,7 +107,7 @@ export function createStudioPublisher(home: string, root: string): AgentBuilderP
           effects: manifest.effects, contract: design.contract, upgradesFrom: compatible });
         const wire = roles.entries.length ? { ...distributed, agent: roles.entries } : distributed;
         const files = Object.entries({ ...originalFiles, ...studioLocaleFiles(design.localePacks), ...roles.files, 'manifest.json': JSON.stringify(wire) }).map(([path, content]) => ({ path, content_base64: Buffer.from(content).toString('base64') }));
-        return parsePluginPackage({ payload: { schema_version: /* @version format.plugin.package */ 1, manifest: wire, files }, signature: null, publisher_key: null });
+        return parsePluginPackage({ payload: { manifest: wire, files }, signature: null, publisher_key: null });
       };
       readKeptSandboxPackage(candidate('agent-built:' + build.id).payload);
       const signer = await studioPublisherIdentity(home, control); control.assertCurrent();

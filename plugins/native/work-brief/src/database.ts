@@ -10,7 +10,7 @@ const BRIEF_EDITOR_VERSIONS = "CREATE TABLE brief_editor_versions (id TEXT PRIMA
  * partition's own brief keeps a `brief` row in the platform's overview table, which the personal space's overview reads across partitions.
  */
 export const WORK_BRIEF_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "work-brief", deletion: { label: { key: "work-brief.project-deletion.data" }, order: 45 },
-  version: /* @version database.work_brief_database */ 1,
+  version: 1,
   read_permission: "work-brief:read", write_permission: "work-brief:write",
   pinned_rows: { table: "briefs", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",
     artifact_version_column: "artifact_version", write_columns: ["updated_at", "fixed_json"], pending_column: "publication_pending_json" },

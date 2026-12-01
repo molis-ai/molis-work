@@ -102,7 +102,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
     let origin: { version: number; owner: string; base: string };
     try { origin = JSON.parse(await git(vcs, output, ["config", "--get", metadataKey(row.branch)])); }
     catch { throw gitWorktreeErrors.not_owned("工作树缺少原始来源，不能猜测基线或接管"); }
-    if (origin?.version !== /* @version format.git.writer-worktree */ 1 || origin.owner !== ctx.root || !/^[0-9a-f]{40,64}$/u.test(origin.base)) {
+    if (origin?.version !== 1 || origin.owner !== ctx.root || !/^[0-9a-f]{40,64}$/u.test(origin.base)) {
       throw gitWorktreeErrors.not_owned("工作树原始来源不属于当前工作区");
     }
     // The derived directory of this installation must be this very worktree: a directory another installation (or the Host before 109)
@@ -162,7 +162,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       let directory = slotId;
       try {
         directory = (await git(writer, place, ["rev-parse", "--show-toplevel"])).trimEnd();
-        await git(writer, output, ["config", "--local", metadataKey(branch), JSON.stringify({ version: /* @version format.git.writer-worktree */ 1, owner: ctx.root, base: ctx.head })]);
+        await git(writer, output, ["config", "--local", metadataKey(branch), JSON.stringify({ version: 1, owner: ctx.root, base: ctx.head })]);
       } catch (error) {
         throw uncertainGitResult("git.error.uncertain-worktree", { directory, branch, detail: error instanceof Error ? error.message : String(error) }, error);
       }

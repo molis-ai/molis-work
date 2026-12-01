@@ -22,7 +22,7 @@ import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provid
 // Prompts and roles as AI kit entries (specs/capability-pack/contract-design.md §4.2, §4.8): each plugin installation's in its own pack,
 // the Host's own owners' in Molis Work's, the personal assistant one role there. Read from the register; no body ever leaves it.
 
-export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report", /* @version action.agent-definitions.kit.report */ 1,
+export const agentDefinitionsKitReport = defineKitReportAction("agent-definitions.kit.report", 1,
   "提示词与角色的能力包条目", [KIT_READ_PERMISSION]);
 
 type Common = Pick<KitReportedEntry, "declares" | "scope" | "availability" | "source" | "pack">;

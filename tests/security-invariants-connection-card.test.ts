@@ -38,7 +38,7 @@ function imageProbe(name: string) {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
-    schema_version: 1, host_api_version: 1, plugin_id: id, version: "1.0.0", name, kind: "app",
+    plugin_id: id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,

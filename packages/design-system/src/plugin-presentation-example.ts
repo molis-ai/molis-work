@@ -8,7 +8,7 @@ import type { SandboxPluginContract } from '@molis-ai/molis-work-contracts/platf
 // Static zh test-fixture exports kept intact for tests/fixtures/plugin-composition.ts (imported outside workbench locale context).
 // `/__ui/catalog` renders exclusively via `buildReading*(say)` in `renderPluginPresentationExample(say)`.
 export const readingContract: SandboxPluginContract = {
-  version: /* @version format.sandbox.contract */ 1, pluginId: 'test.reading', revision: "reading-v1", entities: [], acceptance: [],
+  version: 1, pluginId: 'test.reading', revision: "reading-v1", entities: [], acceptance: [],
   pages: [{ id: 'home', title: '阅读摘记', regions: [{ id: 'main', title: '摘记', operationIds: ['notes.list', 'notes.add', 'notes.remove'] }] }],
   operations: [
     { id: 'notes.list', kind: 'query', input: { type: 'object', properties: { query: { type: 'string', description: '摘记' } } }, output: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, text: { type: 'string' }, source: { type: 'string' } } } }, effects: {}, examples: [], errors: [] },
@@ -23,7 +23,7 @@ export const readingNodes: PluginComponentNode[] = [
   { id: 'remove', pageId: 'home', regionId: 'main', intent: 'action', purpose: '删除摘记', props: { submitLabel: '删除这条摘记' }, kind: 'alert-dialog', submit: { operationId: 'notes.remove', input: { id: { source: 'selection', componentId: 'notes', field: 'id' } } } },
 ];
 export const readingPresentation: PluginPresentation = {
-  version: /* @version format.plugin.presentation */ 1, pages: [{ pageId: 'home', layout: { layout: 'stack', gap: 'roomy', children: readingNodes.map(node => ({ part: node.id })) } }],
+  version: 1, pages: [{ pageId: 'home', layout: { layout: 'stack', gap: 'roomy', children: readingNodes.map(node => ({ part: node.id })) } }],
   parts: { notes: { detail: true, density: 'reading', kind: 'directory' }, editor: { kind: 'sheet', emphasis: 'primary' }, remove: { kind: 'alert-dialog' } },
 };
 export const readingSamples = [

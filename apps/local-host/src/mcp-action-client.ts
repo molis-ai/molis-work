@@ -9,7 +9,7 @@ import { mcpBackgroundAuthority } from "./mcp-background-authority.js";
 export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "prepareActionReview">, caller: ActionCallContext, home: string | undefined,
   view: ActionView, input: unknown, project: LocalHostProjectReference, beforeEffect: () => void | Promise<void>, assertCurrent: () => void) {
   await beforeEffect();
-  const preference = home ? await readMcpToolPreference(home) : { version: /* @version format.mcp.tool-preference */ 1 as const, action_grants: [] };
+  const preference = home ? await readMcpToolPreference(home) : { version: 1 as const, action_grants: [] };
   const pinned = pinMcpActionGrants(caller, [view], preference), action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
   const check = () => {
     assertCurrent();
@@ -27,7 +27,7 @@ type McpInspectHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient"
 /** Shared by direct MCP and its authenticated local transport. Neither grants itself authority. */
 export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCallContext, home: string | undefined,
   reference?: LocalHostProjectReference, checkTransport?: () => void | Promise<void>, assertTransportCurrent?: () => void, backgroundHostCurrent?: () => void) {
-  const preference = home ? await readMcpToolPreference(home) : { version: /* @version format.mcp.tool-preference */ 1 as const, action_grants: [] };
+  const preference = home ? await readMcpToolPreference(home) : { version: 1 as const, action_grants: [] };
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>
     host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
   const catalog = await inspectCatalog(caller);
@@ -83,7 +83,7 @@ export async function authorizeMcpAction(
   checkTransport?: () => void | Promise<void>,
   assertTransportCurrent?: () => void,
 ) {
-  const preference = home ? await readMcpToolPreference(home) : { version: /* @version format.mcp.tool-preference */ 1 as const, action_grants: [] };
+  const preference = home ? await readMcpToolPreference(home) : { version: 1 as const, action_grants: [] };
   const inspectCatalog = (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> =>
     host.inspectPreparedActionMetadata ? host.inspectPreparedActionMetadata(source, reference) : host.inspectActions(source, reference);
   const inspectForTarget = async (source: ActionCallContext): Promise<readonly ActionCatalogRow[]> => {

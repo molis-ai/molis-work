@@ -131,7 +131,7 @@ export function prologueActionTools(
   // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.
   const check = afterWriteTool(scope);
   const pack: ScenarioPack = { id: "molis-actions-" + scope,
-    version: /* @version protocol.prologue.pack.action-tools */ "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: names },
+    version: "1.0.0", source: { kind: "app-embedded" }, needs: { hostCapabilities: [], executors: names },
     permissions: { tools: [...names, check.registration.name], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
     roster: [{ role: "action-user", skills: [], writes: contributions.some(row => row.registration.effectKind !== "safe-read") }],
     planning: { plannedBy: "action-user", planFirst: false }, config: {}, tools: [...contributions, check] };
@@ -201,7 +201,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", `The suggestion is over ${SUGGEST_RESULT_BYTES / 1024} KiB; nothing was suggested.`);
     return result;
   };
-  return { executor: name, registration: { name, version: /* @version protocol.prologue.action-tool "{version}" */ "1",
+  return { executor: name, registration: { name, version: "1",
     description: "Offer the person one of this round's action tools as a button, with its prepared input, when you suggest something they may want done but have not asked you to do. Nothing runs until they click it.",
     parameters: { type: "object", required: ["action", "title", "summary", "input"], properties: {
       action: { type: "string", enum: [...byName.keys()], description: "The name of the action tool to offer." },

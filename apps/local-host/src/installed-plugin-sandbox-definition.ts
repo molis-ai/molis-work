@@ -63,7 +63,7 @@ function packageAgentBodies(release: InstalledRelease): Pick<PluginDefinition, "
   const roles = bodies.filter(item => item.kind === 'role');
   return {
     agent_prompt_names: Object.fromEntries(roles.map(item => [item.prompt_id!, { title: item.name, purpose: item.purpose }])),
-    agent_prompts: roles.map(item => ({ prompt_id: item.prompt_id!, version: /* @version format.sandbox.agent-prompt */ 1, layer: 'role', body: item.body })),
+    agent_prompts: roles.map(item => ({ prompt_id: item.prompt_id!, version: 1, layer: 'role', body: item.body })),
     methods: packaged!.manifest.methods?.map(({ body: _path, ...declared }) => ({
       ...declared, body: bodies.find(item => item.kind === 'method' && item.entry_id === declared.skill_id)?.body ?? '',
     })) ?? [],

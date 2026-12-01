@@ -47,7 +47,7 @@ export function notesPlugin() {
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status"] } },
     item: { create: "notes.items.create@1", related: "notes.items.related@1", next: "notes.items.next@1" },
   }] } as const satisfies PresentationDeclaration;
-  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_id: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
     publisher: { publisher_id: "example", signature: "notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

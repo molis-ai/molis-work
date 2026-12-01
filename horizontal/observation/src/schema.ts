@@ -126,7 +126,7 @@ const EVALUATION_HOLDS_SCHEMA_SQL = `
  * while preserving all existing records, encrypted snapshots, coverage rows, and `writer_state`.
  */
 export const OBSERVATION_BASELINE: SqliteBaseline = {
-  version: /* @version database.observation_baseline */ 1,
+  version: 1,
   schema: `${OBSERVATION_V1_SCHEMA_SQL}${EVALUATION_HOLDS_SCHEMA_SQL}`,
   upgrades: [],
 };

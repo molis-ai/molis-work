@@ -5,7 +5,7 @@ import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchUse } from "@molis-ai/molis-wo
  * The Home's web search settings (specs/assistant-service-connections §13.7): the one default source, and what the last search used.
  * One row each. The default names a source, never a credential; the account and its key stay with the connection.
  */
-export const WEB_SEARCH_BASELINE: SqliteBaseline = { version: /* @version database.web_search_baseline */ 1, schema: `
+export const WEB_SEARCH_BASELINE: SqliteBaseline = { version: 1, schema: `
   CREATE TABLE web_search_default (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     source_id TEXT NOT NULL,

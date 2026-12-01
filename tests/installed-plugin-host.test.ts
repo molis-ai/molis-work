@@ -57,7 +57,7 @@ test('BSH-03 S-59 a real installed project SQL child exits before the Host relea
   const permissions = ['storage:private', 'fixture:read', 'fixture:write'], pluginId = 'com.example.fixture.statement';
   const capture: { statements?: PluginProjectStatements } = {};
   const definition: PluginDefinition = { execution: 'sandbox', manifest: {
-    schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: '1.0.0', name: 'Statement fixture', kind: 'app',
+    plugin_id: pluginId, version: '1.0.0', name: 'Statement fixture', kind: 'app',
     publisher: { publisher_id: 'fixture', signature: 'statement-fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.mjs' }],
     permissions: permissions.map(permission => ({ permission, reason: 'Read fixture data' })),
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],

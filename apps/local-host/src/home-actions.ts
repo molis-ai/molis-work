@@ -75,12 +75,12 @@ function homeDockDefaultRule(): ActionSceneDefaultRule | undefined {
 const HOME_DOCK_DEFAULT_RULE = homeDockDefaultRule();
 
 export const homeDockScene: ActionSceneDefinition = {
-  scene_id: HOME_DOCK_SCENE_ID, version: /* @version scene.home.dock */ 1, title: "首页下一步",
+  scene_id: HOME_DOCK_SCENE_ID, version: 1, title: "首页下一步",
   description: "根据首页事项内容推荐下一步，保留判断记录，由用户选择执行。",
   trigger: "插件事项到达或用户重新判断；按所选规则声明的对象类型适用", scope: "project", subject_kinds: [],
   permissions: ["home:read", "model:invoke"], configuration_permissions: ["home:write"], event_schema: subjectSchema,
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
-  result_type: /* @version type.molis.behavior-recommendation "molis.behavior-recommendation.v{version}" */ "molis.behavior-recommendation.v1", recommendation_source: "subject-offers",
+  result_type: "molis.behavior-recommendation.v1", recommendation_source: "subject-offers",
   ...(HOME_DOCK_DEFAULT_RULE ? { default_rule: HOME_DOCK_DEFAULT_RULE } : {}),
   // The shared scene service checks the rule's complete finite set against the
   // current declared choices. The consumer checks actual object inputs as well.
@@ -95,17 +95,17 @@ const define = <I, O>(id: string, version: number, title: string, description: s
 export const homeActions = {
   ...homeEventActions,
   ...homeOfferActions,
-  readJudgment: define<Record<string, never>, HomeJudgmentState>("home.judgment.read", /* @version action.home.judgment.read */ 1, "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的已发布规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
+  readJudgment: define<Record<string, never>, HomeJudgmentState>("home.judgment.read", 1, "首页判断规则", "读取这个项目主页判断现在用的判断规则、可以选用的已发布规则、可交给判断的能力和当前绑定；只读，不调用模型。", "query", empty, {
     type: "object", properties: { function_key: { type: ["string", "null"] }, functions: { type: "array", items: { type: "object", properties: { function_key: text, name: text }, required: ["function_key", "name"] } },
       capabilities: { type: "array", items: { type: "object" } }, binding: { type: ["object", "null"] } }, required: ["function_key", "functions", "capabilities", "binding"],
   }, ["home:read"]),
-  writeJudgment: define<{ function_key: string | null }, { function_key: string | null }>("home.judgment.write", /* @version action.home.judgment.write */ 1, "设置首页判断", "为这个项目的首页选定一条已发布的判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "command", {
+  writeJudgment: define<{ function_key: string | null }, { function_key: string | null }>("home.judgment.write", 1, "设置首页判断", "为这个项目的首页选定一条已发布的判断规则；function_key 为空则停用首页判断。只改绑定，不会立刻重新判断事项。", "command", {
     type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"],
   }, { type: "object", properties: { function_key: { type: ["string", "null"] } }, required: ["function_key"] }, ["home:write"]),
-  evaluate: define<{ subjects: HomeSubject[] }, HomeRecommendations>("home.judgment.evaluate", /* @version action.home.judgment.evaluate */ 1, "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "command", {
+  evaluate: define<{ subjects: HomeSubject[] }, HomeRecommendations>("home.judgment.evaluate", 1, "重新判断首页事项", "对给定的 1 至 20 件首页事项逐件运行已启用的首页判断规则，记录并返回新的判断结果；会调用模型并可能产生费用，没有启用判断规则时不可用。", "command", {
     type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: 20, items: subjectSchema } }, required: ["subjects"],
   }, resultSchema, [...homeDockScene.permissions], homeDockScene, { cost: "metered" }),
-  recommendations: define<Record<string, never>, HomeRecommendations>("home.recommendations.read", /* @version action.home.recommendations.read */ 1, "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
+  recommendations: define<Record<string, never>, HomeRecommendations>("home.recommendations.read", 1, "当前首页建议", "读取首页事项现有的判断结果（建议与可用动作），只含调用者有权读取的事项；没有启用判断规则时返回空。只读，不调用模型、不重新判断。", "query", empty, resultSchema, ["home:read"]),
 };
 export const HOME_ACTION_PERMISSIONS = ["home:read", "home:write", "model:invoke", "functions:invoke", DRAFT_REFERENCE_PERMISSION] as const;
 export const homeDockBindingId = (project: string) => `${HOME_DOCK_SCENE_ID}:${project}`;
@@ -130,7 +130,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   const read = services.readFunctions ?? (<T>(operation: Parameters<typeof withFunctionsService<T>>[1]) => withFunctionsService(home, operation, services.functions));
   const published = () => read(service => service.list().filter(rule => rule.status === "published" && rule.version));
   const bindingFor = (key: string, version: number): ActionSceneBinding => ({ binding_id: homeDockBindingId(projectId), scene_id: HOME_DOCK_SCENE_ID,
-    scene_version: /* @version scene.home.dock */ 1, project_id: projectId, function: { capability_id: `functions.published.${key}`, version, provider_id: "system.functions" }, enabled: true,
+    scene_version: 1, project_id: projectId, function: { capability_id: `functions.published.${key}`, version, provider_id: "system.functions" }, enabled: true,
     title: "首页下一步", href: `/projects/${encodeURIComponent(projectId)}/` });
   const binding = (): ActionSceneBinding | null => read(service => service.actionSceneBinding(HOME_DOCK_SCENE_ID, projectId));
   const resolve = async (subject: HomeSubject, caller: ActionCallContext): Promise<HomeSubjectContext> => {
@@ -198,7 +198,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     return judgment;
   };
   const handler: ActionSceneHandlerBinding = {
-    scene_id: HOME_DOCK_SCENE_ID, version: /* @version scene.home.dock */ 1, bindings: () => { const value = binding(); return value ? [value] : []; },
+    scene_id: HOME_DOCK_SCENE_ID, version: 1, bindings: () => { const value = binding(); return value ? [value] : []; },
     targets: () => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: "首页下一步",
       href: `/projects/${encodeURIComponent(projectId)}/`, revision: value?.revision ?? null }]; },
     bind: (caller, value, options) => {

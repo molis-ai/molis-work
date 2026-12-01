@@ -153,8 +153,8 @@ export type KitEntry = KitReportedEntry & {
   in_packs?: KitPackId[];
 };
 
-export const KIT_REPORT_INPUT_TYPE = /* @version type.molis.kit-report.input "molis.kit-report.input.v{version}" */ "molis.kit-report.input.v1";
-export const KIT_REPORT_OUTPUT_TYPE = /* @version type.molis.kit-report.output "molis.kit-report.output.v{version}" */ "molis.kit-report.output.v1";
+export const KIT_REPORT_INPUT_TYPE = "molis.kit-report.input.v1";
+export const KIT_REPORT_OUTPUT_TYPE = "molis.kit-report.output.v1";
 /** Closed and empty: a reporter reports everything it owns in the call's scope; filtering by kind is the page's. */
 export type KitReportInput = Record<string, never>;
 /**

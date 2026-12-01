@@ -23,21 +23,21 @@ export interface FeedItemResult { item: FeedItemRecord }
 export interface FeedPromoteResult { item: FeedItemRecord; goal_id: string; created: boolean }
 /** Each command acts on the revision the caller read; a changed item is refused rather than overwritten. */
 export const feedItemActions = {
-  offers: defineSubjectOffersAction("feed.items.offers", /* @version action.feed.items.offers */ 1, ["feed_item"], "Feed 可用动作", ["feed:read"], [
-    { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox", version: /* @version action.feed.items.inbox */ 1 } },
-    { offer_id: "feed.save", title: "保存为资料", action: { capability_id: "feed.items.disposition", version: /* @version action.feed.items.disposition */ 1 } },
-    { offer_id: "feed.promote", title: "转为目标", action: { capability_id: "feed.items.promote", version: /* @version action.feed.items.promote */ 1 } },
-    { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition", version: /* @version action.feed.items.disposition */ 1 } },
-    { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore", version: /* @version action.feed.items.restore */ 1 } },
+  offers: defineSubjectOffersAction("feed.items.offers", 1, ["feed_item"], "Feed 可用动作", ["feed:read"], [
+    { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox", version: 1 } },
+    { offer_id: "feed.save", title: "保存为资料", action: { capability_id: "feed.items.disposition", version: 1 } },
+    { offer_id: "feed.promote", title: "转为目标", action: { capability_id: "feed.items.promote", version: 1 } },
+    { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition", version: 1 } },
+    { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore", version: 1 } },
   ]),
-  read: define<{ item_id: string }, FeedItemResult>("read", /* @version action.feed.items.read */ 1, "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<{ item_id: string; expected_revision: number }, FeedItemResult>("inbox", /* @version action.feed.items.inbox */ 1, "加入 Inbox", "按读取到的版本把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
+  read: define<{ item_id: string }, FeedItemResult>("read", 1, "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  inbox: define<{ item_id: string; expected_revision: number }, FeedItemResult>("inbox", 1, "加入 Inbox", "按读取到的版本把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
     closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
-  disposition: define<{ item_id: string; disposition: "saved" | "archived"; expected_revision: number }, FeedItemResult>("disposition", /* @version action.feed.items.disposition */ 1, "保存或忽略", "按读取到的版本把消息保存为资料（saved）或忽略（archived）",
+  disposition: define<{ item_id: string; disposition: "saved" | "archived"; expected_revision: number }, FeedItemResult>("disposition", 1, "保存或忽略", "按读取到的版本把消息保存为资料（saved）或忽略（archived）",
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] }, expected_revision: revision }, ["item_id", "disposition", "expected_revision"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<{ item_id: string; expected_revision: number }, FeedItemResult>("restore", /* @version action.feed.items.restore */ 1, "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
+  restore: define<{ item_id: string; expected_revision: number }, FeedItemResult>("restore", 1, "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
     closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]), itemResult, ["feed:read", "feed:write"]),
-  promote: define<{ item_id: string; expected_revision: number }, FeedPromoteResult>("promote", /* @version action.feed.items.promote */ 1, "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
+  promote: define<{ item_id: string; expected_revision: number }, FeedPromoteResult>("promote", 1, "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
     closed({ item_id: id, expected_revision: revision }, ["item_id", "expected_revision"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),

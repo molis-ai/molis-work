@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 
 // W2-18-SEND-01: a real draft HTTP request holds Send while the person chooses B and prepares B's next message.
@@ -666,4 +668,72 @@ test("MLN-16: a late receipt for the first send in item A preserves item B's foc
   } finally {
     await barrier.close();
   }
+});
+
+// PWA-130 (specs/proactive-assistant §6「查看或固定某个任务不会暗中改变主对话的输入接收目标」, §12.8): opening a background task's
+// card to read how it stands leaves 「发给：助理」 and the main conversation's draft as they were, and the words sent from the same
+// input are the main conversation's round — the task gets nothing. Only 「打开」 on that card, which enters the task's own
+// conversation, makes the task the receiver. Keeping each draft across switching is the A→B→A case above.
+test("PWA-130: viewing a background task's progress does not change where the main conversation's words go; entering the task's conversation does", { timeout: 120_000 }, async t => {
+  const behavior: IssueModelBehavior = {};
+  const browser = await sendBrowser(t, true, ["pages"], behavior); if (!browser) return;
+  const { projectId } = browser;
+  const post = (body: object) => browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/send`)}, { method: 'POST', headers: molisWorkControlHeaders(),
+    body: JSON.stringify(${JSON.stringify({ ...body, scope: { kind: "project", project_id: projectId } })}) }).then(r => r.json())`);
+  const main = (await post({ text: "你好", request_id: crypto.randomUUID(), main: true })).work.work_id;
+  await waitWork(browser, main, view => view.work.state === "completed");
+  // From here every Assistant call is held, so the task stays under way and stands in the task table.
+  let release!: () => void;
+  behavior.held = new Promise<void>(resolve => { release = resolve; }); t.after(() => release());
+  const TASK = "整理季度预算对比表", task = (await post({ text: TASK, request_id: crypto.randomUUID() })).work.work_id;
+  await waitWork(browser, task, view => view.rounds.at(-1)?.phase === "running");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/` }, browser.sessionId));
+  await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')");
+  await openWork(browser, main);
+  const TO = "document.querySelector('[data-assistant-composer] .mw-composer__to')", FIELD = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
+  const receiver = () => browser.evaluate<{ about: string; current: string; to: string; leave: boolean }>(`({ about: document.querySelector('[data-assistant-head]')?.dataset.about,
+    current: ${CURRENT_WORK}, to: ${TO}.textContent.trim(), leave: Boolean(${TO}.querySelector('[data-tag-remove]')) })`);
+  const before = await receiver();
+  assert.deepEqual({ ...before, to: before.to.includes("助理") }, { about: "main", current: main, to: true, leave: false }, "the main conversation is in front, sending to 助理");
+  const SAID = "PWA-130 主对话的补充：预算按季度拆开";
+  await putInput(browser, SAID);
+
+  // The task's row in the information column opens its card: what it is doing now, and its controls.
+  const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
+  const REACH = `(() => {
+    if (${CARD}?.textContent.includes(${JSON.stringify(TASK)})) return true;
+    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.textContent.includes(${JSON.stringify(TASK)}));
+    const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
+    if (seen) seen.click();
+    else if (list) document.querySelector('[data-work-counts] [data-work-list="' + list.dataset.workListRows + '"]')?.click();
+    return false;
+  })()`;
+  await browser.waitFor(REACH, 20_000);
+  assert.deepEqual(await receiver(), before, "viewing the task changes neither the conversation in front nor 「发给」");
+  assert.equal(await browser.evaluate(`${FIELD}.value`), SAID, "the main conversation's draft stays in the input");
+
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  const sendFromInput = async () => {
+    await browser.click("[data-assistant-composer] [data-composer-send]");
+    const sent = await barrier.next(); await barrier.release(sent);
+    return JSON.parse(sent.request.postData!) as { work_id?: string; main?: boolean };
+  };
+  try {
+    const sent = await sendFromInput();
+    assert.notEqual(sent.work_id, task, "the request does not name the task being viewed");
+    // What the Host kept: the words are the main conversation's newest round, and nothing of them reached the task.
+    const kept = await waitWork(browser, main, view => view.rounds.at(-1)?.text === SAID);
+    assert.equal(kept.rounds.length, 2);
+    assert.doesNotMatch(JSON.stringify(await readWork(browser, task)), /PWA-130 主对话的补充/u, "the viewed task did not receive the main conversation's words");
+
+    // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
+    await browser.waitFor(REACH, 20_000);
+    await browser.click("[data-work-task-float] [data-task-go]");
+    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
+    const TOLD = "PWA-130 给任务的补充：只看第三季度";
+    await putInput(browser, TOLD);
+    assert.equal((await sendFromInput()).work_id, task, "entered explicitly, the task is the receiver");
+    await waitWork(browser, task, view => JSON.stringify(view).includes(TOLD));
+    assert.doesNotMatch(JSON.stringify(await readWork(browser, main)), /PWA-130 给任务的补充/u, "and the main conversation did not take the task's words");
+  } finally { await barrier.close(); }
 });

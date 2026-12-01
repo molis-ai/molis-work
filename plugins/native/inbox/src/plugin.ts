@@ -21,9 +21,9 @@ import { inboxUiContribution } from "./ui.js";
  * the action it is running, so each one is judged by that caller's own authority, never by Inbox's.
  */
 const FEED = {
-  admission: { capability_id: "feed.items.admission", version: /* @version action.feed.items.admission */ 1 }, material: { capability_id: "feed.items.material", version: /* @version action.feed.items.material */ 1 },
-  content: { capability_id: "feed.items.content", version: /* @version action.feed.items.content */ 1 }, briefs: { capability_id: "feed.briefs.read", version: /* @version action.feed.briefs.read */ 1 },
-  admit: { capability_id: "feed.items.admit", version: /* @version action.feed.items.admit */ 1 },
+  admission: { capability_id: "feed.items.admission", version: 1 }, material: { capability_id: "feed.items.material", version: 1 },
+  content: { capability_id: "feed.items.content", version: 1 }, briefs: { capability_id: "feed.briefs.read", version: 1 },
+  admit: { capability_id: "feed.items.admit", version: 1 },
   read: { capability_id: "feed.content.read", version: WORKFLOW_CONTENT_VERSIONS.read }, receive: { capability_id: "feed.content.receive", version: WORKFLOW_CONTENT_VERSIONS.receive },
 } as const satisfies Record<string, ActionReference>;
 

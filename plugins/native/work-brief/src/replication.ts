@@ -22,8 +22,8 @@ const tracking: SyncTrackedTable[] = [{ table: "briefs", key,
   revision: { table: "brief_editor_versions", key: [{ column: "id", rowColumn: "id" }], column: "version", rowColumn: "version" } },
 ...childTables.map(table => ({ table, key, lookup: { table: "briefs", match: [{ column: "id", rowColumn: "brief_id" }] } }))];
 
-export const workBriefSync: PluginSyncDeclaration = { protocol_version: /* @version sync.protocol */ 1, collections: [
-  { id: collection, title: "简报", schema_version: /* @version sync.collection.work-brief.briefs */ 1, requires: [], tracking },
+export const workBriefSync: PluginSyncDeclaration = { protocol_version: 1, collections: [
+  { id: collection, title: "简报", schema_version: 1, requires: [], tracking },
 ] };
 
 type BriefKey = { projectId: string; briefId: string };

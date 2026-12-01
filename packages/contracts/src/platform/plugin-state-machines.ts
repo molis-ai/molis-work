@@ -79,7 +79,7 @@ const ENTRY_SCHEMA = {
 
 export const stateMachineActions = {
   list: {
-    capability_id: "state_machines.list", version: /* @version action.state_machines.list */ 1, operation: "query",
+    capability_id: "state_machines.list", version: 1, operation: "query",
     action: {
       kind: "query", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
       title: "列出已申报的状态机",
@@ -95,7 +95,7 @@ export const stateMachineActions = {
     },
   } as ActionDefinition<{ plugin_id?: string }, StateMachineListResult>,
   get: {
-    capability_id: "state_machines.get", version: /* @version action.state_machines.get */ 1, operation: "query",
+    capability_id: "state_machines.get", version: 1, operation: "query",
     action: {
       kind: "query", scope: "home", audiences: ["user", "agent", "mcp"], permissions: [], subject_kinds: [],
       title: "读取一台状态机的申报",

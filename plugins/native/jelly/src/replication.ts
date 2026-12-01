@@ -32,7 +32,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         const { kind, id } = parse(key), row = local(kind, id);
         if (!row) return null;
         const record = decodeJellyRow(kind, row);
-        return { format: /* @version format.jelly.row */ 1, spaceId: context.spaceId, kind, record };
+        return { format: 1, spaceId: context.spaceId, kind, record };
       },
       apply(key, value) {
         const { kind, id } = parse(key), table = JELLY_TABLES[kind];
@@ -44,7 +44,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
         if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("Jelly 的一条记录超过同步上限，原记录仍保留在本机", "limit");
         if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
         const wire = value as Record<string, unknown>;
-        if (Object.keys(wire).sort().join(",") !== "format,kind,record,spaceId" || wire.format !== /* @version format.jelly.row */ 1 || wire.kind !== kind) invalid();
+        if (Object.keys(wire).sort().join(",") !== "format,kind,record,spaceId" || wire.format !== 1 || wire.kind !== kind) invalid();
         if (wire.spaceId !== context.spaceId) invalid("同步空间不匹配", "scope");
         const record = wire.record as JellyRows[typeof kind];
         const columns = jellyRowColumns(kind);
@@ -62,6 +62,6 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
 };
 
 export const jellySync: PluginSyncDeclaration = {
-  protocol_version: /* @version sync.protocol */ 1,
-  collections: [{ id: "entries", title: "Jelly 日程与随手记", schema_version: /* @version sync.collection.jelly.entries */ 1, requires: [], tracking: jellyTracking }],
+  protocol_version: 1,
+  collections: [{ id: "entries", title: "Jelly 日程与随手记", schema_version: 1, requires: [], tracking: jellyTracking }],
 };

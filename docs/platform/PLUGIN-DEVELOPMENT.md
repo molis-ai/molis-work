@@ -116,7 +116,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample" "$plugin_dev_dir/state
 - **继续**：能从一版成果新建对象的插件，用动作的 `intake.accepts` 声明 `kind: "artifact"` 和具体 `artifact_types`，并兑现动作的业务写入。
 - **导入文件**：继续入口在该 `accepts` 条目的 `file` 中声明可读扩展名和已保存的正文要求。匹配结果决定哪些入口可见，执行时仍需动作授权。
 - **都在本插件里**：这些引用只认本 Manifest 的 `actions`，同时核对种类与 `operation`（预览、比较是查询，固定、继续是命令）；指向别的插件的动作、不存在的动作、种类不对的动作都被拒绝。
-- **成果要有预览**：现行 Manifest 的 `schema_version` 和 `host_api_version` 都是 1。产出成果类型的插件在同一份声明里提供预览动作。只在插件之间交换数据、不需要人留存的，声明成 `process_items`（过程项），不进成果库，也就不要名称和预览。
+- **成果要有预览**：Manifest 不写格式号（`schema_version`、`host_api_version` 已随第 113 批 W1-a 删除）。产出成果类型的插件在同一份声明里提供预览动作。只在插件之间交换数据、不需要人留存的，声明成 `process_items`（过程项），不进成果库，也就不要名称和预览。
 
 `plugin validate` 用 SDK 检查当前清单的类型和预览动作声明。安装时，Runtime 另查整个 Home 内各安装持有的成果类型和链接种类；已停用或卸载但保留数据的安装继续持有名字，其他主人登记相同名字会被拒绝。仓库的内置目录门禁额外检查每个对象种类的固定者和续写覆盖。新插件用自己的插件 ID 命名成果类型，并在保存、消费和预览时引用同一份清单。[安装规则](../../packages/plugin-runtime/src/install-rules.ts) · [内置目录检查](../../tests/artifact-type-gate.test.ts)
 

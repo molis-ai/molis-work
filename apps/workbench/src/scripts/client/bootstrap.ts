@@ -1,7 +1,7 @@
 import { PANE_MESSAGES_SCRIPT } from "./pane-messages.js";
 
 /** Page-local state: a saved directory from another version is not restored, and the page opens at the root. */
-const DESKTOP_NAVIGATION_STATE = /* @version format.workbench.navigation-state */ 1;
+const DESKTOP_NAVIGATION_STATE = 1;
 
 /**
  * AP3 Workbench client segment: bootstrap.

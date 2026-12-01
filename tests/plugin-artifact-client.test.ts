@@ -26,7 +26,7 @@ function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = `com.example.${name}`;
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    schema_version: 1, host_api_version: 1, plugin_id: pluginId, version: "1.0.0", name, kind: "app",
+    plugin_id: pluginId, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "fixture", signature: "artifact-author" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [

@@ -23,7 +23,7 @@ export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDec
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
 /** A renderer contract requirement, not a callable business capability. */
-export const PLUGIN_PRESENTATION_CAPABILITY = { capability_id: "ui.plugin-presentation", version: /* @version action.ui.plugin-presentation */ 1 } as const;
+export const PLUGIN_PRESENTATION_CAPABILITY = { capability_id: "ui.plugin-presentation", version: 1 } as const;
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
@@ -191,9 +191,9 @@ export interface UiPageFiles<Element = unknown> {
 }
 
 export const platformUiContract = {
-  contractId: /* @version contract.io.molis.work.platform.ui "io.molis.work.platform.ui.v{version}" */ "io.molis.work.platform.ui.v1",
+  contractId: "io.molis.work.platform.ui.v1",
   kind: "platform",
-  schemaVersion: /* @version contract.io.molis.work.platform.ui */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "docs/platform/UI-PLATFORM.md",
 } as const satisfies ContractDescriptor;

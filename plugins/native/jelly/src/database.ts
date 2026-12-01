@@ -6,7 +6,7 @@ import { OVERVIEW_TABLE_SQL, type PartitionPluginDatabaseDeclaration } from "@mo
  * and time zone are plain columns. Each partition it is enabled in keeps its own copy (`<partition>/libraries/jelly.db`, specs/unified-partition-plugins
  * §4.2, batch 108), with the platform's overview table beside it (`overview.ts`); deleting a project takes the whole file.
  */
-export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "jelly", version: /* @version database.jelly_database */ 1, read_permission: "jelly:read", write_permission: "jelly:write", schema: `
+export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { store_name: "jelly", version: 1, read_permission: "jelly:read", write_permission: "jelly:write", schema: `
   CREATE TABLE jelly_categories (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, sort_index INTEGER NOT NULL, revision INTEGER NOT NULL);
   CREATE TABLE jelly_items (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT NOT NULL, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,

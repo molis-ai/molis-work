@@ -76,7 +76,7 @@ const SCHEDULE_MISSED_RUNS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SCHEDULE_M
  */
 export const SCHEDULE_PROJECT_DATABASE: PluginDatabaseDeclaration = {
   store_name: "schedule",
-  version: /* @version database.schedule_project_database */ 1,
+  version: 1,
   upgrades: [],
   schema: [SCHEDULE_TASKS_SCHEMA_SQL, SCHEDULE_REMINDERS_SCHEMA_SQL, SCHEDULED_OPERATIONS_SCHEMA_SQL, SCHEDULE_MISSED_RUNS_SCHEMA_SQL].join("\n"),
   read_permission: "storage:private",

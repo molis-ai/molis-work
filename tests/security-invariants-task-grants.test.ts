@@ -48,7 +48,7 @@ const role = (role_id: string, fields: object) => ({ role_id, version: 1, prompt
 function taskReader() {
   const contexts: PluginStartContext[] = [];
   const handled: Array<{ capability_id: string; actor_id: string; audit_actor_id: string | undefined }> = [];
-  const definition: PluginDefinition = { manifest: { schema_version: 1, host_api_version: 1, plugin_id: READER, version: "1.0.0", name: "Task reader", kind: "app",
+  const definition: PluginDefinition = { manifest: { plugin_id: READER, version: "1.0.0", name: "Task reader", kind: "app",
     publisher: { publisher_id: "example", signature: "taskreader" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     // `projects:settings` is held so that a plugin's set is refused for its audience, not for a permission it lacks.
     permissions: [{ permission: "agent:run", reason: "Run its background tasks" },
@@ -84,7 +84,7 @@ const changesChange: ActionDefinition = { ...shelfChange, capability_id: "taskch
 
 /** A plugin with a Manifest and no read groups, offering these actions as declared; each answers `{}`. */
 function plainPlugin(plugin_id: string, name: string, actions: readonly ActionDefinition[]): PluginDefinition {
-  return { manifest: { schema_version: 1, host_api_version: 1, plugin_id, version: "1.0.0", name, kind: "app",
+  return { manifest: { plugin_id, version: "1.0.0", name, kind: "app",
     publisher: { publisher_id: "example", signature: name.toLowerCase() }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...actions] },
     async start() { return { kind: "app", actions: actions.map(action => ({ ...action, handle: () => ({}) })) }; } };

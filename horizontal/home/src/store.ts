@@ -32,7 +32,7 @@ import { openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline 
 
 /** Current baseline schema for `home-pages/home-pages.db` (v1). */
 export const HOME_PAGES_BASELINE: SqliteBaseline = {
-  version: /* @version database.home_pages_baseline */ 1,
+  version: 1,
   schema: `
 CREATE TABLE home_selections (
   project_id TEXT NOT NULL PRIMARY KEY,

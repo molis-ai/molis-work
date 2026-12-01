@@ -11,9 +11,9 @@ const ownerId = "system.project-runtime";
 
 export const runtimeSettingsActions = defineSettingsActions({
   scope: "project",
-  read: { capability_id: "projects.settings.read", version: /* @version action.projects.settings.read */ 1,
+  read: { capability_id: "projects.settings.read", version: 1,
     title: "读取项目设置", description: "读取项目运行时、来源和修改版本", permissions: [] },
-  write: { capability_id: "projects.settings.write", version: /* @version action.projects.settings.write */ 1,
+  write: { capability_id: "projects.settings.write", version: 1,
     title: "修改项目设置", description: "根据已查看的版本选择或恢复项目运行时", permissions: ["projects:settings"] },
 });
 export const projectRuntimeDeclaration: SettingsDeclaration = {

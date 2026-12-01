@@ -49,9 +49,9 @@ export type GitFileMode = "100644" | "100755";
  */
 
 export const workspaceArtifactsContract = {
-  contractId: /* @version contract.io.molis.work.modules.workspace-artifacts "io.molis.work.modules.workspace-artifacts.v{version}" */ "io.molis.work.modules.workspace-artifacts.v1",
+  contractId: "io.molis.work.modules.workspace-artifacts.v1",
   kind: "module",
-  schemaVersion: /* @version contract.io.molis.work.modules.workspace-artifacts */ 1,
+  schemaVersion: 1,
   maturity: "partial",
   ssot: "docs/SSOT-MATRIX.md",
 } as const satisfies ContractDescriptor;
@@ -79,8 +79,8 @@ function requiredText(value: unknown, field: string, maxLength: number): string 
  * Workspace reference
  * ------------------------------------------------------------------ */
 
-export const WORKSPACE_REF_TYPE = /* @version type.workspace.ref "workspace.ref.v{version}" */ "workspace.ref.v1";
-export const WORKSPACE_REF_SCHEMA_VERSION = /* @version type.workspace.ref */ 1;
+export const WORKSPACE_REF_TYPE = "workspace.ref.v1";
+export const WORKSPACE_REF_SCHEMA_VERSION = 1;
 
 export const WORKSPACE_NAME_MAX_LENGTH = 256;
 export const WORKSPACE_HANDLE_MAX_LENGTH = 128;
@@ -240,8 +240,8 @@ export function samePath(left: readonly string[], right: readonly string[]): boo
  * File snapshots and selections
  * ------------------------------------------------------------------ */
 
-export const FILE_SNAPSHOT_TYPE = /* @version type.files.snapshot "files.snapshot.v{version}" */ "files.snapshot.v1";
-export const FILE_SNAPSHOT_SCHEMA_VERSION = /* @version type.files.snapshot */ 1;
+export const FILE_SNAPSHOT_TYPE = "files.snapshot.v1";
+export const FILE_SNAPSHOT_SCHEMA_VERSION = 1;
 
 /** Above this, a snapshot is a reference rather than an inline payload. */
 export const FILE_SNAPSHOT_MAX_INLINE_BYTES = 1_048_576;
@@ -288,8 +288,8 @@ export function fileSnapshotFitsInline(content: FileSnapshot): boolean {
   return fileSnapshotInlineBytes(content) <= FILE_SNAPSHOT_MAX_INLINE_BYTES;
 }
 
-export const FILE_TEXT_SELECTION_TYPE = /* @version type.files.text-selection "files.text-selection.v{version}" */ "files.text-selection.v1";
-export const FILE_TEXT_SELECTION_SCHEMA_VERSION = /* @version type.files.text-selection */ 1;
+export const FILE_TEXT_SELECTION_TYPE = "files.text-selection.v1";
+export const FILE_TEXT_SELECTION_SCHEMA_VERSION = 1;
 
 export interface FileTextSelection extends FileSnapshot {
   /** UTF-16 code unit offsets into the file, half-open. */
@@ -338,8 +338,8 @@ export function selectionCitationLabel(selection: FileTextSelection): string {
  * File collection
  * ------------------------------------------------------------------ */
 
-export const FILES_COLLECTION_TYPE = /* @version type.files.collection "files.collection.v{version}" */ "files.collection.v1";
-export const FILES_COLLECTION_SCHEMA_VERSION = /* @version type.files.collection */ 1;
+export const FILES_COLLECTION_TYPE = "files.collection.v1";
+export const FILES_COLLECTION_SCHEMA_VERSION = 1;
 
 export interface FilesCollectionAccess {
   /** Opaque Host handle for the workspace root. Never a path. */
@@ -402,8 +402,8 @@ export function parseFilesCollection(content: unknown): FilesCollection {
  * Change sets
  * ------------------------------------------------------------------ */
 
-export const DIFF_CHANGESET_TYPE = /* @version type.diff.changeset "diff.changeset.v{version}" */ "diff.changeset.v1";
-export const DIFF_CHANGESET_SCHEMA_VERSION = /* @version type.diff.changeset */ 1;
+export const DIFF_CHANGESET_TYPE = "diff.changeset.v1";
+export const DIFF_CHANGESET_SCHEMA_VERSION = 1;
 
 export type ChangeSetSource =
   | { kind: "run"; run_id: string }
@@ -495,7 +495,7 @@ function parseChangeSetSource(value: unknown): ChangeSetSource {
  * A Run's change set
  * ------------------------------------------------------------------ */
 
-export const CODING_CHANGESET_TYPE = /* @version type.coding.changeset "coding.changeset.v{version}" */ "coding.changeset.v1";
+export const CODING_CHANGESET_TYPE = "coding.changeset.v1";
 
 /**
  * Which facts a Run's change set describes: what this run proposed, frozen.
@@ -582,7 +582,7 @@ const workspaceRead = (title: string, description: string, input: Record<string,
   input_schema: { type: "object", properties: input, required }, output_schema: { type: "object" },
 });
 export const workspaceReadActions = {
-  file: { capability_id: "projects.workspace.files.read", version: /* @version action.projects.workspace.files.read */ 1, operation: "query",
+  file: { capability_id: "projects.workspace.files.read", version: 1, operation: "query",
     action: /* @__PURE__ */ workspaceRead("读取项目目录文件", "按路径列出当前项目已关联工作目录中的条目，或读取一个文本文件；只读，路径相对于工作目录。kind 为 bytes（整份文件，供图片、PDF 预览）时，只有宿主运行的、在 Manifest 的 capabilities.consumes 里列出本动作并持有 workspace:read 的插件能用；其他调用方（用户、内置 Agent、工作流、MCP 客户端、生成的沙箱插件）用 bytes 会被拒绝（actions.forbidden），请读目录或文本",
       { workspace_id: { type: "string", minLength: 1, title: "工作目录" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "路径" },
         kind: { enum: ["directory", "text", "bytes"], title: "读取目录、文本，或整份文件（bytes，仅限宿主运行的插件）" } }, ["workspace_id", "path", "kind"]),

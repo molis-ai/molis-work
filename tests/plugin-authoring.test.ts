@@ -10,7 +10,6 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 function manifest() {
   return {
-    schema_version: 1, host_api_version: 1,
     plugin_id: "com.example.notes", version: "1.0.0", name: "Notes", kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
@@ -23,12 +22,9 @@ function manifest() {
   };
 }
 
-test("public Manifest parser preserves author declarations and rejects unsupported Host API before use", () => {
+test("public Manifest parser preserves author declarations", () => {
   const input = manifest();
   assert.deepEqual(parsePluginManifest(input), input);
-  assert.throws(() => parsePluginManifest({ ...input, host_api_version: 2 }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.manifest_version_invalid"
-      && error.message === "Plugin Manifest 版本不受支持");
 });
 
 test("Manifest upgrade declarations use exact older source versions with one disposition each", () => {
@@ -90,10 +86,10 @@ test("SMP-12 real Plugin CLI validates in a clean directory without executing en
       state_machine_notes: ["此 Manifest 未声明状态机；有状态的插件可填写 state_machines。"] });
     assert.equal(readFileSync(manifestPath, "utf8"), bytes);
     assert.equal(existsSync(join(directory, "executed")), false);
-    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), host_api_version: 2 }));
+    writeFileSync(manifestPath, JSON.stringify({ ...manifest(), version: "1.0" }));
     const incompatible = invoke("validate", manifestPath);
     assert.equal(incompatible.status, 1);
-    assert.equal(JSON.parse(incompatible.stderr).code, "plugin.manifest_version_invalid");
+    assert.equal(JSON.parse(incompatible.stderr).code, "plugin.manifest_invalid");
     assert.equal(incompatible.stdout, "");
     writeFileSync(manifestPath, "{invalid");
     assert.equal(invoke("validate", manifestPath).status, 1);

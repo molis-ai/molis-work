@@ -13,8 +13,8 @@ import { OPEN_TARGET_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, type OpenTarget } from ".
  * partitions and without opening one (specs/unified-partition-plugins §6.1, V17). The page knows no provider: what a row is, whom it
  * serves, where it opens and how it is stopped all come from the row.
  */
-export const BACKGROUND_TASKS_INPUT_TYPE = /* @version type.molis.background-tasks.query "molis.background-tasks.query.v{version}" */ "molis.background-tasks.query.v1";
-export const BACKGROUND_TASKS_OUTPUT_TYPE = /* @version type.molis.background-tasks.collection "molis.background-tasks.collection.v{version}" */ "molis.background-tasks.collection.v1";
+export const BACKGROUND_TASKS_INPUT_TYPE = "molis.background-tasks.query.v1";
+export const BACKGROUND_TASKS_OUTPUT_TYPE = "molis.background-tasks.collection.v1";
 
 /** A sentence in the provider's own words, whole: the page shows it as written. */
 export interface BackgroundTaskPhrase { text: string }

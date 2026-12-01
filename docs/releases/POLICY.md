@@ -20,7 +20,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 产品只有一个版本，写在根 `package.json` 的 `version`。带它的另外四处是 `apps/desktop/src-tauri/` 的 `tauri.conf.json`、`Cargo.toml` 与 `Cargo.lock` 里的 `molis-work-desktop`，以及宿主代码里唯一的 `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`；发版 PR 同时改这五处，`node scripts/verify-release-versions.mjs` 核对它们一致、工作区包都是私有 `0.0.0`、当前版本有发布说明和 CHANGELOG 小节（CI 与 `release-macos.yml` 都跑，后者另核对 tag）。
 
-动作、提示词、角色、方法、库与文件格式的版本号写在用它的地方，不再有中央版本表、生成步骤或「是否绕过版本表」的检查（`tooling/versions.json`、`scripts/generate-versions.mjs`、`scripts/gates/version-declarations.mjs`、`scripts/gates/initial-versions.mjs` 随第 113 批 `113-2` G1 退役，决定 70）。代码里残留的 `/* @version <key> */` 注释只是说明、不再被任何脚本读取，随 `113` 波 1 机械清理删除；插件、Skill、Character 与动作的版本号本身随 `113-5`/`113-6` 取消。
+动作、提示词、角色、方法、库与文件格式的版本号写在用它的地方，不再有中央版本表、生成步骤或「是否绕过版本表」的检查（`tooling/versions.json`、`scripts/generate-versions.mjs`、`scripts/gates/version-declarations.mjs`、`scripts/gates/initial-versions.mjs` 随第 113 批 `113-2` G1 退役，决定 70）。代码里的 `/* @version <key> */` 注释、Manifest 的 `schema_version`/`host_api_version` 与插件包格式号已在 `113` 波 1 机械窗口 W1-a 删除；插件、Skill、Character 与动作的版本号本身随 `113-5`/`113-6` 取消。
 
 **信封前缀。** 信封前缀解封时按整串比较，升版本后旧密文打不开，所以要连同读取旧前缀一起设计。
 

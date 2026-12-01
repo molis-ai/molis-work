@@ -10,8 +10,8 @@ import { STATE_RING_FAMILIES, type StateRingState } from "./ui-state-rings.js";
  * reports; the Host finds the registrants by the types, and the work line, the project home, the brief and the assistant's
  * material scan read the same answers. There is no other list of registrants.
  */
-export const WORK_EVENTS_INPUT_TYPE = /* @version type.molis.work-events.window "molis.work-events.window.v{version}" */ "molis.work-events.window.v1";
-export const WORK_EVENTS_OUTPUT_TYPE = /* @version type.molis.work-events.collection "molis.work-events.collection.v{version}" */ "molis.work-events.collection.v1";
+export const WORK_EVENTS_INPUT_TYPE = "molis.work-events.window.v1";
+export const WORK_EVENTS_OUTPUT_TYPE = "molis.work-events.collection.v1";
 export interface WorkEventWindow { from: string; to: string; now: string }
 /** Where a person opens a thing on the workbench: an item or a group on a surface, or the surface itself (`id` is null). */
 export interface OpenTarget { kind: "item" | "group" | "surface"; surface: string; id: string | null; title: string; label: string }

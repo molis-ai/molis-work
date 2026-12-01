@@ -2,8 +2,8 @@ import { inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { ActionDefinition, ActionReference } from "./actions.js";
 import type { SurfacePlace } from "../services/contextual.js";
-export const SUBJECT_OFFERS_INPUT_TYPE = /* @version type.molis.subject-offers.input "molis.subject-offers.input.v{version}" */ "molis.subject-offers.input.v1";
-export const SUBJECT_OFFERS_OUTPUT_TYPE = /* @version type.molis.subject-offers.output "molis.subject-offers.output.v{version}" */ "molis.subject-offers.output.v1";
+export const SUBJECT_OFFERS_INPUT_TYPE = "molis.subject-offers.input.v1";
+export const SUBJECT_OFFERS_OUTPUT_TYPE = "molis.subject-offers.output.v1";
 export interface SubjectOffersInput { subject: ActionSubject; request_id: string }
 export interface SubjectActionOffer { offer_id: string; title: string; action: ActionReference; input: unknown }
 /** A rule may select this declared offer; only the original query prepares its current business input. */

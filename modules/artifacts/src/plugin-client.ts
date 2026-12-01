@@ -95,6 +95,6 @@ function sdkArtifactActions(installId: string) {
     }, version);
     return { ...definition, provider_id: providerId };
   };
-  return { providerId, read: define("read", /* @version action-family.sdk.artifacts.read */ 1), head: define("head", /* @version action-family.sdk.artifacts.head */ 1), own: define("own", /* @version action-family.sdk.artifacts.own */ 1), publish: define("publish", /* @version action-family.sdk.artifacts.publish */ 1), recordItem: define("record", /* @version action-family.sdk.artifacts.record */ 1),
-    processHead: define("process-head", /* @version action-family.sdk.artifacts.process-head */ 1), processOwn: define("process-own", /* @version action-family.sdk.artifacts.process-own */ 1), list: define("list", /* @version action-family.sdk.artifacts.list */ 1) };
+  return { providerId, read: define("read", 1), head: define("head", 1), own: define("own", 1), publish: define("publish", 1), recordItem: define("record", 1),
+    processHead: define("process-head", 1), processOwn: define("process-own", 1), list: define("list", 1) };
 }

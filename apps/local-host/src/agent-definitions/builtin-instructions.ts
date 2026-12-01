@@ -20,7 +20,8 @@ export const BUILTIN_INSTRUCTIONS: readonly InstructionPrompt[] = [
  * owner their runs resolve under. Registered so the person can see and edit them like every other prompt.
  */
 export const BUILTIN_INLINE_AGENT_PROMPTS: ReadonlyArray<{ owner_id: string; prompt: AgentPromptRegistration }> = [
-  // How a round uses the task board: the Agent Host adds it to every round on a board itself; shown here, not edited (protected).
+  // How a round uses the task board: the Agent Host adds it to every round on a board itself. Registered here and protected (not
+  // edited); whether protected prompts are shown in settings is decided once for all of them (U line).
   { owner_id: TASKBOARD_PROMPT_OWNER, prompt: TASKBOARD_PROMPT },
   // Plugin Builder's designer and code Agents run these, outside the Agent Host; its workflow asks for them by name.
   ...(Object.keys(BUILDER_PROMPTS) as BuilderPromptName[]).map(name => ({ owner_id: BUILDER_PLUGIN_ID, prompt: { prompt_id: `builder-${name}`, version: builderPromptVersion(name),

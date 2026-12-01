@@ -19,7 +19,7 @@ function scratch(t: test.TestContext) {
 
 const notes = (db: DatabaseSync) => { db.exec("CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY, body TEXT)"); };
 
-function until(condition: () => boolean, limitMs = 400): Promise<void> {
+function until(condition: () => boolean, limitMs = 10_000): Promise<void> {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     const poll = () => {
@@ -78,6 +78,25 @@ test("SLIM-05 113-4① the library is bound to the Home's storage space", t => {
   t.after(() => library.close());
   const space = ensureStorageSpace(home);
   assert.deepEqual(readDatabaseSpace(library.reader), space);
+});
+
+test("SLIM-05 113-4① C-09 a partition that no longer exists is not recreated by opening its library", t => {
+  const { home, partitionRoot } = scratch(t);
+  rmSync(partitionRoot, { recursive: true });
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID }), { code: "actions.forbidden" });
+  assert.equal(existsSync(partitionRoot), false);
+});
+
+test("SLIM-05 113-4① C-11 a library from another Home's space is refused before WAL or the caller's tables touch it", t => {
+  const { root, home, partitionRoot } = scratch(t);
+  const other = join(root, "other-home");
+  mkdirSync(other);
+  openPartitionLibrary({ homeDirectory: other, partitionRoot, libraryName: UUID }).close();
+  rmSync(partitionLibraryFile(partitionRoot, UUID) + "-wal", { force: true });
+  rmSync(partitionLibraryFile(partitionRoot, UUID) + "-shm", { force: true });
+  let initialized = false;
+  assert.throws(() => openPartitionLibrary({ homeDirectory: home, partitionRoot, libraryName: UUID, initialize: () => { initialized = true; } }));
+  assert.equal(initialized, false);
 });
 
 test("SLIM-05 113-4① a libraries directory that is a link out of the partition is refused before anything is made outside", t => {

@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -59,6 +59,10 @@ function assertNotLink(file: string): void {
 export function openPartitionLibrary(input: PartitionLibraryOpenInput): PartitionLibrary {
   const file = partitionLibraryFile(input.partitionRoot, input.libraryName);
   const directory = join(input.partitionRoot, "libraries");
+  // The partition must already exist: a removed or revoked partition is never recreated by opening one of its libraries (C-09).
+  if (!statSync(input.partitionRoot, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
+  }
   assertInsidePartition(input.partitionRoot, directory);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   assertInsidePartition(input.partitionRoot, file);
@@ -67,18 +71,21 @@ export function openPartitionLibrary(input: PartitionLibraryOpenInput): Partitio
   let reader: DatabaseSync | undefined;
   try {
     (writer as DatabaseSync & { enableDefensive?: (active: boolean) => void }).enableDefensive?.(true);
-    writer.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;`);
-    input.initialize?.(writer);
+    writer.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}; PRAGMA foreign_keys = ON;`);
+    // Bound before anything else is written: a file from another Home's space is refused before WAL or the caller's tables touch it.
     bindDatabaseSpace(writer, ensureStorageSpace(input.homeDirectory));
-    try {
-      chmodSync(file, 0o600);
-    } catch { /* Mode is best-effort on this volume. */ }
+    writer.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
+    input.initialize?.(writer);
     reader = new DatabaseSync(file, { readOnly: true });
     reader.exec(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS};`);
   } catch (error) {
     try { reader?.close(); } catch { /* Already failing. */ }
     writer.close();
     throw error;
+  } finally {
+    for (const suffix of ["", "-wal", "-shm"]) {
+      try { chmodSync(file + suffix, 0o600); } catch { /* Absent, or mode is best-effort on this volume. */ }
+    }
   }
   const opened = reader;
   let closed = false;
@@ -131,6 +138,8 @@ interface Entry<C> {
  */
 export function createLibraryPool<K extends string, C extends { close(): void }>(options: LibraryPoolOptions<K, C>): LibraryPool<K, C> {
   const entries = new Map<K, Entry<C>>();
+  // Node timers hold a signed 32-bit delay; a larger or non-finite value would fire at once, so it is clamped (a physical limit, not a policy).
+  const idleMs = Number.isFinite(options.idleMs) ? Math.min(Math.max(0, options.idleMs), 2_147_483_647) : 2_147_483_647;
 
   const closeEntry = (key: K, entry: Entry<C>): void => {
     if (entries.get(key) === entry) entries.delete(key);
@@ -148,7 +157,7 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
     const timer = setTimeout(() => {
       entry.timer = undefined;
       if (entry.leases === 0 && entries.get(key) === entry) closeEntry(key, entry);
-    }, Math.max(0, options.idleMs));
+    }, idleMs);
     timer.unref();
     entry.timer = timer;
   };
@@ -188,9 +197,9 @@ export function createLibraryPool<K extends string, C extends { close(): void }>
         lease.release();
         throw error;
       }
-      if (result instanceof Promise) {
+      if (typeof (result as { then?: unknown } | null)?.then === "function") {
         const settle = () => lease.release();
-        result.then(settle, settle);
+        (result as PromiseLike<unknown>).then(settle, settle);
       } else {
         lease.release();
       }

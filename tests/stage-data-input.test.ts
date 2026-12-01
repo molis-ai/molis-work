@@ -102,9 +102,9 @@ test("RAC-2681 a declared parameter over the limit is refused with the route's r
 });
 
 test("RAC-2681 each plugin's declarations are matched by one matcher; the first plugin whose route fits answers", () => {
-  const manifests = [{ plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", ui: { contributions: [], page_routes: [{ route_id: "a", path: "/a/:id" }] } },
-    { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", ui: { contributions: [], page_routes: [{ route_id: "b", path: "/b/:id" }] } },
-    { plugin_id: "bde697e5-322f-46ad-976b-f0b6b482ad3a", ui: { contributions: [] } }];
+  const manifests = [{ plugin_uuid: "da9ed3d0-5705-43d6-9da9-23e0def9df67", ui: { contributions: [], page_routes: [{ route_id: "a", path: "/a/:id" }] } },
+    { plugin_uuid: "d7db6376-de4c-4f13-893b-2177927d04d7", ui: { contributions: [], page_routes: [{ route_id: "b", path: "/b/:id" }] } },
+    { plugin_uuid: "bde697e5-322f-46ad-976b-f0b6b482ad3a", ui: { contributions: [] } }];
   const ask = (path: string) => matchDeclaredPageRoute(manifests, path, new URLSearchParams());
   assert.deepEqual(ask("/b/7"), { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", route_id: "b", kind: "page", params: { id: "7" } });
   assert.deepEqual(ask("/a/1"), { plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", route_id: "a", kind: "page", params: { id: "1" } });

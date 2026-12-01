@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
@@ -122,7 +123,7 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
 
 test('RAC-541 W5-02-REG-08 a client gets the clients its registration names in clientUses, mounted as the plugin they belong to', () => {
   const entry = futurePlugin(), at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: 'io.molis.work.' + id }, workbench: { order, contributions: [], ...workbench } });
+    ({ ...entry, project_plugin_id: id, catalog_order: order, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id) }, workbench: { order, contributions: [], ...workbench } });
   const user = at('user', 1, { clientFactory: 'host => host.clients.lent({ root: "r" })', clientUses: ['lent'] });
   const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' });
   const packs = pluginWorkbenchPacks([lent, user]);

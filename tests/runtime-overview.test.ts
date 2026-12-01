@@ -33,7 +33,7 @@ const homeOverview = defineRunsOverviewAction("assistant.runs.overview", 1, "助
 const homeDecision = defineRunDecisionAction("assistant.runs.decide", 1, "助理", [], "home");
 const run = (id: string, due: string, needs: Array<"network" | "model"> = [], project: string | null = null) =>
   ({ run_id: id, title: id, due_at: due, project_id: project, open: null, needs });
-const MANIFESTS = new Map([["schedule", { plugin_id: "schedule", name: "定时任务" }], ["feed", { plugin_id: "feed", name: "Feed 来源" }]]);
+const MANIFESTS = new Map([["schedule", { plugin_uuid: "schedule", name: "定时任务" }], ["feed", { plugin_uuid: "feed", name: "Feed 来源" }]]);
 /** One `scheduled_run` row as the overview index hands it over. */
 const row = (partition: string, plugin: string, id: string, due: string, more: { missed_at?: string; needs?: string[]; open?: { surface: string; id: string } } = {}): OverviewIndexRow =>
   ({ partition_id: partition, install_id: `install-${plugin}`, plugin_id: plugin, kind: "scheduled_run", row_id: id,

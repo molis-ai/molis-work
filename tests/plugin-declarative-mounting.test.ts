@@ -110,10 +110,13 @@ const codingManifest = manifestFor({
   ],
 });
 
+/** The registry reads a directory entry: the plugin's identity under the platform's `plugin_id`, beside its Manifest's views. */
+const registryEntry = (manifest: PluginManifest) => ({ ...manifest, plugin_id: manifest.plugin_uuid });
+
 test("the shell's regions are derived from Manifests, in declared order", () => {
   const registry = new UiViewRegistry([
-    { manifest: codingManifest, enabled: true },
-    { manifest: goalsManifest, enabled: true },
+    { manifest: registryEntry(codingManifest), enabled: true },
+    { manifest: registryEntry(goalsManifest), enabled: true },
   ]);
 
   assert.deepEqual(
@@ -122,15 +125,16 @@ test("the shell's regions are derived from Manifests, in declared order", () => 
   );
   assert.deepEqual(
     registry.slot("stage").map((entry) => entry.contribution_id),
-    [`${CODING}.session`, `${GOALS}.board`],
+    // The two stage views declare the same order, so the plugin id breaks the tie (whichever UUID sorts first).
+    [`${CODING}.session`, `${GOALS}.board`].sort((left, right) => left.localeCompare(right)),
   );
   assert.deepEqual(registry.slot("settings").map((entry) => entry.plugin_id), [CODING]);
 });
 
 test("a disabled Plugin contributes nothing to the shell", () => {
   const registry = new UiViewRegistry([
-    { manifest: goalsManifest, enabled: true },
-    { manifest: codingManifest, enabled: false },
+    { manifest: registryEntry(goalsManifest), enabled: true },
+    { manifest: registryEntry(codingManifest), enabled: false },
   ]);
   assert.deepEqual(registry.slot("navigator").map((entry) => entry.plugin_id), [GOALS]);
   assert.deepEqual(registry.slot("settings"), []);

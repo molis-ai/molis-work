@@ -82,7 +82,7 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_id, contextSurface: "example" }] as const;
+  const tabs = [{ key: "example/notes", title: "随手记", icon: "note", src: "/projects/p1/side/example/notes", contextOwner: manifest.plugin_uuid, contextSurface: "example" }] as const;
   // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
     strip: renderSideStrip(primitives, tabs, { tasks: true }),

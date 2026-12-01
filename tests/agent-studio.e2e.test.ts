@@ -306,6 +306,7 @@ test('FSS-74 studio: a request becomes a working, published plugin that the pers
   } });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const origin = 'http://127.0.0.1:' + (server.address() as { port: number }).port;
+  let failed = false;
   try {
     const outer = await browser.page(), page = await framedStudioPage(t, browser, outer), gatewayOrigin = 'http://127.0.0.1:' + (gateway.address() as { port: number }).port;
     // The install sheet is the workbench's, in the outer document: read there, and pressed as a person presses (a real, trusted press).
@@ -580,16 +581,22 @@ test('FSS-74 studio: a request becomes a working, published plugin that the pers
     }});
 
   } catch (error) {
+    failed = true;
     const state = await (await fetch(origin + '/api/plugin-builder/studio/state')).json() as { builds: any[] };
     t.diagnostic(JSON.stringify(state.builds.map(b => ({phase:b.phase,error:b.error,steps:b.steps.slice(-3),browser:b.browserResult}))));
 
     throw error;
   } finally {
-    releaseModel();
-    await stopGateway();
-    await releaseAgentStudio(store, projectId); await releaseInstalledPlugins(store, projectId);
-    server.closeAllConnections();
-    await new Promise<void>(resolve => server.close(() => resolve())); store.close();
+    // Every step runs even when one before it throws, so the store and the server always close and the run can exit. A failed
+    // test keeps its own error; a closing error is reported after all the steps, as the test's error only when nothing else failed.
+    const closing: unknown[] = [];
+    const step = async (close: () => unknown) => { try { await close(); } catch (error) { closing.push(error); } };
+    await step(releaseModel); await step(stopGateway);
+    await step(() => releaseAgentStudio(store, projectId)); await step(() => releaseInstalledPlugins(store, projectId));
+    await step(() => server.closeAllConnections());
+    await step(() => new Promise<void>(resolve => server.close(() => resolve()))); await step(() => store.close());
+    for (const error of closing) t.diagnostic('closing: ' + String((error as Error)?.stack ?? error));
+    if (closing.length && !failed) throw closing[0];
   }
 });
 

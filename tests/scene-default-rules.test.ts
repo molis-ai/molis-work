@@ -101,7 +101,7 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   const runtime = new PluginRuntime(repository, undefined, { hostIds: ISOLATED_HOST_IDS, reservedRuleKeys: () => new Set(reserved) });
   const base = ownerFilesProbe("reservedkeys", "project").withoutFiles();
   // A pinned install is only a pinned one when the Manifest's signature is its key (S-75.1); the reserved key is then what refuses it.
-  const declaring = (key: string, suffix = "", signature = `${base.manifest.publisher.signature}${suffix}`): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: `${base.manifest.plugin_uuid}${suffix}`,
+  const declaring = (key: string, suffix = "", signature = `${base.manifest.publisher.signature}${suffix}`): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: suffix ? testPluginUuid(`${base.manifest.plugin_uuid}${suffix}`) : base.manifest.plugin_uuid,
     publisher: { ...base.manifest.publisher, signature },
     permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Scene fixture" }))], action_scenes: [scene("reservedkeys.pick", rule(key))] } });
   for (const trust of [{ level: "unsigned" }, { level: "pinned", publisher_key_id: `ed25519:sha256:${"a".repeat(64)}` }] as const) {

@@ -70,7 +70,7 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
 
 test("UPP-15 S-person-settings-private the SDK refuses a secret, a connection or a path marked portable; the table refuses it too", async () => {
   // Read the way a Manifest file is read, so a key marked portable against the contract reaches the checks.
-  const manifest = (keys: readonly object[]): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_id: PLUGIN, person_settings: { keys } }));
+  const manifest = (keys: readonly object[]): PartitionDeclarationFields => JSON.parse(JSON.stringify({ plugin_uuid: PLUGIN, person_settings: { keys } }));
   assert.deepEqual(partitionDeclarationProblems(manifest(declarations.keys)), []);
   for (const kind of ["secret_ref", "connection_ref", "local_path"]) {
     const problems = partitionDeclarationProblems(manifest([{ key: "x", kind, portable: true }]));
@@ -120,7 +120,7 @@ test("UPP-15 S-person-settings-private two installations of one plugin id keep s
   assert.deepEqual(settings.get(person, installA, declarations, "default_service")?.value, { provider: "alpha" }, "installA's setting untouched");
 
   // personSettingsInstallations ignores uninstalled entries and refuses ambiguous multi-publisher installations.
-  const manifest = { plugin_id: PLUGIN, person_settings: declarations };
+  const manifest = { plugin_uuid: PLUGIN, person_settings: declarations };
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "uninstalled", manifest }])(PLUGIN), null);
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "enabled", manifest }, { install_id: installB, state: "enabled", manifest }])(PLUGIN), null);
   assert.equal(personSettingsInstallations(() => [{ install_id: installA, state: "uninstalled", manifest }, { install_id: installB, state: "enabled", manifest }])(PLUGIN)?.install_id, installB);

@@ -100,7 +100,7 @@ function wordProblems(declaration: Record<string, unknown>, pluginId: unknown): 
   return words.flatMap(([at, ref]) => {
     const problems = textRefProblems(ref, { literal: false });
     if (problems.length > 0) return problems.map(problem => `${at}：${problem}`);
-    if (typeof pluginId !== "string") return [`${at}：plugin_id 缺失，无法核对文字前缀`];
+    if (typeof pluginId !== "string") return [`${at}：plugin_uuid 缺失，无法核对文字前缀`];
     return tryOwnedTextRef(ref as TextRef, pluginId) === null ? [`${at} 的键要用本插件自己的文字前缀，或平台共有的 common.`] : [];
   });
 }

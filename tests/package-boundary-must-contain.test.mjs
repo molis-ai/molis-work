@@ -174,7 +174,8 @@ const MORE_ROWS = [
   { check: checkMigratedGoalsCommandOwnership, file: "plugins/native/goals/src/http/types.ts", needle: "actions: BoundActionClient", kind: "code" },
   // The Goals page client (src/browser/page.ts, bundled by the Goals build) hands a submitted proposal form to its proposal part.
   { check: checkProposalUiOwnershipInTree, file: "plugins/native/goals/src/browser/page.ts", needle: "handleGoalProposalSubmit(submittedForm, event)", kind: "code" },
-  { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: '"io.molis.work.integration.github"', kind: "text" },
+  // The source Manifest repeats manifest.json's identity: the GitHub plugin's own UUID, as a string.
+  { check: INTEGRATION, file: "plugins/official-integrations/github/src/index.ts", needle: JSON.stringify(JSON.parse(read("plugins/official-integrations/github/manifest.json")).plugin_uuid), kind: "text" },
 ];
 
 defineRowTests(MORE_ROWS, ["RAC-2061", "RAC-2062", "RAC-2063"]);

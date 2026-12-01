@@ -535,7 +535,7 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
   assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
-  const pushBase = { plugin_id: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
+  const pushBase = { plugin_uuid: TODO_PLUGIN, actions: [{ capability_id: "todo.push.export" }, { capability_id: "todo.push.put" }] as never };
   assert.deepEqual(partitionDeclarationProblems({
     ...pushBase,
     push: { kinds: [{ kind: "todo", export_action: "todo.push.export", put_action: "todo.push.put", revision: "/revision", local_refs: [{ path: "/folder_id", on_push: "strip" }], children: ["subtask"] }] },

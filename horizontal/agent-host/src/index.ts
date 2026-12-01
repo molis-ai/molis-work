@@ -44,7 +44,6 @@ import {
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority } from "./reviews.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { isValidFibonacciStoryPoints } from "./execution-plan.js";
-export { TASKBOARD_PROMPT, TASKBOARD_PROMPT_OWNER } from "./taskboard-prompt.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-steps.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
@@ -58,7 +57,7 @@ export { presentToolReview, reviewField, reviewPresentation, reviewText, type Re
 export type { AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export type { AgentHostWorktree } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
-export { AGENT_RUNTIME, AGENT_TOOLS, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, type AgentToolEntry } from "./tool-catalog.js";
+export { AGENT_RUNTIME, AGENT_TOOLS, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard, type AgentToolEntry } from "./tool-catalog.js";
 export {
   PrologueCredentialBridge,
   prologueAcceptsProtocol,

@@ -1082,8 +1082,6 @@
     "workbench.agent-review.workspace": "対象フォルダ",
     "workbench.agent-review.workspace-root": "プロジェクトフォルダのルート",
     "workbench.agent-review.write": "読み書き",
-    "workbench.agent-agent-host-prompt.taskboard.purpose": "タスクボードで作業する各ラウンド（サブタスクを含む）に、いつ報告し、いつ作業を任せ、どう待つか、そしてサブタスクの自己申告がなぜ根拠にならないかを伝えます",
-    "workbench.agent-agent-host-prompt.taskboard.title": "タスクボードの使い方",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose": "外部セッション画面で「AIに振り分けを提案させる」を選んだとき、未整理フォルダ名とセッションのタイトルをもとに現在のプロジェクトから候補を提案します。確定と整理はユーザーが行います",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title": "外部セッションの振り分け提案",
     "workbench.agent-skills-prompt.skills-draft.purpose": "ユーザーのひと言から、名前・使う場面・使わない場面・対象・本文を備えたスキルの初稿を作成します。下書きの提案のみ行い、編集と保存はユーザーが行います",

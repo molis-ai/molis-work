@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { completeApiOAuth, connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews,
-  resolveApiConnection, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+  resolveApiConnection, resolveApiOAuthToken, startApiOAuth, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 7 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.4 "Notion"): Notion signs in through the
@@ -506,7 +506,11 @@ test("S-95 BM-1117 a refresh writes nothing when the connection was authorized a
     const sent = endpoint.next();
     const call = resolveApiOAuthToken(f.home, f.id, connectorControl(), true, endpoint.fetch);
     await sent;
-    withConnectorProtocols(f.home, store => { const saved = store.get<{ context: Record<string, string> }>(f.id)!; store.save({ ...saved, context: { ...saved.context, workspace_name: "Reauthorized" } }); });
+    withConnectorProtocols(f.home, store => {
+      const saved = store.get<ConnectorProtocolConfiguration & { context: Record<string, string> }>(f.id)!;
+      const next: typeof saved = { ...saved, context: { ...saved.context, workspace_name: "Reauthorized" } };
+      store.save(next);
+    });
     const reauthorized = f.protocol();
     endpoint.requests[0]!.release();
     await assert.rejects(call, /重新授权/u);

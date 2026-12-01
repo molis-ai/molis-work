@@ -11,11 +11,9 @@ import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext,
 import { inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connector-access.js";
 import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connector-oauth-targets.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { connectorProtocolSecrets, withConnectorProtocols } from "../apps/local-host/dist/connector-protocol-store.js";
-import { createPluginConnectionsPort, readConnectorAccount, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
 import { catalogOAuthMethod, createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
-import { handleConnectorApiMethodsHttp } from "../apps/local-host/dist/web-connector-api-methods.js";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 
 const origin = "http://localhost:19358";

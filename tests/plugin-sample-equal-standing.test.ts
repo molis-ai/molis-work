@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, pluginInstallActions, readStudioDistribution, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { effectsFromContract, parsePluginManifest, sandboxPackageBuildId, sandboxPluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginComponentChoices, type PluginComponentPlan } from "@molis-ai/molis-work-design-system";
@@ -89,7 +89,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   }
   const made = await call<{ note: { id: string } }>("notes.create", {});
   const doc = { kind: "page", id: "doc-1" }, note = { kind: "sample_note", id: made.note.id };
-  // P1-4: notes.read returns reverse-domain open.surface without failing SUBJECT_CONTEXT_OUTPUT_SCHEMA validation.
+  // P1-4: notes.read returns a dotted open.surface without failing SUBJECT_CONTEXT_OUTPUT_SCHEMA validation.
   const noteContext = await call<{ subject: { kind: string; id: string }; open?: { surface: string; id: string } }>("notes.read", { subject_id: made.note.id });
   assert.deepEqual(noteContext.subject, note);
   assert.deepEqual(noteContext.open, { surface: PLUGIN, id: made.note.id });
@@ -656,10 +656,10 @@ test("P1-1 & P0-5: signed third-party sandbox package gets settings_entries (Wor
   assert.equal(alive, false, "P0-5: revoking publisher immediately kills live work-terminal OS process");
 });
 
-// 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under a reverse-domain id and a plugin studio package under
-// `studio.<id>` are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
+// 44C-3 (PSD-03, PSD-04a; BL-b44-psd03-sample-plugin): a third-party package under its own UUID and a plugin studio package under
+// its build id (a UUID too, batch 113 W1-c) are each installed from the real entry (the install preview, then the person's confirm), and each opens its own page in
 // the workbench frame and answers a call from it, through the same routes a built-in plugin's page uses. Neither id is the Host's.
-test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> package install from the real entry, open their pages and answer their calls", { ...mac, timeout: 120_000 }, async t => {
+test("44C-3 PSD-03 PSD-04a a signed third-party package and a studio package install from the real entry, open their pages and answer their calls", { ...mac, timeout: 120_000 }, async t => {
   const f = await serveHomeRuntime(t), project = await f.project("Third-party standing");
   const prefix = "/projects/" + project.project_id, client = f.host.actionClient(project.reference), caller = { ...sandboxPerson(), project_id: project.project_id };
   const publisher = fixturePublisher("PSD-04a");
@@ -678,7 +678,7 @@ test("44C-3 PSD-03 PSD-04a a signed com.example package and a studio.<id> packag
     const readRoles = async () => await (await f.request(api)).json() as CharacterRoleCatalog;
     for (const [bundle, role] of [[ordinary, sampleRole], [distributed, studioRole]] as const) {
       const pluginId = bundle.payload.manifest.plugin_uuid;
-      assert.ok(!pluginId.startsWith("io.molis.work."), `${pluginId} is not under the Host's reserved prefix`);
+      assert.ok(!HOST_PLUGIN_IDS.has(pluginId), `${pluginId} is not a UUID the Host's build ships`);
       const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
       await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true, pin_label: "Example publisher" });
       const page = await f.request(prefix + "/plugins/" + pluginId + "?frame=workbench");

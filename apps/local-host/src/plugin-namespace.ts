@@ -1,11 +1,11 @@
 /**
  * A plugin's names in the project's shared tables (the key of a ledger edge; the journal's event types and operations, which
- * `plugin-project-journal.ts` names the same way) are stored as `<plugin_id>:<name>`. The plugin passes and reads back the bare
+ * `plugin-project-journal.ts` names the same way) are stored as `<plugin_uuid>:<name>`. The plugin passes and reads back the bare
  * `<name>`; it never sees the namespace and cannot pass it. The id is the installation's own, taken from its Manifest when the
  * service is built and never from an input, so one plugin cannot write, claim or read a name that belongs to another (S-68).
  *
- * The separator is a colon because a plugin UUID has none, so no plugin's namespace can be a prefix of another's; a dot would let
- * `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98` cover the names of `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.b` (BL-506).
+ * The separator is a colon because no owner id (a plugin UUID, or a platform owner such as `system.shelf`) has one, so no owner's
+ * namespace can be a prefix of another's; with a dot, an owner `a` would cover the names of an owner `a.b` (BL-506).
  */
 export function pluginNamespace(owner: string): { named(name: string): string; bare(name: string): string; owns(name: string): boolean } {
   if (owner.includes(":")) throw new Error(`插件号 ${owner} 含冒号，不能做命名空间`);

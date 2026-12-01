@@ -43,8 +43,8 @@ export function releasePackageIds(directory: string): ReadonlySet<string> {
 
 /**
  * The release's packages as the Runtime checks them at install and at every start (S-reserved-host-prefix, 44C
- * P-13): an id the folder carries, signed as the folder's package is. A package the folder ships signed (`<plugin_id>.json`) installs
- * only under the key that signed it there, verified for the current release; one it ships unsigned (`<plugin_id>.draft.json`) only under this Home's own
+ * P-13): an id the folder carries, signed as the folder's package is. A package the folder ships signed (`<plugin_uuid>.json`) installs
+ * only under the key that signed it there, verified for the current release; one it ships unsigned (`<plugin_uuid>.draft.json`) only under this Home's own
  * publisher key (`localKey`), the one that signs it when the person installs it. A version older than the folder's still passes, since
  * the signer is what is bound; a package with the same id signed by anyone else does not.
  */
@@ -95,7 +95,7 @@ export interface BundledPackage {
 }
 
 /**
- * One bundled package the release ships unsigned (`<plugin_id>.draft.json`): its declaration and files as `pack-bundled --draft` wrote
+ * One bundled package the release ships unsigned (`<plugin_uuid>.draft.json`): its declaration and files as `pack-bundled --draft` wrote
  * them, with no publisher. Until Molis Work's own publisher key exists (batch 26, 26-1) the official packs ship this way, and this
  * Home signs one with its own publisher identity when the person installs it — the trust of a Skill folder imported from this
  * machine, no more (用户 2026-11-14 定). Lying here still installs nothing and registers nothing.
@@ -122,7 +122,7 @@ const refusal = (error: unknown): ActionError => error instanceof ActionError ? 
 /**
  * Reads every file in the folder as a signed content package, by name order. A link, anything that is not a regular file, a file over
  * the size limit, one that is not JSON, unsigned, altered or signed by a key its Manifest does not name, one in no package format, one
- * that is not a plugin with only declarations, or one not named `<plugin_id>.json`, is refused with its reason and taken no further. A
+ * that is not a plugin with only declarations, or one not named `<plugin_uuid>.json`, is refused with its reason and taken no further. A
  * folder that is not there is no bundled package.
  */
 export async function readBundledPackages(directory: string): Promise<{ packages: BundledPackage[]; drafts: BundledDraft[]; refused: BundledRefusal[] }> {

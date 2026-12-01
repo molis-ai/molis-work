@@ -1,8 +1,8 @@
 // The packs the Host's build output carries, from two folders that do not mix (第 44B 批):
 // - packages/system-skills/: the Skills that come with the system. Each pack there must write `system` in its pack-content.json; it goes
-//   to apps/local-host/dist/system-skills/<plugin_id>.json and is in every Home's Skill catalog with no install (用户 2026-11-14 定).
+//   to apps/local-host/dist/system-skills/<plugin_uuid>.json and is in every Home's Skill catalog with no install (用户 2026-11-14 定).
 // - plugins/content/: ordinary official content packs. None may write `system`; each is packed unsigned to
-//   dist/bundled-plugins/<plugin_id>.draft.json: Molis Work has no publisher key of its own yet (batch 26, 26-1), so each Home signs one
+//   dist/bundled-plugins/<plugin_uuid>.draft.json: Molis Work has no publisher key of its own yet (batch 26, 26-1), so each Home signs one
 //   with its own publisher identity when the person installs it (specs/prologue-strategies/skill.md §10).
 // Run by `pnpm build` after the workspace is built; a pack that does not pack fails the build.
 import { readdir, rm } from "node:fs/promises";

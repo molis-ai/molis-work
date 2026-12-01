@@ -73,7 +73,7 @@ async function replayPackage(sample) {
     expectAnswer(sample.action, steps.run);
     const { bundle: upgradeBundle } = verifyPluginPackageSignature(JSON.parse(readFileSync(upgradedFile, "utf8")));
     const next = upgradeBundle.payload.manifest;
-    if (next.plugin_id !== pluginId || next.publisher.signature !== publisher) throw new Error("the upgrade package changes plugin or publisher");
+    if (next.plugin_uuid !== pluginId || next.publisher.signature !== publisher) throw new Error("the upgrade package changes plugin or publisher");
     const upgradePreview = await env.cli(upgradedFile, project.project_id);
     steps.upgrade = { from: manifest.version, to: next.version, preview: upgradePreview, preview_read: null, result: null, record: null };
     if (upgradePreview.code !== 0) throw new Error(`package upgrade preview failed: ${JSON.stringify(upgradePreview.out)}`);

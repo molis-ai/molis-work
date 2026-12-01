@@ -63,7 +63,7 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
 
 /**
  * Packs a pack that comes with the system: the same declaration and files as a draft, with how its Skills start, written to
- * `<outputDirectory>/<plugin_id>.json` in the Host's build output. The Host reads it as its own content, as it reads a built-in
+ * `<outputDirectory>/<plugin_uuid>.json` in the Host's build output. The Host reads it as its own content, as it reads a built-in
  * plugin's methods; nobody installs or signs it.
  */
 export async function packSystemPack(directory: string, outputDirectory: string): Promise<{ draft: LocalPackageSignInput; file: string }> {
@@ -81,7 +81,7 @@ export async function packSystemPack(directory: string, outputDirectory: string)
 /**
  * Packs the bundled package in `directory` (`skills/` and `pack-content.json`) and signs it with `signer`, whose identity becomes the
  * Manifest's publisher signature; the signed package is checked as the Host checks one before it is written to
- * `<outputDirectory>/<plugin_id>.json`, never over an existing file. Without a signer nothing is packed: `plugin.publisher_key_missing`.
+ * `<outputDirectory>/<plugin_uuid>.json`, never over an existing file. Without a signer nothing is packed: `plugin.publisher_key_missing`.
  */
 export async function packBundledContent(directory: string, outputDirectory: string, signer: PluginPackageSigner | undefined): Promise<{ bundle: PluginPackageBundle; file: string }> {
   if (!signer) {
@@ -100,7 +100,7 @@ export async function packBundledContent(directory: string, outputDirectory: str
 /**
  * Packs the bundled package in `directory` without a publisher, for a release that has no publisher key of its own yet (batch 26,
  * 26-1): the declaration and files the Host signs with the Home's own publisher identity when the person installs it (用户 2026-11-14
- * 定). Written to `<outputDirectory>/<plugin_id>.draft.json`, replacing the one a previous build left; the draft is checked as the Host
+ * 定). Written to `<outputDirectory>/<plugin_uuid>.draft.json`, replacing the one a previous build left; the draft is checked as the Host
  * will check it once a publisher is filled in.
  */
 export async function packBundledDraft(directory: string, outputDirectory: string): Promise<{ draft: LocalPackageSignInput; file: string }> {

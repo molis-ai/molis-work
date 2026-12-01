@@ -12,9 +12,9 @@ import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
  * reaches them only through these methods, never by a statement.
  *
  * The journal is shared by every owner of the project, so each plugin has its own part of it: the names it writes (an event's type
- * and object type, an idempotency operation) are stored under its `plugin_id` and a colon, and it reads, counts and looks up only
- * those. The separator is a colon because a plugin UUID (hex digits and hyphens) can never contain one: with a dot,
- * `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98` would own the names of `1a6a9aa2-dd86-4bf8-84d9-1a7e5c10cd98.b` (its namespace would contain the other's), and bare names would collide.
+ * and object type, an idempotency operation) are stored under its `plugin_uuid` and a colon, and it reads, counts and looks up only
+ * those. The separator is a colon because no owner id (a plugin UUID, or a platform owner such as `system.shelf`) contains one: with
+ * a dot, an owner `a` would own the names of an owner `a.b` (its namespace would contain the other's), and bare names would collide.
  * The plugin passes and gets back bare names; it never sees, and cannot pass, the namespace.
  */
 export interface ProjectJournalPorts {

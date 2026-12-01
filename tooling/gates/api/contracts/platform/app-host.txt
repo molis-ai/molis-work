@@ -11,6 +11,7 @@ export interface HostCapabilityCallOptions {
     signal?: AbortSignal;
     before_effect?: () => void | Promise<void>;
     assert_authority_current?: () => void;
+    readonly principal?: CallPrincipal;
 }
 
 export interface HostCapabilityDescriptor {

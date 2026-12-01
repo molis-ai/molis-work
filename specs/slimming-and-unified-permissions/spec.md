@@ -155,10 +155,10 @@ export type PermissionSubject =
   | { readonly kind: "human" } // 身份只来自宿主签发的调用上下文（C-05），不带会话 ID；团队成员主体随 SRV 批加入
   | { readonly kind: "plugin"; readonly pluginUuid: string }
   | { readonly kind: "assistant" }
-  | { readonly kind: "subagent"; readonly parentRunId?: string }
-  | { readonly kind: "scheduled_task"; readonly taskId?: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件
-  | { readonly kind: "workflow"; readonly workflowId?: string }
-  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务
+  // 子代理不是独立主体：按发起它的那一方（父级主体）检查（合同小 PR，113 波 1）
+  | { readonly kind: "scheduled_task"; readonly taskId: string } // 平台调度器的定时任务；插件（含 Coding）发起的 AI 工作按 plugin 主体，平台合同不点名任何插件；id 必填，没有所有任务共用的键
+  | { readonly kind: "workflow"; readonly workflowId: string }
+  | { readonly kind: "mcp"; readonly serverId: string } // Molis 调用的外部 MCP 服务；serverId 由宿主生成，只含字母、数字、_ 与 -，不含冒号
   | { readonly kind: "mcp_client"; readonly clientId: string } // 从外部接进来调 Molis 的客户端（BLIND-14 同域默认放行针对它）
   | { readonly kind: "browser"; readonly origin: string }
   | { readonly kind: "desktop_app"; readonly bundleId: string } // browser / desktop_app 记的是被操作的站点或应用，不是发起的 AI
@@ -189,10 +189,11 @@ export interface PermissionCheckRequest {
   readonly capability: string;
   readonly resourcePath?: string; // 供 Layer 0 (C-03) 与 Layer 1 目录两层模型判定
   readonly effect: EffectClass;
+  readonly caller: PermissionCaller; // 宿主签发的调用方（C-05）；「本人直接操作」只按 isDirectHuman(caller) 判
+  readonly once_grant_id?: string; // 「仅允许本次」返回的授权 id，只放行 caller.call_id 这一次
   readonly metadata?: {
     readonly commandPrefix?: string;
     readonly targetOrigin?: string;
-    readonly isDirectHumanUi?: boolean; // 仅可信本机 HTTP 入口设置，用于行为即授权直行
   };
 }
 
@@ -200,7 +201,7 @@ export type PermissionDecision =
   | {
       readonly verdict: "allow";
       readonly grantId?: string;
-      readonly via: "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
+      readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default";
     }
   | {
       readonly verdict: "prompt";
@@ -222,6 +223,7 @@ export interface UnifiedPermissionService {
    * 唯一评估入口（内存事件失效缓存，零同步扫盘）。本顺序是全仓唯一权威求值顺序（§2.2 图里的分层只是归类，不另成一套）：
    * 0. 硬安全地板（C-02..C-07、C-11 跨账号/未勾选的跨空间）-> DENY
    * 1. 用户显式撤权 / 显式 deny / 插件停用（C-09），以及目录被设为「只读」时对该目录的 local_write -> DENY（只拦写，只读终端与只读命令照常可用）
+   *    之后，本人直接操作（isDirectHuman(req.caller)：宿主签发的 human、没有 delegated_by、没有 scene_binding）-> ALLOW，未经本人确认的 C-08 效应除外
    * 2. 持久长期授权与行为即授权 (scope, subjectKey, capability) -> ALLOW (persistent_grant | action_as_grant)
    * 3. 同域能力互调默认放行（via: "scope_default"）：调用方与目标插件/工具/场景/技能/连接器/已连 MCP 同属同一已启用作用域时，read / local_write -> ALLOW
    * 4. 目录内的文件写与命令执行按项目信任档给默认（via: "tier_default"）：高效工作区 -> ALLOW；谨慎 -> PROMPT
@@ -231,14 +233,10 @@ export interface UnifiedPermissionService {
    * 其他主体没有授权记录时直接 DENY（只读、不弹窗），模型的修改建议走本人一步采纳。
    */
   check(req: PermissionCheckRequest): PermissionDecision;
-  /** 写入授权：lifespan 缺省默认 "permanent" 持久化落库（卸载重装/重启/升级绝不清理）；"once" 仅放行当次 */
-  recordGrant(input: {
-    readonly scope: PermissionScope;
-    readonly subjectKey: string;
-    readonly capability: string;
-    readonly lifespan?: GrantLifespan;
-    readonly origin: GrantOrigin;
-  }): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** 写入授权：lifespan 缺省默认 "permanent" 持久化落库（卸载重装/重启/升级绝不清理）；"once" 必带 call_id、只放行那一次调用（类型上缺了编译不过） */
+  recordGrant(input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** 本人的自然操作即授权：isDirectHuman(caller) 为假时以 actions.forbidden 拒（details.floor 为 C-05） */
+  recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
   /** 供声明 supersedes 的新插件按用户显式选择一键复制旧 UUID 持久授权 */
   copyGrantsFrom?(fromPluginUuid: string, toPluginUuid: string): Promise<number>;
   setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
@@ -248,6 +246,8 @@ export interface UnifiedPermissionService {
   revoke(grantId: string): Promise<void>;
   /** 跨时间/长耗时业务动作的唯一防线订阅：仅在手动 revoke 时触发 abort，零私有权限表与快照 */
   onRevoked(listener: (ev: { readonly scopeKey: string; readonly subjectKey: string; readonly capability: string; readonly grantId: string }) => void): () => void;
+  /** 在途工作的撤权信号：第一条匹配的撤权即 abort（C-09），done 结束后不再监听 */
+  revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
 }
 ```
 

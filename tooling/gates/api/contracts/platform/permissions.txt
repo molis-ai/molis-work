@@ -8,9 +8,6 @@ export type CallPrincipal = {
 } | {
     readonly kind: "assistant";
 } | {
-    readonly kind: "subagent";
-    readonly parent_run_id: string;
-} | {
     readonly kind: "scheduled_task";
     readonly task_id: string;
 } | {
@@ -36,23 +33,37 @@ export type GrantOrigin = "action_as_grant" | "explicit_grant";
 
 export type GrantSource = "os_picker" | "ui_toggle" | "install_consent" | "approval_card" | "task_created";
 
+export interface PermissionActionGrantInput {
+    readonly scope: PermissionScope;
+    readonly subjectKey: string;
+    readonly capability: string;
+    readonly source: GrantSource;
+    readonly subjectLabel?: TextRef;
+    readonly coverage?: Readonly<Record<string, unknown>>;
+}
+
+export type PermissionCaller = {
+    readonly principal: CallPrincipal;
+} & Pick<ActionCallContext, "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+
 export interface PermissionCheckRequest {
     readonly scope: PermissionScope;
     readonly subject: PermissionSubject;
+    readonly caller: PermissionCaller;
+    readonly once_grant_id?: string;
     readonly capability: string;
     readonly resourcePath?: string;
     readonly effect: EffectClass;
     readonly metadata?: {
         readonly commandPrefix?: string;
         readonly targetOrigin?: string;
-        readonly isDirectHumanUi?: boolean;
     };
 }
 
 export type PermissionDecision = {
     readonly verdict: "allow";
     readonly grantId?: string;
-    readonly via: "action_as_grant" | "persistent_grant" | "scope_default" | "tier_default";
+    readonly via: "action_as_grant" | "persistent_grant" | "once" | "scope_default" | "tier_default";
 } | {
     readonly verdict: "prompt";
     readonly promptKey: string;
@@ -66,17 +77,13 @@ export type PermissionDecision = {
 
 export type PermissionDenyFloor = `C-${string}` | "explicit_deny" | "cross_space_not_allowed" | "directory_read_only";
 
-export interface PermissionGrantInput {
-    readonly scope: PermissionScope;
-    readonly subjectKey: string;
-    readonly capability: string;
-    readonly lifespan?: GrantLifespan;
-    readonly origin: GrantOrigin;
-    readonly effect?: "allow" | "deny";
-    readonly source?: GrantSource;
-    readonly subjectLabel?: TextRef;
-    readonly coverage?: Readonly<Record<string, unknown>>;
-}
+export type PermissionGrantInput = PermissionGrantInputBase & ({
+    readonly lifespan?: "permanent";
+    readonly call_id?: never;
+} | {
+    readonly lifespan: "once";
+    readonly call_id: string;
+});
 
 export interface PermissionGrantQuery {
     readonly scopeKey?: PermissionScopeKey;
@@ -96,6 +103,13 @@ export interface PermissionGrantRecord {
     readonly source?: GrantSource;
     readonly subjectLabel?: TextRef;
     readonly coverage?: Readonly<Record<string, unknown>>;
+}
+
+export interface PermissionRevocationFilter {
+    readonly scopeKey?: PermissionScopeKey;
+    readonly subjectKey?: string;
+    readonly capability?: string;
+    readonly grantId?: string;
 }
 
 export interface PermissionRevokedEvent {
@@ -122,14 +136,11 @@ export type PermissionSubject = {
 } | {
     readonly kind: "assistant";
 } | {
-    readonly kind: "subagent";
-    readonly parentRunId?: string;
-} | {
     readonly kind: "scheduled_task";
-    readonly taskId?: string;
+    readonly taskId: string;
 } | {
     readonly kind: "workflow";
-    readonly workflowId?: string;
+    readonly workflowId: string;
 } | {
     readonly kind: "mcp";
     readonly serverId: string;
@@ -154,6 +165,9 @@ export interface UnifiedPermissionService {
         readonly grantId: string;
         readonly lifespan: GrantLifespan;
     }>;
+    recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{
+        readonly grantId: string;
+    }>;
     copyGrantsFrom?(fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
     setDirectoryAccess(partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
     setProjectTrustTier(partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
@@ -165,6 +179,7 @@ export interface UnifiedPermissionService {
     }): Promise<void>;
     revoke(grantId: string): Promise<void>;
     onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
+    revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
     listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
@@ -185,7 +200,7 @@ export declare const capability: {
     readonly assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:character:${string}` | `asset:edit:skill:${string}` | `asset:edit:judgment-rule:${string}`;
 };
 
-export declare function isDirectHuman(principal: CallPrincipal): boolean;
+export declare function isDirectHuman(caller: PermissionCaller): boolean;
 
 export declare function isReservedCapability(name: string): boolean;
 
@@ -194,3 +209,16 @@ export declare function permissionScopeKey(scope: PermissionScope): PermissionSc
 export declare function permissionSubjectOf(principal: CallPrincipal): PermissionSubject;
 
 export declare function subjectKeyOf(subject: PermissionSubject): string;
+
+// Declarations the exports above refer to, which no entry exports itself:
+
+interface PermissionGrantInputBase {
+    readonly scope: PermissionScope;
+    readonly subjectKey: string;
+    readonly capability: string;
+    readonly origin: GrantOrigin;
+    readonly effect?: "allow" | "deny";
+    readonly source?: GrantSource;
+    readonly subjectLabel?: TextRef;
+    readonly coverage?: Readonly<Record<string, unknown>>;
+}

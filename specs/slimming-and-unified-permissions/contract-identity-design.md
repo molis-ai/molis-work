@@ -77,7 +77,7 @@ SDK 新文件 `packages/plugin-sdk/src/plugin-uuid.ts`：`mintPluginUuid()`（`c
 /** 作用域的稳定字符串键，持久化与 onRevoked 事件里用这个。 */
 export type PermissionScopeKey = "home" | `partition:${string}`;
 export function permissionScopeKey(scope: PermissionScope): PermissionScopeKey;
-/** 主体到主体键：plugin:<uuid> | assistant | subagent | scheduled_task:<task_id> | workflow:<id> | system:unbound | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
+/** 主体到主体键：plugin:<uuid> | assistant | scheduled_task:<task_id> | workflow:<id> | system:unbound | mcp:<server_id> | mcp_client:<client_id> | browser:<origin> | desktop_app:<bundle_id> | human */
 export function subjectKeyOf(subject: PermissionSubject): string;
 /** 撤权事件的形状，onRevoked 的入参（守 C-09）。 */
 export interface PermissionRevokedEvent { readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly grantId: string }
@@ -284,14 +284,15 @@ listGrants(query: { scopeKey?: PermissionScopeKey; subjectKey?: string; capabili
 export type CallPrincipal =
   | { readonly kind: "human"; readonly entry: "workbench" | "desktop" | "cli" }
   | { readonly kind: "assistant" }
-  | { readonly kind: "subagent"; readonly parent_run_id: string }
   | { readonly kind: "scheduled_task"; readonly task_id: string }
   | { readonly kind: "workflow"; readonly workflow_id: string }
   | { readonly kind: "plugin"; readonly plugin_uuid: PluginUuid }
   | { readonly kind: "mcp_client"; readonly client_id: string }
   | { readonly kind: "system" };
-/** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson。 */
-export function isDirectHuman(principal: CallPrincipal): boolean;
+/** 检查时带上的调用方：宿主签发的主体，加上调用上下文里的 delegated_by、scene_binding、user_action、call_id（合同小 PR，113 波 1）。 */
+export type PermissionCaller = { readonly principal: CallPrincipal } & Pick<ActionCallContext, "delegated_by" | "scene_binding" | "user_action" | "call_id">;
+/** 全仓唯一的「是不是本人直接操作」判断，取代 9 处口径不一的 isPerson：human 主体，且不是插件转交（delegated_by）、不是场景代跑（scene_binding）。 */
+export function isDirectHuman(caller: PermissionCaller): boolean;
 export function permissionSubjectOf(principal: CallPrincipal): PermissionSubject;
 export type EffectClass = "read" | "local_write" | "exec" | "external_send" | "destructive";
 ```
@@ -485,7 +486,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 | --- | --- |
 | 本人从工作台、桌面、CLI 或管理 MCP 直接操作 | `human`，`entry` 按入口填 |
 | 插件 | `plugin`（`plugin_uuid`） |
-| 子代理 | `subagent`（`parent_run_id`） |
+| 子代理 | 发起它的那一方的 `principal` 原样带过去（没有 `subagent` 主体，合同小 PR 删去） |
 | 助理或插件起的一轮 | `assistant`；插件自己起的一轮用 `plugin`（不设 `coding` 主体） |
 | 委托的嵌套调用 | 原调用者的 `principal` 原样带过去，再加 `delegated_by` |
 | 工作流引擎 | `workflow` |
@@ -496,7 +497,7 @@ W1-d、W1-e 并进波 1 已定（第 9 节第 2 点）；P 线主会话没能在
 
 **`system` 相对 `human`（按 `113-3A` 合同，交 P 线确认确实更严）：**
 - **少的：**
-  - `isDirectHuman()` 为假，所以凡是只认「本人直接操作」的地方都不认它：受保护的本人决定入口、项目审批的决定、本人点击即授权（`isDirectHumanUi`）、不可逆动作的本人确认。
+  - `isDirectHuman()` 为假，所以凡是只认「本人直接操作」的地方都不认它：受保护的本人决定入口、项目审批的决定、本人点击即授权（`recordActionGrant`）、不可逆动作的本人确认。
   - 主体键是 `system:unbound`，不持有任何长期授权，本人给 `human` 的授权它也用不上。所以要授权的检查只会落到「问」（C-11）。
 - **多的：** 没有。合同里没有任何「只有 `system` 才能做」的放行。
 - **代价：** 归错成 `system` 的调用，最坏是多问一次或被挡下，不会越权。所以拿不准时先归 `system`。

@@ -1,12 +1,14 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import type { ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 type Database = Pick<DatabaseSync, "prepare" | "exec">;
 
 export const CONNECTOR_AUTH_TTL_MS = 10 * 60_000;
 export interface ConnectorProtocolConfiguration {
   connectionId: string;
   serviceId: string;
-  protocol: "mcp" | "oauth" | "cli";
+  /** A token connection keeps no protocol configuration: only the methods that run a protocol have one. */
+  protocol: Exclude<ConnectorMethodKind, "token">;
 }
 export interface ConnectorAuthorizationSession<T extends ConnectorProtocolConfiguration> {
   state: string;

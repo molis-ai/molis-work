@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { readConnectorsStore, withConnectorsStore } from "./connectors-store.js";
 import { defineErrorCodes, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { connectorErrors, type ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { bindConnectorAuthorizationProtocol, clearConnectorAuthorizationPresentation, connectorAuthorizationInstallation, readConnectorAuthorizationCompletion } from "./connector-authorization-presentation.js";
 import { invalidateConnectorRequests } from "./connector-lifecycle.js";
 import type { LocalMcpSetup } from "./connector-local-mcp-plan.js";
@@ -15,7 +15,7 @@ const setupErrors = defineErrorCodes("connector.setup", { foreign_request: "forb
 type ConnectorAuthorizationState = "prepared" | "pending" | "connected" | "cancelled" | "failed" | "expired";
 export interface ConnectorSetupPlan {
   service_id: string;
-  method: "token" | "oauth" | "mcp" | "cli";
+  method: ConnectorMethodKind;
   display_name: string;
   connection_id?: string;
   endpoint?: string;

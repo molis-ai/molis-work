@@ -185,7 +185,8 @@ async function platform(t: TestContext) {
   const loose = probe("attnloose", all, ["goal_decision"], undefined, []);
   // The probes stand in for plugins this Host ships (host trust), so the dotted pair needs no shared pinned key.
   // An install whose id is main's id and a dot more: with a dot as the separator, main's namespace would contain its names.
-  const child = probe("attnchild", all, ["goal_decision"], undefined, undefined, `${main.id}.child`);
+  // A plugin id is a UUID now, so no id is another's dot-prefix; the two installs stay as strangers sharing one ledger (S-68).
+  const child = probe("attnchild", all, ["goal_decision"]);
   const source = probe("attnsource", all, ["source_fault"]);
   assert.deepEqual((await running.start([main, peer, reader, bare, loose, child, source].map(item => ({ definition: item.definition, trust: { level: "host" as const } })))).running.toSorted(),
     [main, peer, reader, bare, loose, child, source].map(item => item.id).toSorted());

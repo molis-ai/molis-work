@@ -141,7 +141,7 @@ test("RAC-996 S-75 a start entry that forgets its trust runs nowhere in a strict
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { hostIds: ISOLATED_HOST_IDS, inProcess: { admit: new Set([fixture]) } });
   const supervisor = new PluginSupervisor(runtime);
   const report = await supervisor.start([{ definition: forgotten }, { definition: shipped, trust: HOST_BUILD_TRUST }, { definition: fixture }]);
-  assert.deepEqual(report.running.sort(), ["da452664-b412-41d7-8d1e-4f9e1282fdde", "d816edfb-1ff5-4964-bb10-5e9ffe1f0617"]);
+  assert.deepEqual(report.running.sort(), ["d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "da452664-b412-41d7-8d1e-4f9e1282fdde"]);
   assert.deepEqual(report.failed.map(state => [state.plugin_id, state.code]), [["5f676660-fbad-4136-8448-4f3c026b8579", "plugin.in_process_denied"]]);
   assert.deepEqual(runtime.list().filter(record => record.plugin_id === "5f676660-fbad-4136-8448-4f3c026b8579"), [], "nothing of it was installed");
 });

@@ -1,7 +1,7 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginSyncDeclaration } from "./plugin-sync.js";
-import { PLATFORM_ID_PREFIX, SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
@@ -27,13 +27,14 @@ import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
 import { imageGenerationDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
 import { inspectContextDeclarations } from "./context-declarations.js";
 import { localeDeclarationProblems } from "./locale-declarations.js";
-import { declareTextPrefix, textPrefixProblem } from "./ui/text-keys.js";
+import { withTextPrefix } from "./ui/text-keys.js";
 import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
 import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
 import { workTerminalDeclarationProblems } from "./work-terminal.js";
 import { settingsReadActions, stageDataPlacementProblems, viewPlacementProblems } from "./view-placement-declarations.js";
 import { isPluginUuid } from "./plugin-uuid.js";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
 import { inspectStateMachineDeclarations } from "./state-machine-declaration.js";
 import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
@@ -45,11 +46,23 @@ const NUMERIC = "(?:0|[1-9]\\d*)";
 const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)";
 const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`, "u");
 
-/** Validate the public wire shape before authors or tools use any Manifest fields. */
+/**
+ * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: its words are checked
+ * against its own `ui.locales.text_prefix` for the length of the check only (`withTextPrefix`), so a package that has not passed its identity
+ * checks yet cannot change whose words are whose by being read (S-84, batch 113 W1-c review).
+ */
 export function parsePluginManifest(input: unknown): PluginManifest {
+  const owner = isRecord(input) && typeof input.plugin_uuid === "string" ? input.plugin_uuid : undefined;
+  const ui = isRecord(input) && isRecord(input.ui) ? input.ui : undefined;
+  const prefix = ui && isRecord(ui.locales) ? ui.locales.text_prefix : undefined;
+  return owner === undefined ? readManifest(input) : withTextPrefix(owner, prefix, () => readManifest(input));
+}
+
+function readManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
   const publisher = record(manifest.publisher, "publisher");
-  if (!text(manifest.plugin_uuid) || !(manifest.plugin_uuid.startsWith(PLATFORM_ID_PREFIX) || isPluginUuid(manifest.plugin_uuid))
+  // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
+  if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
     || !text(manifest.version) || !SEMVER.test(manifest.version)
     || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
@@ -243,11 +256,7 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
 
 function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): void {
   const problems: Array<string | PluginDeclarationProblem> = [];
-  // The prefix of the plugin's keys comes first: every check below that binds a text reference reads it (batch 113 W1-c, user 2026-12-01).
-  const textPrefix = isRecord(parsed.ui?.locales) ? (parsed.ui.locales as { text_prefix?: unknown }).text_prefix : undefined;
-  if (typeof textPrefix === "string" && textPrefixProblem(textPrefix) === null) {
-    try { declareTextPrefix(parsed.plugin_uuid, textPrefix); } catch (error) { problems.push(error instanceof Error ? error.message : String(error)); }
-  }
+  // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
   problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {

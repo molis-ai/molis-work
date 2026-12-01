@@ -493,7 +493,7 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
 
 test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped before its code starts, in a project and in the Home", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "terminal-sandbox-"));
-  const manifest = (id: string): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: id.split(".").pop()!, kind: "app",
+  const manifest = (id: string): PluginManifest => ({ plugin_uuid: id, version: "1.0.0", name: "terminal probe", kind: "app",
     publisher: { publisher_id: "example", signature: `sandbox-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: [{ permission: "storage:private", reason: "probe" }, { permission: TERMINAL, reason: "probe" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
@@ -518,7 +518,7 @@ test("RAC-2557 S-103 a sandboxed package that asks for terminal:run is stopped b
   const homeRuntime = (await homeHost.ready()).runtime;
   for (const [where, target] of [["project", runtime], ["Home", homeRuntime]] as const) {
     for (const [id, grants] of asks) {
-      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(`${id}${where.toLowerCase()}`), deployment: "local", grants: [...grants] });
+      const { install } = target.install({ trust: { level: "unsigned" }, definition: sandboxed(testPluginUuid(`${id}:${where}`)), deployment: "local", grants: [...grants] });
       await assert.rejects(target.start(install.install_id), { code: "plugin.executor_failed" });
       assert.deepEqual({ state: target.get(install.install_id).state, code: target.get(install.install_id).last_error_code }, { state: "crashed", code: "sandbox.service_not_given" },
         `${where}: declared terminal:run`);

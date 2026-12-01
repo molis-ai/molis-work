@@ -16,6 +16,7 @@ import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/m
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
+import { textKeyPrefix, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -502,12 +503,16 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
   try {
     // The plugin studio left the plugin catalog for a platform package (47-1 C); its UUID stays the Host's, so no package takes its page grants.
     const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", git = "920e5488-c8d1-41dc-a336-5bcfd3581a69", studio = "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca";
-    for (const id of [todo, git, studio]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
+    // A built-in integration (its drivers declare it) and a Skill pack that comes with the system are the Host's build too.
+    const github = "07f1ab23-3499-4e60-b804-8c6150d9c277", planning = "475194e3-663f-4855-87af-a64ff4b4b3d0";
+    for (const id of [todo, git, studio, github, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
     const publisher = newPublisher();
     const cases: Array<[string, PluginPackageBundle]> = [
       ["RAC-1680 a package with the Todo plugin's UUID", signedPackage(publisher, undefined, { pluginId: todo })],
       ["RAC-1680 a project package with a project plugin's UUID", signedPackage(publisher, undefined, { pluginId: git })],
       ["RAC-1680 a project package with the platform studio's UUID", signedPackage(publisher, undefined, { pluginId: studio })],
+      ["RAC-1680 a package with the GitHub integration's UUID", signedPackage(publisher, undefined, { pluginId: github })],
+      ["RAC-1680 a package with the system planning-methods Skill pack's UUID", signedPackage(publisher, undefined, { pluginId: planning })],
     ];
     const results: Record<string, string> = {};
     for (const [name, bundle] of cases) results[name] = await h.service.preview({ bundle }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
@@ -553,6 +558,42 @@ test("S-reserved-host-prefix a signed package whose text_prefix is one of the pl
     assert.throws(() => keyed("common", PACKAGE_PLUGIN_ID), { message: /ui\.locales\.text_prefix 不能是 common/u });
     h.nothingWritten();
     assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
+  } finally { await h.done(); }
+});
+
+// Batch 113 W1-c review: a package's Manifest is read before its identity is checked, so reading it may not change whose words are whose. A
+// package that claims a plugin's UUID with another text_prefix is refused (a Host UUID) or not installed (another publisher's), and the
+// prefix the platform knows for that UUID, and the words found by it, are the same afterwards.
+const keyedPackage = (publisher: ReturnType<typeof newPublisher>, prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
+  const locales = { default: "en", available: ["en"], text_prefix: prefix };
+  const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
+  files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
+  files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+  manifest.ui = { ...manifest.ui, locales };
+}, { pluginId });
+
+test("S-84 S-reserved-host-prefix previewing a package that claims a Host plugin's UUID with another text_prefix is refused, and that plugin's prefix and words are unchanged", async () => {
+  const h = await harness(undefined, true);
+  try {
+    const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", before = textKeyPrefix(todo);
+    assert.notEqual(before, todo, "the Host's Todo plugin has a prefix of its own");
+    const result = await h.service.preview({ bundle: keyedPackage(newPublisher(), "taken-over", todo) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
+    assert.equal(result, "plugin.id_namespace_conflict");
+    assert.equal(textKeyPrefix(todo), before, "reading the refused package did not rename the Host plugin's words");
+    assert.deepEqual(tryOwnedTextRef({ key: `${before}.page.title` }, todo), { key: `${before}.page.title`, owner: todo }, "its words are still its own");
+    assert.equal(tryOwnedTextRef({ key: "taken-over.page.title" }, todo), null, "the package's prefix never became the Host plugin's");
+    h.nothingWritten();
+  } finally { await h.done(); }
+});
+
+test("S-84 previewing another publisher's package that claims an installed plugin's UUID with another text_prefix leaves that plugin's prefix and words as they were", async () => {
+  const h = await harness(undefined, true);
+  try {
+    assert.equal(await confirmIn(h.service)(keyedPackage(newPublisher(), "notes", PACKAGE_PLUGIN_ID)), "installed");
+    const before = textKeyPrefix(PACKAGE_PLUGIN_ID);
+    await h.service.preview({ bundle: keyedPackage(newPublisher(), "borrowed", PACKAGE_PLUGIN_ID) }, who).catch(() => undefined);
+    assert.equal(textKeyPrefix(PACKAGE_PLUGIN_ID), before, "a preview names no one's words");
+    assert.equal(tryOwnedTextRef({ key: "borrowed.page.title" }, PACKAGE_PLUGIN_ID), null, "the other package's prefix never became the installed plugin's");
   } finally { await h.done(); }
 });
 

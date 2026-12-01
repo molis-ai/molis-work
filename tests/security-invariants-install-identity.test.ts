@@ -59,6 +59,15 @@ test("RAC-394 S-75 a signature in the fingerprint form is for a pinned key only,
   assert.equal(install(h.runtime, "a3af9bf3-bfbb-45a0-976b-2eb566a9550f", "my-own-label").install.publisher_trust, "unsigned");
 });
 
+test("RAC-395 S-75 BL-586 one UUID under another publisher's label is another installation in the Runtime; the Host keeps one per library", () => {
+  // The Runtime keys an installation by UUID and signature, so the two never share a record, grants or data. That a library holds only one of
+  // them is the Host's rule, refused at the confirmation (S-75 ③, RAC-1500 in security-invariants-plugin-install).
+  const h = observed(), first = install(h.runtime, "5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41", "first");
+  const second = install(h.runtime, "5d0b3f0e-3a7c-4c55-9a8e-2b6f1d0c9e41", "second");
+  assert.notEqual(second.install.install_id, first.install.install_id, "BL-586 remains a separate decision");
+  assert.equal(second.install.plugin_id, first.install.plugin_id);
+});
+
 test("RAC-399 S-75 S-reserved-host-prefix a UUID the Host's build ships is not for another trust level, unsigned or under a pinned key", () => {
   const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", h = observed(new Set([shipped]));
   h.refused(() => install(h.runtime, shipped, "someone")); h.refused(() => install(h.runtime, shipped, FINGERPRINT, PINNED));

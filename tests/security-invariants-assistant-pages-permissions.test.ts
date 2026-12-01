@@ -421,9 +421,9 @@ test("APR-11: an empty target needs a label from its own provider before it can 
     input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
     delegation: {
       targets: [
-        { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: "permission-location.scope.root" } },
+        { key: "folder", field: "folder", kind: "fixture-folder", title: "Folder", empty_title: { key: `${pluginId}.scope.root` } },
         { key: "collection", field: "collection", kind: "fixture-collection", title: "Collection",
-          empty_title: { key: "permission-location.scope.collection", fallback: "No collection" } },
+          empty_title: { key: `${pluginId}.scope.collection`, fallback: "No collection" } },
       ],
       operations: [
         { key: "folder", title: "Choose folder", fields: ["folder"], targets: ["folder"], when: ["folder"] },

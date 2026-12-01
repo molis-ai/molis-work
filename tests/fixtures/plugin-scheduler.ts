@@ -11,6 +11,7 @@ import { createScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { CallSettled } from "@molis-ai/molis-work-kernel";
 import { pluginActions } from "./plugin-actions.js";
+import { testPluginUuid } from "./plugin-uuids.js";
 
 
 export async function pluginSchedulerFixture(t: TestContext, options: { directory?: string; now?: () => Date; settled?: CallSettled } = {}) {
@@ -29,7 +30,7 @@ export async function pluginSchedulerFixture(t: TestContext, options: { director
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const start = async (name: string) => {
-    const id = "com.example." + name.replaceAll("_", "-"), wakeupId = name.replaceAll("_", "-") + ".wakeup";
+    const id = testPluginUuid(name.replaceAll("_", "-")), wakeupId = name.replaceAll("_", "-") + ".wakeup";
     let services: PluginHostServices | undefined, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name.replaceAll("_", "-") + ".write", version: 1, operation: "command", action: { kind: "operation", title: "保存", description: "保存任务与闹钟",
       scope: "project", audiences: ["user"], permissions: ["schedule:write"], subject_kinds: [],

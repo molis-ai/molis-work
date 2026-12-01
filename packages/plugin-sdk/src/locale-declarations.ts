@@ -2,7 +2,7 @@ import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
-import { declareTextPrefix, keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
+import { keyOwnerProblem, textPrefixProblem, withTextPrefix } from "./ui/text-keys.js";
 
 // Checks of `ui.locales` (specs/font-and-skin-system/a-section-contract.md §6.1). A tag is also a file name, `locales/<tag>.json`,
 // so the shape check is what keeps a declared language inside the package. The files themselves are read by the platform, not here.
@@ -115,16 +115,16 @@ export function sandboxLocaleProblems(contract: {
 }): string[] {
   const ui = contract.ui;
   const uiProblems: string[] = [];
-  let hasLocales = false;
+  let hasLocales = false, prefix: unknown;
   if (ui !== undefined) {
     if (ui === null || typeof ui !== "object" || Array.isArray(ui) || Object.keys(ui).some(key => key !== "locales") || !("locales" in ui)) {
       uiProblems.push("合同的 ui 只声明 locales");
     } else {
       uiProblems.push(...ownerLocaleProblems(contract.pluginId, ui.locales));
       hasLocales = uiProblems.length === 0;
-      // The contract's own words are keyed by its declared prefix, as a Manifest's are once parsed.
-      if (hasLocales) declareTextPrefix(contract.pluginId, (ui.locales as { text_prefix: string }).text_prefix);
+      if (hasLocales) prefix = (ui.locales as { text_prefix: string }).text_prefix;
     }
   }
-  return [...uiProblems, ...sandboxLocalizedTextProblems(contract, hasLocales)];
+  // The contract's own words are checked against its declared prefix for this check only: a package is read before its identity is checked.
+  return [...uiProblems, ...withTextPrefix(contract.pluginId, prefix, () => sandboxLocalizedTextProblems(contract, hasLocales))];
 }

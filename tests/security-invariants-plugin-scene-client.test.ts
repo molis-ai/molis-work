@@ -364,7 +364,7 @@ test("BRC-05 S-89 exact scene batches preserve order and refuse wrong providers,
   const raw = env.registry.discoverScenesFor(who.context, refs);
   assert.deepEqual(raw, refs.map(ref => env.registry.discoverScenes(who.context, ref)));
   // An installation without scenes:use can still register a publicly visible scene. The private fixture really requires a caller grant.
-  assert.deepEqual(raw[0]!.map(row => row.definition.scene_id), [env.main.scene.scene_id, env.other.scene.scene_id, env.ungranted.scene.scene_id]);
+  assert.deepEqual(raw[0]!.map(row => row.definition.scene_id), [env.main.scene.scene_id, env.other.scene.scene_id, env.ungranted.scene.scene_id].toSorted(), "listed by scene id");
   assert.ok(env.registry.discoverScenesFor({ ...who.context, permissions: ["fixture:scene"] }, [judgmentRef])[0]!
     .some(row => row.definition.scene_id === restricted.scene_id), "the private scene is registered and its absence is a permission refusal");
   const own = batch.value as readonly (readonly ActionSceneView[])[];

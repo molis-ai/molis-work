@@ -850,7 +850,7 @@ test("P1-D2 S-47 declared project page route surfaces stageErrorsOf HTTP status 
 test("F-hc2-08 S-47 an expired or closing ordinary plugin page is refused and never resurrected across async scope validation", async () => {
   const home = mkdtempSync(join(tmpdir(), "page-lapse-"));
   const manifest: PluginManifest = Object.assign(Object.create(null), {
-    plugin_id: "b90db226-2af2-4fcf-b323-ecaeba979d83",
+    plugin_uuid: "b90db226-2af2-4fcf-b323-ecaeba979d83",
     ui: {},
     actions: [],
     routes: [{ route_id: "read", method: "GET", path: "/read" }],

@@ -41,7 +41,8 @@ export interface ReplayResult {
   digest?: string;
 }
 
-const PLUGIN_ID = 'replay', REVISION = 'replay';
+// A studio build's plugin id is its build UUID (batch 113 W1-c); the replay stands in one fixed build.
+const PLUGIN_ID = '2a0b378a-9e0c-492a-ae06-f03de8f675f1', REVISION = 'replay';
 /**
  * The host's two refusals for an action that is not in the directory it checked against: `项目能力目录中没有：` (validateAgentDesign,
  * agent-validation.ts) and `用了能力目录里没有的「` (the propose stage, agent-workflow.ts); the words are the host's own, so they

@@ -7,7 +7,7 @@ import { inspectLocaleSet, matchLocale, parseLocalePack, parseStrictJson } from 
 // `parseLocalePack` and `inspectLocaleSet`: FSS-46 for the language file, FSS-47's refusal of the old plural, FSS-51 and FSS-70 (specs/font-and-skin-system/spec.md §11).
 
 const OWNER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
-const file = (fields: object = {}, messages: object = { "notes.main.title": "Notes" }) => JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, locale: "en", messages, ...fields });
+const file = (fields: object = {}, messages: object = { "notes.main.title": "Notes" }) => JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale, owner: OWNER, text_prefix: "notes", locale: "en", messages, ...fields });
 
 function refused<T>(result: UiFileResult<T>, code: string, path?: string) {
   assert.equal(result.ok, false, `expected ${code}`);
@@ -60,17 +60,18 @@ test("FSS-47: {n|a|b} is refused by the language file, and so is a placeholder t
 });
 
 test("FSS-43: a pack's keys start with its owner's name; common is the platform's; a last segment of common or one too long is refused clearly", () => {
-  assert.ok(parseLocalePack(file({ owner: "workbench" }, { "common.save": "Save", "workbench.a": "A" })).ok);
+  assert.ok(parseLocalePack(file({ owner: "workbench", text_prefix: undefined }, { "common.save": "Save", "workbench.a": "A" })).ok);
   refused(parseLocalePack(file({}, { "todo.a": "x" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { "common.save": "Save" })), "ui.locale_key_owner");
   refused(parseLocalePack(file({}, { notes: "x" })), "ui.locale_key");
   refused(parseLocalePack(file({}, { [`notes.${"a".repeat(TEXT_REF_LIMITS.key)}`]: "x" })), "ui.locale_key");
-  refused(parseLocalePack(file({ owner: "b10187d7-cc1e-4152-a79b-79281e09f5e9" }, {})), "ui.locale_owner", "$.owner");
+  refused(parseLocalePack(file({ owner: "system.common", text_prefix: undefined }, {})), "ui.locale_owner", "$.owner");
+  refused(parseLocalePack(file({ text_prefix: "common" }, {})), "ui.locale_owner", "$.text_prefix");
   const long = "a".repeat(TEXT_REF_LIMITS.key - 1);
-  const problem = refused(parseLocalePack(file({ owner: `io.molis.work.${long}` }, {})), "ui.locale_owner", "$.owner");
-  assert.match(problem?.reason ?? "", /最后一段长 119/);
-  assert.ok(parseLocalePack(file({ owner: `io.molis.work.${long.slice(1)}` }, {})).ok, "118 leaves room for one key");
-  refused(parseLocalePack(file({ owner: "o".repeat(TEXT_REF_LIMITS.owner + 1) }, {})), "ui.locale_owner", "$.owner");
+  const problem = refused(parseLocalePack(file({ owner: `io.molis.work.${long}`, text_prefix: undefined }, {})), "ui.locale_owner", "$.owner");
+  assert.match(problem?.reason ?? "", /键前缀长 119/);
+  assert.ok(parseLocalePack(file({ owner: `io.molis.work.${long.slice(1)}`, text_prefix: undefined }, {})).ok, "118 leaves room for one key");
+  refused(parseLocalePack(file({ owner: "o".repeat(TEXT_REF_LIMITS.owner + 1), text_prefix: undefined }, {})), "ui.locale_owner", "$.owner");
 });
 
 test("FSS-46: an empty word and one past the limit are refused", () => {
@@ -100,7 +101,7 @@ test("FSS-70: only a content pack may hold them: don't, <file> and R&D are ordin
   refused(parseLocalePack(file({ css: "x" }), { contentPack: true }), "ui.file_unknown_field");
 });
 
-const pack = (locale: string, messages: UiLocalePack["messages"], owner = OWNER): UiLocalePack => ({ format_version: UI_FORMAT_VERSIONS.locale, owner, locale, messages });
+const pack = (locale: string, messages: UiLocalePack["messages"], owner = OWNER): UiLocalePack => ({ format_version: UI_FORMAT_VERSIONS.locale, owner, text_prefix: "notes", locale, messages });
 const codes = (packs: readonly UiLocalePack[], options = { default: "en" }) => inspectLocaleSet(packs, options).map(({ code, locale, key, blocking }) => ({ code, locale, key, blocking }));
 
 test("FSS-51: a sound set of languages has no problem", () => {

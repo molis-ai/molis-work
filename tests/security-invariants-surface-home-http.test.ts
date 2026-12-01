@@ -74,14 +74,14 @@ async function fixture(t: TestContext) {
   const start = { capability_id: dual.actions.project.capability_id, version: dual.actions.project.version };
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview];
   dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
-    note: { key: "surface-dual.note" }, start: [start] } };
+    note: { key: `${dual.id}.note` }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
   let wait: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const projectHalf = dual.definition(() => ({ actions: [bindActionHandler(overview, async (_input, caller) => {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
-    return { summary: { key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
+    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
   })] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
@@ -123,7 +123,7 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   assert.equal(findCard(result, "9a903d36-2794-4606-886d-299f0c0e6422"), undefined);
   const card = findCard(result, f.dual.id)?.plugin_card;
   assert.ok(card?.open);
-  assert.deepEqual(card.summary, { owner: f.dual.id, key: "surface-dual.project-summary", args: [{ name: "project", kind: "text", text: f.project.project_id }] });
+  assert.deepEqual(card.summary, { owner: f.dual.id, key: `${f.dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: f.project.project_id }] });
   assert.equal(card.open.installation.scope, "project");
   assert.equal(card.start?.[0]?.installation.scope, "project");
   assert.equal(f.counts().reads, 1, "a card reads its actual project overview once");

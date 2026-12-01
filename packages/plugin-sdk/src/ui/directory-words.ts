@@ -69,6 +69,9 @@ const oneLine = (value: string, limit: number) => value.trim() !== "" && value =
 /** Shared static-line TextRef check for Manifest and sandbox contract localized declaration fields. */
 export function staticDirectoryTextRefProblem(field: string, input: unknown, owner: string, limit: number, hasLocales: boolean): string | null {
   const ref = tryOwnedTextRef(input, owner);
+  // Without ui.locales there is no text prefix, so no key can be the plugin's own yet: name the missing declaration.
+  const key = typeof input === "object" && input !== null && "key" in input ? (input as { key: unknown }).key : undefined;
+  if (!ref && !hasLocales && typeof key === "string" && !key.startsWith("common.")) return `${field} 引用本插件的词须声明 ui.locales`;
   if (!ref) return `${field} 必须是本插件的键、通用键或原文`;
   if ("literal" in ref) return oneLine(ref.literal, limit) ? null : `${field} 必须为一行，不超过 ${limit} 字`;
   if (ref.args !== undefined || ref.fallback !== undefined) return `${field} 不接收参数或另一份后备文字`;

@@ -2,7 +2,6 @@ import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiFileProblem, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectLocaleSet, parseLocalePack, type LocaleSetProblem } from "./locale-pack.js";
 import { directoryPackProblems, type DirectoryWordManifest } from "./directory-words.js";
-import { declareTextPrefix } from "./text-keys.js";
 
 // A plugin's language files, one set of rules whoever supplies the bytes (specs/font-and-skin-system/a-section-contract.md §6.2): a package's files, a project
 // directory in development. A plugin's code cannot read them itself: a built-in plugin is one module and a sandbox package only holds the files of its format, so
@@ -93,8 +92,8 @@ export interface PluginLocaleReader {
 export function pluginLocaleReader(manifest: PluginLocaleManifest, read: PluginLocaleRead): PluginLocaleReader | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) return null;
-  // The Manifest's prefix is the one its words are keyed by; a bad or second prefix is the Manifest parser's to refuse, and reading words never throws.
-  try { declareTextPrefix(manifest.plugin_uuid, declared.text_prefix); } catch { /* refused where the Manifest is checked */ }
+  // Reading a plugin's files records nothing: each file is checked against the Manifest's own text_prefix. Whoever takes the plugin in after its
+  // identity checks records the prefix (`declareTextPrefix`), so a package being previewed cannot rename another plugin's words (S-84).
   const loaded = new Map<string, UiLocalePack | null>();
   const found: LocaleSetProblem[] = [];
   return {

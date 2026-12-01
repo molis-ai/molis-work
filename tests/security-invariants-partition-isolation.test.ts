@@ -694,7 +694,7 @@ function signedNotes(version: "1.0.0" | "2.0.0", keys: readonly string[]): Plugi
       permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
       capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, databases: { partition: declaration },
-      actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `partition-signed.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
+      actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${SIGNED}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id, version: read.version }, write: { capability_id: write.capability_id, version: write.version } },
       ...(version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {}) },
     async start() { return { kind: "app", actions: [bindActionHandler(read, () => ({ values: [] })), bindActionHandler(write, () => ({ values: [] }))] }; },

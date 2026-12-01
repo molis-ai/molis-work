@@ -46,7 +46,7 @@ test("a built-in plugin writes only the types its Manifest declares, each to the
   // A plugin this host did not build in is held to the Manifest of its installation in this project (S-81): a library no supervisor
   // answers for refuses its write instead of passing it. The installed case itself is tests/security-invariants-artifact-declarations.test.ts.
   const installed = { plugin_id: "9c02db83-9fd2-4388-bb7c-330a04f47e14", plugin_version: "1.0.0", binding_signature: "installed-binding" };
-  assert.throws(() => library.artifacts.commands.registerVersion(write("installed-1", "8bb516ac-22f4-4034-8b8d-771533bcee88", installed, "安装的插件")), { code: "artifacts.artifact.type_undeclared" });
+  assert.throws(() => library.artifacts.commands.registerVersion(write("installed-1", "com.example.note", installed, "安装的插件")), { code: "artifacts.artifact.type_undeclared" });
 });
 
 test("process items never reach the 成果库, the side panel's files or the system search", { timeout: 60_000 }, async () => {

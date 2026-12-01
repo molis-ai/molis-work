@@ -42,12 +42,12 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const validated = JSON.parse(execFileSync(process.execPath, [cli, "validate", join(project, "manifest.json")], { encoding: "utf8" }));
     assert.equal(validated.plugin_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9");
     const createdManifest = JSON.parse(readFileSync(join(project, "manifest.json"), "utf8")) as { permissions: Array<{ reason_text?: { key?: string } }>; artifacts: { produces: { artifact_type_id: string }[] } };
-    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith("notes.permission.")), true,
+    assert.equal(createdManifest.permissions.every(permission => permission.reason_text?.key?.startsWith("a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.permission.")), true,
       "CLI scaffold generates localized permissions[].reason_text keys");
     // SMP-04: the CLI generates and validates the same declaration the isolated sample uses.
     const sampleManifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8"));
     assert.deepEqual(createdManifest.artifacts.produces.map(type => type.artifact_type_id), ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result"]);
-    assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "8bb516ac-22f4-4034-8b8d-771533bcee88");
+    assert.equal(sampleManifest.artifacts.produces[0].artifact_type_id, "com.example.note");
     assert.deepEqual(validated.state_machines, sampleManifest.state_machines);
     assert.equal(validated.state_machines[0].machine_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
     // FSS-62: the language files are checked too; a placeholder broken in one language fails the check, and fixing it passes again.
@@ -301,11 +301,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
     assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
-    assert.match(differingArgs.stderr, /locales\/zh\.json notes\.main\.source/);
+    assert.match(differingArgs.stderr, /locales\/zh\.json a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9\.main\.source/);
     assert.match(differingArgs.stderr, /locales\/en\.json/);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
-    delete zhWithoutTitle.messages["notes.main.title"];
+    delete zhWithoutTitle.messages["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.main.title"];
     writeFileSync(zhPath, JSON.stringify(zhWithoutTitle, null, 2) + "\n");
     const shortOfOne = devIn("zh", "state-zh-short");
     assert.equal(shortOfOne.status, 0, shortOfOne.stderr);
@@ -394,7 +394,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(repositoryRun.status, 0, repositoryRun.stderr);
     const repositoryResult = JSON.parse(repositoryRun.stdout);
     assert.equal(repositoryResult.installation.state, "uninstalled");
-    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "8bb516ac-22f4-4034-8b8d-771533bcee88");
+    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "com.example.note");
     assert.deepEqual(repositoryResult.artifacts[0].payload, { title: "Local sample result", sequence: 1 });
     assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 1/);
 
@@ -473,7 +473,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const secondAction = (suffix: string) => secondDefinition.manifest.actions!.find(item => item.capability_id === "769402f6-4a20-40fd-b71d-43e5c07df80f." + suffix)!;
     const secondSaved = await actions.client.invoke(caller, secondAction("results.publish"), {}) as { artifact_id: string; version: number };
     const secondArtifact = artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, { artifact_id: secondSaved.artifact_id, version: secondSaved.version })!;
-    assert.equal(secondArtifact.artifact_type_id, "49878c01-9e4d-4565-b320-193b26eb2a7d");
+    assert.equal(secondArtifact.artifact_type_id, "769402f6-4a20-40fd-b71d-43e5c07df80f.result");
     assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.artifact_type_id, "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result");
     assert.notEqual(secondArtifact.artifact_id, reference.artifact_id);
     assert.equal((await actions.client.invoke(caller, secondAction("results.read"), {}) as { count: number }).count, 1);

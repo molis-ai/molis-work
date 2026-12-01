@@ -5,6 +5,7 @@ import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contract
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
+import { withTextPrefix } from "./ui/text-keys.js";
 
 // The one check of a Manifest's `presentation` (specs/shared-sources-and-surfaces §5, §7): `parsePluginManifest` runs it at install for
 // every plugin alike, and an author runs the same function on its own Manifest (SSC-06, IUI-01, IUI-22). Each problem names the part by
@@ -63,6 +64,15 @@ interface ObjectContext {
  */
 export function validatePresentationDeclaration(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown },
   catalog: PresentationCatalog = presentationCatalog(manifest.actions)): string[] {
+  // The declaration's own words are checked against the prefix it declares, whether or not its plugin has been taken in yet (nothing is recorded).
+  const locales = isRecord(manifest.ui) && isRecord(manifest.ui.locales) ? manifest.ui.locales : undefined;
+  return typeof manifest.plugin_uuid === "string"
+    ? withTextPrefix(manifest.plugin_uuid, locales?.text_prefix, () => presentationProblems(manifest, catalog))
+    : presentationProblems(manifest, catalog);
+}
+
+function presentationProblems(manifest: { readonly presentation?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown },
+  catalog: PresentationCatalog): string[] {
   const declaration = manifest.presentation;
   if (declaration === undefined) return [];
   if (!isRecord(declaration)) return ["presentation 必须是对象"];

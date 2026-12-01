@@ -137,12 +137,15 @@ import type {
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationAccountPresentation, IntegrationBinding, SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { declareTextPrefix } from "./ui/text-keys.js";
 export { checkedSourcePresentation, checkedSourcePresentationInput } from "./source-presentation.js";
 
 
 
 export function definePlugin(definition: PluginDefinition): PluginDefinition {
   assertManifest(definition.manifest);
+  // A plugin defined in code is its own author's: its words are keyed by its prefix from here on (reading a Manifest records nothing).
+  declareTextPrefix(definition.manifest.plugin_uuid, definition.manifest.ui?.locales?.text_prefix);
   return Object.freeze(definition);
 }
 

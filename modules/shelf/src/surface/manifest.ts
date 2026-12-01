@@ -59,7 +59,7 @@ export const shelfManifest: PluginManifest = {
     { route_id: "shelf.project-result-preview", method: "GET", path: "/project-result" },
     { route_id: "shelf.project-result-receive", method: "POST", path: "/project-result" },
   ],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"] },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "shelf" },
     help: {
       default_topic: "page",
       topics: [{

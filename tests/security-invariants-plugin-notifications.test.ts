@@ -10,6 +10,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginNotificationReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
 
@@ -27,7 +28,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID) {
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const start = async (name: string, declare = true) => {
-    const id = "com.example." + name;
+    const id = testPluginUuid(name);
     let services: PluginHostServices, work: (caller: ActionExecutionContext) => Promise<void> = async () => {};
     const command: ActionDefinition = { capability_id: name + ".deliver", version: 1, operation: "command", action: {
       title: "Deliver", description: "Deliver a notification with a business record", kind: "operation", scope: "project", audiences: ["user"],

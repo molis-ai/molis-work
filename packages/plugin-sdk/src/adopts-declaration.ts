@@ -145,7 +145,7 @@ function containsDisjointBranches(branches: readonly ActionSchema[], fixed: read
 
 function closedFields(schema: unknown): { properties: Record<string, unknown>; required: readonly string[] } | undefined {
   if (!isJsonObject(schema) || Object.keys(schema).some(key => !["type", "properties", "required", "additionalProperties"].includes(key))) return undefined;
-  if (schema.type !== "object" || schema.additionalProperties !== false || !isJsonObject(schema.properties) || !Array.isArray(schema.required)) return undefined;
+  if (schema.type !== "object" || schema.additionalProperties !== undefined || !isJsonObject(schema.properties) || !Array.isArray(schema.required)) return undefined;
   const properties = schema.properties;
   const required: readonly unknown[] = schema.required;
   if (!required.every((key): key is string => typeof key === "string" && Object.hasOwn(properties, key))

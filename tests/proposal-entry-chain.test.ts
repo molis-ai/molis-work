@@ -75,15 +75,10 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
         affected_objects: [{ object_type: "goal", object_id: "child" }, { object_type: "goal", object_id: "draft" }],
       }],
     };
-    // The management caller submits as the person on this machine; an identity or Runtime Session named in the arguments is refused, not
-    // recorded. (The CLI's `goal-tree-*` commands were removed, PEQ-15; the person reaches the same actions as the management caller.)
-    for (const identity of [{ actor_id: "runtime:chain:session" }, { submitted_session_id: "forged-session" }]) {
-      await assert.rejects(
-        () => client.invoke(goalsActions.treeSubmit, { ...proposeInput, ...identity } as never),
-        (error: unknown) => (error as { code?: string }).code === "actions.input_invalid",
-      );
-    }
-    const proposed = await client.invoke(goalsActions.treeSubmit, proposeInput as never) as ReturnType<GoalTreeApplicationApi["submitGoalTreeProposal"]>;
+    // The management caller submits as the person on this machine; an identity or Runtime Session named in the arguments is dropped
+    // (W1-b), never recorded. (The CLI's `goal-tree-*` commands were removed, PEQ-15; the person reaches the same actions as the management caller.)
+    const proposed = await client.invoke(goalsActions.treeSubmit, { ...proposeInput, actor_id: "runtime:chain:session", submitted_session_id: "forged-session" } as never) as
+      ReturnType<GoalTreeApplicationApi["submitGoalTreeProposal"]>;
     assert.equal(proposed.proposal.submitted_by, LOCAL_PERSON_ACTOR_ID);
     assert.equal(proposed.proposal.submitted_session_id, null);
     assert.equal((await snapshot()).goals.some((goal) => goal.goal_id === "child"), false);
@@ -92,15 +87,13 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     }))) as GoalTreeProposalListResult;
     assert.equal(listed.proposals[0]!.proposal_id, proposed.proposal.proposal_id);
     const checkInput = { proposal_id: proposed.proposal.proposal_id, idempotency_key: "check-proposal" };
-    await assert.rejects(
-      () => client.invoke(goalsActions.treeCheck, { ...checkInput, actor_id: "runtime:chain:session" } as never),
-      (error: unknown) => (error as { code?: string }).code === "actions.input_invalid",
-    );
     const check = async () => await client.invoke(goalsActions.treeCheck, checkInput as never) as ReturnType<GoalTreeApplicationApi["checkGoalTreeProposal"]>;
     const checked = await check();
     assert.deepEqual(checked.conflict_item_ids, []);
     const checkedSnapshot = await snapshot();
     assert.deepEqual(await check(), checked);
+    // An identity named in the check is dropped the same way: it is the person's check, repeated.
+    assert.deepEqual(await client.invoke(goalsActions.treeCheck, { ...checkInput, actor_id: "runtime:chain:session" } as never), checked);
     assert.deepEqual(await snapshot(), checkedSnapshot, "a repeated management check preserves the stored item checks and history");
     // R2-02: the real Runtime discovers and calls the current planning-output contract.
     const runtimeChecked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.tree.check__v1", {
@@ -135,10 +128,11 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
     assert.ok(afterDecision.relations.some((relation) => relation.from_goal_id === "child" && relation.to_goal_id === "draft" && relation.type === "part_of"));
     const management = new MolisWorkServer("management", null, null, host);
     try {
-      await assert.rejects(() => management.callTool("molis_work_v1_review_decide", {
+      // The tool takes no authority: one in the arguments is dropped (W1-b), and the call replays the person's decision.
+      assert.deepEqual(JSON.parse(await management.callTool("molis_work_v1_review_decide", {
         database_path: databasePath, project_id: projectId, ...command,
         authority: { actor_id: "someone-else", conversation_ref: "conversation://proposal-chain", message_ref: "message://confirm-child" },
-      }), { code: "actions.input_invalid" });
+      })), { record: decided.record, replayed: true });
       const replay = await mcpGoalReviews(management, projectId, databasePath).submit(command);
       assert.deepEqual(replay, { record: decided.record, replayed: true });
       assert.deepEqual(await snapshot(), afterDecision);

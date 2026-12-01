@@ -22,7 +22,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("kind" | "version" | "plugin_id")[];
-                readonly additionalProperties: false;
             }, {
                 readonly type: "object";
                 readonly properties: {
@@ -40,7 +39,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
                     };
                 };
                 readonly required: readonly ("kind" | "revision" | "draft_id")[];
-                readonly additionalProperties: false;
             }];
         };
         readonly part_id: {
@@ -49,7 +47,6 @@ export declare const BLUEPRINT_PART_ORIGIN_SCHEMA: {
         };
     };
     readonly required: readonly ("source" | "part_id")[];
-    readonly additionalProperties: false;
 };
 
 export declare const BLUEPRINT_SOURCE_SCHEMA: {
@@ -69,7 +66,6 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
             };
         };
         readonly required: readonly ("kind" | "version" | "plugin_id")[];
-        readonly additionalProperties: false;
     }, {
         readonly type: "object";
         readonly properties: {
@@ -87,7 +83,6 @@ export declare const BLUEPRINT_SOURCE_SCHEMA: {
             };
         };
         readonly required: readonly ("kind" | "revision" | "draft_id")[];
-        readonly additionalProperties: false;
     }];
 };
 
@@ -190,7 +185,6 @@ export declare const CHARACTER_ROLE_CONTENT_SCHEMA: {
                             readonly minLength: 1;
                         };
                     };
-                    readonly additionalProperties: false;
                 };
             }, {
                 readonly type: "null";
@@ -201,7 +195,6 @@ export declare const CHARACTER_ROLE_CONTENT_SCHEMA: {
         };
     };
     readonly required: readonly ["title", "instructions", "host_tools"];
-    readonly additionalProperties: false;
 };
 
 export declare const CHARACTER_ROLE_READ_INPUT_SCHEMA: Readonly<Record<string, unknown>>;
@@ -645,7 +638,6 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
                         readonly minLength: 1;
                     };
                 };
-                readonly additionalProperties: false;
             };
         };
         readonly skills: {
@@ -664,7 +656,6 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
                     };
                 };
                 readonly required: readonly ["pack", "skill_id"];
-                readonly additionalProperties: false;
             };
         };
         readonly materials: import("@molis-ai/molis-work-contracts/platform/plugin-sandbox").SandboxSchema;
@@ -679,7 +670,6 @@ export declare const ROLE_TEMPLATE_SCHEMA: {
         };
     };
     readonly required: readonly ["title", "instructions"];
-    readonly additionalProperties: false;
 };
 
 export interface RoleTemplate {

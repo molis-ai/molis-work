@@ -157,7 +157,7 @@ test("APR-07/08: publication cannot apply a stale association, and a current exp
   assert.deepEqual(version?.payload, { title: edited.title, page_id: edited.id, goal_id: "", body: edited.body });
 });
 
-test("APR-07/08: actual Pages writes still reject wrong targets, stale versions and undeclared fields without side effects", async t => {
+test("APR-07/08: actual Pages writes still reject wrong targets and stale versions without side effects, and ignore undeclared fields", async t => {
   const f = fixture(); t.after(() => f.close());
   const document = (await f.bound.invoke(pagesActions.create, { title: "Original", markdown: "Original" })).document;
   const other = fixture(); t.after(() => other.close());
@@ -165,12 +165,13 @@ test("APR-07/08: actual Pages writes still reject wrong targets, stale versions 
   for (const input of [
     { id: document.id, folder_id: foreignFolder.id }, { id: document.id, folder_id: "removed" },
   ]) await assert.rejects(f.bound.invoke(pagesActions.update, input), { code: "pages.not_found" });
-  await assert.rejects(f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "bad", extra: "not declared" }), { code: "actions.input_invalid" });
   assert.deepEqual(f.store.get(document.id), document);
-  const edited = (await f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Later body", expected_version: document.version })).document;
+  // An undeclared field is dropped before the handler (batch 113 W1-b): the update is the declared one.
+  const edited = (await f.service.invoke(caller, pagesActions.update, { id: document.id, markdown: "Later body", expected_version: document.version, extra: "not declared" }) as { document: typeof document }).document;
   const persisted = f.store.get(document.id);
   await assert.rejects(f.bound.invoke(pagesActions.update, { id: document.id, markdown: "Must not overwrite", expected_version: document.version }), { code: "pages.conflict" });
   assert.deepEqual(f.store.get(document.id), persisted);
   assert.deepEqual(persisted.body, { type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text: "Later body" }] }] });
   assert.equal(persisted.version, edited.version);
+  assert.equal(JSON.stringify(persisted).includes("not declared"), false, "the dropped field is stored nowhere in the page");
 });

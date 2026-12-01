@@ -51,8 +51,9 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
     const page = store.create({ title: "原评论", body: body(true) });
     const input = { page_id: page.id, thread_id: "thread", request_id: "send", body: "请助理回答", expected_version: page.version, anchor: { kind: "document" } };
-    await assert.rejects(service.invoke(caller, pagesCommentActions.append, { ...input, author: "assistant" }), /输入|schema|author/i);
-    const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
+    // W1-b: an author in the input is dropped before the handler, so the person's message is written as theirs, never as the assistant's.
+    const { thread } = await service.invoke(caller, pagesCommentActions.append, { ...input, author: "assistant" }) as { thread: PagesCommentThread };
+    assert.deepEqual(thread.messages.map(message => message.author), ["user"]);
     const target = { subject_id: page.id, thread_id: thread.thread_id };
     const contextInput = { ...target, message_id: thread.messages[0]!.message_id, draft: { text: "用户明确附上的未保存内容", revision: String(page.version) } };
     const context = await service.invoke(caller, pagesCommentActions.context, contextInput) as AssistantThreadContext;

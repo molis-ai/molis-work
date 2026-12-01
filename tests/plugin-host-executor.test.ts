@@ -261,7 +261,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const base = createGithubIntegrationPlugin({ providerFor: () => ({ type: "fixture", async health() { return { ok: true, status: "connected", message: "ready" }; }, async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; } }) });
   const ownerAction = { capability_id: "memory.learning.owner-fixture", version: 1, operation: "command" as const,
     action: { title: "Owner", description: "Current owner", kind: "operation" as const, scope: "project" as const, audiences: ["plugin" as const], permissions: [], subject_kinds: [], scheduling: "concurrent" as const,
-      input_schema: { type: "object", additionalProperties: false }, output_schema: { type: "integer" } } };
+      input_schema: { type: "object" }, output_schema: { type: "integer" } } };
   const child = { ...ownerAction, capability_id: "memory.learning.child-fixture" };
   let writes = 0, sourceCurrent = true, entered = Promise.withResolvers<void>(), release: Promise<void> | undefined;
   const refs = [{ event_id: "canonical", version: "1", session_id: "session" }];

@@ -401,17 +401,14 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
                   text: { type: "string", maxLength: 200 },
                 },
                 required: ["kind", "text"],
-                additionalProperties: false,
               },
             },
           },
           required: ["group", "project", "alternatives", "reason", "evidence"],
-          additionalProperties: false,
         },
       },
     },
     required: ["items"],
-    additionalProperties: false,
   } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
 }
 

@@ -42,7 +42,7 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   assert.match(parse(manifest => { intake(manifest).extra = true; })!, /的创建入口有不认识的字段/u);
   assert.match(parse(manifest => { intake(manifest).verb = "收下"; })!, /收平台送来的 notification，不写给人看的入口：verb/u);
   assert.match(parse(manifest => { intake(manifest).accepts = [{ kind: "notification", extra: 1 }]; })!, /材料 notification 形状无效/u);
-  assert.match(parse(manifest => { receiving(manifest).action.input_schema = { type: "object", properties: {}, additionalProperties: false }; })!, /输入输出必须正好是平台给这种材料的形状/u);
+  assert.match(parse(manifest => { receiving(manifest).action.input_schema = { type: "object", properties: {} }; })!, /输入输出必须正好是平台给这种材料的形状/u);
   assert.match(parse(manifest => {
     const second = structuredClone(receiving(manifest));
     manifest.actions!.push({ ...second, capability_id: "feed.notifications.again", action: { ...second.action, intake: { ...second.action.intake!, intake_id: "notifications.again" } } });

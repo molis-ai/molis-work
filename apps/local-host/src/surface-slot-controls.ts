@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ActionError, bindActionClient, requireSynchronous, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceItem, SurfaceItemAction } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
@@ -120,8 +120,8 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
     const value = await values(target, [...new Set([...target.fields, ...Object.values(target.mapping)])]);
     if (value.state !== "ok" || value.revision !== target.revision) throw homeChanged();
     const input = Object.fromEntries(Object.entries(target.mapping).map(([field, source]) => [field, value.values?.[source]]));
-    if (compileActionSchema(target.action.action.input_schema)(input) !== true) throw homeChanged();
-    return input;
+    // Checked as dispatch checks it, and run as it was checked: a mapped field the action does not declare is dropped (batch 113 W1-b).
+    try { return assertActionInput(target.action.action.input_schema, input); } catch { throw homeChanged(); }
   };
   async function offerChoices(target: Extract<Target, { kind: "offers" }>) {
     const { item, route, revision, fields } = target;

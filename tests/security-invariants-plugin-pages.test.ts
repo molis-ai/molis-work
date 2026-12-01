@@ -270,7 +270,7 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
 
 test("RAC-2516 S-47 own object presentation checks exactly the selected declaration and grants, while raw Host stage reads remain refused", async t => {
   const probe = partitionProbe("pageobject"), contribution_id = probe.id + ".stage";
-  const reader = { ...probe.state, capability_id: "pageobject.reader", action: { ...probe.state.action, input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"], additionalProperties: false } } };
+  const reader = { ...probe.state, capability_id: "pageobject.reader", action: { ...probe.state.action, input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"] } } };
   probe.definition.manifest.actions!.push(reader);
   probe.definition.manifest.ui = { contributions: [contribution_id], views: [{ view_id: "stage", slot: "stage", title: "Object presentation", stage_data: { action: probe.state.capability_id, object_action: reader.capability_id } }] };
   let reads = 0;

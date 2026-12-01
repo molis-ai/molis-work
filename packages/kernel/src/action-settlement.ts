@@ -19,7 +19,12 @@ export interface CallDescription extends ActionReference {
   readonly source_class?: "trial";
 }
 /** How a call ended. `refused`: it was turned away before its handler ran, so nothing was done. */
-export type CallOutcome = { readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true };
+export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true }) & {
+  /** The input's fields the action does not declare, dropped before its handler (batch 113 W1-b): names only, for a developer's diagnostic. */
+  readonly undeclared_fields?: readonly string[];
+};
+/** What the caller passed, as the exits are told it: once the action is known, its declared fields only, and the names of those dropped. */
+export interface CallInput { value: unknown; undeclared_fields?: readonly string[] }
 /** Told once per call, never the input or the result. A failing hook never changes the call. */
 export type CallSettled = (context: CallContext, action: CallDescription, outcome: CallOutcome) => void;
 /**
@@ -140,11 +145,13 @@ interface Settling {
   readonly invocation_id: string;
   readonly parent_invocation_id: string | undefined;
   readonly started_at: number;
-  readonly input?: { readonly value: unknown };
+  readonly input?: CallInput;
 }
 
-function report(settling: Settling, outcome: CallOutcome, result?: unknown): void {
+function report(settling: Settling, told: CallOutcome, result?: unknown): void {
   const { reports, call } = settling;
+  const dropped = settling.input?.undeclared_fields;
+  const outcome: CallOutcome = dropped?.length ? { ...told, undeclared_fields: dropped } : told;
   if (!reports?.settled && !reports?.observed) return;
   let action: CallDescription;
   try { action = settling.describe(call); } catch { return; /* A failed record never changes the call. */ }
@@ -160,7 +167,7 @@ function report(settling: Settling, outcome: CallOutcome, result?: unknown): voi
 
 /** Begin settling a call: read the running invocation before this call opens its own, which is its parent. */
 function begin(reports: CallReports | undefined, call: CallContext, describe: (call: CallContext) => CallDescription,
-  input: { readonly value: unknown } | undefined): (invocation_id: string) => Settling {
+  input: CallInput | undefined): (invocation_id: string) => Settling {
   const parent_invocation_id = currentInvocationId(), started_at = Date.now();
   return invocation_id => ({ reports, call, describe, invocation_id, parent_invocation_id, started_at, ...(input ? { input } : {}) });
 }
@@ -172,7 +179,7 @@ function begin(reports: CallReports | undefined, call: CallContext, describe: (c
  * for the collection exit alone.
  */
 export async function settleCall<T>(reports: CallReports | undefined, call: CallContext, describe: (call: CallContext) => CallDescription,
-  run: (call: CallContext) => Promise<T> | T, input?: { readonly value: unknown }): Promise<T> {
+  run: (call: CallContext) => Promise<T> | T, input?: CallInput): Promise<T> {
   const settling = begin(reports, call, describe, input);
   return withCallId(call.call_id, () => withInvocation(async id => {
     const current = settling(id);
@@ -186,7 +193,7 @@ export async function settleCall<T>(reports: CallReports | undefined, call: Call
 
 /** The same for a call that must finish without yielding (a Plugin SDK transaction). */
 export function settleCallSync<T>(reports: CallReports | undefined, call: CallContext, describe: (call: CallContext) => CallDescription, run: (call: CallContext) => T,
-  input?: { readonly value: unknown }): T {
+  input?: CallInput): T {
   const settling = begin(reports, call, describe, input);
   return withCallIdSync(call.call_id, () => withInvocationSync(id => {
     const current = settling(id);

@@ -75,7 +75,10 @@ test("headless runtime companions are discovered and called by the official MCP 
         assert.equal((state.structuredContent as any).view.phase, "waiting");
         const tiny = { before: "a\n", after: "b\n" };
         assert.equal((await stranger.callTool({ name: compareName, arguments: tiny })).isError, true);
-        assert.equal((await reader.callTool({ name: compareName, arguments: { ...tiny, actor_id: "owner" } })).isError, true);
+        // An identity named in the arguments is dropped before the handler (W1-b): the reader's own compare, the same as without it.
+        const named = await reader.callTool({ name: compareName, arguments: { ...tiny, actor_id: "owner" } });
+        assert.equal(named.isError, false, JSON.stringify(named));
+        assert.deepEqual(named.structuredContent, (await reader.callTool({ name: compareName, arguments: tiny })).structuredContent);
         const compareGrant = createMcpActionGrant(caller.actor_id, project.project_id, rows.find(row => row.capability_id === diffActions.compare.capability_id)!, true);
         await writeMcpActionGrant(home, { ...compareGrant, enabled: false }, { host_reason: "fixture" });
         assert.equal((await reader.callTool({ name: compareName, arguments: tiny })).isError, true);

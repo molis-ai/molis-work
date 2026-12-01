@@ -73,8 +73,12 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
     assert.ok(read?.state === "queued"); assert.equal(read.input.source, "host");
     assert.equal(read.input.original, undefined);
   }
+  // `original` is not an Action input field (W1-b): it is dropped before the handler, so the input stays the Host's with no original.
   const forged = await one.send("业务文本", randomUUID(), { original: { text: "假原文", source: "person" } });
-  assert.notEqual(forged.status, 200, "original is not an Action input field");
+  assert.equal(forged.status, 200, JSON.stringify(forged.body));
+  const kept = await one.adapter.inputs!.read!({ session_id: one.run.ref.session_id, input_id: forged.body.receipt.input_id });
+  assert.ok(kept?.state === "queued"); assert.equal(kept.input.source, "host"); assert.equal(kept.input.original, undefined);
+  assert.doesNotMatch(JSON.stringify(kept), /假原文/u, "the forged original is written nowhere");
   for (const original_input of [
     { input_id: "wrong-key", text: "原话", use: "supplement" },
     { input_id: "wrong-install", text: "原话", use: "supplement", install_id: "other" },

@@ -313,6 +313,7 @@
 |  | [`114-9` · 创作台流程精简对照实验（原 `86-B`）](reference/batches/114.md#batch-114-item-9)（2026-11-30 [决定 73](reference/decisions.md#decision-73) ④） |
 | [115](reference/batches/115.md) | [`115-1` · 体检与定样](reference/batches/115.md#batch-115-item-1)（2026-11-30 新增Coding 专项，[决定 73](reference/decisions.md#decision-73)；随第 ② 步合入） |
 |  | [`115-2` · 联网开关、沙箱命令规则与依赖下载、AI 低风险代批](reference/batches/115.md#batch-115-item-2)（原 `65-1/2`） |
+|  | [`115-2A` · TaskBoard 与长程任务执行](reference/batches/115.md#batch-115-item-2a) |
 |  | [`115-3` · 用户 Hooks 与 AI 禁改保护](reference/batches/115.md#batch-115-item-3)（原 `65-3`） |
 |  | [`115-4` · 桌面操控与右栏浏览器验证](reference/batches/115.md#batch-115-item-4)（原 `67-1B`） |
 |  | [`115-5` · 外部 AI 工具会话直接控制与运行中交接](reference/batches/115.md#batch-115-item-5)（原 `60-1`） |

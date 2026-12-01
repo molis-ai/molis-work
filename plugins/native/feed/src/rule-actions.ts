@@ -9,8 +9,8 @@ import { feedOutRuleMatches, type FeedOutRuleWrite } from "./out-rules.js";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
-const match = { type: "object", properties: { contains: { type: "string", maxLength: 200 }, source_id: text, source_kind: text }, additionalProperties: false };
-const reference = { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id }, required: ["capability_id", "version", "provider_id"], additionalProperties: false };
+const match = { type: "object", properties: { contains: { type: "string", maxLength: 200 }, source_id: text, source_kind: text } };
+const reference = { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id }, required: ["capability_id", "version", "provider_id"] };
 const fields = { name: { type: "string", minLength: 1, maxLength: 80 }, match, enabled: { type: "boolean" },
   judgment: { anyOf: [reference, { type: "null" }] }, admission: { enum: ["suggest", "inbox"] } };
 const rule = { type: "object", properties: { ...fields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },

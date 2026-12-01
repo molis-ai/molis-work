@@ -59,7 +59,7 @@ export function fillableFields(schema: ActionSchema, skip: readonly string[] = [
   const properties = isRecord(schema.properties) ? schema.properties : {};
   const names = Object.keys(properties).filter(name => !CONTROL.has(name) && !REFERENCE.test(name) && !skip.includes(name) && fillableShape(properties[name]));
   const shapes = Object.fromEntries(names.map(name => [name, properties[name] as Record<string, unknown>]));
-  return { shapes, names, request: { type: "object", properties: Object.fromEntries(names.map(name => [name, requestShape(shapes[name]!)])), additionalProperties: false } };
+  return { shapes, names, request: { type: "object", properties: Object.fromEntries(names.map(name => [name, requestShape(shapes[name]!)])) } };
 }
 
 /** The required fields of the destination's input. */

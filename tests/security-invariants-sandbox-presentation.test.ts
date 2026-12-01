@@ -161,7 +161,10 @@ test("SCS-11 the fixed sandbox protocol refuses nonlocal effects, modified schem
   check(operation => { operation.external = true; });
   check(operation => { Reflect.set(operation, "read_protocol", { kind: "anything" }); });
   check(operation => { operation.output = { ...operation.output, additionalProperties: true }; });
-  check(operation => { operation.examples[0]!.input = { ...valuesInput, project_id: "elsewhere" }; }, "sandbox.schema_mismatch");
+  // W1-b: a field the protocol does not declare is dropped from an example's input, as from a call's, so the example stays admissible.
+  const extra = presentationContract("author-key");
+  extra.operations.find((item): item is SandboxReadOperation => item.read_protocol?.kind === "presentation_values")!.examples[0]!.input = { ...valuesInput, project_id: "elsewhere" };
+  assert.doesNotThrow(() => assertContract(extra));
   const ordinary = packageContract();
   Reflect.set(ordinary.operations[0]!, "output", { type: "object", additionalProperties: true });
   assert.throws(() => assertContract(ordinary), { code: "sandbox.invalid_schema" });
@@ -186,7 +189,8 @@ test("SCS-11 one signed contract previews in the real sandbox and rejects wrong 
     assert.deepEqual(await runner.call("notes.context", { subject_id: subject.id }), contextResult);
     assert.deepEqual(await runner.call("notes.values", valuesInput), valuesResult);
     assert.deepEqual(await runner.call("notes.overview", {}), overviewResult);
-    await assert.rejects(runner.call("notes.values", { ...valuesInput, project_id: "elsewhere" }), { code: "sandbox.schema_mismatch" });
+    // W1-b: a project in the input is dropped before the worker gets it; the call runs under the runner's own identity.
+    assert.deepEqual(await runner.call("notes.values", { ...valuesInput, project_id: "elsewhere" }), valuesResult);
     await assert.rejects(runner.call("notes.values", { ...valuesInput, subjects: [{ ...subject, id: "denied-write" }] }), { code: "sandbox.not_authorized" });
     assert.equal(writes, 0);
     await assert.rejects(runner.call("notes.values", { ...valuesInput, subjects: [{ ...subject, id: "bad-output" }] }), { code: "sandbox.protocol_error" });

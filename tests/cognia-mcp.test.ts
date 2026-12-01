@@ -55,7 +55,10 @@ test("standard Cognia MCP clients share real imports and fixed bytes, isolate Ho
     assert.equal((await call(b, "workspace.get")).materials.length, 0);
     assert.equal((await reader.callTool({ name: tool("material.create"), arguments: { title: "denied", body: "x" } })).isError, true);
     assert.equal((await reader.callTool({ name: tool("directory.scan"), arguments: { path: homes[0]!.home } })).isError, true);
-    assert.equal((await restarted.callTool({ name: tool("material.get"), arguments: { id, project_id: "other" } })).isError, true);
+    // A project named in the arguments is dropped before the handler (W1-b): the read is this connection's own project, the same as without it.
+    const named = await restarted.callTool({ name: tool("material.get"), arguments: { id, project_id: "other" } });
+    assert.equal(named.isError, false, JSON.stringify(named));
+    assert.deepEqual(named.structuredContent, await call(restarted, "material.get", { id }));
     const manual = (await call(restarted, "material.create", { title: "Editable", body: "Original" })).material;
     const before = await call(reader, "material.get", { id: manual.id });
     await call(restarted, "material.update", { id: manual.id, etag: before.etag, title: "Updated", body: "Newest" });

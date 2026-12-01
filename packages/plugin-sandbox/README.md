@@ -26,8 +26,9 @@ an adapter reporting an uncertain external result fences subsequent effects and 
 the operation even if plugin code catches the SDK error and returns a fallback. Worker
 error JSON cannot supply this marker, and it does not carry into the next explicit call.
 
-Contracts use a strict, bounded JSON Schema subset. Object schemas require `properties`,
-`required`, and `additionalProperties:false`; arrays require `items`. Supported constraints
+Contracts use a strict, bounded JSON Schema subset. Object schemas require `properties` and
+`required`; an input field the operation does not declare is dropped before the worker gets it (batch 113 W1-b), and a
+result still matches its schema. Arrays require `items`. Supported constraints
 are enum/const, numeric ranges, string/array lengths, and string date/date-time/URI formats.
 Unsupported schema keywords fail validation. Operations are explicitly `query` or `command`;
 queries cannot declare storage/artifact/project-database writes or events. Examples require exactly one of

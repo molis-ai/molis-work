@@ -57,13 +57,11 @@ export const memorySessionTargetSchema = {
       type: "object",
       properties: { kind: { const: "assistant" }, id, project_id: { anyOf: [id, { type: "null" }] } },
       required: ["kind", "id", "project_id"],
-      additionalProperties: false,
     },
     {
       type: "object",
       properties: { kind: pluginScene, id, project_id: id, plugin_id: id, provider_id: id },
       required: ["kind", "id", "project_id", "plugin_id", "provider_id"],
-      additionalProperties: false,
     },
   ],
 } as const;
@@ -91,15 +89,15 @@ export function isMemorySessionTarget(value: unknown): value is MemorySessionTar
 const operation = { kind: { const: "session-clear" }, operation_id: id, at: { type: "string" }, forgetting: { enum: ["accepted", "not-accepted", "unknown"] } } as const;
 export const memorySessionOperationSchemas = [
   { type: "object", properties: { ...operation, cleanup: { const: "pending" }, preview_id: id, target: memorySessionTargetSchema },
-    required: ["kind", "operation_id", "at", "forgetting", "cleanup", "preview_id", "target"], additionalProperties: false },
-  { type: "object", properties: { ...operation, cleanup: { const: "needs-reconcile" } }, required: ["kind", "operation_id", "at", "forgetting", "cleanup"], additionalProperties: false },
+    required: ["kind", "operation_id", "at", "forgetting", "cleanup", "preview_id", "target"] },
+  { type: "object", properties: { ...operation, cleanup: { const: "needs-reconcile" } }, required: ["kind", "operation_id", "at", "forgetting", "cleanup"] },
 ] as const;
 const count = { type: "integer", minimum: 0 } as const;
 const itemState = { outcome: { enum: ["completed", "already-absent", "conflict", "not-executed", "unknown"] },
   forgetting: { enum: ["accepted", "not-accepted"] }, cleanup: { enum: ["complete", "pending", "needs-reconcile"] } } as const;
 const item = { oneOf: [
-  { type: "object", properties: { kind: { const: "memory" }, memory_id: id, ...itemState }, required: ["kind", "memory_id", "outcome", "forgetting", "cleanup"], additionalProperties: false },
-  { type: "object", properties: { kind: { const: "memory-candidate" }, candidate_id: id, ...itemState }, required: ["kind", "candidate_id", "outcome", "forgetting", "cleanup"], additionalProperties: false },
+  { type: "object", properties: { kind: { const: "memory" }, memory_id: id, ...itemState }, required: ["kind", "memory_id", "outcome", "forgetting", "cleanup"] },
+  { type: "object", properties: { kind: { const: "memory-candidate" }, candidate_id: id, ...itemState }, required: ["kind", "candidate_id", "outcome", "forgetting", "cleanup"] },
 ] } as const;
 const base = { scope: "home", audiences: ["user"], permissions: ["memory:configure"], subject_kinds: [] } as const;
 
@@ -107,15 +105,15 @@ const base = { scope: "home", audiences: ["user"], permissions: ["memory:configu
 export const memorySessionActions = {
   sessionClearPreview: { capability_id: "memory.session.clear.preview", version: 1, operation: "query", action: { ...base,
     title: "预览本会话记忆清除", description: "完整预览当前业务会话固定的正式记忆和候选，不删除对话。", kind: "query", effect: "read",
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
+    input_schema: { type: "object", properties: {} },
     output_schema: { oneOf: [
-      { type: "object", properties: { preview_id: { type: "null" }, memory_count: { const: 0 }, candidate_count: { const: 0 } }, required: ["preview_id", "memory_count", "candidate_count"], additionalProperties: false },
+      { type: "object", properties: { preview_id: { type: "null" }, memory_count: { const: 0 }, candidate_count: { const: 0 } }, required: ["preview_id", "memory_count", "candidate_count"] },
       { type: "object", properties: { preview_id: id, memory_count: count, candidate_count: count }, required: ["preview_id", "memory_count", "candidate_count"],
-        anyOf: [{ properties: { memory_count: { type: "integer", minimum: 1 } } }, { properties: { candidate_count: { type: "integer", minimum: 1 } } }], additionalProperties: false },
+        anyOf: [{ properties: { memory_count: { type: "integer", minimum: 1 } } }, { properties: { candidate_count: { type: "integer", minimum: 1 } } }] },
     ] } } } as ActionDefinition<Record<string, never>, MemorySessionClearPreview>,
   sessionClearApply: { capability_id: "memory.session.clear.apply", version: 1, operation: "command", action: { ...base,
     title: "只清除本会话记忆", description: "继续原固定清理计划；保留对话和未选长期记忆，逐项报告确定结果。", kind: "operation", effect: "irreversible",
-    input_schema: { type: "object", properties: { preview_id: id }, required: ["preview_id"], additionalProperties: false },
+    input_schema: { type: "object", properties: { preview_id: id }, required: ["preview_id"] },
     output_schema: { type: "object", properties: { complete: { type: "boolean" }, items: { type: "array", minItems: 1, items: item } },
-      required: ["complete", "items"], additionalProperties: false } } } as ActionDefinition<{ preview_id: string }, MemorySessionClearResult>,
+      required: ["complete", "items"] } } } as ActionDefinition<{ preview_id: string }, MemorySessionClearResult>,
 } as const;

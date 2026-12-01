@@ -575,12 +575,13 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     assert.equal(res.status, 403, `GET ${forbiddenGet} with x-molis-home-page must be 403`);
   }
 
-  // Trigger a failed declared query in preview AND a real approved command in live so ActionCallLog records both subjects!
-  const previewBadQuery = await post(project.project_id, "/api/home-pages/actions", {
+  // Run a declared query in preview AND a real approved command in live so ActionCallLog records both subjects! The preview's undeclared
+  // field is dropped before the handler (W1-b), so the query runs and its row names the dropped field.
+  const previewUndeclared = await post(project.project_id, "/api/home-pages/actions", {
     reference: QUERY_ACTION,
     input: { unexpected: true },
   }, { [HOME_PAGE_SESSION_HEADER]: preview.page_session_id });
-  assert.equal(previewBadQuery.status, 400);
+  assert.equal(previewUndeclared.status, 200, await previewUndeclared.clone().text());
 
   // Adopt v1 approving BOTH QUERY_ACTION and RISK_CREATE on a fresh request so we can run an approved command and check call log.
   const adoptWithCmd = (await (await post(project.project_id, "/api/home-pages/adopt", {
@@ -604,9 +605,9 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
     .trim()
     .split("\n")
     .filter(Boolean)
-    .map(line => JSON.parse(line) as { home_page?: string; capability_id?: string });
+    .map(line => JSON.parse(line) as { home_page?: string; capability_id?: string; undeclared_fields?: string[] });
   assert.ok(
-    callLogLines.some(entry => entry.home_page === `home-page-preview:${project.project_id}/${v1.page_id}@1`),
+    callLogLines.some(entry => entry.home_page === `home-page-preview:${project.project_id}/${v1.page_id}@1` && entry.undeclared_fields?.includes("unexpected")),
     `log records home-page-preview subject; saw: ${JSON.stringify(callLogLines.map(e => e.home_page))}`,
   );
   assert.ok(
@@ -649,8 +650,8 @@ test("S-home-page-authority SPC-11 ONB-25 ONB-26: preview is query-only, live ex
       audiences: ["user", "plugin"],
       permissions: [],
       subject_kinds: [],
-      input_schema: { type: "object", properties: {}, additionalProperties: false },
-      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"], additionalProperties: false },
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] },
     },
   };
   const slowRef: ExactActionReference = { capability_id: slowWriteDef.capability_id, version: 1, provider_id: "fixture.slow" };
@@ -758,7 +759,6 @@ test("S-home-page-approval SPC-11 ONB-27: adopt and restore refuse agents, plugi
           expected_revision: { type: "string" },
         },
         required: ["op", "page_id", "expected_revision"],
-        additionalProperties: false,
       },
     },
   };

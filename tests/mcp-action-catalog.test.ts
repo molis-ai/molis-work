@@ -79,7 +79,8 @@ test("RAC-345 44B management lists no plugin's action and review uses the common
     const wire = MCP_TOOLS.find(item => item.name === name)!.inputSchema;
     const { database_path: _path, project_id: _project, ...business } = wire.properties as Record<string, unknown>;
     assert.deepEqual(business, schema.properties);
-    assert.equal(wire.additionalProperties, false);
+    // The wire schema is as open as the business one (W1-b): an undeclared argument is dropped before the decision, never kept.
+    assert.equal(wire.additionalProperties, (schema as { additionalProperties?: unknown }).additionalProperties);
   }
 });
 

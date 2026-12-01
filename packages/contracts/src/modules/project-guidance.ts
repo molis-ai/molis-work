@@ -133,7 +133,7 @@ const identifier = { type: "string", minLength: 1 } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const boolean = { type: "boolean" } as const;
 const object = (properties: Record<string, unknown>, required: readonly string[] = Object.keys(properties)): ActionSchema =>
-  ({ type: "object", properties, required: [...required], additionalProperties: false });
+  ({ type: "object", properties, required: [...required] });
 const strings = { type: "array", items: text } as const;
 const kind = { enum: [...PROJECT_GUIDANCE_KINDS] } as const;
 const common = { guidance_id: text, project_id: text, revision: count, active: boolean, kind, content: text, content_hash: text,

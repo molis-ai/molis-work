@@ -62,7 +62,6 @@ export declare const SETTINGS_READ_OUTPUT_SCHEMA: {
                                 };
                             };
                             readonly required: readonly [];
-                            readonly additionalProperties: false;
                         };
                         readonly layer_revisions: {
                             readonly type: "object";
@@ -77,7 +76,6 @@ export declare const SETTINGS_READ_OUTPUT_SCHEMA: {
                                 };
                             };
                             readonly required: readonly [];
-                            readonly additionalProperties: false;
                         };
                         readonly key: {
                             readonly type: "string";
@@ -89,7 +87,6 @@ export declare const SETTINGS_READ_OUTPUT_SCHEMA: {
                         };
                     };
                     readonly required: readonly ["key", "revision", "state", "value", "source"];
-                    readonly additionalProperties: false;
                 }, {
                     readonly type: "object";
                     readonly properties: {
@@ -110,13 +107,11 @@ export declare const SETTINGS_READ_OUTPUT_SCHEMA: {
                         };
                     };
                     readonly required: readonly ("key" | "reason" | "state" | "revision")[];
-                    readonly additionalProperties: false;
                 }];
             };
         };
     };
     readonly required: readonly "values"[];
-    readonly additionalProperties: false;
 };
 
 export declare const SETTINGS_READ_OUTPUT_TYPE = "molis.settings.values.v1";

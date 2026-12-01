@@ -15,7 +15,7 @@ const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
 const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", version: 1, operation: "command", action: {
   scope: "project", kind: "operation", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
-  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"], additionalProperties: false },
+  input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },
 } }) as ActionDefinition;
@@ -81,7 +81,6 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
     { ...card, start: [{ ...start, kind: "invoke" }] },
     { ...card, start: [{ ...start, action: { ...start.action, ref: "open" } }] },
     { ...card, start: [{ ...start, action: { ...start.action, provider_id: undefined } }] },
-    { ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] },
     { ...card, open: { ...card.open, installation: { ...release, manifest_digest: undefined } } },
     { enable: { kind: "project_membership", action: start.action, installation: release } },
     { enable: { kind: "home_plugin_settings", installation: release } },
@@ -93,10 +92,16 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
   await assert.rejects(ask(), { code: "actions.output_invalid" });
   // The action's output schema no longer knows a group that stands a plugin's page in for the home, nor its field.
   const stand = { installation: release, view_id: "stage" };
-  for (const led of [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }, { ...group, lead: stand }]) {
-    answer = { ...description([]), groups: [led] };
-    await assert.rejects(ask(), { code: "actions.output_invalid" });
+  answer = { ...description([]), groups: [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }] };
+  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  // Outputs are open (W1-b): a field the schema does not declare is data the reader leaves alone, not a refusal. Nothing reads a start's
+  // `prepared_input` or a group's `lead`: a pressed start is matched to the card the Host composed itself and invoked with `{}`.
+  for (const extra of [{ ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] }]) {
+    answer = { ...description([]), groups: [{ ...group, plugin_card: extra }] };
+    assert.deepEqual(await ask(), answer);
   }
+  answer = { ...description([]), groups: [{ ...group, lead: stand }] };
+  assert.deepEqual(await ask(), answer);
 });
 
 test("SCS-12 SSC-18 the SDK retains the candidate card facts and rejects rewritten or misplaced cards", () => {
@@ -208,7 +213,7 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
 
 test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-ref replacement immediately after discovery", { timeout: 10_000 }, async () => {
   // A start with no form is called as it is (`invoke`): its intake's start opens nothing.
-  const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {}, additionalProperties: false },
+  const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {} },
     intake: { ...formAction.action.intake!, start: { title: "Write a note", hint: "Write it down first." } } } } as ActionDefinition;
   const capability = { capability_id: start.capability_id, version: start.version };
   const startProvider = "notes-start", overviewProvider = "notes-overview";

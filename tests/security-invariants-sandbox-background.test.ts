@@ -27,12 +27,12 @@ const GRANTS: SandboxEffects = { background: ["work", "spin"], storage: ["read",
 const op = (id: string, kind: "query" | "command", effects: SandboxEffects, input: SandboxOperationContract["input"] = { type: "string" }): SandboxOperationContract =>
   ({ id, kind, input, output: { type: "string" }, errors: [], effects, examples: [{ input: input.type === "number" ? 1 : "x", output: "ok" }] });
 const jobState = { type: 'string', enum: ['running', 'done', 'failed'] } as const;
-const jobSchema: SandboxOperationContract['output'] = { type: 'object', properties: { id: {type:'string'}, state: jobState }, required: ['id','state'], additionalProperties: false };
+const jobSchema: SandboxOperationContract['output'] = { type: 'object', properties: { id: {type:'string'}, state: jobState }, required: ['id','state'] };
 const contract = (operations: SandboxOperationContract[]): SandboxPluginContract => ({ version: 1, pluginId: "bgprobe", revision: "one", entities: [], pages: [], acceptance: [], operations: [
   ...operations.map(operation => operation.effects.background?.length ? {...operation, output: jobSchema,
     background_job: {status:'status',id:'id',input:'id',state:'state',done:['done'],failed:['failed']},
     examples: operation.examples.map(example=>({...example,output:{id:'example',state:'running'}}))} : operation),
-  {id:'status',kind:'query',input:{type:'object',properties:{id:{type:'string'}},required:['id'],additionalProperties:false},output:jobSchema,effects:{},errors:[],examples:[{input:{id:'example'},output:{id:'example',state:'running'}}]},
+  {id:'status',kind:'query',input:{type:'object',properties:{id:{type:'string'}},required:['id']},output:jobSchema,effects:{},errors:[],examples:[{input:{id:'example'},output:{id:'example',state:'running'}}]},
 ] });
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 

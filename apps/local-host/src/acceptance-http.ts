@@ -20,8 +20,9 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 const MAX_BODY_BYTES = 256 * 1024;
 const REFUSAL = "插件页面不能代本人认可、退回或修改要求";
 
-function assertAcceptanceDecideInput(value: unknown): asserts value is AcceptanceDecideRequest {
-  assertActionInput(acceptanceActions.decide.action.input_schema, value);
+/** The decide body as the action declares it: an undeclared field is dropped here, as on the action chain (batch 113 W1-b). */
+function acceptanceDecideInput(value: unknown): AcceptanceDecideRequest {
+  return assertActionInput(acceptanceActions.decide.action.input_schema, value) as AcceptanceDecideRequest;
 }
 
 export function resolveHostProjectReference(
@@ -110,10 +111,10 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
           const views = await Promise.all(read.views.map(view => attachReviewReference(host, project, view, entry)));
           return { status: 200, body: { views } };
         }
-        assertAcceptanceDecideInput(body);
+        const decided = acceptanceDecideInput(body);
         const caller = await projectReviewPerson({ host, project }, controller.signal, assertCurrent);
         const entry: ProtectedReviewEntry = { caller, action, assertCurrent };
-        return { status: 200, body: await submitAcceptanceDecision(host, project, body, entry, message) };
+        return { status: 200, body: await submitAcceptanceDecision(host, project, decided, entry, message) };
       },
     });
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }

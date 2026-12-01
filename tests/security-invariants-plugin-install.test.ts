@@ -13,7 +13,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
+import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { contentPackageDraft, skillFromFolder } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginConsentLedger, SqlitePluginRuntimeRepository, pluginPackageSigningBytes, signPluginPackage, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { DEMO_PROJECT_ID, HomeConsentLedger, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, SandboxPackageStore, molisWorkHostProjectReference,
@@ -76,7 +76,7 @@ const localDraft = (scope: "home" | "project" = "project", version = "1.0.0") =>
 });
 const identityPath = (home: string) => join(home, "config", "plugin-publisher.json");
 
-test("SPC-15 S-84 the public signing action has closed input and returns only a preview ID", () => {
+test("SPC-15 S-84 the public signing action keeps only its declared input and returns only a preview ID", () => {
   assert.equal(localPackageSignAction.operation, "command");
   assert.deepEqual(localPackageSignAction.action.audiences, ["user"]);
   assert.deepEqual(localPackageSignAction.action.permissions, ["plugin-install:write"]);
@@ -84,10 +84,11 @@ test("SPC-15 S-84 the public signing action has closed input and returns only a 
   const draft = localDraft();
   assert.equal(input(draft), true);
   assert.equal(input({ manifest: draft.manifest }), false);
-  assert.equal(input({ ...draft, actor_id: "somebody" }), false);
-  assert.equal(input({ ...draft, files: [{ ...draft.files[0], bytes: 1 }] }), false);
+  // W1-b: an identity or a field a file does not declare is dropped before the handler (who signs comes from the call), never signed.
+  assert.deepEqual(assertActionInput(localPackageSignAction.action.input_schema, { ...draft, actor_id: "somebody" }), draft);
+  assert.deepEqual(assertActionInput(localPackageSignAction.action.input_schema, { ...draft, files: [{ ...draft.files[0], bytes: 1 }, ...draft.files.slice(1)] }), draft);
   assert.equal(output({ preview_id: "preview" }), true);
-  assert.equal(output({ preview_id: "preview", bundle: {} }), false);
+  // That the real Host returns nothing but the preview ID is asserted on its answer (SPC-15 S-84 S-87 below), not by a schema.
 });
 
 test("SPC-15 S-84 local signing refuses invalid content and unauthorized calls before creating an identity or an installation", async t => {

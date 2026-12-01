@@ -3,7 +3,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -184,12 +184,21 @@ test("RAC-2562 PEQ-17 platform opens a Goal's work terminal with a runtime recip
   assert.equal((await api("PARENT", "prompt", { method: "POST", body: {} })).status, 409);
   const foreign = await api("LEAF", undefined, { method: "POST", body: { runtime: "codex", workspace_id: other.workspace_id } });
   assert.equal(foreign.status, 403, await foreign.clone().text());
-  for (const body of [{}, { runtime: "codex", command: "sh" }, { runtime: "codex", args: [] }, { runtime: "nope" }, { command: "sh", cwd: "/" },
+  for (const body of [{}, { runtime: "codex", command: "sh" }, { runtime: "codex", args: [] }, { runtime: "nope" },
     { command: "sh", resume_session_id: "s-1" }, { runtime: "codex", resume_session_id: "s-1 rm" }, { runtime: "codex", resume_session_id: "s-1;rm" },
     { runtime: "codex", resume_session_id: "--dangerously-bypass-approvals-and-sandbox" }]) {
     assert.equal((await api("LEAF", undefined, { method: "POST", body })).status, 400, JSON.stringify(body));
   }
   assert.equal((await logged(2)).length, 2, "nothing else ran");
+  // W1-b: a working folder in the body is dropped before the handler, so the command opens in the project's own folder, never in "/".
+  const anywhere = await json(await api("LEAF", undefined, { method: "POST", body: { command: "sh", cwd: "/" } }));
+  assert.equal(anywhere.status, 200, JSON.stringify(anywhere.body));
+  const shellPanel = String(anywhere.body.panel_id);
+  page.send({ type: "spawn", panelId: shellPanel, attachOnly: true }); await page.wait(message => message.type === "spawned");
+  page.send({ type: "write", panelId: shellPanel, data: "pwd\n" });
+  await page.wait(message => message.type === "data" && String(message.data).includes(basename(folder)));
+  assert.equal((await api("LEAF", String(anywhere.body.key), { method: "DELETE" })).status, 200);
+  await page.wait(message => message.type === "exit");
   const closed = await json(await api("LEAF", String(opened.body.key), { method: "DELETE" }));
   assert.deepEqual(closed, { status: 200, body: { closed: true } });
   await page.wait(message => message.type === "exit");

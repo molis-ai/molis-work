@@ -32,7 +32,6 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
   try {
     const before = await bound.invoke(g.read, {});
     await assert.rejects(bound.invoke(g.add, { ...input, user_confirmed: false }), { code: "projects.guidance.user_confirmation_required" });
-    await assert.rejects(bound.invoke(g.add, { ...input, actor_id: "user" } as never), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke({ ...caller, permissions: [] }, g.add, input), { code: "actions.forbidden" });
     // Reading asks for its own permission, so a connected client reads the guidance only once granted (user 2026-11-18).
     await assert.rejects(actions.invoke({ ...caller, permissions: ["projects:guidance"] }, g.read, {}), { code: "actions.forbidden" });
@@ -43,6 +42,8 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     assert.equal(legacy.replayed, false);
     const replayed = await bound.invoke(g.add, input);
     assert.deepEqual(replayed, { ...legacy, replayed: true });
+    // W1-b: naming the person in the input is dropped before the handler, so it is the Runtime's plain retry and replays its own entry.
+    assert.deepEqual(await bound.invoke(g.add, { ...input, actor_id: "user" } as never), { ...legacy, replayed: true });
     const duplicate = await bound.invoke(g.add, { ...input, idempotency_key: "same-content" });
     assert.equal(duplicate.created, false);
     assert.equal(duplicate.entry.guidance_id, legacy.entry.guidance_id);

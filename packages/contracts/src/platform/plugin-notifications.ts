@@ -1,4 +1,4 @@
-import { closedObjectSchema as closed } from "./closed-object-schema.js";
+import { objectSchema as closed } from "./object-schema.js";
 import type { PluginDatabaseTransaction } from "./plugin-database.js";
 
 export interface PluginNotificationInput {

@@ -14,7 +14,7 @@ import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 const schema = { type: 'object', properties: {} };
 /** What a generated plugin declared to the Host; these bare-kernel cases only need it to name the plugin. */
-const declared = (identity: { pluginId: string }) => ({ manifest: { plugin_id: identity.pluginId } }) as never;
+const declared = (identity: { pluginId: string }) => ({ manifest: { plugin_uuid: identity.pluginId } }) as never;
 const goals = (capability_id: string, kind: 'query' | 'operation', output: object = { type: 'object', properties: { recorded: { type: 'boolean' } }, required: ['recorded'] }): ActionDefinition => ({
   capability_id, version: 1, operation: kind === 'query' ? 'query' : 'command',
   action: { title: capability_id, description: capability_id, kind, scope: 'project', audiences: ['user', 'agent', 'mcp'], permissions: ['goals:read'], subject_kinds: [], input_schema: schema, output_schema: output },

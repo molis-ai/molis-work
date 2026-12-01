@@ -11,6 +11,7 @@ import { isDeepStrictEqual } from "node:util";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SANDBOX_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localPackageSignAction, type LocalPackageSignResult } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ActionService, assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -526,6 +527,32 @@ test("PSD-04 PSD-04a S-reserved-host-prefix a signed package from outside the re
     assert.deepEqual(results, Object.fromEntries(Object.keys(results).map(name => [name, "plugin.id_namespace_conflict"])), "every one is refused at the preview");
     h.nothingWritten();
     assert.equal(await confirmIn(h.service)(signedPackage(publisher, undefined, { pluginId: "294ae82b-b3fe-4dd6-8e65-28613de2a18e" })), "installed", "a UUID of its own installs");
+  } finally { await h.done(); }
+});
+
+// Batch 113 W1-c: a plugin keys its words with ui.locales.text_prefix. The platform's words are found by their prefixes, so a package may not
+// key its words with one of them; the refusal is the same as for the Host's own UUIDs and comes before anything is written.
+test("S-reserved-host-prefix a signed package whose text_prefix is one of the platform's is refused at the preview, before anything is written; its own prefix installs", async () => {
+  const h = await harness(undefined, true);
+  try {
+    const publisher = newPublisher();
+    const keyed = (prefix: string, pluginId: string) => signedPackage(publisher, (files, manifest) => {
+      const locales = { default: "en", available: ["en"], text_prefix: prefix };
+      const contract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!) as Record<string, unknown>;
+      files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify({ ...contract, ui: { locales } });
+      files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: prefix, locale: "en", messages: { [`${prefix}.page.title`]: "Notes" } });
+      manifest.ui = { ...manifest.ui, locales };
+    }, { pluginId });
+    const results: Record<string, string> = {};
+    for (const prefix of ["workbench", "im-ui", "shelf", "plugin-builder"]) {
+      results[prefix] = await h.service.preview({ bundle: keyed(prefix, PACKAGE_PLUGIN_ID) }, who).then(() => "previewed", (error: unknown) => error instanceof ActionError ? error.code : String(error));
+    }
+    assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict", "im-ui": "plugin.id_namespace_conflict",
+      shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
+    // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
+    assert.throws(() => keyed("common", PACKAGE_PLUGIN_ID), { message: /ui\.locales\.text_prefix 不能是 common/u });
+    h.nothingWritten();
+    assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
   } finally { await h.done(); }
 });
 

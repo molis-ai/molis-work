@@ -500,7 +500,7 @@ for (const mode of ["B", "C"] as const) test(`RAC-2849 ${mode}: platform project
   assert.equal(traffic.posts(api, surface.frameId).length, 1, "one intent reaches the registered rules client once");
   const after = await projectRulesPage(b, b.projectId!).read();
   assert.ok(after.rules.some(rule => rule.scope.kind === "project_default" && rule.state === "active" && rule.requires_person === !current && rule.reason === reason));
-  assert.equal(traffic.requests.filter(item => item.method === "POST" && /\/api\/plugins\/io\.molis\.work\.(coding|shelf)\//u.test(item.url)).length, 0);
+  assert.equal(traffic.requests.filter(item => item.method === "POST" && /\/api\/plugins\/(?:4195638c-0ef3-4d89-9f95-e97baad5e8c8|system\.shelf)\//u.test(item.url)).length, 0);
   assert.deepEqual(traffic.errors, []);
   await settingsShot(b, mode + "-goals-rules");
   await writeFile(join(REVIEW_EVIDENCE, "pg070-current", mode + "-rules-traffic.json"), JSON.stringify({ requests: traffic.requests, existingShelfGets: traffic.requests.filter(item => item.method === "GET" && item.url.endsWith("/system.shelf/settings")) }, null, 2));

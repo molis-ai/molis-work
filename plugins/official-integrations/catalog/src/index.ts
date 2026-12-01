@@ -20,8 +20,6 @@ import { catalogAccountPresentation } from "./provider.js";
 import { officialMethodsFor, type OfficialConnectorMethod } from "./methods.js";
 import { catalogPluginUuid } from "./plugin-uuids.js";
 
-const languages = { default: "zh", available: ["zh", "en", "ja"] } as const;
-
 /** The version of the two types every catalog connector provides. The catalog's own manifest.json moves with the same two entries. */
 const CONNECTOR_DRIVER_VERSION = 1;
 const SIGNAL_ADAPTER_VERSION = 1;
@@ -130,7 +128,7 @@ export function catalogIntegrationManifest(connectorId: string): PluginManifest 
       consumes: ["connector.host.v1", "listener.host.v1", "signals.command.v1"],
     },
     artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [`settings.integration.${connectorId}`], locales: { ...languages, text_prefix: connectorId } },
+    ui: { contributions: [`settings.integration.${connectorId}`], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: connectorId } },
     connection_services: [catalogConnectionService(connectorId)],
     ...(integrations.length > 0 ? { integrations } : {}),
   };

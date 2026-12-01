@@ -13,7 +13,7 @@ function catalogService(implementations: CapabilityImplementations, live: (ident
   const project = { ...actions, client: actions.registry };
   registerPlatformCapabilities(project, implementations);
   // What the generated plugin declared to the Host (these cases only need it to name the plugin) and what the person approved for it.
-  const declaration = (item: { pluginId: string }) => ({ manifest: { plugin_id: item.pluginId } }) as never;
+  const declaration = (item: { pluginId: string }) => ({ manifest: { plugin_uuid: item.pluginId } }) as never;
   return catalogCapabilities({ actions: project, catalog: () => capabilityCatalog(project, 'user'), live, declaration, granted: () => ['model.generate'] });
 }
 

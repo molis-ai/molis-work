@@ -5,7 +5,6 @@ import * as composer from "@molis-ai/molis-work-contracts/platform/composer";
 import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { textKeyPrefix } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
@@ -168,7 +167,7 @@ test("S-composer-source-call item 1 near: a source gets only query, limit and th
 // read from the activation the plugin directory reads (not from the built-in registrations), so a plugin that is not built in, as
 // one run with `molis-work plugin dev`, shows in English too. A release with no language files keeps the words it declared.
 test("S-composer-source-call the source's words come from the running release's language files; without them the declared words stay", async (t) => {
-  const prefix = "wordnotes", owner = testPluginUuid(`com.example.${prefix}`), key = textKeyPrefix(owner);
+  const prefix = "wordnotes", owner = testPluginUuid(`com.example.`), key = prefix;
   const source = composerSourcePlugin(prefix, { name_text: { key: `${key}.directory.name` }, title_text: { key: `${key}.source.title` } });
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [source.definition] } });
   const project = await f.project("来源的词");
@@ -187,7 +186,7 @@ test("S-composer-source-call the source's words come from the running release's 
     : { [`${key}.directory.name`]: "词笔记", [`${key}.source.title`]: "测试笔记" };
   const reader = pluginLocaleReader(source.definition.manifest, path => {
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, locale, messages: messages(locale) });
+    return JSON.stringify({ format_version: 1, owner, text_prefix: key, locale, messages: messages(locale) });
   });
   t.after(registerPluginText(reader!, { activation, t: false }));
   assert.deepEqual(await english(), ["Word notes", "Test notes"], "the running activation's English words, as the plugin directory shows them");

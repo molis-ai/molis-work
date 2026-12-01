@@ -607,7 +607,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = textKeyPrefix(manifest.plugin_uuid), key = prefix + ".card.title";
   const localized = (version: string, words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
-    const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"] } },
+    const changed: PluginManifest = { ...manifest, version, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => {
@@ -616,7 +616,7 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
       const contract = JSON.parse(Buffer.from(entry.content_base64, "base64").toString());
       return file(entry.path, { ...contract, ui: { locales: changed.ui.locales } });
     });
-    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
+    for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, text_prefix: prefix, locale, messages: words[locale] }));
     const bundle = signPluginPackage({ payload: { ...original.payload, manifest: changed, files }, signature: null, publisher_key: null }, publisher.signer);
     return readSandboxIntegrationPackage(verifyPluginPackageSignature(bundle).bundle.payload);
   };

@@ -2,7 +2,7 @@ import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { DIRECTORY_WORD_LIMITS, staticDirectoryTextRefProblem } from "./ui/directory-words.js";
-import { keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
+import { declareTextPrefix, keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
 
 // Checks of `ui.locales` (specs/font-and-skin-system/a-section-contract.md §6.1). A tag is also a file name, `locales/<tag>.json`,
 // so the shape check is what keeps a declared language inside the package. The files themselves are read by the platform, not here.
@@ -30,7 +30,10 @@ function defaultProblems(defaultLocale: unknown, available: readonly unknown[]):
 function localeListProblems(declared: unknown): string[] {
   if (declared === null || typeof declared !== "object" || Array.isArray(declared)) return ["ui.locales 必须为对象"];
   const { default: defaultLocale, available, text_prefix, ...rest } = declared as { default?: unknown; available?: unknown; text_prefix?: unknown };
-  const stray = Object.keys(rest)[0], prefixProblem = text_prefix === undefined ? null : textPrefixProblem(text_prefix);
+  const stray = Object.keys(rest)[0];
+  const prefixProblem = text_prefix === undefined
+    ? "text_prefix 没写：声明了语言文件就要写键的第一段，例如 notes（键写成 notes.page.title），每个语言文件也写同一个 text_prefix"
+    : textPrefixProblem(text_prefix);
   return [
     ...(stray === undefined ? [] : [`ui.locales 只能写 default、available、text_prefix，不认识 ${stray.slice(0, 40)}`]),
     ...(prefixProblem === null ? [] : [`ui.locales.${prefixProblem}`]),
@@ -119,6 +122,8 @@ export function sandboxLocaleProblems(contract: {
     } else {
       uiProblems.push(...ownerLocaleProblems(contract.pluginId, ui.locales));
       hasLocales = uiProblems.length === 0;
+      // The contract's own words are keyed by its declared prefix, as a Manifest's are once parsed.
+      if (hasLocales) declareTextPrefix(contract.pluginId, (ui.locales as { text_prefix: string }).text_prefix);
     }
   }
   return [...uiProblems, ...sandboxLocalizedTextProblems(contract, hasLocales)];

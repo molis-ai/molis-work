@@ -52,7 +52,7 @@ const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.rec
 
 test("RAC-580 S-72 a plugin the project took out is reached only through a plugin the project has that embeds it", () => {
   const goals = entry("goals"), todo = entry("todo");
-  const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_id: "7c52a5b4-074f-4afb-8c14-10ca94f06007",
+  const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_uuid: "7c52a5b4-074f-4afb-8c14-10ca94f06007",
     ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_uuid] } } };
   // Without Todo (the person took it out) and with nothing that embeds it: out of reach.
   assert.deepEqual([...availableProjectPluginIds(["goals"], [goals, todo])], ["goals"]);

@@ -122,7 +122,7 @@ async function mounted(t: TestContext, initial: Doc[], options: { discard?: (doc
       return json({ documents: [doc] });
     }
     if (parsed.pathname.includes("/folders/") && parsed.pathname.endsWith("/delete")) return json({ ok: true });
-    const [, id, action] = /^\/api\/plugins\/io\.molis\.work\.pages\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
+    const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
     if (!current) return json({ error: "missing" }, 404);
     if (action === "discard") {

@@ -76,7 +76,7 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   Object.assign(manifest, { name: "Changed by the caller", version: "9.9.9" });
   (manifest.ui.views![0] as { slot: string }).slot = "island";
   (manifest.permissions as unknown[]).push({ permission: "storage:private", reason: "late" });
-  Object.assign(definition, { manifest: { ...manifest, plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } });
+  Object.assign(definition, { manifest: { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } });
 
   assert.equal(supervisor.manifest(ID), platform, "the running instance keeps the same Manifest");
   assert.equal(JSON.stringify(platform), before, "and its content");

@@ -119,7 +119,7 @@ test("CPK-04: prompts count their recent uses with the rows kept per key; tools 
 
 test("CPK-13: an instruction naming a role its owner does not declare refuses the owner's registration", () => {
   const instruction = { owner_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", prompt_id: "brief", version: 1, title: "简报", purpose: "写简报", used_by: [], body: "写一份简报。", role_id: "ghost" };
-  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
+  assert.throws(() => pluginAgentRegistration({ manifest: { plugin_uuid: "27490d71-e2f2-4c02-9c6f-4f725cd65e98" }, instructions: [instruction] } as never,
     { kind: "plugin", plugin_id: "27490d71-e2f2-4c02-9c6f-4f725cd65e98", plugin_version: "1.0.0", title: "Brief" } as never),
   (error: { code?: string; details?: Record<string, unknown> }) => error.code === "agent_definitions.instruction_role_unknown" && error.details?.role_id === "ghost");
 });

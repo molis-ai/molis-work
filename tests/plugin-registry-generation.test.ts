@@ -163,7 +163,7 @@ test("W5-02-REG-02: the built catalog has no repeated key, Manifest id or positi
     ["repeated key", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, catalog_order: 9999, manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], /two plugins have the project key feed/],
     ["repeated Manifest id", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", catalog_order: 9999 }], new RegExp(`two plugins have the Manifest id ${feedEntry.manifest.plugin_uuid.replaceAll(".", "\\.")}`)],
     ["repeated position", [...BUILTIN_PLUGIN_CATALOG, { ...feedEntry, project_plugin_id: "copy", manifest: { ...feedEntry.manifest, plugin_uuid: "506664e9-68c4-40d2-817b-347a13904555" } }], new RegExp(`two plugins have the catalog position ${feedEntry.catalog_order}`)],
-    ["dangling enable_with", without("inbox"), /feed enables io\.molis\.work\.inbox with it, which is not in the catalog/],
+    ["dangling enable_with", without("inbox"), /feed enables 41df8c2c-f1c7-4cd6-8f20-e59848760bc1 with it, which is not in the catalog/],
     ["dangling clientUses", without(coding.workbench.clientUses![0]!), new RegExp(`${coding.project_plugin_id} names ${coding.workbench.clientUses![0]} in workbench.clientUses, which is not in the catalog`)],
     // PG-070 RAC-767: a plugin's extra class prefixes decide what leaves the shared sheet, so one catalog entry may not take
     // another plugin's id or the platform's own prefixes, and the same prefix cannot be listed twice or by two plugins.
@@ -191,7 +191,7 @@ test("PG070-NB-01 RAC-767 a prefix cannot cover another plugin's hyphenated name
   for (const prefix of ["wor-", "brief-", "workbrief-"]) assert.deepEqual(catalogProblems(withPrefix(prefix)), [], prefix);
   const feedEntry = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === "feed")!;
   const middleOnly = { ...feedEntry, project_plugin_id: "text-middle-extra", catalog_order: NEXT_POSITION,
-    manifest: { ...feedEntry.manifest, plugin_id: "05310961-1024-412f-9f45-19f4ccac5237" } };
+    manifest: { ...feedEntry.manifest, plugin_uuid: "05310961-1024-412f-9f45-19f4ccac5237" } };
   const otherNamespace = ".text-middle-extra-card{color:green}";
   assert.deepEqual(splitPluginStylesheet(otherNamespace, "feed", [], ["middle-"]), { scoped: "", shared: otherNamespace });
   assert.deepEqual(catalogProblems([...withPrefix("middle-"), middleOnly]), [], "a prefix in the middle of another id is unrelated");

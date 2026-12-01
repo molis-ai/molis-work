@@ -68,13 +68,13 @@ test("RAC-805 Goals' tables have one owner: the table-owner gate passes with no 
 
 test("PEQ-03 H4 Workbench source names no hardcoded 1bb0edb2-133e-4ec8-a8aa-f6461b1ba891 plugin ID or Goals plugin API route", () => {
   const workbench = join(ROOT, "apps", "workbench", "src");
-  const found = sources(workbench).filter(path => /io\.molis\.work\.goals/u.test(text(path)));
+  const found = sources(workbench).filter(path => /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/u.test(text(path)));
   assert.deepEqual(found, [], `Workbench hardcodes 1bb0edb2-133e-4ec8-a8aa-f6461b1ba891 again: ${where(found)}`);
 });
 
 test("PEQ-03 Host demo-seed is plugin-neutral and carries no Goals plugin ID, Goals actions, or demo Goal data", () => {
   const demoSeed = text(join(HOST, "demo-seed.ts"));
-  assert.doesNotMatch(demoSeed, /io\.molis\.work\.goals|"goals\.|DEMO_GOALS/u, "apps/local-host/src/demo-seed.ts hardcodes Goals again");
+  assert.doesNotMatch(demoSeed, /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891|"goals\.|DEMO_GOALS/u, "apps/local-host/src/demo-seed.ts hardcodes Goals again");
 });
 
 test("PEQ-03 Continuity server and app-server carry no hardcoded Goals plugin ID or capability names", () => {
@@ -84,7 +84,7 @@ test("PEQ-03 Continuity server and app-server carry no hardcoded Goals plugin ID
     join(HOST, "continuity-admin.ts"),
     join(HOST, "continuity-gateway.ts"),
   ];
-  const found = serverSources.filter(path => /io\.molis\.work\.goals|["']goals\.|project_goals/u.test(text(path)));
+  const found = serverSources.filter(path => /1bb0edb2-133e-4ec8-a8aa-f6461b1ba891|["']goals\.|project_goals/u.test(text(path)));
   assert.deepEqual(found, [], `Continuity hardcodes Goals again: ${where(found)}`);
 });
 

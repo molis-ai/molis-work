@@ -35,7 +35,7 @@ const NOTES: PluginDatabaseDeclaration = {
 const OWNER = { plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", publisher_signature: "publisher-a", declaration: NOTES };
 
 const manifest = (databases: unknown) => ({
-    plugin_id: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
+    plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
     publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "把笔记存进项目库里自己的表" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -187,7 +187,7 @@ test("PLIB-04 with no ledger row, a library that already holds a name of the dec
   const db = library();
   open(db, inspector(), { ...OWNER, plugin_id: "661f4d3b-9195-4a1a-be96-257c8abd521e", declaration: { ...NOTES, schema: "CREATE TABLE other_items (x TEXT);" } });
   const before = objects(db);
-  refused("plugin.project_database.object_taken", () => open(db), /库名已归插件 io\.molis\.work\.other-probe/u);
+  refused("plugin.project_database.object_taken", () => open(db), /库名已归插件 661f4d3b-9195-4a1a-be96-257c8abd521e/u);
   assert.deepEqual(objects(db), before);
   assert.equal(ledger(db).length, 1);
 });

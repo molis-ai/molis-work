@@ -864,7 +864,7 @@ test("panel APIs and the TUI pane work without a desktop shell marker", async ()
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
     assert.match(browserPage, /class="tui-pane"|data-tui-pane/);
     // RAC-2566 PEQ-17: the pane carries the owning plugin id and object kind/id for the platform's `/api/work-terminals` route.
-    assert.match(browserPage, /data-tui-plugin-id="io\.molis\.work\.goals"/);
+    assert.match(browserPage, /data-tui-plugin-id="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"/);
     assert.match(browserPage, /data-tui-subject-kind="goal"/);
     assert.match(browserPage, /推进这项工作/);
     assert.match(browserPage, /pty-client\.js/);

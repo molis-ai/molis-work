@@ -1038,8 +1038,8 @@ test("BCD-16-onboarding-takers: a test plugin that declares a code root is found
   // The declaration is the action's intake accepting `code_root` (contract-design §2.5); the Manifest's `onboarding.takes` is gone.
   const take = codingManifest.actions!.find(action => action.capability_id === "coding.onboarding.take")!;
   const others = (codingManifest.actions ?? []).filter(action => action !== take);
-  const declaring = { ...codingManifest, plugin_id: "a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b", name: "Test taker", actions: [...others, { ...take, capability_id: "test.onboarding.take" }] };
-  const notDeclaring = { ...codingManifest, plugin_id: "1b06775a-a21e-4eea-9b8e-c232ca5c294e", name: "Other",
+  const declaring = { ...codingManifest, plugin_uuid: "a0f2f8d5-0c6d-4d04-982f-34bd3a29d55b", name: "Test taker", actions: [...others, { ...take, capability_id: "test.onboarding.take" }] };
+  const notDeclaring = { ...codingManifest, plugin_uuid: "1b06775a-a21e-4eea-9b8e-c232ca5c294e", name: "Other",
     actions: [...others, { ...take, capability_id: "test.onboarding.other", action: { ...take.action, intake: undefined } }] };
   const stop = installedArtifacts.watch({ effectiveManifests: () => [declaring, notDeclaring], knownPluginIds: () => [], alive: () => true });
   try {

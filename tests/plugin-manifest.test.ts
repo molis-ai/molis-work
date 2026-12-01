@@ -37,7 +37,7 @@ const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 function currentManifest(): Record<string, unknown> {
   return {
-    plugin_id: PLUGIN_ID,
+    plugin_uuid: PLUGIN_ID,
     version: "0.1.0",
     name: "Coding",
     kind: "app",

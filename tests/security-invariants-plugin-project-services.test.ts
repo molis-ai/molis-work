@@ -579,7 +579,7 @@ test("S-68 an Inbox entry and the plugin's own rows land together or not at all:
 
 // RAC-279
 test("S-68 a Manifest declares attention subjects only with attention:write, in the owner's own declared shape, once each", () => {
-  const base = { plugin_id: "ae07026a-d77c-496a-ac74-2233ebf052fe", version: "1.0.0", name: "subjects", kind: "app",
+  const base = { plugin_uuid: "ae07026a-d77c-496a-ac74-2233ebf052fe", version: "1.0.0", name: "subjects", kind: "app",
     publisher: { publisher_id: "molis", signature: "probe-subjects" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };

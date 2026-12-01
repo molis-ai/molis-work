@@ -80,7 +80,7 @@ test("没被启用的插件不会出现在导航条上，平台成果入口始�
 test("embedded surfaces follow unknown plugin declarations, transitively and without changing navigation", () => {
   const base = BUILTIN_PLUGIN_CATALOG[0]!;
   const entry = (id: string, dependencies: string[] = []) => ({ project_plugin_id: id, manifest: {
-    ...base.manifest, plugin_id: testPluginUuid(`com.example.${id}`), ui: { contributions: [], embedded_plugins: dependencies },
+    ...base.manifest, plugin_uuid: testPluginUuid(`com.example.${id}`), ui: { contributions: [], embedded_plugins: dependencies },
   } });
   const catalog = [entry("parent", ["2549b39d-3565-4c22-a029-27c7d53fe6ec", "4f67ab8a-d6eb-4741-ab0e-d186b407f875"]), entry("child", ["0f0bc983-bb5e-4ac4-af73-97b1f614f1f8"]),
     entry("leaf", ["2e514b5d-a8e3-44b3-8fb9-417679ae06b8"]), entry("unrelated")];

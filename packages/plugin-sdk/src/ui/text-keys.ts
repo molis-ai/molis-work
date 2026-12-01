@@ -3,6 +3,8 @@ import { uiTextErrors } from "./text-errors.js";
 
 /** `owner.area.name`: lower-case segments, 2 to 5 of them. */
 export const STABLE_KEY = /^[a-z0-9][a-z0-9-]*(?:\.[a-z][a-z0-9_-]*){1,4}$/u;
+/** One key segment, the first: what a `text_prefix` may be. */
+const KEY_PREFIX = /^[a-z0-9][a-z0-9-]*$/u;
 /** The owner segment shared words use (`common.save`); no Plugin takes it. */
 export const SHARED_OWNER = "common";
 /** The platform's own owner of words: `common.*` is bound to it, so a shared word has one owner and a reference to it says so. */
@@ -12,36 +14,32 @@ const LONGEST_KEY_OWNER = TEXT_REF_LIMITS.key - 2;
 
 /**
  * The prefixes owners have declared (batch 113 W1-c, user 2026-12-01): a plugin owner is its `plugin_uuid`, and one that writes
- * `ui.locales.text_prefix` in its Manifest, and the same `text_prefix` in each language file, keys its words with that prefix. Recorded when a
- * Manifest is parsed and when a language file is installed or read, in this process; one owner has one prefix.
+ * `ui.locales.text_prefix` in its Manifest (required with `ui.locales`), and the same `text_prefix` in each language file, keys its words with
+ * that prefix. Recorded when a Manifest is parsed and when a language file is installed or read, in this process.
  */
 const DECLARED_PREFIXES = new Map<string, string>();
 
-/** The name a Plugin's keys start with: its declared `text_prefix`, else the last segment of the owner (a bare `plugin_uuid` is its own). */
+/** The name an owner's keys start with: a plugin's declared `text_prefix`, else the last segment of the owner (a platform owner's own name). */
 export const messageOwnerOf = (owner: string): string => DECLARED_PREFIXES.get(owner) ?? owner.slice(owner.lastIndexOf(".") + 1);
 
 /** Why `prefix` cannot start an owner's keys, or `null` when it can. */
 export function textPrefixProblem(prefix: unknown): string | null {
-  if (typeof prefix !== "string" || prefix.length === 0 || prefix.length > LONGEST_KEY_OWNER || !STABLE_KEY.test(`${prefix}.x`)) {
+  if (typeof prefix !== "string" || prefix.length > LONGEST_KEY_OWNER || !KEY_PREFIX.test(prefix)) {
     return `text_prefix 要以小写字母或数字开头，只含小写字母、数字和连字符，最长 ${LONGEST_KEY_OWNER} 个字符`;
   }
   return prefix === SHARED_OWNER ? `text_prefix 不能是 ${SHARED_OWNER}，它留给通用词` : null;
 }
 
 /**
- * Records that `owner`'s keys start with `prefix`. An owner keeps the prefix it first declared: a second, different one is refused (the words
- * of one owner cannot move under another name while they are read). Two owners of one prefix are refused where words are found by prefix
- * (`refuseSharedTextPrefix`).
+ * Records that `owner`'s keys start with `prefix`. A later declaration of the same owner replaces it (an upgrade may rename its words); two
+ * owners of one prefix are refused where words are found by prefix (`refuseSharedTextPrefix`), as two plugin ids with one last segment were.
  */
 export function declareTextPrefix(owner: string, prefix: string | undefined): void {
   if (prefix === undefined) return;
   const problem = textPrefixProblem(prefix);
   if (problem !== null) throw uiTextErrors.text_ref_invalid(problem);
-  const held = DECLARED_PREFIXES.get(owner);
-  if (held !== undefined && held !== prefix) throw uiTextErrors.text_owner_conflict(`${owner.slice(0, 80)} 的键前缀已经是 ${held}，不能再写成 ${prefix}`);
   DECLARED_PREFIXES.set(owner, prefix);
 }
-
 
 /**
  * Why no key can ever be written for this owner, or `null` when one can. A Manifest only promises that the owner's prefix can start a key,

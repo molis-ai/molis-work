@@ -317,7 +317,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
       agent_scenario: { id: "editing", title: "Notebook editing", instructions: "Present the proposed wording before saving the card.",
         tools: [{ operation: "artifact.save", review: { kind: "accept-edit", title: "Accept the proposed wording", fields: [{ field: "word", label: "Proposed wording" }] } }] },
       artifact_types: [{ artifact_type_id: "fe85fbce-81e7-4e64-8da6-59c6d6ce1ad0", schema_version: 1, title: "Notebook card", preview_operation: "artifact.preview", searchable_fields: ["special_topic"] }],
-      ui: { locales: { default: "en", available: ["en"] } },
+      ui: { locales: { default: "en", available: ["en"], text_prefix: "sandbox-standing" } },
       entities: [],
       acceptance: [],
       settings_entries: {
@@ -422,7 +422,7 @@ function signedStandingPackage(publisher = newPublisher()): PluginPackageBundle 
     files[SANDBOX_PACKAGE_FILES.entrypoint] = SANDBOX_CODE;
     files[SANDBOX_PACKAGE_FILES.interface] = JSON.stringify({ parts, nodes });
     files["locales/en.json"] = JSON.stringify({
-      format_version: 1, owner: manifest.plugin_uuid, locale: "en",
+      format_version: 1, owner: manifest.plugin_uuid, text_prefix: "sandbox-standing", locale: "en",
       messages: { "sandbox-standing.greeting": "Greeting", "sandbox-standing.greeting-summary": "Signed sandbox greeting" },
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
@@ -719,7 +719,7 @@ function partitionSettingsPackage() {
   return signedPackage(fixturePublisher("partition-settings"), (files, manifest) => {
     const contract: SandboxPluginContract = JSON.parse(files[SANDBOX_PACKAGE_FILES.contract]!);
     contract.operations.find(item => item.id === "notes.add")!.effects.storage = ["read", "write"];
-    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"] } },
+    const complete = { ...contract, ui: { locales: { default: "en", available: ["en"], text_prefix: "settings" } },
       settings_entries: { entries: [{ key, title: { key: "settings.title" }, layers: ["project"], schema: { type: "string", maxLength: 80 } }], read_operation: "settings.read", write_operation: "settings.write" },
     } satisfies SandboxPluginContract;
     complete.operations.push(
@@ -728,7 +728,7 @@ function partitionSettingsPackage() {
       { id: "settings.write", kind: "command", action_protocol: { kind: "settings", role: "write" }, input: SETTINGS_WRITE_INPUT_SCHEMA, output: SETTINGS_READ_OUTPUT_SCHEMA,
         effects: { storage: ["read", "write"] }, errors: [], examples: [{ input: { key, layer: "project", change: { set: "Hello" }, expected_revision: "1", request_id: "set" }, output: example }] });
     files[SANDBOX_PACKAGE_FILES.contract] = JSON.stringify(complete);
-    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, locale: "en", messages: { "settings.title": title } });
+    files["locales/en.json"] = JSON.stringify({ format_version: 1, owner: pluginId, text_prefix: "settings", locale: "en", messages: { "settings.title": title } });
     files[SANDBOX_PACKAGE_FILES.entrypoint] = files[SANDBOX_PACKAGE_FILES.entrypoint]!.replace("export const operations", `
       const initial = ${JSON.stringify(example)};
       async function get(sdk) { return JSON.parse(await sdk.storage.get("setting") || JSON.stringify(initial)); }

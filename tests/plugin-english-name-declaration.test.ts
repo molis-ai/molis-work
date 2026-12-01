@@ -13,14 +13,15 @@ import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runW
 installHostUiText();
 const primitives = { readText: t.text, escapeHtml, icon: (name: string) => `<svg data-icon="${name}"></svg>` };
 const LEDGER = "1f4e90b7-2849-4c0c-9168-2d858a54f9d8", STAGE = "93ee2972-95af-454a-9191-12272731b886";
+const PREFIXES: Record<string, string> = { [LEDGER]: "ledger", [STAGE]: "stage" };
 const view = (pluginId: string, id: string, slot: string, title: string, extra: Record<string, unknown> = {}) =>
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
-  plugin_id: id, version: "1.0.0", name, kind: "app",
+  plugin_uuid: id, version: "1.0.0", name, kind: "app",
   publisher: { publisher_id: "example", signature: "example-signature" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
-  ...extra, ui: { contributions: views.map(item => item.contribution_id), views, ...(locales ? { locales: { default: "zh", available: ["zh", "en"] } } : {}) },
+  ...extra, ui: { contributions: views.map(item => item.contribution_id), views, ...(locales ? { locales: { default: "zh", available: ["zh", "en"], text_prefix: PREFIXES[id] ?? "images" } } : {}) },
 });
 
 test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old locale-specific fields", () => {
@@ -46,7 +47,7 @@ test("FSS-36 a directory's own locale files reject argument-bearing or multiline
     { name_text: { key: "ledger.directory.name" } }));
   const packs = (message: unknown) => (file: string) => {
     const locale = file === "locales/zh.json" ? "zh" : "en";
-    return JSON.stringify({ format_version: 1, owner: LEDGER, locale, messages: {
+    return JSON.stringify({ format_version: 1, owner: LEDGER, text_prefix: "ledger", locale, messages: {
       "ledger.directory.name": locale === "en" ? message : "账本", "ledger.directory.title": locale === "en" ? "Ledger" : "记账",
     } });
   };
@@ -63,8 +64,8 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
   const stage = parsePluginManifest(manifestOf(STAGE, "原舞台名", [
     view(STAGE, "stage", "stage", "舞台视图", { title_text: { literal: "View title" } }),
   ], { name_text: { literal: "Stage publisher title" } }, false));
-  const unknown = parsePluginManifest(manifestOf("98ad8919-eae1-4129-8894-3bfc9dcdb860.images", "未运行", [
-    view("98ad8919-eae1-4129-8894-3bfc9dcdb860.images", "nav", "navigator", "原视图", { title_text: { key: "images.directory.view-directory" } }),
+  const unknown = parsePluginManifest(manifestOf("98ad8919-eae1-4129-8894-3bfc9dcdb860", "未运行", [
+    view("98ad8919-eae1-4129-8894-3bfc9dcdb860", "nav", "navigator", "原视图", { title_text: { key: "images.directory.view-directory" } }),
   ]));
   const records = [ledger, stage, unknown];
   runWithLocale("en", () => {
@@ -127,6 +128,6 @@ test("RAC-1727 RAC-2732-2 publisher names are escaped in the rail and absent fro
   assert.doesNotMatch(rendered, /<img src=x/u);
   assert.match(rendered, /&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;/u);
   const data = renderPluginDirectoryData([projected]);
-  assert.match(data, /"id":"io\.molis\.work\.ledger"/u);
+  assert.ok(data.includes(`"id":"${LEDGER}"`));
   assert.doesNotMatch(data, /原名|img src|onerror/u);
 }));

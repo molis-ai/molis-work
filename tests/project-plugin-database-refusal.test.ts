@@ -108,7 +108,7 @@ for (const { plugin, change, sql } of cases) {
     if (plugin === CODING_PLUGIN_ID) {
       assert.match(panel, CODING_UNAVAILABLE, "the Coding page says it did not open");
       assert.doesNotMatch(panel, CODING_OPENED, "and draws nothing of itself");
-      assert.match(panel, /io\.molis\.work\.coding/, "and names the plugin it refused");
+      assert.match(panel, /4195638c-0ef3-4d89-9f95-e97baad5e8c8/, "and names the plugin it refused");
       assert.match(panel, /的表和索引与声明不同/, "the reason is the platform's refusal, not a failure further on");
     } else {
       assert.doesNotMatch(panel, CODING_UNAVAILABLE, "Coding opens while another plugin is refused");

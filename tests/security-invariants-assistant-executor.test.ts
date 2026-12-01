@@ -89,7 +89,7 @@ test("RAC-443 S-62 the Assistant names no plugin: assistant-coding.ts is gone an
   const found: string[] = [];
   for (const name of readdirSync(dir).filter(file => file.endsWith(".ts"))) {
     const text = readFileSync(join(dir, name), "utf8");
-    for (const pattern of [/["'`]coding["'`]/, /\bcoding\.(state|sessions|runs|executor)/, /io\.molis\.work\.coding/, /CodingUnavailable|coding_unavailable|coding_session_id/]) {
+    for (const pattern of [/["'`]coding["'`]/, /\bcoding\.(state|sessions|runs|executor)/, /4195638c-0ef3-4d89-9f95-e97baad5e8c8/, /CodingUnavailable|coding_unavailable|coding_session_id/]) {
       if (pattern.test(text)) found.push(`${name}: ${pattern}`);
     }
   }

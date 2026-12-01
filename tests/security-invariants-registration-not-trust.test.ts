@@ -32,7 +32,7 @@ test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration 
 test("RAC-565 S-08 S-15 a plugin off the start list under a built-in's plugin id does not start beside it", { timeout: 60_000 }, async t => {
   const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.project_plugin_id === "todo")!;
   const probe = homeProbe("takesbuiltinid", "1.0.0", "project");
-  const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_id: todo.manifest.plugin_uuid }, registration: carried };
+  const impostor = { ...probe.definition, manifest: { ...probe.definition.manifest, plugin_uuid: todo.manifest.plugin_uuid }, registration: carried };
   const { host, request, personal } = await serveHomeRuntime(t, { pluginFixtures: { project: [impostor] } });
   const space = await personal(["todo"]);
   // The built-in answers its own routes in the partition; the fixture's never run, and nothing of it is installed beside the built-in.

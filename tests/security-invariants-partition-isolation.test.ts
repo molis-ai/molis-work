@@ -1176,7 +1176,7 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
 });
 
 test("UPP-06 S-partition-isolation AP-01 mainOverviewLibrary, attentionOverviewLibrary, and overview index reject symlink escapes across partitions", async () => withPartitions(async (home, a, b) => {
-  const mainManifest = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", databases: { project: { store_name: "coding" } }, overview_projection: { kinds: ["background_task"] } } as never;
+  const mainManifest = { plugin_uuid: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", databases: { project: { store_name: "coding" } }, overview_projection: { kinds: ["background_task"] } } as never;
   const dbBPath = join(partitionRoot(home, b), "molis-work.db");
   const dbB = new LocalProjectDatabase(dbBPath);
   try {

@@ -21,7 +21,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 
 installHostUiText();
 
-const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, locale, messages });
+const pack = (owner: string, locale: string, messages: Record<string, string>): UiLocalePack => ({ format_version: 1, owner, text_prefix: Object.keys(messages)[0]!.split(".")[0], locale, messages });
 const reader = (owner: string, packs: readonly UiLocalePack[]) => ({ owner, default: packs[0]!.locale, pack: (locale: string) => packs.find((item) => item.locale === locale) ?? null });
 const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeout(() => { try { resolve(read()); } catch (error) { reject(error); } }, 5));
 const SAVE = "workbench.env.save";
@@ -126,7 +126,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Views probe", kind: "app",
     publisher: { publisher_id: "example", signature: "views-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [read.capability_id], consumes: [] }, actions: [read], routes: [{ route_id: "words", method: "GET", path: "/words" }], artifacts: { produces: [], consumes: [] },
-    ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"] } } },
+    ui: { contributions: [contribution_id], views: [{ view_id: "main", slot: "stage", title: "Probe", contribution_id }], locales: { default: "en", available: ["en", "zh"], text_prefix: "views-probe" } } },
   async start() {
     return { kind: "app", views: [view], actions: [{ ...read, handle: () => later(() => t.text("views-probe.main.title")) }],
       routes: [{ route_id: "words", async handle(request) {

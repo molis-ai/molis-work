@@ -124,7 +124,7 @@ test("the shared route operations know no plugin: they are the only place that r
   const shared = await readFile(path.join(repoRoot, "apps/local-host/src/plugin-route-operations.ts"), "utf8");
   assert.match(shared, /export async function dispatchRuntimePluginRoute\(/);
   // One implementation for the project's instance and the Home-level one: neither a plugin id nor a plugin package is written in it.
-  assert.doesNotMatch(shared, /io\.molis\.work\./);
+  assert.doesNotMatch(shared, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
   assert.doesNotMatch(shared, /@molis-ai\/molis-work-module-/);
   const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
@@ -137,7 +137,7 @@ test("the shared route operations know no plugin: they are the only place that r
 test("PG037-01: the project's plugin entry names no plugin and takes no step of any plugin from its caller (route operations)", async () => {
   const entry = await readFile(path.join(repoRoot, "apps/local-host/src/project-plugin-http.ts"), "utf8");
   assert.match(entry, /export async function handleProjectPluginHttp\(/);
-  assert.doesNotMatch(entry, /io\.molis\.work\./, "no plugin id is written in the entry");
+  assert.doesNotMatch(entry, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, "no plugin id is written in the entry");
   assert.doesNotMatch(entry, /@molis-ai\/molis-work-plugin-(?!(?:runtime|sdk)\b)/);
   assert.doesNotMatch(entry, /@molis-ai\/molis-work-module-/);
   assert.doesNotMatch(entry, /coding-surface|_PLUGIN_ID\b|hooks/, "no plugin-specific step is written in the entry or handed to it");

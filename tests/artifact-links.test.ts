@@ -68,7 +68,7 @@ test("RAC-2080: a Goal's proposed input, deliverable and confirmed ones are each
     model: { view: { versions: [selected], selected, requested: null, compatibility: null }, routePrefix: "",
       links: [{ key: "ledger", state: "links", ...proposedLinks }], primitives: { escape: (value: string) => value, text: pageTextForPacks("zh", packs), formatDate: (value: string) => value } },
   }));
-  assert.match(String(html), /<h3 class="artifact-links-heading">Goals<\/h3><ul data-artifact-linked-plugin="io\.molis\.work\.goals"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1<\/a><span>提议的输入<\/span>/u);
+  assert.match(String(html), /<h3 class="artifact-links-heading">Goals<\/h3><ul data-artifact-linked-plugin="1bb0edb2-133e-4ec8-a8aa-f6461b1ba891"><li><a href="#" data-workbench-item-plugin="goals" data-workbench-item-id="G1" data-workbench-item-title="Goal G1" translate="no">Goal G1<\/a><span>提议的输入<\/span>/u);
   assert.doesNotMatch(String(html), /\/goals\//u, "RAC-2085: a row opens as a workbench item, never by a Goals address");
 });
 

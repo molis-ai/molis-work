@@ -20,7 +20,7 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
-const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } } as PluginManifest;
+const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as PluginManifest;
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };
@@ -28,7 +28,7 @@ function connectText(home: string, projectId: string, title: string) {
   const reader = pluginLocaleReader(manifest, path => {
     read.push(path);
     const locale = path.endsWith("en.json") ? "en" : "zh";
-    return JSON.stringify({ format_version: 1, owner, locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
+    return JSON.stringify({ format_version: 1, owner, text_prefix: "text-page", locale, messages: { "text-page.stage.title": locale === "en" ? title : "界面词" } });
   });
   const disposeText = registerPluginText(reader!, { activation: instance, t: false });
   const disposePage = pluginPagesFor(home).connect({ manifest, install_id: instance.install_id, instance, project_id: projectId, actor_id: "web-user", assertCurrent() {} });

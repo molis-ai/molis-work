@@ -618,7 +618,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(page, /在「设置 › 服务连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
     // page script reads and binds through the Host's record-slot path, and an account already chosen is changed by disconnecting first.
-    assert.match(page, /data-plugin-record-slot="\{&quot;plugin_id&quot;:&quot;io\.molis\.work\.feed&quot;,&quot;slot_id&quot;:&quot;gmail&quot;,&quot;service_id&quot;:&quot;gmail&quot;,&quot;record_key&quot;:&quot;[^&]+&quot;\}"/);
+    assert.match(page, /data-plugin-record-slot="\{&quot;plugin_id&quot;:&quot;04e96c4f-993a-405f-8b01-d65d1b47ef51&quot;,&quot;slot_id&quot;:&quot;gmail&quot;,&quot;service_id&quot;:&quot;gmail&quot;,&quot;record_key&quot;:&quot;[^&]+&quot;\}"/);
     assert.doesNotMatch(page, /data-source-config-field="connection_id"/);
     assert.ok([...page.matchAll(/data-plugin-record-slot="([^"]*)"/g)].every(([, slot]) => !slot!.includes("install_id") && !slot!.includes("connection_id")));
     assert.match(page, /<form class="feed-account-source" data-feed-add-account="github">/);

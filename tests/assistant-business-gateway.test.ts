@@ -1378,11 +1378,11 @@ test("a known capability under a provider or version that offers nothing by that
   await executors["find-capabilities"]!({ args: { query: "Notes" } } as never);
   const call = (args: Record<string, unknown>) => executors["change-capability"]!({ args: { input: { text: "x" }, ...args } } as never);
   await assert.rejects(call({ capability_id: "fixture.notes.write", version: 1, provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" }),
-    (error: Error) => /^actions\.missing: Provider "io\.molis\.work\.notes" offers no capability with that id; nothing ran\. It is offered here by provider "fixture\.notes"\..*find-capabilities/.test(error.message)
+    (error: Error) => /^actions\.missing: Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id; nothing ran\. It is offered here by provider "51356ef3-5972-4da7-acd6-9636384c01ff"\..*find-capabilities/.test(error.message)
       && !/any more|Do not use a different capability/.test(error.message));
   // Through the review hook too, with the identities the round has seen.
   assert.match(await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write", version: 1, provider_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", input: { text: "x" } },
-    new Set(), offered) ?? "", /^Provider "io\.molis\.work\.notes" offers no capability with that id/);
+    new Set(), offered) ?? "", /^Provider "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" offers no capability with that id/);
   await assert.rejects(call({ capability_id: "fixture.notes.write", version: 3, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }),
     (error: Error) => /not offered here at version 3; nothing ran\. Its provider now offers version 1/.test(error.message));
   // An identity the round really saw offered and that is gone keeps "taken away": no stand-in from another provider.

@@ -3,7 +3,7 @@ import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { builtinActiveSkillScenes, SKILL_SCENES_MAX, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
-import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
+import { directoryWordResolver, manifestWordResolver, PLATFORM_TEXT_PREFIXES, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /**
  * Installing a plugin from a signed package (ac-trust T2, specs/archive/repository-anti-corruption/slices/ac-trust-install.md §3.1): a sandbox
@@ -227,6 +227,16 @@ const assertNotHostId = (pluginUuid: string, fromRelease: boolean, releaseIds: R
     throw pluginErrors.id_namespace_conflict(`插件 ${pluginUuid} 是本次发布随包带的，只能从随包的那一份安装`);
 };
 
+/**
+ * A package keys its words with its own `ui.locales.text_prefix`, never with one of the platform's (S-reserved-host-prefix): the platform's words
+ * are found by those prefixes, so a package that took one would have its words stand in for the platform's wherever a key is read.
+ */
+const assertOwnTextPrefix = (manifest: { readonly plugin_uuid: string; readonly ui: { readonly locales?: { readonly text_prefix?: string } } }): void => {
+  const prefix = manifest.ui.locales?.text_prefix;
+  if (prefix !== undefined && PLATFORM_TEXT_PREFIXES.has(prefix))
+    throw pluginErrors.id_namespace_conflict(`插件 ${manifest.plugin_uuid} 的 text_prefix 是平台自己的 ${prefix}，请换一个自己的名字`);
+};
+
 /** A package's role materials as the preview lists them, and in an upgrade how each changed against the installed package's. */
 function rolePreviews(bodies: readonly SandboxAgentBody[], installed?: readonly SandboxAgentBody[]): NonNullable<PluginInstallPreviewResult['agent_bodies']> {
   const roles = (all: readonly SandboxAgentBody[]) => all.filter(body => body.kind === 'role'), next = roles(bodies), old = installed && roles(installed);
@@ -313,6 +323,7 @@ export class PluginInstallService {
     const releaseIds = this.ports.bundledDirectory && this.ports.bundledDirectory !== bundledPackagesDirectory()
       ? releasePackageIds(this.ports.bundledDirectory) : RELEASE_PACKAGE_IDS;
     assertNotHostId(manifest.plugin_uuid, 'bundled' in input, releaseIds);
+    assertOwnTextPrefix(manifest);
     const rows = await this.ports.installed(who.project_id, manifest.plugin_uuid);
     const kept = { home: undefined, project: incompatibleGeneration(rows, manifest) };
     if (manifest.presentation !== undefined) assertSurfacePresentation(manifest, await this.presentationCatalog(who.project_id));

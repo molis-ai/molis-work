@@ -61,5 +61,5 @@ test("a work's starting point names the page it started on, never its id", { tim
   await waitFor(`Boolean(${startedAt})`, 15_000);
   const shown = await evaluate<string>(`${startedAt}.textContent`);
   assert.match(shown, /待办/u);
-  assert.doesNotMatch(shown, /io\.molis\.work/u, shown);
+  assert.doesNotMatch(shown, /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, shown);
 });

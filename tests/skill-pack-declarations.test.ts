@@ -32,7 +32,7 @@ function skill(over: Json = {}): Json {
 /** The smallest plugin with only declarations that parses, with `over` laid over its top-level keys. */
 function contentManifest(over: Json = {}): Json {
   return {
-    plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
+    plugin_uuid: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", version: "1.0.0", name: "会议技能", kind: "content",
     publisher: { publisher_id: "example", signature: "example-signature" },
     entrypoints: [], permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     methods: [skill()],
@@ -74,17 +74,17 @@ test("SKC-01: a plugin with only declarations parses, without entrypoints, and t
   assert.deepEqual(inspectContentPlugin(contentManifest()), []);
   // Identity, words in both languages, the Home scope and upgrade sources are all on the list.
   parsePluginManifest(contentManifest({ name_text: { literal: "Meeting skills" }, summary: "会议用的技能", runtime: { scope: "home" },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"] }, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } }));
+    upgrade_compatibility: { compatible_from_versions: ["1.0.0"] }, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } }));
   const read = parseContentPackage(contentPackage());
   assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
   assert.equal(read.manifest.plugin_uuid, "b45c6ecd-d01c-48c9-aca9-56ddef7c3945");
 });
 
 test("FSS-53 SKC-03 content language files must match the signed package declarations exactly", () => {
-  const manifest = contentManifest({ ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"] } } });
+  const manifest = contentManifest({ ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } });
   const entries = [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(manifest)), file(BODY_PATH, BODY), file(TEMPLATE_PATH, TEMPLATE)];
   const pathOf = (locale: string) => "locales/" + locale + ".json";
-  const words = (locale: string, title: string, owner = String(manifest.plugin_id)) => JSON.stringify({ format_version: 1, owner, locale, messages: { "meeting-skills.title": title } });
+  const words = (locale: string, title: string, owner = String(manifest.plugin_uuid)) => JSON.stringify({ format_version: 1, owner, text_prefix: "meeting-skills", locale, messages: { "meeting-skills.title": title } });
   const zh = words("zh", "会议 <名称>"), en = words("en", "Don't invent R&D <names>");
   const files = [...entries, file(pathOf("zh"), zh), file(pathOf("en"), en)];
   const read = parseContentPackage(contentPackage(manifest, files));

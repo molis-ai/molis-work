@@ -73,7 +73,7 @@ test("file entries page by kind and id with a revision over every entry; preview
 
 test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
-  const manifest = { plugin_id: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
+  const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", version: "1.0.0", name: "侧栏样例", kind: "native",
     publisher: { publisher_id: "example", signature: "example-side" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
     capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: ["38417993-d5e0-48b1-94d0-d25b01854d52.notes"], views: [{ view_id: "notes", slot: "side", context_binding: "focused-object", title: "随手记", icon: "note" }] } } as const;
@@ -261,7 +261,7 @@ test("BSH-13 one request answers every source's first page: a failing source doe
 
 test("a Plugin names the websites it uses in the side panel browser as exact origins, and the author's check prints them", async () => {
   const manifest = (permissions: unknown[]) => ({
-    plugin_id: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
+    plugin_uuid: "3223823a-d9a3-4681-9881-fc80ac2a775c", version: "1.0.0", name: "Sites", kind: "integration",
     publisher: { publisher_id: "local-developer", signature: "local-development-identity" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   });

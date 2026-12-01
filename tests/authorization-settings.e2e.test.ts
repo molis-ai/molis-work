@@ -83,7 +83,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       await page.click(rows);
       const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(detail)})?.innerText ?? ""`);
       assert.match(reviewDetailText, locale === "en" ? /person|human/i : /本人|人工/);
-      assert.doesNotMatch(reviewDetailText, /local:person|io\.molis\.work\./);
+      assert.doesNotMatch(reviewDetailText, /local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
       await capture(`source-${locale}-${width}-${theme}`);
       await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; })()");
       await page.click('[data-authorization-view="grants"]');
@@ -170,7 +170,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["Edit documents", "Move documents"]);
   assert.match(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /Assistant/);
-  assert.doesNotMatch(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理|local:person|io\.molis\.work\./);
+  assert.doesNotMatch(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理|local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
   await openManager("zh");
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["编辑文档", "移动文档"]);

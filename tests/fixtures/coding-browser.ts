@@ -37,7 +37,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
       const fake=fakes.find(one=>one.method===method&&path.includes(one.path));
       if(fake)return Promise.resolve(new Response(JSON.stringify(fake.body),{status:200,headers:{'content-type':'application/json'}}));
       if(method==='GET'&&(path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state')||path.includes('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state?')))stateReads++;
-      const read=/\\/api\\/plugins\\/io\\.molis\\.work\\.coding\\/sessions\\/([^/?]+)\\?window=6$/.exec(path);
+      const read=/\\/api\\/plugins\\/4195638c-0ef3-4d89-9f95-e97baad5e8c8\\/sessions\\/([^/?]+)\\?window=6$/.exec(path);
       const create=method==='POST'&&path.endsWith('/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions');
       const first=method==='GET'&&read&&decodeURIComponent(read[1])!==hold.except;
       if(hold.what&&(hold.what==='create'?create:first)){

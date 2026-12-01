@@ -29,7 +29,7 @@ test("S-skill-authoring adopting and the authored actions are user-only and reac
 });
 
 const packaged = (publisher: string, version: string, skillId: string) => ({
-  manifest: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
+  manifest: { plugin_uuid: SKILL_AUTHORED_PLUGIN_UUIDS.project, version, methods: [{ skill_id: skillId, version: 1, name: skillId, summary: skillId,
     description: `用户要${skillId}时使用。`, applies_to: "assistant", body: `skills/${skillId}/SKILL.md` }] },
   trust: publisher, agentBodies: [{ kind: "method", entry_id: skillId, body: `# ${skillId}` }],
 });

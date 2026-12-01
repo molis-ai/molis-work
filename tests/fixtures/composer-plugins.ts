@@ -38,7 +38,7 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
   const held: AbortSignal[] = [];
   const availability = (): ActionAvailability => available ? { available: true } : { available: false, code: "composernotes.off", reason: "测试笔记已停用" };
   const declared = manifest(id, prefix, [pick, reader]);
-  const definition: PluginDefinition = { manifest: words ? { ...declared, name_text: words.name_text, ui: { ...declared.ui, locales: { default: "zh", available: ["zh", "en"] } } } : declared, async start() {
+  const definition: PluginDefinition = { manifest: words ? { ...declared, name_text: words.name_text, ui: { ...declared.ui, locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } } } : declared, async start() {
     return { kind: "app", actions: [
       { ...pick, availability, handle: async (caller, input) => {
         seen.push(structuredClone(input));

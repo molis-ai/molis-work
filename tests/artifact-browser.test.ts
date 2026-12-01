@@ -364,13 +364,13 @@ test("FSS-35 FSS-38 the Artifact version list uses the active producer release o
   const start = async (name: string, release: string, schema_version: number, title: string, binding_signature: string) => {
     const type = { artifact_type_id: artifactType, schema_version, title: name,
       preview: { capability_id: preview.capability_id, version: preview.version } };
-    const manifest = parsePluginManifest(declarationManifest({ plugin_id: id, kind: "app", name, version: release, publisher: { publisher_id: "example", signature: binding_signature },
+    const manifest = parsePluginManifest(declarationManifest({ plugin_uuid: id, kind: "app", name, version: release, publisher: { publisher_id: "example", signature: binding_signature },
       actions: [preview], artifacts: { produces: [{ ...type, title_text: { key: word } }], consumes: [] },
-      ui: { contributions: [], locales: { default: "en", available: ["en"] } },
+      ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: "producer" } },
     }));
     const definition: PluginDefinition = { manifest, async start() { return { kind: "app", actions: [{ ...preview, handle: () => ({ kind: "text", text: "Original" }) }] }; } };
     const fixture = { definition, localePacks: () => pluginLocaleReader(manifest, path => path === "locales/en.json"
-      ? JSON.stringify({ format_version: 1, owner: id, locale: "en", messages: { [word]: title } }) : null) };
+      ? JSON.stringify({ format_version: 1, owner: id, text_prefix: "producer", locale: "en", messages: { [word]: title } }) : null) };
     const home = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } });
     const project = await home.project(name), prefix = `/projects/${project.project_id}`;
     assert.equal((await home.request(prefix + "/")).status, 200);

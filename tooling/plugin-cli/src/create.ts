@@ -60,15 +60,15 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
     capabilities: { provides: [], consumes: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
-    ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS) } },
+    ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
   });
   const directory = resolve(input.directory);
   // Exclusive directory creation: never overwrite a developer's existing project, even an empty one.
   await mkdir(directory);
   await mkdir(join(directory, "locales"));
-  // With no ui.locales.text_prefix a key starts with the plugin_uuid itself, so the sample's keys follow the UUID it was made with.
+  // The sample's text_prefix is its own plugin_uuid, so two samples made side by side never share a prefix; an author renames it to a short word.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
-    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([name, text]) => [`${owner}.${name}`, text])) }, null, 2) + "\n"]));
+    owner: input.plugin_id, text_prefix: owner, locale, messages: Object.fromEntries(Object.entries(words).map(([name, text]) => [`${owner}.${name}`, text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
     "index.mjs": samplePluginSource.replaceAll('t("notes.', `t("${owner}.`),

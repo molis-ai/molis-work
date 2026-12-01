@@ -68,6 +68,15 @@ export function hostTextProblems(): readonly TextProblem[] {
   return [...problems];
 }
 
+/**
+ * The key prefixes of the platform's own words: the shared words (`common`), the locale rows of the resource registry (`workbench`, `im-ui`) and
+ * the Host's own surfaces (Shelf, the plugin studio). A package that is not of the Host's build may not key its words with one (batch 113 W1-c):
+ * `t()` finds the platform's words by these prefixes, and the Host reserves them before any plugin is activated.
+ */
+export const PLATFORM_TEXT_PREFIXES: ReadonlySet<string> = new Set(["common",
+  ...BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => textKeyPrefix(row.owner)),
+  ...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => manifest.ui?.locales?.text_prefix ?? textKeyPrefix(manifest.plugin_uuid))]);
+
 /** A platform owner has no Manifest: the first web language is its default, the one a page with no choice shows. */
 const PLATFORM_DEFAULT_LOCALE = DEFAULT_WEB_LOCALE;
 

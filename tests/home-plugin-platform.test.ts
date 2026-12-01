@@ -75,7 +75,7 @@ test("W3-06-F-02 a plugin consumes Host actions with its real identity in its ow
 test("W3-06-F-01 a sandbox-run fixture and one that takes a shipped plugin's identity never start in a project", async t => {
   // A fixture under a shipped plugin's identity: the project runs the shipped plugin, never the fixture's code.
   const imposterProbe = homeProbe("imposterprobe", "1.0.0", "project"), builtin = BUILTIN_PLUGIN_CATALOG[0]!;
-  const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_id: builtin.manifest.plugin_uuid } };
+  const imposter = { ...imposterProbe.definition, manifest: { ...imposterProbe.definition.manifest, plugin_uuid: builtin.manifest.plugin_uuid } };
   const served = await serveHomeRuntime(t, { pluginFixtures: { project: [imposter] } }), space = await served.project("Imposter fixture");
   await Promise.resolve().then(() => served.host.actionClient(space.reference).discover(person([], space.project_id))).catch(() => undefined);
   assert.equal(imposterProbe.contexts.length, 0, "the fixture under a shipped plugin's identity never ran");

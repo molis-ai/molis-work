@@ -119,7 +119,7 @@ test("RAC-902 the workbench's terminal entry and platform terminal import no plu
   const files = [join(ROOT, "apps/workbench/src/terminal-client.ts"), join(ROOT, "apps/workbench/src/terminal-view.ts"), ...sources(join(ROOT, "apps/workbench/src/terminal"))];
   for (const file of files) {
     const text = readFileSync(file, "utf8");
-    assert.doesNotMatch(text, /molis-work-plugin-(?!sdk)|io\.molis\.work\.(?!platform)/u, `${file} names a plugin`);
+    assert.doesNotMatch(text, /molis-work-plugin-(?!sdk)|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, `${file} names a plugin`);
   }
   const entry = readFileSync(join(ROOT, "apps/workbench/src/terminal-client.ts"), "utf8");
   assert.match(entry, /molisTerminalRenderer/u);

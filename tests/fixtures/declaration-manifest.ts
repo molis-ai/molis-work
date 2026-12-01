@@ -10,7 +10,7 @@ export const DECLARATION_PLUGIN_ID = "b442d637-76e3-4d7f-b123-87f99b193c4b";
  */
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
-    plugin_id: DECLARATION_PLUGIN_ID,
+    plugin_uuid: DECLARATION_PLUGIN_ID,
     version: "1.0.0",
     name: "Declaration rules",
     kind: "native",

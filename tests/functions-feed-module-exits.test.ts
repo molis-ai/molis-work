@@ -67,7 +67,7 @@ test("RAC-172 the Home rule is seeded with the targets the Inbox declaration giv
 test("RAC-172 neither the Functions Module nor its Host file names a plugin id", async () => {
   const files = (await readdir(new URL("modules/judgment-rules/src/", ROOT))).map(name => `modules/judgment-rules/src/${name}`);
   for (const file of [...files, "apps/local-host/src/judgment-rules-host.ts"]) {
-    assert.doesNotMatch(await readFile(new URL(file, ROOT), "utf8"), /io\.molis\.work\.[a-z]/, `${file} names a plugin id`);
+    assert.doesNotMatch(await readFile(new URL(file, ROOT), "utf8"), /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/, `${file} names a plugin id`);
   }
 });
 

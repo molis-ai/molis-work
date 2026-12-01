@@ -3,6 +3,7 @@ import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connect
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { accountDriver } from "./builtin-drivers.js";
+import { connectionGenerationHolds, type ConnectionGeneration } from "@molis-ai/molis-work-service-connector-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import { connectorReadFailure } from "./connector-access.js";
 import { connectionTenantOrigin, serviceTenant } from "./connector-request-credentials.js";
@@ -15,8 +16,11 @@ import { rememberConnectorCheck } from "./connector-observations.js";
  * never the service's words (which could echo it back).
  */
 
-/** The connection a replacement key is for, as read before the check: the check stops if it changes while the service answers. */
-export interface CandidateTarget { connectionId: string; expectedRevision: string }
+/**
+ * The connection a replacement key is for, and its generation read before the check: the check stops if it is removed, disconnected, given
+ * another key or left disabled while the service answers. A rename, or a disable and enable, meanwhile does not stop it (BM-1117).
+ */
+export interface CandidateTarget { connectionId: string; expected: ConnectionGeneration }
 
 /** What a passed check read, kept with the connection once it is saved (the first check of that version, §13.2). */
 export interface CandidateCheck { checked_at: string; account?: { login: string; account_id?: string } }
@@ -34,7 +38,7 @@ function assertCandidateDestination(home: string, serviceId: string, token: stri
   if (!target || !serviceTenant(serviceId)) return;
   const pinned = withConnectorConnections(home, store => {
     const row = store.require(target.connectionId, serviceId);
-    if (row.updated_at !== target.expectedRevision) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请刷新后再换密钥");
+    if (!connectionGenerationHolds(target.expected, store.generation(row.connection_id))) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请刷新后再换密钥");
     return store.targetOrigin(row.connection_id);
   });
   const named = connectionTenantOrigin(serviceId, { token });
@@ -54,10 +58,10 @@ export async function checkCandidateKey(home: string, input: { serviceId: string
   if (!driver) return null;
   assertCandidateDestination(home, serviceId, token, target);
   const signal = AbortSignal.any([AbortSignal.timeout(30_000), ...(caller.signal ? [caller.signal] : [])]);
-  // A replacement stops when its connection changes (removed, renamed, another key put in) while the service is asked.
+  // A replacement stops when its connection changes (removed, disconnected, another key put in, left disabled) while the service is asked.
   const current = () => {
     signal.throwIfAborted();
-    if (target && withConnectorConnections(home, store => store.get(target.connectionId), true)?.updated_at !== target.expectedRevision) {
+    if (target && !withConnectorConnections(home, store => connectionGenerationHolds(target.expected, store.generation(target.connectionId)), true)) {
       throw connectorErrors["connector.connection.invalid"]("原连接已变化，请刷新后再换密钥");
     }
   };

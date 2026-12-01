@@ -108,15 +108,15 @@ export async function handleConnectorConnectionsHttp(
       const completion: ConnectorActivation | undefined = typeof body.token === "string" ? withConnectorConnections(homeDirectory, store => {
         const current = store.require(item[1]!);
         return { kind: "token", input: normalizeConnectorTokenInput({ serviceId: current.service_id, displayName: typeof body.display_name === "string" ? body.display_name : current.display_name, token: body.token as string }),
-          target: { connectionId: current.connection_id, expectedRevision: current.updated_at } };
+          target: { connectionId: current.connection_id, expected: store.generation(current.connection_id)!, name: current.display_name } };
       }, "required") : undefined;
       const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined;
       const plan = completion ? { service_id: completion.input.serviceId, method: "token" as const, connection_id: item[1]! } : undefined;
       // A new key replaces the old one only once the service accepts it (§13.6 ④d): until then, and when it is refused, the old key stays.
       // The check is held to the version of the connection read above, and the save compares that version again.
       if (plan) checkConnectorSetupSubmission(homeDirectory, setupId, plan);
-      const checked = completion?.target?.expectedRevision ? await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId,
-        token: completion.input.token, target: { connectionId: completion.target.connectionId, expectedRevision: completion.target.expectedRevision } }, { signal: controller.signal }) : null;
+      const checked = completion?.target?.expected ? await checkCandidateKey(homeDirectory, { serviceId: completion.input.serviceId,
+        token: completion.input.token, target: { connectionId: completion.target.connectionId, expected: completion.target.expected } }, { signal: controller.signal }) : null;
       controller.signal.throwIfAborted();
       const setup = plan ? startConnectorSetupSubmission(homeDirectory, setupId, plan) : undefined;
       if (setup && completion) {

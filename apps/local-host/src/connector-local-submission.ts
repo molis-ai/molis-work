@@ -7,6 +7,7 @@ import { cleanupConnectorInstallation } from "./connector-tool-cleanup.js";
 import { localMcpEnvironment } from "./connector-local-mcp.js";
 import { connectLocalMcp } from "./connector-local-mcp-setup.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
+import { connectionGenerationHolds } from "@molis-ai/molis-work-service-connector-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import type { ConnectorMcpDirectory } from "./connector-mcp-actions.js";
 import type { ToolInstallControl } from "./connector-tool-process.js";
@@ -27,11 +28,15 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
   if (request.status === "failed") retryLocalConnectorAuthorization(home, id);
   const pending = startConnectorSetupSubmission(home, id, setup)!;
   // What the connection was when the person submitted: an install runs long, and a connection changed or removed meanwhile is not overwritten.
-  const submitted = setup.connection_id ? withConnectorConnections(home, store => store.get(setup.connection_id!)?.updated_at, true) : undefined;
+  // A rename, or a disable and enable, meanwhile is not a change (BM-1117; the user's 12-01 ruling).
+  const submitted = setup.connection_id ? withConnectorConnections(home, store => {
+    const expected = store.generation(setup.connection_id!);
+    return expected ? { expected, name: store.require(setup.connection_id!).display_name } : undefined;
+  }, true) : undefined;
   let installationId = retained?.id, installationReady = retained?.ready === true;
   const current = async () => {
     await control.beforeEffect(); control.signal?.throwIfAborted(); pending.assertCurrent();
-    if (setup.connection_id && withConnectorConnections(home, store => store.get(setup.connection_id!)?.updated_at, true) !== submitted) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请重新准备安装");
+    if (setup.connection_id && !(submitted && withConnectorConnections(home, store => connectionGenerationHolds(submitted.expected, store.generation(setup.connection_id!)), true))) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请重新准备安装");
   };
   try {
     return await withConnectorRequest(home, id, control.signal, async signal => {
@@ -41,7 +46,7 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
       if (installed) { installationReady = true; bindConnectorAuthorizationInstallation(home, id, installed.id, true); }
       const executable = plan.source.kind === "executable" ? plan.source.executable : installed!.executable;
       const result = await connectLocalMcp(home, { displayName: setup.display_name, environment: values,
-        connectionId: setup.connection_id, expectedRevision: submitted, installationId,
+        connectionId: setup.connection_id, reauthorization: submitted, installationId,
         launch: { executable, args: plan.args, cwd: plan.cwd, environment_names: plan.environment_names, ...(installed ? { runtime_path: installed.runtime_path } : {}) } },
       { signal, beforeDispatch: current, submission: pending });
       if (result.status === "connected") remember(result.connectionId, result.tools, result.resources);

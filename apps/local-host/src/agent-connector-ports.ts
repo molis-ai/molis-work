@@ -4,7 +4,7 @@ import { resolveMcpConnectionToken } from "./connector-mcp.js";
 import { captureMcpOperationSource, type StoredMcpConfiguration } from "./connector-mcp-configuration.js";
 import { localMcpServer, requiresMcpDeclaration } from "./connector-mcp-endpoint.js";
 import { subscribeConnectorChanges } from "./connector-lifecycle.js";
-import { oauthRefreshGuard } from "./connector-oauth-targets.js";
+import { connectionAuthorization, oauthRefreshGuard } from "./connector-oauth-targets.js";
 
 export function agentMcpEndpoint(config: StoredMcpConfiguration | null | undefined): string | null {
   if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint || config.transport === "sse" || localMcpServer(config.serviceId)?.stdio ||
@@ -29,10 +29,13 @@ export function createAgentConnectorPorts(home: string, resolveToken = resolveMc
       if (!row.enabled || row.disconnected_at) throw new Error("所选 MCP 账号已断开，请重新连接");
       if (row.auth_method === "mcp") {
         if (!agentMcpEndpoint(withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true))) throw new Error("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
+        const authorization = connectionAuthorization(home, id);
         const { check, source } = await captureMcpOperationSource(home, id);
         const token = await resolveToken(home, id, endpoint);
         check();
-        if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw new Error("MCP 账号在检查期间已改变，请重新连接");
+        // A rename, or a disable and enable meanwhile, is not a change (BM-1117; the user's 12-01 ruling); another authorization is.
+        const now = withConnectorConnections(home, store => store.require(id), "required");
+        if (!now.enabled || now.disconnected_at || connectionAuthorization(home, id) !== authorization) throw new Error("MCP 账号在检查期间已改变，请重新连接");
         return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: source ? `${row.updated_at}:${source.installation_generation}` : row.updated_at,
           assertCurrent: check };
       }

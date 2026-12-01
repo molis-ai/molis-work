@@ -8,6 +8,7 @@ import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connect
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorProtocolSecrets, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 export interface LocalMcpLaunch {
@@ -121,12 +122,13 @@ export async function useLocalMcpClient<T>(config: LocalMcpConfiguration, enviro
 
 export function useLocalMcpConnection<T>(home: string, config: LocalMcpConfiguration,
   options: Parameters<typeof useLocalMcpClient<T>>[2], run: (client: Client) => Promise<T>) {
-  const initial = withConnectorConnections(home, store => store.require(config.connectionId), "required");
+  // A rename, or a disable and enable between dispatches, is not a change (BM-1117; the user's 12-01 ruling).
+  const authorization = connectionAuthorization(home, config.connectionId);
   const raw = connectorProtocolSecrets(home, config.connectionId).get("environment");
   const environment: Record<string, string> = raw ? JSON.parse(raw) : {};
   return useLocalMcpClient(config, environment, { ...options, beforeDispatch: async () => {
     await options.beforeDispatch?.();
     const current = withConnectorConnections(home, store => store.require(config.connectionId), "required");
-    if (!current.enabled || current.disconnected_at || current.updated_at !== initial.updated_at) throw connectorErrors["connector.mcp.disconnected"]("本地 MCP 连接已停用或改变，请重新读取");
+    if (!current.enabled || current.disconnected_at || !authorization || connectionAuthorization(home, config.connectionId) !== authorization) throw connectorErrors["connector.mcp.disconnected"]("本地 MCP 连接已停用或改变，请重新读取");
   } }, run);
 }

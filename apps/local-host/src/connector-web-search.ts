@@ -11,6 +11,7 @@ import { homeIntegrationRegistry } from "./builtin-integrations.js";
 import { listConnectorConnectionViews, readConnectorConnectionView } from "./connector-connection-views.js";
 import { resolveApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { createSearchEvidenceRuntime } from "./search-evidence-runtime.js";
 import { readWebSearchDefault, readWebSearchLastUse, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
@@ -117,11 +118,14 @@ async function connectedSearch(home: string, source: WebSearchSourceView, query:
   if (!driver) throw webSearchErrors.source_unusable(`${source.title} 的搜索还不能由平台调用`);
   const maximum = driver.max_query_characters;
   if (maximum && [...query].length > maximum) throw webSearchErrors.query_invalid(`${source.title} 每次最多搜索 ${maximum} 个字符，请缩短搜索词`);
+  // `revision` labels the check this search may leave; the search itself holds to the account's authorization: a rename, or a disable and
+  // enable meanwhile, is not a change (BM-1117; the user's 12-01 ruling).
   const revision = withConnectorConnections(home, store => store.require(id, serviceId).updated_at, "required");
+  const authorization = connectionAuthorization(home, id);
   const current = () => {
     call.signal.throwIfAborted();
     const row = withConnectorConnections(home, store => store.get(id), true);
-    if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
+    if (!row || !row.enabled || row.disconnected_at || connectionAuthorization(home, id) !== authorization) throw webSearchErrors.changed("搜索期间这个账号变了，请重新搜索");
   };
   const control = { signal: call.signal, beforeEffect: () => call.beforeEffect(), current };
   return withConnectorRequest(home, id, call.signal, async signal => {

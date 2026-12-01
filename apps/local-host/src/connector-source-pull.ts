@@ -11,6 +11,7 @@ import { ConnectorHost } from "@molis-ai/molis-work-service-connector-host";
 import { homeSqlitePath, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PluginConnectionTarget, PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { targetScope } from "./connector-plugin-requests.js";
 import { shownState } from "./connector-refresh-refusals.js";
@@ -64,13 +65,13 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions): 
         recordPull(home, target, null, request.integration_id, source, receipt);
         return receipt;
       }
-      const marker = markerOf(account);
+      const marker = markerOf(home, account);
       // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
       return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
         const current = () => {
           signal.throwIfAborted(); run.current();
           const now = accountOf(home, target);
-          if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
+          if (!now || markerOf(home, now) !== marker) throw connectorSourcePullErrors.connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
         };
         const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
         const connector = new ConnectorHost(), connection_id = `source:${source_id}`;
@@ -140,8 +141,12 @@ function accountOf(home: string, target: PluginConnectionTarget): ConnectorConne
   }, true) ?? null;
 }
 
-/** What makes an account the same account: any of these changing is the person changing it. */
-const markerOf = (account: ConnectorConnectionRecord): string => [account.connection_id, account.updated_at, account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
+/**
+ * What makes an account the same account: any of these changing is the person changing it. A rename, or a disable and enable, is not
+ * (BM-1117; the user's 12-01 ruling 「推广，全部统一」); a new authorization or a disconnect is.
+ */
+const markerOf = (home: string, account: ConnectorConnectionRecord): string =>
+  [account.connection_id, connectionAuthorization(home, account.connection_id), account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
 
 function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationBinding {
   const config: Record<string, unknown> = Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !RESERVED.has(key)));

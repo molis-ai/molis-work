@@ -10,6 +10,7 @@ import { cliExecutable } from "./connector-tool-executable.js";
 import { promisify } from "node:util";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 
 const execute = promisify(execFile);
@@ -109,7 +110,7 @@ async function readIdentity(service: string, signal?: AbortSignal, launch?: Mana
 export async function connectCli(home: string, input: { serviceId: string; displayName: string; installationId?: string }, signal?: AbortSignal, beforeCommit?: () => void | Promise<void>,
   commit?: (completion: ConnectorActivation) => ReturnType<typeof submitConnectorActivation>) {
   const spec = definition(input.serviceId);
-  const expectedRevisions = withConnectorConnections(home, store => store.cliRevisions(input.serviceId), true) ?? new Map();
+  const expectedGenerations = withConnectorConnections(home, store => store.cliGenerations(input.serviceId), true) ?? new Map();
   const launch = input.installationId ? managedCliLaunch(home, input.installationId) : undefined;
   const result = await readIdentity(input.serviceId, signal, launch);
   await beforeCommit?.();
@@ -119,7 +120,7 @@ export async function connectCli(home: string, input: { serviceId: string; displ
   await beforeCommit?.();
   const account = identity(input.serviceId, result);
   const completion: ConnectorActivation = { kind: "cli", input: { serviceId: input.serviceId, displayName: input.displayName,
-    externalId: `${spec.binary}:${account.fingerprint}`, accountLabel: account.label }, revisions: [...expectedRevisions], binary: spec.binary, fingerprint: account.fingerprint, ...(input.installationId ? { installation_id: input.installationId } : {}) };
+    externalId: `${spec.binary}:${account.fingerprint}`, accountLabel: account.label }, generations: [...expectedGenerations], binary: spec.binary, fingerprint: account.fingerprint, ...(input.installationId ? { installation_id: input.installationId } : {}) };
   return { ...(commit ? commit(completion) : { connection: activateConnectorConnection(home, completion) }), result };
 }
 export async function inspectCliConnection(home: string, id: string, read = false, signal?: AbortSignal, beforeRead?: () => void | Promise<void>) {
@@ -128,10 +129,12 @@ export async function inspectCliConnection(home: string, id: string, read = fals
     if (!connection.enabled || connection.disconnected_at || connection.auth_method !== "cli") throw new ConnectorCliError("CLI 连接已断开");
     const config = withConnectorProtocols(home, store => store.get<CliConfiguration>(id), true);
     if (!config || config.protocol !== "cli") throw new ConnectorCliError("请重新连接此 CLI");
+    // A rename, or a disable and enable between steps, is not a change (BM-1117; the user's 12-01 ruling).
+    const authorization = connectionAuthorization(home, id);
     const assertCurrent = () => {
       activeSignal.throwIfAborted();
       const current = withConnectorConnections(home, store => store.require(id), "required");
-      if (!current.enabled || current.disconnected_at || current.updated_at !== connection.updated_at) throw new ConnectorCliError("检查期间 CLI 连接已变化，请重新检查");
+      if (!current.enabled || current.disconnected_at || connectionAuthorization(home, id) !== authorization) throw new ConnectorCliError("检查期间 CLI 连接已变化，请重新检查");
     };
     const spec = definition(connection.service_id), launch = config.installation_id ? managedCliLaunch(home, config.installation_id) : undefined;
     const result = await readIdentity(connection.service_id, activeSignal, launch);

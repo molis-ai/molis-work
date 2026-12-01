@@ -50,6 +50,16 @@ function connectionFromRow(row: Row): ConnectorConnectionRecord {
   };
 }
 
+/** A connection's authorization generation and whether it is on, as `ConnectorConnectionStore.generation` reads them. */
+export interface ConnectionGeneration { readonly authorization: string; readonly enabled: boolean }
+/**
+ * Whether a wait that began at `before` may still write over the connection as it is `now`: it is still there, has the same authorization,
+ * and is not left disabled when it was on. A rename, or a disable followed by enable, passes.
+ */
+export function connectionGenerationHolds(before: ConnectionGeneration, now: ConnectionGeneration | null): boolean {
+  return Boolean(now) && now!.authorization === before.authorization && (now!.enabled || !before.enabled);
+}
+
 /** Counts UTF-16 units, unless told otherwise: ids a port admits by characters (`bind`) must be counted the same way here. */
 function requiredText(value: unknown, label: string, max: number, counted: "units" | "characters" = "units"): string {
   const text = typeof value === "string" ? value.trim() : "";
@@ -155,6 +165,18 @@ export class ConnectorConnectionStore {
     if (!CONNECTION_ID.test(connectionId)) return null;
     const row = this.db.prepare("SELECT authorized_at FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId) as { authorized_at: string } | undefined;
     return row?.authorized_at ?? null;
+  }
+
+  /**
+   * What a wait is judged against when it ends (BM-1117; the user's 12-01 ruling 「推广，全部统一」): the authorization generation and whether
+   * the connection was on. A rename, or a disable followed by enable, leaves it as it was; a removal (null), a disconnect, a new
+   * authorization or a connection left disabled does not (`connectionGenerationHolds`).
+   */
+  generation(connectionId: string): ConnectionGeneration | null {
+    if (!CONNECTION_ID.test(connectionId)) return null;
+    const row = this.db.prepare("SELECT authorized_at, enabled FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId) as
+      { authorized_at: string; enabled: number } | undefined;
+    return row ? { authorization: row.authorized_at, enabled: row.enabled === 1 } : null;
   }
 
   get(connectionId: string): ConnectorConnectionRecord | null {
@@ -319,16 +341,21 @@ export class ConnectorConnectionStore {
   }
 
   /** CLI secrets stay in the official CLI; this records its verified current account under one stable id per CLI account. */
-  cliRevisions(serviceId: string): ReadonlyMap<string, string> {
-    const rows = this.db.prepare("SELECT connection_id,updated_at FROM connector_connections WHERE service_id=? AND auth_method='cli'").all(serviceId) as Array<{ connection_id: string; updated_at: string }>;
-    return new Map(rows.map(row => [row.connection_id, row.updated_at]));
+  /** Each CLI connection of the service (removed ones too) by its generation, read when a CLI check starts and compared when it saves. */
+  cliGenerations(serviceId: string): ReadonlyMap<string, ConnectionGeneration> {
+    const rows = this.db.prepare("SELECT connection_id,authorized_at,enabled FROM connector_connections WHERE service_id=? AND auth_method='cli'").all(serviceId) as Array<{ connection_id: string; authorized_at: string; enabled: number }>;
+    return new Map(rows.map(row => [row.connection_id, { authorization: row.authorized_at, enabled: row.enabled === 1 }]));
   }
 
-  saveCli(input: { serviceId: string; displayName: string; externalId: string; accountLabel: string; expectedRevisions?: ReadonlyMap<string, string> }): ConnectorConnectionRecord {
+  saveCli(input: { serviceId: string; displayName: string; externalId: string; accountLabel: string; expectedGenerations?: ReadonlyMap<string, ConnectionGeneration> }): ConnectorConnectionRecord {
     if (!SERVICE_ID.test(input.serviceId) || !input.externalId.trim()) throw connectorErrors["connector.connection.invalid"]("外部连接标识无效");
     const connectionId = `external-${createHash("sha256").update(input.serviceId).update("\0external\0").update(input.externalId).digest("hex").slice(0, 24)}`;
-    const existing = this.db.prepare("SELECT updated_at,removed_at FROM connector_connections WHERE connection_id=?").get(connectionId) as { updated_at: string; removed_at: string | null } | undefined;
-    if (input.expectedRevisions ? input.expectedRevisions.get(connectionId) !== existing?.updated_at : existing) throw connectorErrors["connector.connection.invalid"]("CLI 检查期间连接已变化，请重新读取后连接");
+    // A rename or a disable and enable meanwhile is not a change (BM-1117); another login, a disconnect, a removal of this account or
+    // leaving it disabled is.
+    const existing = this.db.prepare("SELECT authorized_at,enabled FROM connector_connections WHERE connection_id=?").get(connectionId) as { authorized_at: string; enabled: number } | undefined;
+    const expected = input.expectedGenerations?.get(connectionId);
+    const holds = expected ? connectionGenerationHolds(expected, existing ? { authorization: existing.authorized_at, enabled: existing.enabled === 1 } : null) : !existing;
+    if (input.expectedGenerations ? !holds : existing) throw connectorErrors["connector.connection.invalid"]("CLI 检查期间连接已变化，请重新读取后连接");
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare(`INSERT INTO connector_connections
       (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)

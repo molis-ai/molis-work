@@ -211,8 +211,8 @@ test("S-69 BL-595 RAC-654 a tenant's service reaches only the origin pinned when
   await assert.rejects(port.request(old, dispatch("https://acme.my.salesforce.com/services/oauth2/userinfo")), code("connector.plugin_requests.connection_unavailable"));
   assert.equal(seen.length, sent, "no refused request reached the server");
   // Reauthorizing the connection on another tenant is refused before anything is written: the pinned tenant still gets the old token.
-  const revision = withConnectorConnections(home, store => store.require(view.connection_id).updated_at);
-  assert.throws(() => activateConnectorConnection(home, { kind: "token", target: { connectionId: view.connection_id, expectedRevision: revision },
+  const expected = withConnectorConnections(home, store => store.generation(view.connection_id)!);
+  assert.throws(() => activateConnectorConnection(home, { kind: "token", target: { connectionId: view.connection_id, expected },
     input: { serviceId: "salesforce", displayName: "Acme", token: "other.my.salesforce.com|another-token-value" } }), code("connector.connection.service_mismatch"));
   await port.request(target, dispatch("https://acme.my.salesforce.com/services/oauth2/userinfo"));
   assert.equal(requests.at(-1)?.headers.authorization, `Bearer ${BEARER_VALUE}`);

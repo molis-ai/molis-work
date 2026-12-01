@@ -9,7 +9,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 
-test("document import reads only the selected account, preserves provenance and blocks revoked reads", async t => {
+test("BM-1117 document import reads only the selected account, preserves provenance, keeps reading over a rename and blocks revoked reads", async t => {
   const home = mkdtempSync(join(tmpdir(), "molis-document-account-"));
   const db = openTestSqlite(":memory:");
   db.exec("CREATE TABLE project_root(project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES('board');");
@@ -43,6 +43,9 @@ test("document import reads only the selected account, preserves provenance and 
       assert.deepEqual(calls, ["Bearer fixture-account-b", "Bearer fixture-account-b"]);
       const saved = artifacts.query.getArtifactVersion("board", imported)!;
       assert.equal(saved.metadata.connection_id, b!.connection_id);
+      // A rename while the body is read is not a change (the user's 12-01 ruling 「推广，全部统一」).
+      revoke = () => withConnectorConnections(home, store => store.rename(b!.connection_id, "B renamed"));
+      await importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports);
       const before = artifacts.query.listArtifacts("board");
       revoke = () => withConnectorConnections(home, store => { store.disconnect(b!.connection_id); });
       await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), /读取期间连接/u);

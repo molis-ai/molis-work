@@ -286,7 +286,7 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     const configuration = withConnectorProtocols(h.directory, store => store.get<ConnectorProtocolConfiguration & { binding?: Record<string, string> }>(started.connection_id))!;
     const saved = Object.keys(configuration);
     assert.ok(saved.includes("clientId"));
-    for (const key of ["plugin", "fingerprint", "issuer", "previousRevision"]) assert.equal(saved.includes(key), false, key);
+    for (const key of ["plugin", "fingerprint", "issuer", "reauthorization"]) assert.equal(saved.includes(key), false, key);
     assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id", "publisher_id"]);
     assert.deepEqual([configuration.binding!.plugin_id, configuration.binding!.publisher_id], ["io.molis.work.integration.catalog", "io.molis"]);
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
@@ -361,6 +361,6 @@ test("S-101 RAC-1084 rules 6 and 7 are judged again before a held result takes e
   assert.equal(kept.status, "connected");
   const saved = withConnectorProtocols(home.home, store => store.get(start.connection_id)) as Record<string, unknown> | null;
   assert.ok(saved?.clientId);
-  for (const key of ["plugin", "fingerprint", "issuer", "previousRevision", "declaration"]) assert.equal(key in saved!, false, `the saved configuration has no ${key}`);
+  for (const key of ["plugin", "fingerprint", "issuer", "reauthorization", "declaration"]) assert.equal(key in saved!, false, `the saved configuration has no ${key}`);
   assert.equal(tokenRequests(), 1);
 });

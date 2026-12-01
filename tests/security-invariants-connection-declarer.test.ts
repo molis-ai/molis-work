@@ -97,7 +97,7 @@ test("S-104 RAC-2522: a new token for a connection that is already made does not
   await attach(home, b);
   const current = withConnectorConnections(home.home, store => store.require(id));
   activateConnectorConnection(home.home, { kind: "token", input: { serviceId: SERVICE, displayName: current.display_name, token: `${BEARER}-rotated` },
-    target: { connectionId: id, expectedRevision: current.updated_at }, declarer: { plugin_id: b.manifest.plugin_id, install_id: b.install_id, plugin_title: "Feed probe" } });
+    target: { connectionId: id, expected: withConnectorConnections(home.home, store => store.generation(id)!) }, declarer: { plugin_id: b.manifest.plugin_id, install_id: b.install_id, plugin_title: "Feed probe" } });
   assert.equal(pinOf(home, id)?.install_id, a.install_id, "it stays the first package's");
 });
 

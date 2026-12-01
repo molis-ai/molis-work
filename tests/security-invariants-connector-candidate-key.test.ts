@@ -150,22 +150,40 @@ test("S-connector-candidate-key a replacement key naming another site than its c
   assert.equal(withConnectorConnections(home.home, store => store.require(original.connection_id)).updated_at, original.updated_at);
 });
 
-test("ASC-81 S-connector-candidate-key a replacement whose connection changes while the service answers is stopped: 400, and nothing is written", async t => {
+test("ASC-81 S-connector-candidate-key BM-1117 a replacement whose connection is disconnected while the service answers is stopped: 400, and nothing is written", async t => {
   const home = await openTestHome(t);
   const old = `fixture-old-${randomUUID()}`, candidate = `fixture-new-${randomUUID()}`;
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: old }));
-  // The connection is renamed elsewhere while the service is being asked; the service then accepts the key.
+  // The connection is disconnected elsewhere while the service is being asked; the service then accepts the key.
   services(t, home, url => {
-    withConnectorConnections(home.home, store => store.rename(original.connection_id, "Renamed elsewhere"));
+    withConnectorConnections(home.home, store => store.disconnect(original.connection_id));
     return github(200)(url);
   });
   const stopped = await send(home, "PATCH", `/api/settings/connectors/connections/${original.connection_id}`, { token: candidate });
   assert.equal(stopped.status, 400, stopped.text);
   assert.equal(stopped.body.code, "connector.connection.invalid");
-  assert.equal(withConnectorConnections(home.home, store => store.require(original.connection_id)).display_name, "Renamed elsewhere", "the change made elsewhere stands");
-  assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "github")), old, "the old key stays");
+  assert.equal(withConnectorConnections(home.home, store => store.state(store.require(original.connection_id))), "disconnected", "the change made elsewhere stands");
   assert.notEqual(await connectivity(home, original.connection_id), "connected", "no check was kept");
   assert.deepEqual(await homeHolds(home.home, candidate), []);
+});
+
+test("ASC-81 S-connector-candidate-key BM-1117 a rename, or a disable and enable, while the service answers does not stop the replacement, and the rename stays", async t => {
+  // The user's 12-01 ruling 「推广，全部统一」.
+  const home = await openTestHome(t);
+  const old = `fixture-old-${randomUUID()}`, candidate = `fixture-new-${randomUUID()}`;
+  const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: old }));
+  services(t, home, url => {
+    withConnectorConnections(home.home, store => {
+      store.rename(original.connection_id, "Renamed elsewhere");
+      store.setEnabled(original.connection_id, false);
+      store.setEnabled(original.connection_id, true);
+    });
+    return github(200)(url);
+  });
+  const replaced = await send(home, "PATCH", `/api/settings/connectors/connections/${original.connection_id}`, { token: candidate });
+  assert.equal(replaced.status, 200, replaced.text);
+  assert.equal(withConnectorConnections(home.home, store => store.require(original.connection_id)).display_name, "Renamed elsewhere");
+  assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "github")), candidate);
 });
 
 test("ASC-80 S-connector-candidate-key a service that cannot be reached is said as such, and nothing is written", async t => {

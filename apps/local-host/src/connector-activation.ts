@@ -1,6 +1,6 @@
 import { cleanupConnectorInstallation } from "./connector-tool-cleanup.js";
 import type { LocalMcpConfiguration } from "./connector-local-mcp.js";
-import { normalizeConnectorTokenInput, type ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
+import { connectionGenerationHolds, normalizeConnectorTokenInput, type ConnectionGeneration, type ConnectorConnectionDeclarer } from "@molis-ai/molis-work-service-connector-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections, type ConnectorConnectionStore } from "./connector-connection-store.js";
@@ -13,7 +13,18 @@ import type { McpConfiguration } from "./connector-mcp.js";
 import { requiresMcpDeclaration } from "./connector-mcp-endpoint.js";
 
 type Input<K extends "createToken" | "upsertOAuth" | "saveProtocol" | "saveCli"> = Parameters<ConnectorConnectionStore[K]>[0];
-type Target = { connectionId: string; expectedRevision?: string };
+/**
+ * The connection a completion writes over, and its generation when the wait began (`undefined`: it did not exist yet). A rename, or a
+ * disable followed by enable, meanwhile still lets it write; a removal, disconnect, new authorization or a connection left disabled does not
+ * (BM-1117; the user's 12-01 ruling 「推广，全部统一」).
+ */
+type Target = { connectionId: string; expected?: ConnectionGeneration;
+  /** The name when the wait began: a new key renames the connection only to a name the person asked for, never back over a rename meanwhile. */
+  name?: string };
+function targetHolds(store: ConnectorConnectionStore, target: Target): boolean {
+  const now = store.generation(target.connectionId);
+  return target.expected ? connectionGenerationHolds(target.expected, now) : !now;
+}
 /** Private completion material. Stored only in the encrypted authorization record; never an action input or output. */
 export type ConnectorActivation =
   /** `declarer`: the signed package that declared the service when this was prepared, which a new connection is pinned to (T-134). */
@@ -23,7 +34,7 @@ export type ConnectorActivation =
     declaration?: { plugin: Omit<OAuthServiceOwner, "method" | "word">; fingerprint: string } }
   | { kind: "mcp"; input: Input<"saveProtocol">; target: Target; credentials: Record<string, string | null>; protocol: ConnectorProtocolConfiguration;
     declaration?: McpSourceSnapshot }
-  | { kind: "cli"; input: Omit<Input<"saveCli">, "expectedRevisions">; revisions: Array<[string, string]>; binary: string; fingerprint: string; installation_id?: string };
+  | { kind: "cli"; input: Omit<Input<"saveCli">, "expectedGenerations">; generations: Array<[string, ConnectionGeneration]>; binary: string; fingerprint: string; installation_id?: string };
 
 /** No await between the owner's final intent check and activation. A changed connection must be re-prepared. */
 export function activateConnectorConnection(home: string, completion: ConnectorActivation, mcpCheck?: McpSourceCheck) {
@@ -33,11 +44,11 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
   const tenantOrigin = completion.kind === "token" ? connectionTenantOrigin(completion.input.serviceId, { token: completion.input.token })
     : completion.kind === "oauth" ? connectionTenantOrigin(completion.input.serviceId, { context: (completion.protocol as { context?: Record<string, string> } | undefined)?.context }) : null;
   if (completion.kind !== "cli" && completion.target) {
-    const { previous, pinned } = withConnectorConnections(home, store => {
+    const { holds, pinned } = withConnectorConnections(home, store => {
       const previous = store.get(completion.target!.connectionId);
-      return { previous, pinned: tenantOrigin && previous ? store.targetOrigin(previous.connection_id) : null };
+      return { holds: targetHolds(store, completion.target!), pinned: tenantOrigin && previous ? store.targetOrigin(previous.connection_id) : null };
     });
-    if (previous?.updated_at !== completion.target.expectedRevision) throw connectorErrors["connector.connection.invalid"]("原连接在等待期间已变化，请重新准备接入");
+    if (!holds) throw changed();
     if ((completion.kind === "token" || completion.kind === "oauth") && serviceTenant(completion.input.serviceId) && !tenantOrigin) {
       throw connectorErrors["connector.connection.invalid"]("无法确认账号所属的站点，请在「服务连接」里重新连接");
     }
@@ -59,15 +70,18 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     return saved;
   });
   function save(store: ConnectorConnectionStore) {
-    if (completion.kind === "oauth") return store.upsertOAuth(completion.input);
-    if (completion.kind === "mcp") return store.saveProtocol(completion.input);
-    if (completion.kind === "cli") return store.saveCli({ ...completion.input, expectedRevisions: new Map(completion.revisions) });
+    // Judged again in the same synchronous write as the save: nothing can change the connection between this check and the row.
+    if (completion.kind !== "cli" && completion.target && !targetHolds(store, completion.target)) throw changed();
+    if (completion.kind === "oauth") return store.upsertOAuth({ ...completion.input, displayName: nameToSave(store, completion.target, completion.input.displayName) });
+    if (completion.kind === "mcp") return store.saveProtocol({ ...completion.input, displayName: nameToSave(store, completion.target, completion.input.displayName) });
+    if (completion.kind === "cli") return store.saveCli({ ...completion.input, expectedGenerations: new Map(completion.generations) });
     // A package's service: the connection and its pin to the package that declared the service are written together (T-134). A new token for
     // a connection that is already made (`target`) never moves the pin.
     if (!completion.target) return store.createToken(completion.input, completion.declarer);
     const current = store.require(completion.target.connectionId, completion.input.serviceId);
     if (completion.input.accountLabel && current.account_label && completion.input.accountLabel !== current.account_label) throw connectorErrors["connector.connection.invalid"]("授权账号与原连接不同，请新增连接");
-    if (completion.input.displayName !== current.display_name) store.rename(current.connection_id, completion.input.displayName);
+    const name = nameToSave(store, completion.target, completion.input.displayName);
+    if (name !== current.display_name) store.rename(current.connection_id, name);
     return store.replaceToken(current.connection_id, completion.input.token);
   }
   const oldInstallation = completion.kind === "cli" || completion.kind === "mcp" ? withConnectorProtocols(home, store => store.get<LocalMcpConfiguration>(row.connection_id), true)?.installation_id : undefined;
@@ -81,6 +95,15 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
   const cleanup = cleanupConnectorInstallation(home, oldInstallation);
   connectionChanged(home, row.connection_id);
   return { ...withConnectorConnections(home, store => store.view(row)), ...(cleanup ? { cleanup } : {}) };
+}
+
+/** The name to save: the one the person asked for, or the connection's current one when they kept the name it had (a rename meanwhile stays). */
+function nameToSave(store: ConnectorConnectionStore, target: Target, displayName: string): string {
+  return target.name !== undefined && displayName === target.name ? store.get(target.connectionId)?.display_name ?? displayName : displayName;
+}
+
+function changed() {
+  return connectorErrors["connector.connection.invalid"]("原连接在等待期间已变化，请重新准备接入");
 }
 
 /** Final synchronous check against the live registry object, including a held completion read after the last await. */

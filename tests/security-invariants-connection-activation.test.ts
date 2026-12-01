@@ -50,20 +50,20 @@ test("S-69 RAC-654 tenant reauthorization without a valid origin refuses before 
     const context = service === "salesforce" ? { instance: tenant(service) } : { site_url: tenant(service), cloud_id: "original-cloud", base: `https://api.atlassian.com/ex/${service}/original-cloud` };
     const original = oauth(service, context), saved = activateConnectorConnection(home, original), id = saved.connection_id;
     withConnectorConnections(home, store => store.bind({ scopeId: pluginSlotScope("tenant-activation"), pluginId: "com.example.activation", slotId: "account", serviceId: service, connectionId: id }));
-    const before = snapshot(home, id);
+    const before = snapshot(home, id), expected = withConnectorConnections(home, store => store.generation(id)!);
     for (const context of [{}, service === "salesforce" ? { instance: "https://outside.example" } : { site_url: "https://outside.example" }]) {
       const replacement = oauth(service, context, id);
-      replacement.target.expectedRevision = before.row.updated_at;
+      replacement.target.expected = expected;
       replacement.input.displayName = "Replacement account";
       replacement.credentials = { [replacement.input.accessRef]: afterToken, [replacement.input.refreshRef!]: null, [`connector-protocol:${id}:candidate`]: afterToken };
       assert.throws(() => activateConnectorConnection(home, replacement), invalid, `${service}: origin must be known before any write`);
       assert.deepEqual(snapshot(home, id), before, `${service}: every original fact and secret remains`);
     }
     const crossed = oauth(service, service === "salesforce" ? { instance: tenant(service, "other") } : { site_url: tenant(service, "other") }, id);
-    crossed.target.expectedRevision = before.row.updated_at;
+    crossed.target.expected = expected;
     assert.throws(() => activateConnectorConnection(home, crossed), (error: unknown) => error instanceof ActionError && error.code === "connector.connection.service_mismatch");
     assert.deepEqual(snapshot(home, id), before);
-    const same = oauth(service, context, id); same.target.expectedRevision = before.row.updated_at;
+    const same = oauth(service, context, id); same.target.expected = expected;
     same.credentials[same.input.accessRef] = afterToken;
     assert.equal(activateConnectorConnection(home, same).connection_id, id);
     const after = snapshot(home, id);
@@ -81,7 +81,7 @@ test("S-69 RAC-654 malformed tenant tokens use the connector error contract and 
     const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId, displayName: "Original token", token } });
     const before = snapshot(home, saved.connection_id);
     const input = { serviceId, displayName: "Changed name", token: afterToken };
-    assert.throws(() => activateConnectorConnection(home, { kind: "token", input, target: { connectionId: saved.connection_id, expectedRevision: before.row.updated_at } }), invalid);
+    assert.throws(() => activateConnectorConnection(home, { kind: "token", input, target: { connectionId: saved.connection_id, expected: withConnectorConnections(home, store => store.generation(saved.connection_id)!) } }), invalid);
     assert.deepEqual(snapshot(home, saved.connection_id), before);
     const count = withConnectorConnections(home, store => store.list().length);
     assert.throws(() => activateConnectorConnection(home, { kind: "token", input }), invalid);
@@ -89,19 +89,50 @@ test("S-69 RAC-654 malformed tenant tokens use the connector error contract and 
   }
 });
 
-test("S-69 RAC-654 a revision changed while reauthorizing refuses before replacing token or OAuth material", async t => {
+test("S-37 S-69 RAC-654 BM-1117: a reauthorization lands after a rename or a disable and enable; removed, disconnected, authorized again or left disabled refuses before replacing token or OAuth material", async t => {
+  // The user's 12-01 ruling 「推广，全部统一」: in every wait a rename, or a disable followed by enable, is not a change.
   const home = await homeFor(t);
-  const initial: Completion[] = [{ kind: "token", input: { serviceId: "salesforce", displayName: "Token", token: `${tenant("salesforce")}|${beforeToken}` } }, oauth("salesforce", { instance: tenant("salesforce") })];
-  for (const completion of initial) {
-    const saved = activateConnectorConnection(home, completion);
-    const captured = withConnectorConnections(home, store => store.require(saved.connection_id).updated_at);
-    withConnectorConnections(home, store => store.rename(saved.connection_id, "Concurrent edit"));
-    const before = snapshot(home, saved.connection_id);
-    const replacement: Completion = completion.kind === "token"
-      ? { ...completion, input: { ...completion.input, token: `${tenant("salesforce")}|${afterToken}` }, target: { connectionId: saved.connection_id, expectedRevision: captured } }
-      : { ...oauth("salesforce", { instance: tenant("salesforce") }, saved.connection_id), target: { connectionId: saved.connection_id, expectedRevision: captured } };
-    if (replacement.kind === "oauth") replacement.credentials[replacement.input.accessRef] = afterToken;
-    assert.throws(() => activateConnectorConnection(home, replacement), invalid);
-    assert.deepEqual(snapshot(home, saved.connection_id), before);
+  const meanwhile: Array<{ name: string; change(store: Parameters<Parameters<typeof withConnectorConnections>[1]>[0], id: string): unknown; lands: boolean }> = [
+    { name: "renamed", change: (store, id) => store.rename(id, "Renamed meanwhile"), lands: true },
+    { name: "disabled and enabled", change: (store, id) => {
+      store.setEnabled(id, false);
+      store.setEnabled(id, true);
+    }, lands: true },
+    { name: "left disabled", change: (store, id) => store.setEnabled(id, false), lands: false },
+    { name: "disconnected", change: (store, id) => store.disconnect(id), lands: false },
+    { name: "authorized again", change: (store, id) => store.replaceToken(id, `${tenant("salesforce")}|fixture-other-key`), lands: false },
+    { name: "removed", change: (store, id) => store.remove(id), lands: false },
+  ];
+  for (const kind of ["token", "oauth"] as const) for (const { name, change, lands } of meanwhile) {
+    const saved = activateConnectorConnection(home, kind === "token"
+      ? { kind: "token", input: { serviceId: "salesforce", displayName: "Original account", token: `${tenant("salesforce")}|${beforeToken}` } }
+      : oauth("salesforce", { instance: tenant("salesforce") }));
+    const id = saved.connection_id, expected = withConnectorConnections(home, store => store.generation(id)!);
+    const target = { connectionId: id, expected, name: saved.display_name };
+    let replacement: Completion;
+    if (kind === "token") replacement = { kind: "token", input: { serviceId: "salesforce", displayName: saved.display_name, token: `${tenant("salesforce")}|${afterToken}` }, target };
+    else {
+      const next = oauth("salesforce", { instance: tenant("salesforce") }, id);
+      next.target = target;
+      next.credentials[next.input.accessRef] = afterToken;
+      replacement = next;
+    }
+    withConnectorConnections(home, store => change(store, id));
+    if (name === "removed") {
+      assert.throws(() => activateConnectorConnection(home, replacement), invalid, `${kind} ${name}`);
+      assert.equal(withConnectorConnections(home, store => store.get(id)), null, `${kind}: a removed connection is never brought back`);
+      continue;
+    }
+    const before = snapshot(home, id);
+    if (!lands) {
+      assert.throws(() => activateConnectorConnection(home, replacement), invalid, `${kind} ${name}`);
+      assert.deepEqual(snapshot(home, id), before, `${kind} ${name}: every fact and secret remains`);
+      continue;
+    }
+    assert.equal(activateConnectorConnection(home, replacement).connection_id, id, `${kind} ${name}`);
+    const after = snapshot(home, id);
+    assert.notEqual(after.secrets[0], before.secrets[0], `${kind} ${name}: the new credential is in use`);
+    assert.equal(after.row.display_name, before.row.display_name, `${kind} ${name}: a rename made meanwhile is kept`);
+    assert.equal(after.row.enabled, true);
   }
 });

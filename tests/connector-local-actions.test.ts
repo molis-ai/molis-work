@@ -133,7 +133,7 @@ test("RAC-1641 cleanup of a managed install whose ownership record is a director
 // the declared one with its own sentence (no local path), and the refused check leaves the connection where it was.
 async function checkRefusedAs(home: Awaited<ReturnType<typeof openTestHome>>, id: string, message: string, prepare?: (directory: string, id: string) => void) {
   prepare?.(join(realpathSync(home.home), "runtime/connectors/installs", id), id);
-  const connection = activateConnectorConnection(home.home, { kind: "cli", revisions: [], binary: "gh", fingerprint: "fixture", installation_id: id,
+  const connection = activateConnectorConnection(home.home, { kind: "cli", generations: [], binary: "gh", fingerprint: "fixture", installation_id: id,
     input: { serviceId: "github", displayName: "GitHub managed", externalId: `gh:${id}`, accountLabel: "fixture" } });
   const connections = withConnectorConnections(home.home, store => store.list().length);
   await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: connection.connection_id }), (error: { code?: string; kind?: string; message?: string }) => {

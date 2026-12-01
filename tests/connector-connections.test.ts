@@ -55,6 +55,39 @@ test("one service keeps two independent credentials and bindings never cross ser
   } finally { db.close(); }
 });
 
+test("S-37 BM-1117 a CLI account saved after its check lands over a rename or a disable and enable; another login, a removal or a connection left disabled refuses", () => {
+  // The user's 12-01 ruling 「推广，全部统一」: the check is held to each account's generation, not to its last edit.
+  const db = new DatabaseSync(":memory:");
+  db.exec(CONNECTOR_CONNECTIONS_SCHEMA);
+  let tick = 0;
+  const clock = () => new Date(Date.UTC(2026, 11, 1, 0, 0, tick++));
+  const store = new ConnectorConnectionStore(db, { has: () => false, get: () => null, put() {}, delete() {} }, clock);
+  try {
+    const account = { serviceId: "github", displayName: "Work CLI", externalId: "gh:work", accountLabel: "work" };
+    const first = store.saveCli(account), id = first.connection_id;
+    const cases: Array<[string, () => unknown, boolean]> = [
+      ["renamed, disabled and enabled", () => {
+        store.rename(id, "Renamed meanwhile");
+        store.setEnabled(id, false);
+        store.setEnabled(id, true);
+      }, true],
+      ["left disabled", () => store.setEnabled(id, false), false],
+      ["logged in again", () => {
+        store.setEnabled(id, true);
+        store.saveCli({ ...account, expectedGenerations: store.cliGenerations("github") });
+      }, false],
+      ["removed", () => store.remove(id), false],
+    ];
+    for (const [name, change, lands] of cases) {
+      const expectedGenerations = store.cliGenerations("github");
+      change();
+      if (lands) assert.equal(store.saveCli({ ...account, expectedGenerations }).connection_id, id, name);
+      else assert.throws(() => store.saveCli({ ...account, expectedGenerations }), { code: "connector.connection.invalid" }, name);
+    }
+    assert.equal(store.get(id), null, "a removal during the check is not undone");
+  } finally { db.close(); }
+});
+
 test("API and MCP credentials pin their first destination origin and reject a different host", () => {
   const db = new DatabaseSync(":memory:");
   db.exec(CONNECTOR_CONNECTIONS_SCHEMA);

@@ -72,22 +72,33 @@ test("S-37 ASC-34 ASC-36: stale or foreign intent cannot release a result; cance
   assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
 });
 
-test("S-37 ASC-34: a held replacement cannot overwrite a connection changed elsewhere", async t => {
+test("S-37 ASC-34 BM-1117: a held replacement cannot overwrite a connection disconnected elsewhere; a rename meanwhile does not stop it", async t => {
   const home = await openTestHome(t);
   const original = withConnectorConnections(home.home, store => store.createToken({ serviceId: "model-api", displayName: "Original", token: "fixture-original-secret" }));
-  const prepared = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "Replacement",
-    connection_id: original.connection_id }) as { authorization_id: string };
-  hold(home.home, "retained-account");
-  const response = await fetch(home.origin + `/api/settings/connectors/connections/${original.connection_id}`, { method: "PATCH",
-    headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
-    body: JSON.stringify({ token: "fixture-replacement-secret", setup_id: prepared.authorization_id }) });
-  assert.equal(response.status, 202);
+  const held = async (token: string) => {
+    const prepared = await home.host.homeActionClient().invoke(caller, connectorSetupAction, { service_id: "model-api", method: "token", display_name: "Replacement",
+      connection_id: original.connection_id }) as { authorization_id: string };
+    hold(home.home, "retained-account");
+    const response = await fetch(home.origin + `/api/settings/connectors/connections/${original.connection_id}`, { method: "PATCH",
+      headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
+      body: JSON.stringify({ token, setup_id: prepared.authorization_id }) });
+    assert.equal(response.status, 202);
+    return prepared.authorization_id;
+  };
+  // A rename meanwhile (the user's 12-01 ruling 「推广，全部统一」): the held key lands and the rename stays.
+  const renamed = await held("fixture-replacement-secret");
   withConnectorConnections(home.home, store => store.rename(original.connection_id, "Changed elsewhere"));
-  await assert.rejects(decide(home, prepared.authorization_id, "retained-account"), /等待期间已变化/);
-  assert.equal((await read(home, prepared.authorization_id)).status, "failed");
-  assert.equal(secret(home.home, prepared.authorization_id), null);
-  assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "model-api")), "fixture-original-secret");
+  await decide(home, renamed, "retained-account");
+  assert.equal((await read(home, renamed)).status, "connected");
+  assert.equal(withConnectorConnections(home.home, store => store.resolveToken(original.connection_id, "model-api")), "fixture-replacement-secret");
   assert.equal(withConnectorConnections(home.home, store => store.require(original.connection_id)).display_name, "Changed elsewhere");
+  // A disconnect meanwhile: nothing of the held key is written.
+  const disconnected = await held("fixture-late-secret");
+  withConnectorConnections(home.home, store => store.disconnect(original.connection_id));
+  await assert.rejects(decide(home, disconnected, "retained-account"), /等待期间已变化/);
+  assert.equal((await read(home, disconnected)).status, "failed");
+  assert.equal(secret(home.home, disconnected), null);
+  assert.equal(withConnectorConnections(home.home, store => store.state(store.require(original.connection_id))), "disconnected");
 });
 
 test("S-37 ASC-34: intent received during a real OAuth completion parks its result before activation", async t => {

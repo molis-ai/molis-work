@@ -136,6 +136,44 @@ test("reauthorization rejects same display name from another account and allows 
     assert.equal(withConnectorConnections(directory, store => store.require(first.connection_id)).account_label, "New name");
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
+test("S-37 BM-1117 a reauthorization lands after a rename or a disable and enable meanwhile, and keeps the rename; a disconnect, another authorization or a connection left disabled stops it", async () => {
+  // The user's 12-01 ruling 「推广，全部统一」.
+  const directory = home();
+  try {
+    const input = { serviceId: "asana", displayName: "Workspace", clientId: "app", clientSecret: "secret", origin };
+    const first = await startApiOAuth(directory, input);
+    await completeApiOAuth(directory, callback(first.authorization_url), transport("user-one", "Alex"));
+    const id = first.connection_id;
+    const meanwhile: Array<[string, (store: Parameters<Parameters<typeof withConnectorConnections>[1]>[0]) => unknown, boolean]> = [
+      ["renamed, disabled and enabled", store => {
+        store.rename(id, "Renamed meanwhile");
+        store.setEnabled(id, false);
+        store.setEnabled(id, true);
+      }, true],
+      ["left disabled", store => store.setEnabled(id, false), false],
+      ["disconnected", store => {
+        store.setEnabled(id, true);
+        store.disconnect(id);
+      }, false],
+      ["authorized again", store => store.replaceToken(id, "fixture-other-access"), false],
+    ];
+    for (const [name, change, lands] of meanwhile) {
+      const started = await startApiOAuth(directory, { ...input, displayName: withConnectorConnections(directory, store => store.require(id)).display_name, connectionId: id });
+      withConnectorConnections(directory, change);
+      const before = withConnectorConnections(directory, store => store.require(id));
+      if (lands) {
+        await completeApiOAuth(directory, callback(started.authorization_url), transport("user-one", "Alex"));
+        const after = withConnectorConnections(directory, store => store.require(id));
+        assert.equal(after.display_name, "Renamed meanwhile", `${name}: the rename made meanwhile is kept`);
+        assert.equal(after.enabled, true);
+        assert.notEqual(after.updated_at, before.updated_at, name);
+      } else {
+        await assert.rejects(completeApiOAuth(directory, callback(started.authorization_url), transport("user-one", "Alex")), /授权期间已变更|等待期间已变化/u, name);
+        assert.deepEqual(withConnectorConnections(directory, store => store.require(id)), before, `${name}: nothing was written`);
+      }
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
 test("reauthorization reuses only the selected account's saved app without exposing or re-entering its secret", async () => {
   const directory = home();
   try {

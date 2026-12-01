@@ -3,6 +3,7 @@ import { inspectApiConnection } from "./connector-access.js";
 import { accountDriver } from "./builtin-drivers.js";
 import { CONNECTOR_CLIS, inspectCliConnection } from "./connector-cli.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { observeConnectorCall } from "./connector-call-observation.js";
@@ -40,10 +41,12 @@ export function connectorRecordHandlers(home: string): ActionHandlerBinding[] {
       const connection = withConnectorConnections(home, store => store.require(id), "required");
       const service = connection.service_id;
       if (!supportsConnectorRecords(connection)) throw errors.unsupported("此连接没有固定记录读取适配；请使用已列出的 MCP 工具或对应插件，账号检查不能代替业务读取");
+      // Each step reads the same account: A rename, or a disable and enable between steps, is not a change (BM-1117; the user's 12-01 ruling).
+      const authorization = connectionAuthorization(home, id);
       const current = async () => {
         await caller.beforeEffect(); signal.throwIfAborted();
         const now = withConnectorConnections(home, store => store.require(id), "required");
-        if (!now.enabled || now.disconnected_at || now.updated_at !== connection.updated_at) throw errors.changed("读取期间连接已改变，请核对所选账号后重新读取");
+        if (!now.enabled || now.disconnected_at || connectionAuthorization(home, id) !== authorization) throw errors.changed("读取期间连接已改变，请核对所选账号后重新读取");
       };
       await current();
       let result: object;

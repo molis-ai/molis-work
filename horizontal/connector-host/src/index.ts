@@ -161,8 +161,8 @@ async function withTimeout<T>(
   }
 }
 
-export { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, forgetPluginBindings, snapshotPluginBindings, normalizeConnectorTokenInput } from "./connection-store.js";
-export type { ConnectorBindingKey, ConnectorConnectionSecrets, ConnectorTokenInput } from "./connection-store.js";
+export { ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, connectionGenerationHolds, forgetPluginBindings, snapshotPluginBindings, normalizeConnectorTokenInput } from "./connection-store.js";
+export type { ConnectionGeneration, ConnectorBindingKey, ConnectorConnectionSecrets, ConnectorTokenInput } from "./connection-store.js";
 export type { ConnectorConnectionDeclarer } from "./connection-declarers.js";
 export { parsePluginBindingScope, pluginBindingErrors, pluginBindingScope, type PluginBindingTarget } from "./plugin-binding-scopes.js";
 

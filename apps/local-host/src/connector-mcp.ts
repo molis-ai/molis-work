@@ -21,6 +21,7 @@ import { McpError } from "@modelcontextprotocol/sdk/types.js";
 import type { LocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
 import { isIP } from "node:net";
@@ -56,8 +57,6 @@ export interface McpConfiguration extends ConnectorProtocolConfiguration {
   /** Pending authorization only; removed before the stable protocol record is committed. */
   sourceGeneration?: string;
   tokenScheme?: "Sentry-Bearer";
-  previousRevision?: string;
-  previousDisconnectedAt?: string | null;
 }
 
 export interface StartMcpConnectionInput {
@@ -445,9 +444,11 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     const { config: before, authority } = await active(home, id);
     const row = withConnectorConnections(home, store => store.require(id), "required");
     const revision = createHash("sha256").update(JSON.stringify([row.updated_at, before.transport === "stdio" ? before.launch : before.endpoint, before.mode])).digest("hex");
+    const authorization = connectionAuthorization(home, id);
     const capabilities = await inspectMcpConnection(home, id, options);
     authority.check();
-    if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorErrors["connector.mcp.configuration"]("连接已改变，请重新读取");
+    // A rename, or a disable and enable meanwhile, is not a change (BM-1117; the user's 12-01 ruling); another authorization is.
+    if (connectionAuthorization(home, id) !== authorization) throw connectorErrors["connector.mcp.configuration"]("连接已改变，请重新读取");
     return { kind: "mcp" as const, connection_id: id, service_id: row.service_id, display_name: row.display_name, revision, available: true, ...capabilities };
   };
   const callMcpConnectionTool = (home: string, id: string, name: string, args: Record<string, unknown>, options: McpToolRequestOptions = {}) => runConnection(home, id, options, async (client, signal, checkCurrent) => {

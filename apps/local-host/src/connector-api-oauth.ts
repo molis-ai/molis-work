@@ -3,6 +3,7 @@ import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/action
 import { connectorErrors, type ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
+import { connectionGenerationHolds, type ConnectionGeneration } from "@molis-ai/molis-work-service-connector-host";
 import { submitConnectorActivation } from "./connector-authorization-commit.js";
 import type { ConnectorActivation } from "./connector-activation.js";
 import { assertConnectorAuthorizationPending, beginConnectorAuthorization, finishConnectorAuthorization } from "./connector-authorization-status.js";
@@ -40,7 +41,8 @@ export interface OAuthConfiguration extends ConnectorProtocolConfiguration {
   redirectUri: string;
   settings: Record<string, string>;
   context: Record<string, string>;
-  previousRevision?: string;
+  /** A reauthorization's connection as it started: its generation and name (`ConnectorActivation` target); never saved with the connection. */
+  reauthorization?: { expected: ConnectionGeneration; name: string };
   /** Where the person returns to once the authorization ends; never saved with the connection. */
   returnTo?: OAuthReturn;
   brokerOrigin?: string;
@@ -182,11 +184,11 @@ function assertClientId(value: string): void {
   if (!value.trim() || value.length > 512 || /[\r\n]/u.test(value)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
 }
 /** A reauthorization names an OAuth connection of this very service; its revision is where a late result must not land on a newer one. */
-function reauthorized(home: string, connectionId: string | undefined, serviceId: string): string | undefined {
+function reauthorized(home: string, connectionId: string | undefined, serviceId: string): OAuthConfiguration["reauthorization"] {
   if (!connectionId) return undefined;
-  const current = withConnectorConnections(home, store => store.require(connectionId, serviceId), "required");
+  const { current, expected } = withConnectorConnections(home, store => ({ current: store.require(connectionId, serviceId), expected: store.generation(connectionId)! }), "required");
   if (current.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
-  return current.updated_at;
+  return { expected, name: current.display_name };
 }
 
 /** A pending device authorization (RFC 8628): the OAuth configuration of a callback flow plus what polling needs. */
@@ -240,7 +242,7 @@ async function startDeviceGrant(home: string, input: { serviceId: string; displa
   const method = deviceMethod(declaredGrant, input.serviceId);
   const settings = settingsOf(input.serviceId, method, {}, owner.word);
   assertDisplayName(input.displayName);
-  const previousRevision = reauthorized(home, input.connectionId, input.serviceId);
+  const reauthorization = reauthorized(home, input.connectionId, input.serviceId);
   let clientId = input.clientId?.trim() ?? "";
   if (input.connectionId && !clientId) {
     const before = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(input.connectionId!), true);
@@ -270,7 +272,7 @@ async function startDeviceGrant(home: string, input: { serviceId: string; displa
   const sessionId = randomUUID();
   const configuration: DeviceConfiguration = { protocol: "oauth", grant: "device", connectionId: input.connectionId ?? randomUUID(), serviceId: input.serviceId, sessionId,
     clientSource: input.clientId?.trim() ? "custom" : "product", displayName: input.displayName.trim(), clientId, redirectUri: "", settings: {},
-    context: { auth_method: "oauth", client_id: clientId }, ...(previousRevision ? { previousRevision } : {}),
+    context: { auth_method: "oauth", client_id: clientId }, ...(reauthorization ? { reauthorization } : {}),
     plugin: { plugin_id: owner.plugin_id, install_id: owner.install_id, publisher_id: owner.publisher_id }, fingerprint: methodFingerprint(owner),
     interval: interval * 1000, nextPollAt: Date.now() + interval * 1000 };
   const secrets = connectorProtocolSecrets(home, sessionId);
@@ -361,11 +363,11 @@ export async function startApiOAuth(home: string, request: Omit<ApiOAuthStartInp
   const local = redirectUri === `${origin}${CALLBACK}` || isOAuthCallbackAliasFor(input.serviceId, origin, redirectUri);
   if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
   const connectionId = input.connectionId || randomUUID();
-  const previousRevision = reauthorized(home, input.connectionId, input.serviceId);
+  const reauthorization = reauthorized(home, input.connectionId, input.serviceId);
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId,
     clientSource, displayName: input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
-    context: { auth_method: "oauth", client_id: input.clientId.trim() }, previousRevision, ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
+    context: { auth_method: "oauth", client_id: input.clientId.trim() }, ...(reauthorization ? { reauthorization } : {}), ...(input.returnTo ? { returnTo: input.returnTo } : {}), ...(brokerOrigin ? { brokerOrigin } : {}),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, publisher_id: owner!.publisher_id },
     fingerprint: methodFingerprint(owner!), ...(method.issuer ? { issuer: method.issuer } : {}) };
   const secrets = connectorProtocolSecrets(home, sessionId);
@@ -513,10 +515,11 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   // Rule 9: cancelled or revoked while waiting, or rules 6 and 7 no longer hold.
   await assertStillDeclared(config, owners);
   assertConnectorAuthorizationPending(home, state);
-  // Rule 8: a reauthorization lands on the revision and the account it started from.
-  if (config.previousRevision) {
-    const previous = withConnectorConnections(home, store => store.require(config.connectionId, config.serviceId), "required");
-    if (previous.updated_at !== config.previousRevision) throw new ApiOAuthError("此连接在授权期间已变更，请重新开始");
+  // Rule 8: a reauthorization lands on the authorization and the account it started from. A rename, or a disable and enable meanwhile, is
+  // not a change (BM-1117; the user's 12-01 ruling); a removal, disconnect, another authorization or a connection left disabled is.
+  if (config.reauthorization) {
+    const holds = withConnectorConnections(home, store => store.require(config.connectionId, config.serviceId) && connectionGenerationHolds(config.reauthorization!.expected, store.generation(config.connectionId)), "required");
+    if (!holds) throw new ApiOAuthError("此连接在授权期间已变更，请重新开始");
     const previousContext = apiOAuthContext(home, config.connectionId);
     if (!previousContext?.account_id || previousContext.account_id !== config.context.account_id) throw new ApiOAuthError("无法确认这是原账号：请新增一条连接，并把原来绑在这条连接上的来源重新绑定到新连接");
   }
@@ -526,8 +529,8 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
     [secrets.reference("oauth")]: refreshToken || null, [secrets.reference("expires")]: expires ? String(expires) : null };
   const saved: OAuthConfiguration = { ...config, sessionId: config.connectionId,
     binding: { plugin_id: config.plugin!.plugin_id, publisher_id: config.plugin!.publisher_id, endpoint: oauthEndpointFingerprint(method) } };
-  delete saved.previousRevision; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.returnTo;
-  const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, expectedRevision: config.previousRevision },
+  delete saved.reauthorization; delete saved.plugin; delete saved.fingerprint; delete saved.issuer; delete saved.returnTo;
+  const result = submitConnectorActivation(home, state, { kind: "oauth", target: { connectionId: config.connectionId, ...config.reauthorization },
     credentials, protocol: saved, declaration: { plugin: config.plugin!, fingerprint: config.fingerprint! }, input: { connectionId: config.connectionId, serviceId: config.serviceId,
       displayName: config.displayName, accountLabel: label, accessRef: secrets.reference("access"),
       refreshRef: refreshToken ? secrets.reference("oauth") : null, expiresRef: expires ? secrets.reference("expires") : null, stableAccountValidated: true } });

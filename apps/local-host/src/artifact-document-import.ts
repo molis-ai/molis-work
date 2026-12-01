@@ -12,6 +12,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { listConnectorConnectionViews } from "./connector-connection-views.js";
 import { resolveApiConnection } from "./connector-access.js";
 import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectionAuthorization } from "./connector-oauth-targets.js";
 import { withConnectorRequest } from "./connector-lifecycle.js";
 import { homeIntegrationRegistry } from "./builtin-integrations.js";
 
@@ -73,10 +74,12 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
 }) {
   const home = resolveConfiguredHome();
   let usedConnection: string | undefined;
-  let usedRevision: string | undefined;
+  // The read holds to the account's authorization: a rename meanwhile is not a change (BM-1117; the user's 12-01 ruling); a disconnect or a
+  // new authorization is.
+  let usedAuthorization: string | null | undefined;
   const assertConnection = () => {
     if (!usedConnection) return;
-    const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && row.updated_at === usedRevision; }, "required");
+    const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && store.authorization(row.connection_id) === usedAuthorization; }, "required");
     if (!active) throw artifactImportErrors.connection_revoked("读取期间连接已断开或改变，请重新授权后导入");
   };
   const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
@@ -112,7 +115,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         try { access = await resolveApiConnection(home, id, control, service); }
         catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权"); }
         usedConnection = id;
-        usedRevision = access.connection.updated_at;
+        usedAuthorization = connectionAuthorization(home, id);
         const read = async () => ({ ...await driver.read(document, { token: access.token, fetch: access.fetchImpl, signal, beforeDispatch,
           ...(access.connection.auth_method === "oauth" ? { tokenKind: "access_token" as const } : {}) }), source: document.source });
         try { return { ...await read(), connection_id: id }; }

@@ -343,9 +343,12 @@ function permissionLibrary(t: TestContext) {
   const db = new DatabaseSync(":memory:");
   db.exec(PERMISSIONS_BASELINE.schema);
   t.after(() => db.close());
-  let generation = 1;
-  const open = () => createPermissionService({ database: work => work(db, `${generation}:0`), floors: testFloors });
-  return { db, open, replaceFile: () => { generation += 1; }, rows: () => Number((db.prepare("SELECT COUNT(*) AS n FROM permission_grants").get() as { n: number }).n) };
+  const stale = new Set<() => void>();
+  let reads = 0;
+  const open = () => createPermissionService({ database: work => { reads += 1; return work(db); }, floors: testFloors,
+    invalidations: listener => { stale.add(listener); return () => stale.delete(listener); } });
+  return { db, open, replaceFile: () => { for (const listener of stale) listener(); }, reads: () => reads,
+    rows: () => Number((db.prepare("SELECT COUNT(*) AS n FROM permission_grants").get() as { n: number }).n) };
 }
 
 test("权限服务 C-08：外发与破坏写没授权就问、默认长期，同域默认放行不覆盖它们；记下长期允许后放行", async (t) => {
@@ -413,9 +416,9 @@ test("权限服务 C-09：撤销同步通知并中止在途工作，之后不再
   const library = permissionLibrary(t), service = library.open(), heard: PermissionRevokedEvent[] = [];
   service.onRevoked(event => heard.push(event));
   const key = { scope: p1, subjectKey: pluginKey, capability: capability.action("mail.send") };
-  await service.recordGrant({ ...key, origin: "explicit_grant", effect: "deny" });
-  await service.recordGrant({ ...key, origin: "explicit_grant" });
-  assert.equal(heard.length, 0, "允许取代显式拒绝是放宽，不发撤权");
+  await service.recordGrant({ ...key, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  await service.recordGrant({ ...key, origin: "explicit_grant", source: "approval_card" });
+  assert.equal(heard.length, 0, "本人在卡上改成允许是放宽，不发撤权");
   const signal = service.revocationSignal({ subjectKey: pluginKey, capability: key.capability });
   const other = service.revocationSignal({ subjectKey: "plugin:someone-else" });
   // A reinstall, a restart and a file the restore put back keep the lasting grant.
@@ -442,8 +445,13 @@ test("权限服务：仅本次的授权绑定这一次调用，用过即失效�
   assert.equal(service.check(ask(p1, plugin, capability.action("mail.other"), "external_send"), { onceGrantId: grantId, callId: "call-1" }).verdict, "prompt");
   assert.equal(service.check(send, { onceGrantId: grantId, callId: "call-1" }).verdict, "allow");
   assert.equal(service.check(send, { onceGrantId: grantId, callId: "call-1" }).verdict, "prompt", "同一个仅本次第二次被拒");
-  const again = await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once" });
-  assert.equal(library.open().check(send, { onceGrantId: again.grantId }).verdict, "prompt", "重启后不存在");
+  const again = await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once", callId: "call-3" });
+  assert.equal(library.open().check(send, { onceGrantId: again.grantId, callId: "call-3" }).verdict, "prompt", "重启后不存在");
+  const unspent = await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once", callId: "call-4" });
+  service.endCall("call-4");
+  assert.equal(service.check(send, { onceGrantId: unspent.grantId, callId: "call-4" }).verdict, "prompt", "调用结束就清掉没用掉的仅本次");
+  await assert.rejects(service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send.capability, origin: "explicit_grant", lifespan: "once" }),
+    (error: ActionError) => error.code === "actions.input_invalid", "仅本次必须绑定调用");
 });
 
 test("权限服务 C-11：system:unbound 与共用键的主体不能落长期授权，只能放行这一次", async (t) => {
@@ -453,7 +461,7 @@ test("权限服务 C-11：system:unbound 与共用键的主体不能落长期授
       (error: ActionError) => error.code === "actions.forbidden" && error.details?.floor === "C-11", subjectKey);
   }
   assert.equal(rows(), 0);
-  assert.equal((await service.recordGrant({ scope: p1, subjectKey: "system:unbound", capability: capability.action("mail.send"), origin: "explicit_grant", lifespan: "once" })).lifespan, "once");
+  assert.equal((await service.recordGrant({ scope: p1, subjectKey: "system:unbound", capability: capability.action("mail.send"), origin: "explicit_grant", lifespan: "once", callId: "call-1" })).lifespan, "once");
   await service.recordGrant({ scope: p1, subjectKey: "scheduled_task:t1", capability: capability.action("mail.send"), origin: "action_as_grant", source: "task_created" });
   assert.equal(rows(), 1, "带 id 的定时任务照常记");
 });
@@ -474,6 +482,8 @@ test("权限服务 C-11：跨账号一律拒；普通空间互不跨；个人空
   assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.action("notes.read"), "read"), { directHuman: true, sameAccount: false }),
     { verdict: "deny", floorId: "C-11", reasonKey: "permissions.deny.cross_account" });
   assert.equal(personal(p1, "personal").verdict, "deny");
+  assert.equal(service.check(ask(p1, { kind: "human" }, capability.action("notes.read"), "read"), { callerPartition: "personal", directHuman: true }).verdict, "allow",
+    "本人亲手从个人空间操作未勾选的空间照常，开关只管 AI 与插件");
   assert.equal(personal(p1, "p2").verdict, "deny", "普通空间之间默认不跨");
   assert.equal(service.check(ask(p1, { kind: "human" }, capability.action("notes.read"), "read"), { callerPartition: "p2", directHuman: true }).verdict, "allow", "本人亲手的跨项目操作照常");
   const space = { kind: "partition", partitionId: "personal" } as const;
@@ -515,4 +525,51 @@ test("权限服务：授权列表按页读；继任插件按本人选择复制�
   const successor = "7f1e2d3c-4b5a-4968-8776-655443322110";
   assert.equal(await service.copyGrantsFrom!(plugin.kind === "plugin" ? plugin.pluginUuid : "", successor), 3);
   assert.equal(service.check(ask(p1, { kind: "plugin", pluginUuid: successor }, capability.action("notes.a"), "external_send")).verdict, "allow");
+});
+
+test("权限服务：外部主体不吃同域默认放行——未启用的 MCP 客户端读写都不放行，启用后放行；外部服务、网站、桌面应用只认长期授权", async (t) => {
+  const { open } = permissionLibrary(t), service = open(), client: PermissionSubject = { kind: "mcp_client", clientId: "codex" };
+  const read = ask(p1, client, capability.action("notes.read"), "read"), save = ask(p1, client, capability.action("notes.save"), "local_write");
+  assert.equal(service.check(read).verdict, "prompt");
+  assert.equal(service.check(save).verdict, "prompt");
+  assert.equal(service.check(read, { enabled: false }).verdict, "deny");
+  assert.deepEqual(service.check(read, { enabled: true }), { verdict: "allow", via: "scope_default" }, "本人启用的本机 MCP 客户端按 BLIND-14 继承同域读写");
+  for (const subject of [{ kind: "mcp", serverId: "github" }, { kind: "browser", origin: "https://example.com" }, { kind: "desktop_app", bundleId: "com.apple.Notes" }] as const) {
+    assert.equal(service.check(ask(p1, subject, capability.operateSurface, "read"), { enabled: true }).verdict, "prompt", subject.kind);
+  }
+  await service.setProjectTrustTier("p1", "workspace-auto");
+  assert.equal(service.check(ask(p1, client, capability.exec("ls"), "exec", { resourcePath: "/repo" }), { dirId: "d1" }).verdict, "prompt", "信任档也不给外部主体");
+  const { grantId } = await service.recordGrant({ scope: p1, subjectKey: "mcp_client:codex", capability: capability.action("notes.save"), origin: "explicit_grant", source: "approval_card" });
+  assert.equal(service.check(save).verdict, "allow");
+  await service.revoke(grantId);
+  assert.equal(service.check(save).verdict, "prompt", "撤销后即时失效");
+});
+
+test("权限服务：显式拒绝只由本人针对这一项的操作解除，安装同意、新建任务与复制过来的允许都解不开", async (t) => {
+  const { open } = permissionLibrary(t), service = open(), send = capability.action("mail.send");
+  const check = (subject: PermissionSubject) => service.check(ask(p1, subject, send, "external_send")).verdict;
+  await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: send, origin: "action_as_grant", source: "install_consent" });
+  await service.recordActionGrant({ directHuman: true }, { scope: p1, subjectKey: pluginKey, capability: send, source: "task_created" });
+  assert.equal(check(plugin), "deny");
+  const successor = "7f1e2d3c-4b5a-4968-8776-655443322110", heir: PermissionSubject = { kind: "plugin", pluginUuid: successor };
+  await service.recordGrant({ scope: p1, subjectKey: `plugin:${successor}`, capability: send, origin: "explicit_grant", effect: "deny", source: "approval_card" });
+  await service.copyGrantsFrom!("0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11", successor);
+  assert.equal(check(heir), "deny", "复制来的允许不解除继任者已有的拒绝");
+  await service.patchToggle({ scope: p1, subjectKey: pluginKey, capability: send, enabled: true });
+  assert.equal(check(plugin), "allow", "本人在开关上打开才解除");
+});
+
+test("权限服务：check 不碰盘，库只在第一次用与文件被替换后读一次；每页条数不是正整数就拒", async (t) => {
+  const library = permissionLibrary(t), service = library.open();
+  await service.recordGrant({ scope: p1, subjectKey: pluginKey, capability: capability.action("notes.a"), origin: "explicit_grant" });
+  const before = library.reads();
+  for (let i = 0; i < 1000; i += 1) service.check(ask(p1, plugin, capability.action("notes.a"), "external_send"));
+  assert.equal(library.reads(), before);
+  library.replaceFile();
+  service.check(ask(p1, plugin, capability.action("notes.a"), "external_send"));
+  assert.equal(library.reads(), before + 1);
+  for (const page_size of [Number.NaN, 0, 1.5]) {
+    await assert.rejects(service.listGrants({}, { page_size }), (error: ActionError) => error.code === "actions.input_invalid", String(page_size));
+  }
 });

@@ -10,22 +10,27 @@ import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contract
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionCallFacts, type PermissionFloors } from "./permission-evaluate.js";
 
-/**
- * How the service reaches its library: `work` runs synchronously on the store's held connection. `stamp` names the opened file; when it
- * changes (the file was replaced, as a Home restore does) the in-memory index is read again.
- */
-export type PermissionDatabase = <T>(work: (db: DatabaseSync, stamp: string) => T) => T;
+/** How the service reaches its library: `work` runs synchronously on the store's held connection. */
+export type PermissionDatabase = <T>(work: (db: DatabaseSync) => T) => T;
 
 export interface PermissionServiceOptions {
   readonly database: PermissionDatabase;
   readonly floors: PermissionFloors;
+  /**
+   * Tells the service its library file may have been replaced (a Home restore releases the Home's connections first); the in-memory
+   * index is read again on next use. `check` itself never touches the disk.
+   */
+  readonly invalidations?: (stale: () => void) => () => void;
   readonly now?: () => Date;
 }
 
 /** The surface beyond the contract this package gives its Host until the contract carries it (requests sent to the contract desk). */
 export interface PermissionService extends UnifiedPermissionService {
   check(request: PermissionCheckRequest, facts?: PermissionCallFacts): PermissionDecision;
+  /** A one-time grant (`lifespan: "once"`) needs the call it answers (`callId`): it is spent by that call or dropped when the call ends. */
   recordGrant(input: PermissionGrantInput & { readonly callId?: string }): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
+  /** The call ended (succeeded, failed or cancelled): its unspent one-time grants are dropped. */
+  endCall(callId: string): void;
   /** A grant the person's own natural act is (picking a folder, installing, turning a switch on): lasting, and only from the person (C-05). */
   recordActionGrant(facts: PermissionCallFacts, input: Omit<PermissionGrantInput, "origin" | "lifespan">): Promise<{ readonly grantId: string }>;
   /** Aborts the moment the person revokes a grant matching `filter` (C-09); widening, restarting and reinstalling never abort it. */
@@ -37,11 +42,13 @@ interface Row {
   origin: "action_as_grant" | "explicit_grant"; source: string | null; subject_label_json: string | null; coverage_json: string | null; created_at: string;
 }
 interface Slot { allow?: Row; deny?: Row }
-interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId?: string }
+interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
+/** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
+const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
 
 /** Subjects whose key is shared by every instance of the kind: a lasting grant on them would reach past the one that asked (C-11). */
 function unboundSubject(subjectKey: string): boolean {
@@ -78,17 +85,18 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   const now = options.now ?? (() => new Date());
   const listeners = new Set<(event: PermissionRevokedEvent) => void>();
   const onceGrants = new Map<string, OnceGrant>();
-  let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loadedStamp: string | undefined;
+  let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loaded = false;
+  options.invalidations?.(() => { loaded = false; });
 
-  const withDb = <T>(work: (db: DatabaseSync) => T): T => options.database((db, stamp) => {
-    const opened = stamp.split(":").slice(0, -1).join(":") || stamp;
-    if (opened !== loadedStamp) {
-      index = new Map(); byId = new Map();
-      for (const row of db.prepare("SELECT * FROM permission_grants").all() as unknown as Row[]) remember(row);
-      loadedStamp = opened;
-    }
-    return work(db);
-  });
+  const withDb = <T>(work: (db: DatabaseSync) => T): T => options.database(db => { load(db); return work(db); });
+  function load(db: DatabaseSync) {
+    if (loaded) return;
+    index = new Map(); byId = new Map();
+    for (const row of db.prepare("SELECT * FROM permission_grants").all() as unknown as Row[]) remember(row);
+    loaded = true;
+  }
+  /** The index as it is; the library is read only on first use and after an invalidation. */
+  const current = () => { if (!loaded) withDb(() => undefined); };
   function remember(row: Row) {
     const key = keyOf(row.scope_key, row.subject_key, row.capability), slot = index.get(key) ?? {};
     slot[row.effect] = row; index.set(key, slot); byId.set(row.grant_id, row);
@@ -109,7 +117,7 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
     forget(row);
     if (row.effect === "allow") emit(row);
   }
-  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny"): Row {
+  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? "")): Row {
     const scopeKey = permissionScopeKey(input.scope), slot = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
     const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
     let row = slot?.[effect];
@@ -124,9 +132,9 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
     }
-    // Allowing again lifts an explicit deny on the key (a widening: nothing is told); denying takes the allow away (a revocation).
-    // A turned-off local file or network access stays off until the person turns it on again: an install's own allow does not lift it.
-    if (opposite && !(effect === "allow" && input.capability.startsWith("local:") && input.source !== "ui_toggle")) remove(db, opposite);
+    // Denying takes the allow away (a revocation, heard at once). An allow lifts an explicit deny only when it is the person's own act on
+    // this item (a widening: nothing is told); any other allow is kept beside the deny, and the deny wins.
+    if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     return row;
   }
   const transaction = <T>(db: DatabaseSync, work: () => T): T => {
@@ -143,7 +151,7 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
     spendOnce: (grantId, key) => {
       const once = onceGrants.get(grantId);
       if (!once || once.scopeKey !== key.scopeKey || once.subjectKey !== key.subjectKey || once.capability !== key.capability) return undefined;
-      if (once.callId !== undefined && once.callId !== key.callId) return undefined;
+      if (once.callId !== key.callId) return undefined;
       onceGrants.delete(grantId);
       return { grantId, origin: "explicit_grant" };
     },
@@ -152,10 +160,10 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   function recordGrant(input: PermissionGrantInput & { readonly callId?: string }) {
     const lifespan: GrantLifespan = input.lifespan ?? "permanent", effect = input.effect ?? "allow";
     if (lifespan === "once") {
-      if (effect === "deny") throw new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下");
+      if (effect === "deny") return Promise.reject(new ActionError("actions.input_invalid", "一次性的只有允许，拒绝要长期记下"));
+      if (!input.callId) return Promise.reject(new ActionError("actions.input_invalid", "仅本次的授权要绑定它答复的那一次调用"));
       const grantId = randomUUID();
-      onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability,
-        ...(input.callId === undefined ? {} : { callId: input.callId }) });
+      onceGrants.set(grantId, { grantId, scopeKey: permissionScopeKey(input.scope), subjectKey: input.subjectKey, capability: input.capability, callId: input.callId });
       return Promise.resolve({ grantId, lifespan });
     }
     // The runtime's own identity, and a kind whose key is shared by all its instances, holds no lasting grant (C-11).
@@ -176,13 +184,15 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
   }
 
   const service: PermissionService = {
-    check: (request, facts = {}) => withDb(() => evaluatePermission(request, facts, lookup, options.floors)),
+    check: (request, facts = {}) => { current(); return evaluatePermission(request, facts, lookup, options.floors); },
+    endCall: (callId) => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); },
     recordGrant,
     recordActionGrant: (facts, input) => {
       if (!facts.directHuman) return Promise.reject(forbidden("C-05", "只有本人直接操作才算行为即授权"));
       return recordGrant({ ...input, origin: "action_as_grant", lifespan: "permanent" }).then(({ grantId }) => ({ grantId }));
     },
     copyGrantsFrom: (from: PluginUuid, to: PluginUuid) => Promise.resolve(write(db => {
+      // A copied allow never lifts a deny the successor already carries.
       const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
       let copied = 0;
       for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
@@ -190,7 +200,7 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
         store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
           ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
           ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
-          ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }) }, row.effect);
+          ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }) }, row.effect, false);
         if (!before) copied += 1;
       }
       return copied;
@@ -234,7 +244,7 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
     },
-    listGrants: (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => Promise.resolve(withDb(db => {
+    listGrants: async (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
       const where: string[] = [], values: string[] = [];
       if (query.scopeKey !== undefined) { where.push("scope_key = ?"); values.push(query.scopeKey); }
       if (query.subjectKey !== undefined) { where.push("subject_key = ?"); values.push(query.subjectKey); }
@@ -242,12 +252,13 @@ export function createPermissionService(options: PermissionServiceOptions): Perm
       if (query.effect !== undefined) { where.push("effect = ?"); values.push(query.effect); }
       if (page?.cursor) { const [at, id] = decodeCursor(page.cursor); where.push("(created_at > ? OR (created_at = ? AND grant_id > ?))"); values.push(at, at, id); }
       const size = page?.page_size;
+      if (size !== undefined && !(Number.isInteger(size) && size >= 1)) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
       const rows = db.prepare(`SELECT * FROM permission_grants${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at, grant_id`
-        + (size === undefined ? "" : ` LIMIT ${Math.max(1, Math.floor(size)) + 1}`)).all(...values) as unknown as Row[];
-      const more = size !== undefined && rows.length > Math.max(1, Math.floor(size));
+        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values) as unknown as Row[];
+      const more = size !== undefined && rows.length > size;
       const items = more ? rows.slice(0, -1) : rows;
       return { items: items.map(record), next_cursor: more ? encodeCursor(items.at(-1)!) : null };
-    })),
+    }),
   };
   return service;
 }

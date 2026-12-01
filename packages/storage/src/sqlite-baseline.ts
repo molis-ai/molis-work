@@ -703,8 +703,20 @@ export function withHeldHomeSqlite<T>(home: string, storeName: string, baseline:
   return work(db, entry ? `${entry.stamp}:${changes}` : `${++nextSlotGeneration}:${changes}`);
 }
 
+const releaseListeners = new Set<(home: string) => void>();
+
+/**
+ * Hears every `releaseHeldHomeSqlite` (a Home restore, recovery or shutdown may replace the files under it): an owner that keeps an
+ * in-memory copy of a store reads it again on its next use instead of checking the file on every read.
+ */
+export function onHeldHomeSqliteReleased(listener: (home: string) => void): () => void {
+  releaseListeners.add(listener);
+  return () => { releaseListeners.delete(listener); };
+}
+
 /** Closes every read-only and read-write connection this process holds for the Home's stores. A later borrower opens again. */
 export function releaseHeldHomeSqlite(home: string): void {
+  for (const listener of [...releaseListeners]) listener(home);
   const roots = new Set([resolve(home), canonicalPath(home)]);
   const prefixes = [...roots].map(root => root + sep);
   for (const [file, slots] of held) {

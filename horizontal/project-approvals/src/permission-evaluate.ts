@@ -16,7 +16,7 @@ export interface PermissionCallFacts {
   readonly userConfirmed?: boolean;
   /** The partition the caller works in; left out for a Home-wide caller. */
   readonly callerPartition?: string;
-  /** False when the calling plugin is disabled in this scope (C-09). */
+  /** False when the calling plugin is disabled in this scope (C-09); for an outside MCP client, true only once the person enabled it here. */
   readonly enabled?: boolean;
   /** False when the scope belongs to another account (C-11). */
   readonly sameAccount?: boolean;
@@ -45,6 +45,17 @@ export interface GrantLookup {
 /** Layer 0 floors that need the filesystem or a policy table (C-02..C-07); the one implementation lives elsewhere and is handed in. */
 export type PermissionFloors = (request: PermissionCheckRequest) => PermissionDenyFloor | undefined;
 
+/**
+ * Who the in-scope defaults (steps 3–4) are for: the enabled parts of one scope (§2.4 table). An outside MCP server, a site and a desktop
+ * application pass only on a lasting grant; an outside client calling in (`mcp_client`) only once the person enabled it here (BLIND-14).
+ */
+function inScope(request: PermissionCheckRequest, facts: PermissionCallFacts): boolean {
+  const kind = request.subject.kind;
+  if (kind === "mcp" || kind === "browser" || kind === "desktop_app") return false;
+  if (kind === "mcp_client") return facts.enabled === true;
+  return !(kind === "system" && (request.scope.kind !== "partition" || request.scope.partitionId !== facts.systemPartition));
+}
+
 /** The subject key of a partition's own settings: its trust tier, its folders' modes and, for the personal space, its cross-space switch. */
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
@@ -71,11 +82,13 @@ function crossFloor(request: PermissionCheckRequest, facts: PermissionCallFacts,
   if (facts.sameAccount === false) return deny("C-11", "cross_account");
   const target = request.scope.kind === "partition" ? request.scope.partitionId : undefined, from = facts.callerPartition;
   if (target === undefined || from === undefined || target === from) return undefined;
+  // The person's own cross-project push, move, reference or ⌘K jump is an act of theirs, ticked or not (§2.3 4); the switch is for AI and plugins.
+  if (facts.directHuman) return undefined;
   if (from === PERSONAL_SPACE_PROJECT_ID || target === PERSONAL_SPACE_PROJECT_ID) {
     return personalAllows(from === PERSONAL_SPACE_PROJECT_ID ? target : from, grants) ? undefined : deny("cross_space_not_allowed", "cross_space");
   }
-  // Two ordinary spaces stay apart; the person's own cross-project push or move is an explicit act of theirs (§2.3 4).
-  return facts.directHuman ? undefined : deny("cross_space_not_allowed", "cross_space");
+  // Two ordinary spaces stay apart.
+  return deny("cross_space_not_allowed", "cross_space");
 }
 
 /**
@@ -111,14 +124,14 @@ export function evaluatePermission(request: PermissionCheckRequest, facts: Permi
   if (localAccess) return deny("explicit_deny", "local_access");
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a folder write or a command follows the trust tier instead.
   const touchesFolder = folder !== undefined || request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
-  const systemOutside = request.subject.kind === "system" && (partition === undefined || partition !== facts.systemPartition);
-  if ((effect === "read" || effect === "local_write") && !touchesFolder && !systemOutside) return { verdict: "allow", via: "scope_default" };
+  const defaults = inScope(request, facts);
+  if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };
   // 4. A file write or a command inside a project folder: the efficient workspace lets it through, the cautious tier asks.
   if (partition !== undefined && touchesFolder && (effect === "exec" || effect === "local_write")) {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
-    if (tier.allow && !tier.deny && !systemOutside) return { verdict: "allow", via: "tier_default" };
+    if (tier.allow && !tier.deny && defaults) return { verdict: "allow", via: "tier_default" };
   }
-  if (effect === "read" && !systemOutside) return { verdict: "allow", via: "scope_default" };
+  if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
   // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.
   return prompt(effect);
 }

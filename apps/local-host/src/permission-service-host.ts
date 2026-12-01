@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { onHeldHomeSqliteReleased, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { createPermissionService, PERMISSIONS_BASELINE, PERMISSIONS_STORE, type PermissionFloors, type PermissionService } from "@molis-ai/molis-work-service-project-approvals";
 
 /**
@@ -18,7 +18,12 @@ export function permissionServiceFor(home: string): PermissionService {
   const key = resolve(home);
   let service = services.get(key);
   if (!service) {
-    service = createPermissionService({ database: work => withHeldHomeSqlite(home, PERMISSIONS_STORE, PERMISSIONS_BASELINE, work, {}), floors });
+    service = createPermissionService({
+      database: work => withHeldHomeSqlite(home, PERMISSIONS_STORE, PERMISSIONS_BASELINE, db => work(db), {}),
+      // A Home restore releases the Home's connections before it replaces files: read the grants again on next use.
+      invalidations: stale => onHeldHomeSqliteReleased(released => { if (resolve(released) === key) stale(); }),
+      floors,
+    });
     services.set(key, service);
   }
   return service;

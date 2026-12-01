@@ -454,3 +454,9 @@ Casebook 已于 2026-10-10 按用户决定删除，不再有对外合同 id；�
   - **留下的封闭合同：** 能力包上报（`platform/kit-report.ts`）。上报者的答复多一个字段就整份作废，这样正文、凭据、端点或路径到不了能力包页面（`S-kit-catalog`，`C-02`）。它在自己文件里写封闭，并且一直封到底：从别的合同借来的 schema（Skill 目录条目、动作引用、场景选择）在这里也按封闭核对，因为那些现在是开放的，留一个开着就能夹带正文或凭据。别处不跟。
   - **工作记录清理与释放留存仍然拒绝多出的字段**（`observation.cleanup.preview` / `observation.cleanup.apply` 的范围、`observation.holds.release` 的输入，`C-08`）：缩小范围的字段都可选、缺省就是「全部」，写错的字段若被丢掉，就会删掉或放掉比想要的更多的记录。它们在自己的合同里写封闭。
   - **快照：** API 快照随本窗口重生成。
+- **第 113 批 A2-e / A2-f / A2-h（A 线批二）：项目说明、验收与场景预览去非安全上限**（[瘦身与统一权限](../../specs/slimming-and-unified-permissions/spec.md) SUP-01、SUP-08、D-24）：
+  - **`modules/project-guidance`：** 删 `PROJECT_GUIDANCE_ENTRY_MAX_CHARS`、`PROJECT_GUIDANCE_TOTAL_MAX_CHARS` 与错误码 `projects.guidance.entry_too_large`、`total_too_large`；`add`/`update` 的 `reason`、`confirmation_summary` 改选填，仍要 `user_confirmed`。
+  - **`modules/acceptance`：** 删 `ACCEPTANCE_EVIDENCE_MAX` 与错误码 `acceptance.note_required`；`acceptance.reports.submit` 的 `evidence` 不限条数；`acceptance.decide` 的 `returns[].note` 改选填。
+  - **库结构：** 项目库 `acceptance_decisions` 去掉 `CHECK (decision = 'accepted' OR (note IS NOT NULL AND length(trim(note)) > 0))`，仍是第 1 版。开发前阶段零迁移：带旧 CHECK 的库按基线比对拒开（`storage.schema_structure_mismatch`），删掉重建；`tests/fixtures/goal-event-history/*.sql` 四份金样同步去掉这条 CHECK。
+  - **`services/blueprints`：** 删预览结果的 `expires_at` 与错误码 `blueprints.preview_expired`；采用时仍按各步主人的 revision 重核。
+  - **调用方影响：** 原来多发的字段照样收（W1-b 之后多出的字段在处理器前丢掉）；读 `expires_at` 的只有工作台场景引导，同 PR 已改。快照 `tooling/gates/api/contracts/{modules/project-guidance,modules/acceptance,services/blueprints}.txt` 由 `pnpm api:update` 生成。

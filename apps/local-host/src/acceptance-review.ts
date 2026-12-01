@@ -174,12 +174,12 @@ function buildDraftAcceptanceOffer(
     return { id: item.id.trim(), version: Number(item.version) };
   });
   const returns = rawReturns.map(item => {
-    if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim() || !Number.isSafeInteger(item.version) || Number(item.version) < 1 || typeof item.note !== "string") {
-      throw acceptanceErrors.invalid("退回项需要有效编号、版本与原因");
+    if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim() || !Number.isSafeInteger(item.version) || Number(item.version) < 1
+      || (item.note !== undefined && typeof item.note !== "string")) {
+      throw acceptanceErrors.invalid("退回项需要有效编号与版本");
     }
-    const note = item.note.trim();
-    if (!note) throw acceptanceErrors.note_required("退回要写原因");
-    return { id: item.id.trim(), version: Number(item.version), note };
+    const note = typeof item.note === "string" ? item.note.trim() : "";
+    return { id: item.id.trim(), version: Number(item.version), ...(note ? { note } : {}) };
   });
   const ids = [...accepts.map(item => item.id), ...returns.map(item => item.id)];
   if (!ids.length || new Set(ids).size !== ids.length) throw acceptanceErrors.invalid("要列出认可或退回的要求，同一项只能出现一次");
@@ -273,7 +273,6 @@ export function assistantLineAcceptance(ports: {
         return true;
       }
       const note = input.note?.trim() ?? "";
-      if (!note) throw acceptanceErrors.note_required("退回要写原因");
       const view: AcceptanceView = await withProjectAcceptance(ports.localHost, project, service =>
         service.read({ project_id: project.project_id, actor_id: personCaller.actor_id, person: true, session: null }, { subjects: [subject] }).views[0]!);
       const openItems = view.requirements.filter(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned");
@@ -281,7 +280,7 @@ export function assistantLineAcceptance(ports: {
       const prepared = await readProjectReview(ports.localHost, project, {
         action: ACCEPTANCE_DECIDE_ACTION,
         request_id: requestId,
-        draft: { version: view.version, accepts: [], returns: openItems.map(item => ({ id: item.id, version: item.version, note })) },
+        draft: { version: view.version, accepts: [], returns: openItems.map(item => ({ id: item.id, version: item.version, ...(note ? { note } : {}) })) },
       }, entry);
       await decideProjectReview(ports.localHost, project, { reference: prepared.reference, choice_id: "apply", request_key: userAction.message_ref }, entry);
       return true;

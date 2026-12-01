@@ -74,7 +74,7 @@ function capture(input:ProjectCopyPreviewInput){
   if(!asset||Object.keys(asset).sort().join(',')!=='key,value'||typeof asset.key!=='string'||!asset.key||asset.key.length>2000)throw errors.copy_invalid('复制资产标识无效');
   const key=JSON.stringify([source.ownerId,asset.key]),body=canonical(asset.value),old=entries.get(key);
   if(old){if(old.projectId!==projectId||canonical(old.asset.value)!==body)throw errors.copy_stale('读取关联内容期间原件已变化，请重新预览');return;}
-  savedBytes+=Buffer.byteLength(body);if(entries.size>=50000||savedBytes>512*1024*1024)throw errors.copy_limit('项目内容超过本轮预览预算，原件已保留');
+  savedBytes+=Buffer.byteLength(body);
   const entry={ownerId:source.ownerId,projectId,asset:{key:asset.key,value:JSON.parse(body) as unknown}};entries.set(key,entry);queue.push({source,entry});
  };
  // Snapshot every selected project, including empty ones, so additions invalidate confirmation too.
@@ -82,7 +82,7 @@ function capture(input:ProjectCopyPreviewInput){
  for(let index=0;index<queue.length;index++){
   const {source,entry}=queue[index]!;input.authorize();
   for(const raw of source.owner.references(structuredClone(entry.asset))){
-   const reference=checkedReference(raw),key=referenceKey(reference);if(dependencies.has(key))continue;if(dependencies.size>=50000)throw errors.copy_limit('关联内容超过本轮预览预算，原件已保留');dependencies.set(key,reference);
+   const reference=checkedReference(raw),key=referenceKey(reference);if(dependencies.has(key))continue;dependencies.set(key,reference);
    let reason:ProjectCopyBlocker['reason']|null=null;
    if(reference.projectId!==null&&!projects.includes(reference.projectId))reason='unselected_project';
    const target=byKind.get(reference.kind);if(!reason&&!target)reason='owner_unavailable';

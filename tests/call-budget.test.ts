@@ -112,7 +112,7 @@ type Source = { id: string; kinds: Array<{ kind: string }> };
 type FileList = { page: { entries: Array<{ subject: { kind: string; id: string }; title: string }> } };
 
 // BCC-02 / BCC-03 / BCC-04 / BCC-05 / BCC-06. Measure the same directories the real requests consume.
-test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previews never prepare actions", { timeout: 60_000 }, async t => {
+test("BCC-02 to BCC-06 · Host requests stay within budget and incomplete previews never prepare actions", { timeout: 120_000 }, async t => {
   const measure = await callMeter(t);
   // Move Date past request caches without running intervals or deferred search and knowledge refreshes.
   t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: startedAt });

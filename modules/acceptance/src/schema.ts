@@ -100,8 +100,7 @@ export const ACCEPTANCE_SCHEMA_SQL = `
     origin_ref TEXT NOT NULL,
     actor_id TEXT NOT NULL,
     decided_at TEXT NOT NULL,
-    UNIQUE (decision_id, requirement_id),
-    CHECK (decision = 'accepted' OR (note IS NOT NULL AND length(trim(note)) > 0))
+    UNIQUE (decision_id, requirement_id)
   );
   CREATE INDEX acceptance_decisions_by_subject ON acceptance_decisions (subject_no, requirement_id, clock);
   CREATE TABLE acceptance_sync_resolving (marker INTEGER PRIMARY KEY CHECK (marker = 1));

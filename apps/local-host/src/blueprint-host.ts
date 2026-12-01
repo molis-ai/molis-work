@@ -39,8 +39,7 @@ function validateCaller(caller: ActionExecutionContext) {
 }
 
 export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: () => LocalWebCatalogRunner | undefined,
-  clientFor: (caller: ActionCallContext) => ActionClient, runtimes: () => Promise<readonly AgentRuntimeDescriptor[]>,
-  clock: () => Date) {
+  clientFor: (caller: ActionCallContext) => ActionClient, runtimes: () => Promise<readonly AgentRuntimeDescriptor[]>) {
   const events = new EventEmitter();
   changes.set(host, events);
   async function access(caller: ActionExecutionContext, project: string | null, preview?: BlueprintAdoptionTarget): Promise<SettingsAccess> {
@@ -164,7 +163,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       write: async (owner, input) => (await invoke(owner, owner.write, input)).values[0]!,
     };
   }
-  return blueprintProvider({ home, now: clock, locale: () => appearanceLocale().tag, access,
+  return blueprintProvider({ home, locale: () => appearanceLocale().tag, access,
     notify: (actor, progress) => {
       events.emit(JSON.stringify([actor, progress.preview_id]), progress);
       events.emit(JSON.stringify([actor, progress.adoption_id]), progress);

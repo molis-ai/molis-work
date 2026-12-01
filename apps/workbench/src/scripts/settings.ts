@@ -273,12 +273,6 @@ export const PROJECT_GUIDANCE_CLIENT_SCRIPT = `
         contentInput.focus();
         return;
       }
-      if (!reason) {
-        errorBox.textContent = globalThis.t.text("workbench.settings.explain-why-change-needed");
-        errorBox.hidden = false;
-        reasonInput.focus();
-        return;
-      }
       const submitLabel = submit.textContent;
       saving = true;
       errorBox.hidden = true;

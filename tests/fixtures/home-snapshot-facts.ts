@@ -34,7 +34,7 @@ function libraryFacts(project: string): Record<string, Seed> {
     placement: { table: "placement_titles", values: { kind: "goal", id, title, seen_at: at }, field: "title" },
     "agent-definitions": { table: "prompt_overrides", values: { key: id, revision: 2, base_version: 1, body: title, updated_at: at, actor_id: actor }, field: "body" },
     "agent-declarations": { table: "install_declarations", values: { install_id: id, owner_id: "fixture", registration: JSON.stringify({ instructions: [], agents: [], prompts: [] }), updated_at: at }, field: "registration" },
-    connectors: { table: "connector_connections", values: { connection_id: id, service_id: "github", display_name: title, auth_method: "token", credential_ref: "snapshot:api", source: "manual", created_at: at, updated_at: at }, field: "display_name" },
+    connectors: { table: "connector_connections", values: { connection_id: id, service_id: "github", display_name: title, auth_method: "token", credential_ref: "snapshot:api", source: "manual", created_at: at, updated_at: at, authorized_at: at }, field: "display_name" },
     "context-onboarding": { table: "journeys", values: { id, body, updated_at: at }, field: "body" },
     "plugin-directories": { table: "plugin_directory_grants", values: { grant_id: id, plugin_id: "io.snapshot.fixture", plugin_name: title, install_id: id, project_id: project, actor_id: actor, root: "/snapshot-fixture/granted", device: "1", inode: "2", granted_at: at, read_count: 3 }, field: "root" },
     "plugin-originals": { table: "plugin_original_files", values: { plugin_id: "io.snapshot.fixture", install_id: id, project_id: project, record_key: "original", real_path: "/snapshot-fixture/original.txt", registered_at: at }, field: "real_path" },

@@ -142,9 +142,9 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   const send = (from: Element) => {
     const one = item(from), field = from.closest("[data-requirement]")?.querySelector<HTMLTextAreaElement>("textarea"), words = field?.value.trim() ?? "";
     if (!one || !field) return;
-    // Nothing is sent without the words: the field asks for them.
-    if (!words) { field.focus(); return; }
-    if (ui.returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, note: words }] }));
+    // Sending an item back needs no reason; a changed requirement is not sent without its words, the field asks for them.
+    if (ui.returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
+    else if (!words) field.focus();
     else void act(now => post("requirements", { subject: now.target, requirements: now.view.requirements.map(each =>
       ({ id: each.id, statement: each.id === one.id ? words : each.statement, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
   };

@@ -608,7 +608,7 @@ export const WORKSPACE_PACKAGES = [
   entry("horizontal/plugin-studio", "@molis-ai/molis-work-contracts/platform/plugin-builder", {
     maturity: "slice",
     capabilities: ["plugin-builder.ui.v1"],
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"]
   }),
   entry("horizontal/sessions", "@molis-ai/molis-work-contracts/services/sessions", {
     maturity: "slice",

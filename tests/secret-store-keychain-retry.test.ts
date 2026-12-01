@@ -166,8 +166,8 @@ test("QEA-88 Functions local reads work with locked Keychain across Host, HTTP a
     try {
       const at = new Date().toISOString();
       connectors.prepare(`INSERT INTO connector_connections (connection_id,service_id,display_name,account_label,auth_method,credential_ref,
-        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at) VALUES (?,'typesafe','TypeSafe',NULL,'token',?,NULL,NULL,'managed',NULL,?,?)`)
-        .run(typeSafe.id, typeSafe.ref, at, at);
+        refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at) VALUES (?,'typesafe','TypeSafe',NULL,'token',?,NULL,NULL,'managed',NULL,?,?,?)`)
+        .run(typeSafe.id, typeSafe.ref, at, at, at);
       connectors.prepare("INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at) VALUES ('home','functions','typesafe',?,?)")
         .run(typeSafe.id, at);
     } finally { connectors.close(); }

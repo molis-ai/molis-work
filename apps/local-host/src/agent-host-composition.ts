@@ -152,8 +152,14 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       const home = options.homeDirectory;
       if (home) {
         // A start that cannot re-apply closes its runtime at once: no queued task may run on a runtime that never registered.
-        try { await reapplyHomeRetention(home, adapter.memory); }
-        catch (error) { const failed = initialization; initialization = undefined; await failed?.close().catch(() => undefined); throw error; }
+        try {
+          await reapplyHomeRetention(home, adapter.memory);
+        } catch (error) {
+          const failed = initialization;
+          initialization = undefined;
+          await failed?.close().catch(() => undefined);
+          throw error;
+        }
       }
       if (disposed) return;
       if (home && adapter.memory) (adapter as { memory?: typeof adapter.memory }).memory = recordingMemory(adapter.memory, home);

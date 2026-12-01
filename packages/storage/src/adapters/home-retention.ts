@@ -76,7 +76,10 @@ const torn = (line: string) => line.startsWith("{") && !line.endsWith("}");
 export function readHomeRetention(home: string): HomeRetentionEntry[] {
   let text: string;
   try { text = readFileSync(join(directory(home), RECORD), "utf8"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
   const lines = text.split("\n"), result: HomeRetentionEntry[] = [];
   lines.forEach((line, index) => {
     if (!line) return;

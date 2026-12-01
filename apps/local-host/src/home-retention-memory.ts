@@ -37,11 +37,26 @@ export function recordingMemory(memory: AgentMemoryCapability, home: string): Ag
     ...current,
     withCaller: next => wrap(current.withCaller(next)),
     ...(current.withExecution ? { withExecution: (next: Parameters<NonNullable<AgentMemoryCapability["withExecution"]>>[0]) => wrap(current.withExecution!(next)) } : {}),
-    remove: async input => { remember(home, [formal(input, "purged")]); await current.remove(input); },
-    tombstone: async input => { remember(home, [formal(input, "tombstoned")]); return current.tombstone(input); },
-    disable: async input => { remember(home, [formal(input, "disabled")]); return current.disable(input); },
-    pause: async input => { remember(home, [formal(input, "paused")]); return current.pause(input); },
-    resume: async input => { remember(home, [formal(input, "active")]); return current.resume(input); },
+    remove: async input => {
+      remember(home, [formal(input, "purged")]);
+      await current.remove(input);
+    },
+    tombstone: async input => {
+      remember(home, [formal(input, "tombstoned")]);
+      return current.tombstone(input);
+    },
+    disable: async input => {
+      remember(home, [formal(input, "disabled")]);
+      return current.disable(input);
+    },
+    pause: async input => {
+      remember(home, [formal(input, "paused")]);
+      return current.pause(input);
+    },
+    resume: async input => {
+      remember(home, [formal(input, "active")]);
+      return current.resume(input);
+    },
     applyBatch: async input => {
       const { scope, owner, items } = input.preview.decision;
       remember(home, items.map(item => formal({ scope, owner, memory_id: item.ref.id }, item.mutation.kind === "disable" ? "disabled" : "purged")));
@@ -57,8 +72,14 @@ export function recordingMemory(memory: AgentMemoryCapability, home: string): Ag
     } } : {}),
     candidates: {
       ...current.candidates,
-      purge: async input => { remember(home, [candidate(input, "purged")]); await current.candidates.purge(input); },
-      discard: async input => { remember(home, [candidate(input, "discarded")]); return current.candidates.discard(input); },
+      purge: async input => {
+        remember(home, [candidate(input, "purged")]);
+        await current.candidates.purge(input);
+      },
+      discard: async input => {
+        remember(home, [candidate(input, "discarded")]);
+        return current.candidates.discard(input);
+      },
     },
   });
   return wrap(memory);
@@ -106,7 +127,8 @@ async function locate(bound: AgentMemoryCapability, scope: Scope, owner: string,
     const found = page.items.find(entry => entry.memory_id === id);
     if (found) return found;
     if (!page.exhausted && page.stopped !== "end" && !page.cursor) throw new Error("tombstoned memories could not be read to the end");
-    cursor = page.cursor; more = !page.exhausted && !!cursor;
+    cursor = page.cursor;
+    more = !page.exhausted && !!cursor;
   }
   return undefined;
 }
@@ -124,7 +146,10 @@ export async function reapplyHomeRetention(home: string, memory: AgentMemoryCapa
   let items: ReturnType<typeof homeRetentionSince>;
   try {
     const pending = pendingHomeRetentionReapply(home);
-    if (!pending) { removeOriginalsLater(home); return; }
+    if (!pending) {
+      removeOriginalsLater(home);
+      return;
+    }
     items = homeRetentionSince(home, pending.snapshot_created_at);
   } catch (error) {
     hostLog.warn("home", "retention_record_unreadable", error);

@@ -48,7 +48,6 @@
         "packages/storage/src/adapters/storage-owner.ts",
         "packages/storage/src/adapters/home-restore-guard.ts",
         "packages/storage/src/adapters/memory-ledger.ts",
-        "packages/storage/src/evidence-snapshot.ts",
         "packages/storage/src/adapters/evidence-content.ts",
         "packages/storage/src/sqlite-baseline.ts"
       ],

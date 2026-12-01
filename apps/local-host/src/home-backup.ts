@@ -57,8 +57,14 @@ function escape(text: string): string { return text.replace(/[.*+?^${}()|[\]\\]/
  * `security/secrets.key`: every rule below compares the folded form, never the spelling a manifest chose (`C-02`, `C-03`).
  */
 const fold = (path: string) => path.normalize("NFC").toLowerCase();
-const preserved = (path: string) => { const folded = fold(path); return PRESERVED_PATHS.has(folded) || PRESERVED_PATTERNS.some(pattern => pattern.test(folded)); };
-const skipped = (path: string) => { const folded = fold(path); return SKIPPED_PATTERNS.some(pattern => pattern.test(folded)); };
+const preserved = (path: string) => {
+  const folded = fold(path);
+  return PRESERVED_PATHS.has(folded) || PRESERVED_PATTERNS.some(pattern => pattern.test(folded));
+};
+const skipped = (path: string) => {
+  const folded = fold(path);
+  return SKIPPED_PATTERNS.some(pattern => pattern.test(folded));
+};
 /** A directory with something preserved inside: swapped child by child, so the preserved item never moves. */
 function holdsPreserved(path: string): boolean {
   const folded = fold(path), prefix = folded + "/";
@@ -89,7 +95,10 @@ function existingHome(requested?: string): string {
   if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("需要已经存在的普通 Home 目录");
   return realpathSync(path);
 }
-const inside = (parent: string, child: string) => { const distance = relative(parent, child); return !distance || !distance.startsWith("..") && !isAbsolute(distance); };
+const inside = (parent: string, child: string) => {
+  const distance = relative(parent, child);
+  return !distance || !distance.startsWith("..") && !isAbsolute(distance);
+};
 /** A Home not yet given its space has none; a snapshot of it restores only to a Home that still has none (`C-11`). */
 const spaceId = (home: string): string | null => readStorageSpace(home)?.spaceId ?? null;
 /** Flushes a file's bytes, or a directory's entries (the renames made in it), to the disk. */
@@ -134,7 +143,10 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
     copyFileSync(source, target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     chmodSync(target, 0o600);
     const after = lstatSync(source, { throwIfNoEntry: false });
-    if (after?.isFile() && same(before, after)) { syncFile(target); return; }
+    if (after?.isFile() && same(before, after)) {
+      syncFile(target);
+      return;
+    }
     if (!after?.isFile()) break;
     before = after;
   }
@@ -145,7 +157,8 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
   const entries: HomeSnapshotEntry[] = [];
   const visit = async (path: string): Promise<void> => {
     for (const name of readdirSync(path ? join(home, path) : home).sort()) {
-      signal?.throwIfAborted(); assertCurrent();
+      signal?.throwIfAborted();
+      assertCurrent();
       const item = path ? path + "/" + name : name;
       if (preserved(item) || skipped(item)) continue;
       const source = join(home, item), info = lstatSync(source), target = join(data, item);
@@ -186,8 +199,10 @@ async function snapshotUnderOwner(home: string, owner: StorageOwner, assertOwner
     const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries };
     atomicWriteFileSync(join(partial, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", { durable: true });
     for (const entry of [...entries].reverse()) if (entry.kind === "directory") syncDirectory(join(partial, DATA, entry.path));
-    syncDirectory(join(partial, DATA)); syncDirectory(partial);
-    assertOwner(); options.signal?.throwIfAborted();
+    syncDirectory(join(partial, DATA));
+    syncDirectory(partial);
+    assertOwner();
+    options.signal?.throwIfAborted();
     // A directory someone made at the destination meanwhile is theirs: never renamed over, even when empty.
     if (lstatSync(destination, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("快照目的地已存在，请换一个新目录");
     renameSync(partial, destination);
@@ -215,7 +230,10 @@ export async function createOnlineHomeSnapshot(localHost: object, options: HomeS
   const settled = new Promise<void>(done => { settle = done; });
   const release = retainHomeStorageResources(localHost, () => settled);
   try { return await snapshotUnderOwner(home, owner, () => { assertCurrentHomeStorageOwner(localHost, home); }, options, true); }
-  finally { settle(); release(); }
+  finally {
+    settle();
+    release();
+  }
 }
 
 /** Every path the snapshot names is one plain relative path the snapshot may carry (`C-03`), listed once, its parents listed before it. */
@@ -241,7 +259,10 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
       || path.includes("/") && seen.get(fold(path.slice(0, path.lastIndexOf("/")))) !== "directory")
       throw homeRestoreErrors.invalid(`快照清单里有无效的路径：${String(path)}`);
     const parts = path.split("/");
-    if (parts.some((_, index) => { const prefix = parts.slice(0, index + 1).join("/"); return preserved(prefix) || skipped(prefix); }))
+    if (parts.some((_, index) => {
+      const prefix = parts.slice(0, index + 1).join("/");
+      return preserved(prefix) || skipped(prefix);
+    }))
       throw homeRestoreErrors.invalid(`快照清单里有不该带走的条目：${path}`);
     seen.set(fold(path), entry.kind);
   }
@@ -257,14 +278,20 @@ function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: st
     control();
     const from = join(data, entry.path), to = join(stage, entry.path), info = lstatSync(from, { throwIfNoEntry: false });
     if (!info || info.isSymbolicLink() || (entry.kind === "directory" ? !info.isDirectory() : !info.isFile())) throw homeRestoreErrors.invalid(`快照内容和清单对不上：${entry.path}`);
-    if (entry.kind === "directory") { mkdirSync(to, { mode: 0o700 }); continue; }
+    if (entry.kind === "directory") {
+      mkdirSync(to, { mode: 0o700 });
+      continue;
+    }
     copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     const digest = snapshotFileDigest(to);
     if (digest.size !== entry.size || digest.sha256 !== entry.sha256) throw homeRestoreErrors.invalid(`快照文件已损坏或被改过：${entry.path}`);
     chmodSync(to, entry.mode);
     syncFile(to);
   }
-  for (const entry of [...manifest.entries].reverse()) if (entry.kind === "directory") { chmodSync(join(stage, entry.path), entry.mode); syncDirectory(join(stage, entry.path)); }
+  for (const entry of [...manifest.entries].reverse()) if (entry.kind === "directory") {
+    chmodSync(join(stage, entry.path), entry.mode);
+    syncDirectory(join(stage, entry.path));
+  }
   syncDirectory(stage);
 }
 
@@ -311,7 +338,10 @@ function finishSwap(home: string, journal: RestoreJournal, afterSwap?: (path: st
     const staged = join(journal.stage, path);
     if (!incoming) moveAside(home, journal.originals, path);
     // Still staged: whatever the Home has there is its own copy. Already moved in: nothing left to do for it.
-    else if (lstatSync(staged, { throwIfNoEntry: false })) { moveAside(home, journal.originals, path); renameSync(staged, join(home, path)); }
+    else if (lstatSync(staged, { throwIfNoEntry: false })) {
+      moveAside(home, journal.originals, path);
+      renameSync(staged, join(home, path));
+    }
     afterSwap?.(path);
   }
   for (const [path, mode] of Object.entries(journal.modes)) {
@@ -326,7 +356,8 @@ function completeRestore(home: string, journal: RestoreJournal): Extract<HomeRes
   markHomeRetentionReapply(home, journal.snapshot_created_at);
   rmSync(journal.stage, { recursive: true, force: true });
   rmSync(join(home, JOURNAL), { force: true });
-  syncDirectory(join(home, "agent-runtime")); syncDirectory(home);
+  syncDirectory(join(home, "agent-runtime"));
+  syncDirectory(home);
   // The restored libraries are read into the overview on the next open; the restore is done whether or not this mark lands.
   try { homeRestored(home); } catch (error) { hostLog.warn("home", "restore_overview_mark_failed", error); }
   return { status: "restored", home_directory: home, originals_directory: journal.originals };
@@ -368,18 +399,25 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
     assertHomeLibrarySnapshotReady(home, owner);
     if (homeUpgradeUnfinished(home)) throw homeSnapshotErrors.maintenance_pending("上一轮升级还没有做完，所以没有恢复。先启动一次 Molis Work 让它做完，再来恢复。");
     const manifest = readManifest(home, realpathSync(source));
-    const control = () => { options.signal?.throwIfAborted(); assertStorageOwner(root, owner); };
+    const control = () => {
+      options.signal?.throwIfAborted();
+      assertStorageOwner(root, owner);
+    };
     clearAbandonedStages(home);
     const operation = randomUUID(), stage = join(home, STAGE + operation), originals = join(home, ORIGINALS + operation);
     try { stageSnapshot(realpathSync(source), manifest, stage, control); }
-    catch (error) { rmSync(stage, { recursive: true, force: true }); throw error; }
+    catch (error) {
+      rmSync(stage, { recursive: true, force: true });
+      throw error;
+    }
     control();
     const modes: Record<string, number> = { "": lstatSync(home).mode & 0o777 };
     for (const entry of manifest.entries) if (entry.kind === "directory" && holdsPreserved(entry.path)) modes[entry.path] = entry.mode;
     const journal: RestoreJournal = { kind: KIND, operation_id: operation, stage, originals, snapshot_created_at: manifest.created_at, units: swapUnits(home, stage), modes };
     mkdirSync(originals, { mode: 0o700 });
     atomicWriteFileSync(join(home, JOURNAL), JSON.stringify(journal) + "\n", { durable: true });
-    syncDirectory(join(home, "agent-runtime")); syncDirectory(home);
+    syncDirectory(join(home, "agent-runtime"));
+    syncDirectory(home);
     finishSwap(home, journal, options.afterSwap);
     return completeRestore(home, journal);
   } finally {
@@ -395,13 +433,19 @@ export async function recoverHomeRestore(options: { readonly homeDirectory?: str
   const owner = acquireStorageOwnerForRecovery(root);
   try {
     const journal = readJournal(home);
-    if (!journal) { clearAbandonedStages(home); return { status: "no_recovery", home_directory: home }; }
+    if (!journal) {
+      clearAbandonedStages(home);
+      return { status: "no_recovery", home_directory: home };
+    }
     // The same release a restore makes before and after its swap, so whoever keeps the Home's libraries open rereads them.
     releaseHeldHomeSqlite(home);
     mkdirSync(journal.originals, { recursive: true, mode: 0o700 });
     finishSwap(home, journal);
     return { ...completeRestore(home, journal), status: "finished" };
-  } finally { releaseHeldHomeSqlite(home); owner.release(); }
+  } finally {
+    releaseHeldHomeSqlite(home);
+    owner.release();
+  }
 }
 
 /** A restore's set-aside contents and stage at the Home's top level, by name (purged with the person's data). */
